@@ -2376,48 +2376,69 @@ SOFTWARE.
     return gaps;
   }
 
-  function simulateBossThroughput(gapsSec, respawn) {
+  // Official RO-idle mean seconds to roll an alive single-spawn boss on each map (derived from Lr(map) * (normalSpawns + 1))
+  const mapFindSec = {"abbey01":207,"abbey02":247,"abbey03":109,"abyss_01":110,"abyss_02":119,"abyss_03":109,"alde_dun01":109,"alde_dun02":109,"alde_dun03":109,"alde_dun04":110,"ama_dun01":109,"ama_dun02":110,"ama_dun03":112,"ama_fild01":353,"anthell01":179,"anthell02":119,"ayo_dun01":109,"ayo_dun02":113,"ayo_fild01":354,"ayo_fild02":353,"beach_dun":109,"beach_dun2":109,"beach_dun3":109,"c_tower1":114,"c_tower2":109,"c_tower3":109,"c_tower4":109,"cmd_fild01":353,"cmd_fild02":352,"cmd_fild03":353,"cmd_fild04":352,"cmd_fild05":354,"cmd_fild06":354,"cmd_fild07":359,"cmd_fild08":352,"cmd_fild09":353,"ein_dun01":109,"ein_dun02":110,"ein_fild01":354,"ein_fild02":355,"ein_fild03":353,"ein_fild04":352,"ein_fild05":357,"ein_fild06":354,"ein_fild07":352,"ein_fild08":352,"ein_fild09":353,"ein_fild10":354,"gef_dun00":109,"gef_dun01":109,"gef_dun02":118,"gef_fild00":353,"gef_fild01":355,"gef_fild02":354,"gef_fild03":352,"gef_fild04":352,"gef_fild05":353,"gef_fild06":353,"gef_fild07":353,"gef_fild08":352,"gef_fild09":354,"gef_fild10":353,"gef_fild11":352,"gef_fild12":353,"gef_fild13":354,"gef_fild14":353,"gl_cas01":109,"gl_cas02":109,"gl_church":109,"gl_chyard":109,"gl_dun01":109,"gl_dun02":110,"gl_in01":110,"gl_knt01":109,"gl_knt02":109,"gl_prison":109,"gl_prison1":109,"gl_sew01":109,"gl_sew02":110,"gl_sew03":109,"gl_sew04":109,"gl_step":109,"glast_01":119,"gon_dun01":109,"gon_dun02":110,"gon_dun03":111,"gon_fild01":355,"hu_fild02":354,"hu_fild03":353,"hu_fild04":352,"hu_fild05":353,"hu_fild06":354,"hu_fild07":352,"ice_dun01":109,"ice_dun02":109,"ice_dun03":109,"in_sphinx1":109,"in_sphinx2":109,"in_sphinx3":109,"in_sphinx4":109,"in_sphinx5":109,"iz_dun00":129,"iz_dun01":141,"iz_dun02":157,"iz_dun03":126,"iz_dun04":109,"jupe_core":221,"juperos_01":113,"juperos_02":253,"kh_dun01":116,"kh_dun02":110,"lhz_dun01":182,"lhz_dun02":194,"lhz_dun03":222,"lhz_fild01":352,"lhz_fild02":353,"lhz_fild03":353,"lou_dun01":109,"lou_dun02":111,"lou_dun03":110,"lou_fild01":353,"mag_dun01":109,"mag_dun02":109,"man_fild01":352,"man_fild02":353,"man_fild03":355,"mjo_dun01":109,"mjo_dun02":109,"mjo_dun03":109,"mjolnir_01":145,"mjolnir_02":136,"mjolnir_03":131,"mjolnir_04":134,"mjolnir_05":137,"mjolnir_06":135,"mjolnir_07":144,"mjolnir_08":118,"mjolnir_09":130,"mjolnir_10":121,"mjolnir_11":138,"mjolnir_12":109,"moc_fild01":352,"moc_fild02":352,"moc_fild03":352,"moc_fild07":352,"moc_fild11":352,"moc_fild12":352,"moc_fild13":352,"moc_fild16":352,"moc_fild17":352,"moc_fild18":352,"moc_pryd01":110,"moc_pryd02":109,"moc_pryd03":109,"moc_pryd04":109,"moc_pryd05":109,"moc_pryd06":110,"mosk_dun01":109,"mosk_dun02":109,"mosk_dun03":109,"mosk_fild02":353,"nameless_n":109,"nif_fild01":354,"nif_fild02":357,"odin_tem01":113,"odin_tem02":110,"odin_tem03":110,"orcsdun01":109,"orcsdun02":121,"pay_dun00":109,"pay_dun01":112,"pay_dun02":109,"pay_dun03":109,"pay_dun04":119,"pay_fild01":352,"pay_fild02":353,"pay_fild03":352,"pay_fild04":353,"pay_fild05":354,"pay_fild06":352,"pay_fild07":352,"pay_fild08":352,"pay_fild09":352,"pay_fild10":352,"pay_fild11":353,"prt_fild00":352,"prt_fild01":352,"prt_fild02":352,"prt_fild03":353,"prt_fild04":352,"prt_fild05":352,"prt_fild06":352,"prt_fild07":353,"prt_fild09":353,"prt_fild10":353,"prt_fild11":352,"prt_maze01":110,"prt_maze02":112,"prt_maze03":126,"prt_sewb3":169,"prt_sewb4":117,"ra_fild01":354,"ra_fild02":354,"ra_fild03":355,"ra_fild04":354,"ra_fild05":354,"ra_fild06":354,"ra_fild07":354,"ra_fild08":352,"ra_fild09":354,"ra_fild10":356,"ra_fild11":352,"ra_fild12":352,"ra_fild13":353,"ra_san01":109,"ra_san02":113,"ra_san03":109,"ra_san04":109,"ra_san05":113,"thor_v01":110,"thor_v02":109,"thor_v03":109,"treasure01":109,"treasure02":110,"tur_dun01":109,"tur_dun02":109,"tur_dun03":109,"tur_dun04":110,"tur_dun05":120,"um_dun01":109,"um_dun02":110,"um_fild01":353,"um_fild02":352,"um_fild03":352,"um_fild04":354,"xmas_dun01":117,"xmas_dun02":109,"xmas_fild01":356,"yggdrasil01":111,"yuno_fild01":354,"yuno_fild02":353,"yuno_fild03":352,"yuno_fild04":353,"yuno_fild05":352,"yuno_fild06":352,"yuno_fild07":355,"yuno_fild08":352,"yuno_fild09":352,"yuno_fild10":353,"yuno_fild11":353,"yuno_fild12":355};
+
+  function getMapFindSec(mapId) {
+    return mapFindSec[mapId] ?? 140;
+  }
+
+  function simulateBossThroughput(gapsSec, respawn, findProb = 1) {
     const loopSec = gapsSec.reduce((a, b) => a + b, 0);
     const meanRespawn = respawn.earliest + respawn.variance / 2;
-    if (loopSec <= 0 || !gapsSec.length) {
+    const p = Math.min(1, Math.max(0.01, findProb));
+    const q = 1 - p;
+    const m = gapsSec.length;
+    if (loopSec <= 0 || !m) {
       return {
         avgKillCycleSec: meanRespawn,
         killsPerHour: 3600 / Math.max(1, meanRespawn),
         killsPerLoop: 1,
         hitRate: 1,
+        findProb: 1,
         efficiency: 1,
         idleLagSec: 0,
       };
     }
+    const extraMissDelayFrom = landedIdx => {
+      if (q <= 1e-9) return 0;
+      const qm = Math.pow(q, m);
+      let prefix = 0;
+      let inner = 0;
+      for (let j = 1; j <= m; j++) {
+        prefix += gapsSec[(landedIdx + j - 1) % m];
+        inner += p * Math.pow(q, j - 1) * prefix;
+      }
+      return q * ((qm * loopSec + inner) / Math.max(1e-9, 1 - qm));
+    };
     const samples = respawn.variance > 0 ? 12 : 1;
     let totalCycle = 0;
     let count = 0;
     for (let s = 0; s < samples; s++) {
       const r = samples === 1 ? respawn.earliest : respawn.earliest + (respawn.variance * (s + 0.5)) / samples;
-      for (let start = 0; start < gapsSec.length; start++) {
+      for (let start = 0; start < m; start++) {
         let elapsed = 0;
         let step = 0;
         const fullLoops = Math.floor(r / loopSec);
-        if (fullLoops > 0) {
-          elapsed += fullLoops * loopSec;
-        }
+        if (fullLoops > 0) elapsed += fullLoops * loopSec;
         while (elapsed < r || step === 0) {
           if (elapsed >= r && step > 0) break;
-          elapsed += gapsSec[(start + step) % gapsSec.length];
+          elapsed += gapsSec[(start + step) % m];
           step++;
-          if (step > gapsSec.length * 2) break;
+          if (step > m * 2) break;
         }
-        totalCycle += elapsed;
+        const landedIdx = (start + step) % m;
+        totalCycle += elapsed + extraMissDelayFrom(landedIdx);
         count++;
       }
     }
     const avgKillCycleSec = totalCycle / Math.max(1, count);
     const killsPerHour = 3600 / Math.max(1, avgKillCycleSec);
-    const killsPerLoop = Math.min(gapsSec.length, loopSec / Math.max(1, avgKillCycleSec));
-    const hitRate = Math.min(1, killsPerLoop / gapsSec.length);
+    const killsPerLoop = Math.min(m, loopSec / Math.max(1, avgKillCycleSec));
+    const hitRate = Math.min(1, killsPerLoop / m);
     const efficiency = Math.min(1, meanRespawn / Math.max(1, avgKillCycleSec));
     const idleLagSec = Math.max(0, avgKillCycleSec - meanRespawn);
-    return {avgKillCycleSec, killsPerHour, killsPerLoop, hitRate, efficiency, idleLagSec};
+    return {avgKillCycleSec, killsPerHour, killsPerLoop, hitRate, findProb: p, efficiency, idleLagSec};
   }
 
   function analyzeRouteTiming(route, options = {}) {
@@ -2475,6 +2496,9 @@ SOFTWARE.
 
     for (const {map, targets, indices, priority} of seenMaps.values()) {
       const weight = priorityWeights[priority] ?? 1;
+      const meanFindSec = getMapFindSec(map.id);
+      const searchSec = buffSec + 2.5;
+      const findProb = totalStops <= 1 ? 1 : (1 - Math.exp(-searchSec / Math.max(1, meanFindSec)));
       const gaps = cyclicGapsForMap(route, map.id);
       const gapsSec = gaps.map(g => g * estStopSec);
       const minGapStops = Math.min(...gaps);
@@ -2489,6 +2513,7 @@ SOFTWARE.
         alwaysCount++;
         targetRows.push({
           map, priority, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
+          meanFindSec, findProb,
           monster: null, respawn: null, status: "always", shortfallSec: 0, loopsNeeded: 1,
           killsPerHour: 0, killsPerLoop: 0, hitRate: 0, efficiency: 1, idleLagSec: 0,
         });
@@ -2501,13 +2526,14 @@ SOFTWARE.
           alwaysCount++;
           targetRows.push({
             map, priority, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
+            meanFindSec, findProb,
             monster: mon, respawn: null, status: "always", shortfallSec: 0, loopsNeeded: 1,
             killsPerHour: 0, killsPerLoop: 0, hitRate: 1, efficiency: 1, idleLagSec: 0,
           });
           continue;
         }
         const meanRespawn = respawn.earliest + respawn.variance / 2;
-        const maxKph = 3600 / Math.max(1, meanRespawn);
+        const maxKph = 3600 / Math.max(1, meanRespawn + meanFindSec);
         totalMaxKillsPerHour += maxKph;
         if (priority === "high") {
           highPriorityCount++;
@@ -2521,12 +2547,13 @@ SOFTWARE.
           alwaysCount++;
           targetRows.push({
             map, priority, visits: 1, minGapStops: 1, maxGapStops: 1, minReturnSec: 0, maxReturnSec: 0,
+            meanFindSec, findProb: 1,
             monster: mon, respawn, status: "always", shortfallSec: 0, loopsNeeded: 1,
             killsPerHour: maxKph, killsPerLoop: 1, hitRate: 1, efficiency: 1, idleLagSec: 0,
           });
           continue;
         }
-        const sim = simulateBossThroughput(gapsSec, respawn);
+        const sim = simulateBossThroughput(gapsSec, respawn, findProb);
         totalKillsPerHour += sim.killsPerHour;
         totalKillsPerLoop += sim.killsPerLoop;
         if (priority === "high") priorityKillsPerHour += sim.killsPerHour;
@@ -2554,6 +2581,7 @@ SOFTWARE.
         }
         targetRows.push({
           map, priority, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
+          meanFindSec, findProb: sim.findProb,
           monster: mon, respawn, status, shortfallSec, loopsNeeded,
           killsPerHour: sim.killsPerHour,
           killsPerLoop: sim.killsPerLoop,
@@ -2778,12 +2806,12 @@ SOFTWARE.
       }
     }
 
-    // 3. Buff duration optimization STRICTLY gated by totalKillsPerHour (never suggest slowing down if kills/hr drops!)
+    // 3. Buff duration optimization balancing encounter roll probability (findProb), switching overhead, and return lag
     if (timing.buffSec < 30) {
       suggestions.push({
         kind: "short-buff-warn",
-        title: `目前 Buff 僅 ${timing.buffSec} 秒，停留可能過短`,
-        detail: "單站停留不到 30 秒容易還沒找完王就換圖；建議使用 30～120 秒的 Buff，兼顧找王時間與高每小時擊殺數。",
+        title: `目前 Buff 僅 ${timing.buffSec} 秒，單次尋王機率偏低`,
+        detail: "單站停留不到 30 秒容易還沒骰到王就換圖；建議視地圖大小選用 60～300 秒的安全自補 Buff，平衡尋王機率與回訪速度。",
       });
     } else if (targetJob && buffJobs.length && timing.totalMaxKillsPerHour > 0) {
       const allowedGroups = new Set(jobFamilyBuffGroups[targetJob] ?? []);
@@ -2795,18 +2823,26 @@ SOFTWARE.
           const dur = getBuffDurationSec(id, meta.maxLv);
           if (!dur || dur < 30) continue;
           const sim = evalCandidate(route, {buff: id, buffBeforeMove: true, routeBuffLevel: meta.maxLv, buffSecOverride: dur});
-          const gain = sim.totalKillsPerHour - timing.totalKillsPerHour;
-          if (gain > timing.totalKillsPerHour * 0.05 && (!bestBuff || sim.totalKillsPerHour > bestBuff.kph)) {
-            bestBuff = {id, name, maxLv: meta.maxLv, dur, kph: sim.totalKillsPerHour, loopSec: sim.estLoopSec};
+          const scoreGain = hasHighPriority
+            ? (sim.weightedScore - timing.weightedScore) / Math.max(0.01, timing.weightedScore)
+            : (sim.totalKillsPerHour - timing.totalKillsPerHour) / Math.max(0.01, timing.totalKillsPerHour);
+          if (scoreGain > 0.04 && sim.totalKillsPerHour > timing.totalKillsPerHour * 1.02 && (!bestBuff || sim.weightedScore > bestBuff.score)) {
+            const avgFind = sim.targetRows.filter(r => r.respawn).reduce((a, r) => a + r.findProb, 0) /
+              Math.max(1, sim.targetRows.filter(r => r.respawn).length);
+            bestBuff = {id, name, maxLv: meta.maxLv, dur, kph: sim.totalKillsPerHour, score: sim.weightedScore, loopSec: sim.estLoopSec, avgFind};
           }
         }
       }
       if (bestBuff) {
         const pct = Math.round(((bestBuff.kph - timing.totalKillsPerHour) / Math.max(0.01, timing.totalKillsPerHour)) * 100);
+        const isLonger = bestBuff.dur > timing.buffSec;
+        const reason = isLonger
+          ? `目前每站停留 ${timing.buffSec} 秒對這些地圖的骰怪尋王機率偏低（容易漏掉已存活的王）；改用較長效的「${bestBuff.name}」（${bestBuff.dur} 秒）可把平均單次遇王率拉高至約 ${Math.round(bestBuff.avgFind * 100)}%，減少頻繁換圖耗損，預估每小時擊殺由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestBuff.kph)} 隻（+${pct}%）。`
+          : `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，回訪太慢導致王重生後空等過久；改用「${bestBuff.name}」（${bestBuff.dur} 秒）可縮短至約 ${Math.max(1, Math.round(bestBuff.loopSec / 60))} 分／輪（平均單次遇王率約 ${Math.round(bestBuff.avgFind * 100)}%），預估每小時擊殺由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestBuff.kph)} 隻（+${pct}%）。`;
         suggestions.push({
           kind: "switch-buff",
-          title: `改用較短效 Buff「${bestBuff.name} Lv.${bestBuff.maxLv}」提升每小時打王數（+${pct}%）`,
-          detail: `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，部分王重生後會空等太久；改用「${bestBuff.name}」（${bestBuff.dur} 秒）可縮短至約 ${Math.max(1, Math.round(bestBuff.loopSec / 60))} 分／輪，預估每小時擊殺由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestBuff.kph)} 隻。`,
+          title: `改用${isLonger ? "較長效" : "較短效"} Buff「${bestBuff.name} Lv.${bestBuff.maxLv}」提升每小時打王數（+${pct}%）`,
+          detail: reason,
           actionLabel: `改用 ${bestBuff.name}`,
           buffId: bestBuff.id,
           buffLv: bestBuff.maxLv,
@@ -2814,8 +2850,8 @@ SOFTWARE.
       }
     }
 
-    // 4. Fast loop with high respawn efficiency: explain WHY not to stretch dwell time, and show real kills/hr gain from adding MVP maps!
-    if (timing.totalMaxKillsPerHour > 0 && timing.overallEfficiency >= 0.85 && timing.notReadyCount > 0) {
+    // 4. High overall efficiency: confirm good balance between find probability & loop speed, and show real kills/hr gain from adding MVP maps!
+    if (timing.totalMaxKillsPerHour > 0 && timing.overallEfficiency >= 0.78 && !suggestions.some(s => s.kind === "switch-buff")) {
       const inRoute = new Set(route.map(r => r.map.id));
       const candidates = catalogMaps
         .filter(m => !inRoute.has(m.id))
@@ -2823,15 +2859,16 @@ SOFTWARE.
           const mvps = m.monsters.filter(mon => (mon.kind === "mvp" || mon.id === 1873) && monsterShortestRespawn(mon));
           if (!mvps.length) return null;
           const r = monsterShortestRespawn(mvps[0]);
+          const fSec = getMapFindSec(m.id);
           return {
             map: m,
             mon: mvps[0],
-            earliest: r.earliest,
-            row: {map: m, targets: mvps.map(x => x.id), smallRules: {}},
+            score: r.earliest + fSec * 3,
+            row: {map: m, targets: mvps.map(x => x.id), smallRules: {}, priority: "normal"},
           };
         })
         .filter(Boolean)
-        .sort((a, b) => a.earliest - b.earliest)
+        .sort((a, b) => a.score - b.score)
         .slice(0, 3);
 
       let addAdvice = "";
@@ -2853,16 +2890,18 @@ SOFTWARE.
           if (gain > 0.2) {
             expandRoute = trialRoute;
             expandLabel = `加入這 ${picked.length} 張 MVP 圖`;
-            addAdvice = ` 若想進一步提高每小時擊殺數，直接補加 ${picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")} 可將預估擊殺由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(simAdd.totalKillsPerHour)} 隻／時（+${fmtKph(gain)} 隻／時）。`;
+            addAdvice = ` 若想再提高總擊殺數，可補加 ${picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")}，預估由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(simAdd.totalKillsPerHour)} 隻／時（+${fmtKph(gain)} 隻／時）。`;
           }
         }
       }
-      suggestions.push({
-        kind: "fast-loop-ok",
-        title: `短輪迴打王效率高（重生利用率 ${Math.round(timing.overallEfficiency * 100)}%，不建議為減少空跑拉長停留）`,
-        detail: `雖然單輪會有尚未復活的地圖，但快輪迴能在王重生後立刻撞上（預估 ${fmtKph(timing.totalKillsPerHour)} 隻／時）；若刻意改用長效 Buff 拉長每張圖停留時間，反而會讓每小時擊殺的王變少。${addAdvice}`,
-        ...(expandRoute ? {actionLabel: expandLabel, nextRoute: expandRoute} : {}),
-      });
+      if (addAdvice || timing.notReadyCount > 0) {
+        suggestions.push({
+          kind: "fast-loop-ok",
+          title: `目前停留時間與尋王機率搭配良好（整體效率 ${Math.round(timing.overallEfficiency * 100)}%）`,
+          detail: `綜合「每站骰怪遇王率」與「輪迴回訪速度」，目前設定已接近最佳平衡（預估 ${fmtKph(timing.totalKillsPerHour)} 隻／時）。${addAdvice}`,
+          ...(expandRoute ? {actionLabel: expandLabel, nextRoute: expandRoute} : {}),
+        });
+      }
     }
 
     // 6. Ultra-long respawn bosses mixed into a short loop
@@ -5587,7 +5626,7 @@ function renderRouteTimingCard() {
     const table = element("table", "");
     table.className = "timing-table";
     const thead = table.createTHead().insertRow();
-    for (const col of ["優先級", "地圖", "目標怪物", "官方重生時間", "回訪間隔", "預估擊殺", "狀態"]) {
+    for (const col of ["優先級", "地圖", "目標怪物", "官方重生時間", "回訪間隔", "單次尋王機率", "預估擊殺", "狀態"]) {
       thead.append(element("th", col));
     }
     const tbody = table.createTBody();
@@ -5607,6 +5646,16 @@ function renderRouteTimingCard() {
           ? `約 ${formatDuration(row.minReturnSec)}（${row.minGapStops} 站）`
           : `約 ${formatDuration(row.minReturnSec)}～${formatDuration(row.maxReturnSec)}（${row.minGapStops}～${row.maxGapStops} 站）`;
       tr.insertCell().textContent = gapText;
+      const findCell = tr.insertCell();
+      if (row.respawn && timing.totalStops > 1) {
+        const findPct = Math.round(row.findProb * 100);
+        const fBadge = element("span", `${findPct}%`);
+        fBadge.className = `timing-badge ${findPct >= 50 ? "is-ready" : findPct >= 25 ? "is-window" : "is-not-ready"}`;
+        fBadge.title = `此地圖小怪密度與面積估算平均尋王約 ${formatDuration(row.meanFindSec)}；單次停留約 ${timing.buffSec} 秒內找到存活中目標的機率約 ${findPct}%`;
+        findCell.append(fBadge);
+      } else {
+        findCell.textContent = "—";
+      }
       tr.insertCell().textContent = row.respawn
         ? `約 ${(Math.round(row.killsPerHour * 100) / 100).toFixed(2)} 隻／時（${Math.round(row.efficiency * 100)}%）`
         : "—";
