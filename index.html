@@ -2452,6 +2452,8 @@ SOFTWARE.
       : (detectedBuffSec ?? 60);
     const extraRaw = Number(options.extraSecPerStop);
     const extraSecPerStop = Number.isFinite(extraRaw) && extraRaw >= 0 ? Math.round(extraRaw) : 15;
+    const rawSearchers = Number(options.searcherCount);
+    const searcherCount = Number.isInteger(rawSearchers) && rawSearchers >= 1 ? Math.min(12, rawSearchers) : 1;
 
     const actionWaitSec = options.roleAction?.do === "wait"
       ? Number(options.roleAction.sec) || 0
@@ -2496,9 +2498,10 @@ SOFTWARE.
 
     for (const {map, targets, indices, priority} of seenMaps.values()) {
       const weight = priorityWeights[priority] ?? 1;
-      const meanFindSec = getMapFindSec(map.id);
+      const baseFindSec = getMapFindSec(map.id);
+      const meanFindSec = Math.max(1, Math.round(baseFindSec / searcherCount));
       const searchSec = buffSec + 2.5;
-      const findProb = totalStops <= 1 ? 1 : (1 - Math.exp(-searchSec / Math.max(1, meanFindSec)));
+      const findProb = totalStops <= 1 ? 1 : (1 - Math.exp(-searchSec / meanFindSec));
       const gaps = cyclicGapsForMap(route, map.id);
       const gapsSec = gaps.map(g => g * estStopSec);
       const minGapStops = Math.min(...gaps);
@@ -2608,6 +2611,7 @@ SOFTWARE.
       buffSec,
       moveOverheadSec,
       extraSecPerStop,
+      searcherCount,
       minStopSec,
       estStopSec,
       minLoopSec,
@@ -2647,6 +2651,7 @@ SOFTWARE.
       routeBuffLevel: timing.buffLv ?? 1,
       buffSecOverride: timing.buffSec,
       extraSecPerStop: timing.extraSecPerStop,
+      searcherCount: timing.searcherCount ?? 1,
       routeWait: Math.max(0, timing.moveOverheadSec - 5),
     };
 
@@ -5514,6 +5519,13 @@ function renderRouteOverview() {
 
 let timingBuffSecOverride = null;
 let timingExtraSecPerStop = 15;
+let timingSearchersOverride = null;
+
+function defaultSearcherCount() {
+  const pSize = Number(value("partySize"));
+  if (!Number.isInteger(pSize) || pSize <= 1) return 1;
+  return Math.max(1, pSize - 1);
+}
 
 function renderRouteTimingCard() {
   const card = element("div", "");
@@ -5542,9 +5554,20 @@ function renderRouteTimingCard() {
   const extraLabel = element("label", "每站找王／打王額外耗時（秒）");
   extraLabel.append(extraInput);
 
+  const pSize = Math.max(1, Number(value("partySize")) || 1);
+  const effectiveSearchers = timingSearchersOverride != null
+    ? Math.min(pSize, Math.max(1, timingSearchersOverride))
+    : defaultSearcherCount();
+  const searcherInput = macroInput(String(effectiveSearchers), "number", 1, pSize);
+  searcherInput.id = "timing-searchers";
+  searcherInput.title = "含帶隊與會幫忙找王的協助隊友（純輔助不找王可不計入）";
+  const searcherLabel = element("label", "同時找王人數");
+  searcherLabel.hidden = pSize <= 1;
+  searcherLabel.append(searcherInput);
+
   const note = element("p", "");
   note.className = "timing-controls-note";
-  controls.append(buffLabel, extraLabel, note);
+  controls.append(buffLabel, extraLabel, searcherLabel, note);
 
   const tableHost = element("div", "");
   const optHost = element("div", "");
@@ -5568,6 +5591,11 @@ function renderRouteTimingCard() {
       ? checked(roleId === "output" ? "onlyMvp" : `role-${roleId}-onlyMvp`)
       : roleId !== "support";
 
+    const curPartySize = Math.max(1, Number(value("partySize")) || 1);
+    const curSearchers = timingSearchersOverride != null
+      ? Math.min(curPartySize, Math.max(1, timingSearchersOverride))
+      : defaultSearcherCount();
+
     const timing = RoConfigBuilder.analyzeRouteTiming(route, {
       buff: buffId,
       buffBeforeMove,
@@ -5576,6 +5604,7 @@ function renderRouteTimingCard() {
       routeWait: value("routeWait"),
       buffSecOverride: timingBuffSecOverride,
       extraSecPerStop: timingExtraSecPerStop,
+      searcherCount: curSearchers,
     });
     if (syncBuffInput) buffInput.value = String(timing.buffSec);
 
@@ -5584,7 +5613,8 @@ function renderRouteTimingCard() {
     const detectedText = timing.detectedBuffSec
       ? `官方「${buffName}${buffBeforeMove ? ` Lv.${routeBuffLevel}` : ""}」持續 ${timing.detectedBuffSec} 秒`
       : `預設 Buff 持續 ${timing.buffSec} 秒（可自行微調）`;
-    note.textContent = `${detectedText} ＋ 換圖與冷卻 ${timing.moveOverheadSec} 秒 ＋ 額外 ${timing.extraSecPerStop} 秒 ＝ 平均每站約 ${formatDuration(timing.estStopSec)}。`;
+    const searchNote = timing.searcherCount > 1 ? `｜${timing.searcherCount} 人協尋（尋王速度 ×${timing.searcherCount}）` : "";
+    note.textContent = `${detectedText} ＋ 換圖與冷卻 ${timing.moveOverheadSec} 秒 ＋ 額外 ${timing.extraSecPerStop} 秒 ＝ 平均每站約 ${formatDuration(timing.estStopSec)}${searchNote}。`;
 
     kpis.replaceChildren();
     const addPill = (text, cls = "") => {
@@ -5763,6 +5793,11 @@ function renderRouteTimingCard() {
     timingExtraSecPerStop = Number.isFinite(num) && num >= 0 ? num : 0;
     refresh(false);
   };
+  searcherInput.oninput = () => {
+    const num = Math.round(Number(searcherInput.value));
+    timingSearchersOverride = Number.isInteger(num) && num >= 1 ? Math.min(12, num) : null;
+    refresh(false);
+  };
 
   refresh(true);
   return card;
@@ -5814,6 +5849,9 @@ byId("generator").addEventListener("input", event => {
   if (["source", "map-search", "mvp-filter", "route-io-text", "route-io-include-all", "add-macro-preset"].includes(event.target.id) || event.target.classList?.contains("route-priority-select") || event.target.closest("#map-choices, #loot-section, #route-io-details, #config-share-section, #preview")) return;
   if (["buff-search", "buff", "routeBuffLevel", "buffBeforeMove"].includes(event.target.id)) {
     timingBuffSecOverride = null;
+  }
+  if (event.target.id === "partySize") {
+    timingSearchersOverride = null;
   }
   updateOptions();
   if (["groupSize", "partySize", "combatMode", "macros"].includes(event.target.id) || event.target.closest("#custom-combat-fields, [id$='-custom-combat-fields']")) {
