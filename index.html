@@ -2192,6 +2192,65 @@ SOFTWARE.
     alchemist: ["merchant", "alchemist"],
   };
 
+  // Strict whitelist of safe roaming self-buffs: no immobilize/lock, no stealth, no song lock, no item/Zeny cost, no ground skill
+  const safeSelfBuffs = new Set([
+    "AL_BLESSING", "AL_INCAGI", "AL_ANGELUS",
+    "PR_IMPOSITIO", "PR_KYRIE", "PR_MAGNIFICAT", "PR_GLORIA", "HP_ASSUMPTIO",
+    "MC_LOUD", "WS_CARTBOOST", "BS_WEAPONPERFECT", "BS_OVERTHRUST", "WS_MELTDOWN",
+    "AC_CONCENTRATION", "SN_SIGHT", "SN_WINDWALK",
+    "SM_ENDURE", "LK_AURABLADE", "LK_CONCENTRATION", "CR_PROVIDENCE",
+    "MG_ENERGYCOAT", "HW_MAGICPOWER", "PF_DOUBLECASTING", "SA_AUTOSPELL",
+    "AS_ENCHANTPOISON", "AS_POISONREACT", "ST_REJECTSWORD",
+  ]);
+
+  const hazardousSelfBuffReasons = {
+    MO_STEELBODY: "「金剛不壞」會封鎖技能並大幅降低移速與攻速",
+    MO_BLADESTOP: "「真劍百破道」會定身鎖住角色，無法正常巡迴",
+    MO_EXTREMITYFIST: "「阿修羅霸凰拳」為攻擊技能，會歸零 SP 並封鎖 SP 回復",
+    LK_TENSIONRELAX: "「極速回復」會強制坐下，角色無法移動或攻擊",
+    LK_BERSERK: "「狂怒之槍」會封鎖所有技能與道具並持續扣血，無法補血或瞬移",
+    KN_AUTOCOUNTER: "「反擊」會進入反擊架勢短暫定身",
+    HP_BASILICA: "「神聖殿堂」會使角色無法攻擊或正常交戰",
+    PA_GOSPEL: "「聖音」施放後角色無法自由行動且持續耗 SP",
+    PA_SACRIFICE: "「捨命攻擊」會持續扣除自身 HP",
+    CR_DEFENDER: "「光之盾」會大幅降低移速與攻速",
+    CR_DEVOTION: "「犧牲」需指定隊友且會承傷，不適合做為自補換圖 Buff",
+    HW_GRAVITATION: "「重力原野」會讓角色原地定身並消耗藍色魔力礦石",
+    TF_HIDING: "「隱匿」會進入潛行狀態無法自由移動與普攻",
+    AS_CLOAKING: "「偽裝」會進入潛行狀態干擾找怪與交戰",
+    ST_CHASEWALK: "「暗影追蹤」會進入潛行狀態干擾找怪與交戰",
+    BS_MAXIMIZE: "「武器值最大化」為持續扣 SP 的開關技能",
+    WS_OVERTHRUSTMAX: "「凶砍最大值」每次施放消耗 Zeny",
+    ASC_EDP: "「致命塗毒」每次施放消耗毒藥瓶，用完會中斷換圖",
+    AM_CP_WEAPON: "「化學武器保護」每次施放消耗護貝藥，用完會中斷換圖",
+    AM_CP_SHIELD: "「化學盾牌保護」每次施放消耗護貝藥，用完會中斷換圖",
+    AM_CP_ARMOR: "「化學鎧甲保護」每次施放消耗護貝藥，用完會中斷換圖",
+    AM_CP_HELM: "「化學頭盔保護」每次施放消耗護貝藥，用完會中斷換圖",
+    CR_FULLPROTECTION: "「所有化學武器保護」每次施放消耗護貝藥，用完會中斷換圖",
+    PR_ASPERSIO: "「撒水祈福」每次施放消耗聖水，用完會中斷換圖",
+    SA_FLAMELAUNCHER: "「火屬性附加」每次施放消耗屬性礦石，用完會中斷換圖",
+    SA_FROSTWEAPON: "「水屬性附加」每次施放消耗屬性礦石，用完會中斷換圖",
+    SA_LIGHTNINGLOADER: "「風屬性附加」每次施放消耗屬性礦石，用完會中斷換圖",
+    SA_SEISMICWEAPON: "「地屬性附加」每次施放消耗屬性礦石，用完會中斷換圖",
+    AL_PNEUMA: "「光之障壁」為地面技能，非角色身上的持續 Buff",
+    MG_SAFETYWALL: "「暗之障壁」為地面技能且消耗藍色魔力礦石",
+    PR_SANCTUARY: "「光耀之堂」為地面技能且消耗藍色魔力礦石",
+    PR_BENEDICTIO: "「聖之祈福」為地面技能，不適合做為個人 Buff 計時",
+    SA_VOLCANO: "「火元素領域」為地面技能且消耗黃色魔力礦石",
+    SA_DELUGE: "「水元素領域」為地面技能且消耗黃色魔力礦石",
+    SA_VIOLENTGALE: "「風元素領域」為地面技能且消耗黃色魔力礦石",
+    SA_LANDPROTECTOR: "「地元素領域」為地面技能且消耗魔力礦石",
+    PF_FOGWALL: "「薄霧牆」為地面技能，非角色身上的持續 Buff",
+  };
+
+  function getHazardousBuffReason(buffId) {
+    const id = String(buffId ?? "").trim().toUpperCase();
+    if (!id) return null;
+    if (hazardousSelfBuffReasons[id]) return hazardousSelfBuffReasons[id];
+    if (/^(?:BA|DC|BD|CG)_/.test(id)) return "演奏／合奏技能會限制角色行動與技能使用，不建議做為自補換圖 Buff";
+    return null;
+  }
+
   // Official RO-idle buff durations in seconds per skill level (extracted from RO-idle engine)
   const buffDurations = {
     AL_RUWACH:[10],AL_PNEUMA:[10],AL_INCAGI:[60,80,100,120,140,160,180,200,220,240],
@@ -2732,7 +2791,7 @@ SOFTWARE.
       for (const job of buffJobs) {
         if (!allowedGroups.has(job.id)) continue;
         for (const [id, name, meta] of job.buffs) {
-          if (meta?.scope === "others" || id === timing.buffId) continue;
+          if (meta?.scope === "others" || id === timing.buffId || !safeSelfBuffs.has(id)) continue;
           const dur = getBuffDurationSec(id, meta.maxLv);
           if (!dur || dur < 30) continue;
           const sim = evalCandidate(route, {buff: id, buffBeforeMove: true, routeBuffLevel: meta.maxLv, buffSecOverride: dur});
@@ -2905,6 +2964,14 @@ SOFTWARE.
       }
     }
 
+    // Hazardous / immobilizing / consumable buff check when buffBeforeMove is enabled
+    if (buffBeforeMove && buff) {
+      const hazardReason = getHazardousBuffReason(buff);
+      if (hazardReason) {
+        add("warn", `已勾選「換圖前自己補 Buff」，但${hazardReason}；建議改選安全自補 Buff 或取消換圖前自補。`, {type: "fix-disable-precast", label: "取消自補 Buff"});
+      }
+    }
+
     // Fly / Butterfly wing departure without configured restock/townBuy
     const suppliedIds = new Set([
       ...(itemSettings?.config?.restock ?? []).map(r => r.itemId),
@@ -2967,7 +3034,7 @@ SOFTWARE.
     return items;
   }
 
-  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, buffDurations, getBuffDurationSec, analyzeRouteTiming, recommendRouteOptimizations};
+  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, analyzeRouteTiming, recommendRouteOptimizations};
 })();
 
 </script>
@@ -4192,7 +4259,7 @@ function renderLeaderBuffQuick() {
   for (const group of buffJobs) {
     if (!allowedGroups.has(group.id)) continue;
     for (const [id, name, meta] of group.buffs) {
-      if (meta?.scope === "others" || seen.has(id)) continue;
+      if (meta?.scope === "others" || seen.has(id) || !RoConfigBuilder.safeSelfBuffs?.has(id)) continue;
       seen.add(id);
       selfBuffs.push({id, name, jobName: group.name});
     }
