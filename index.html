@@ -874,44 +874,86 @@ input[type="checkbox"] { accent-color: var(--gold); }
 #generator > section { scroll-margin-top: 12px; }
 #generator > section:target { border-color: var(--gold); }
 .operation-profile { padding: 8px; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--head); }
-.macro-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.macro-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .macro-toolbar p { margin: 0; }
-.macro-card { margin: 12px 0; padding: 12px; border: 1px solid #ccd6e2; border-radius: 10px; background: #f8fafc; box-shadow: 0 1px 2px rgb(30 50 70 / 8%); }
-.macro-head { display: grid; grid-template-columns: auto minmax(180px, 1fr) 110px 150px auto auto; align-items: end; gap: 10px; padding-bottom: 11px; border-bottom: 1px solid var(--line); }
-.macro-field { display: grid; gap: 4px; margin: 0; color: var(--dim); font-size: 14px; }
-.macro-field > span { font-weight: 700; }
+.macro-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#add-macro-preset { width: auto; min-width: 170px; margin: 0; }
+#macro-summary-badge { margin-inline-start: 8px; padding: 2px 6px; border-radius: 4px; background: var(--using); color: var(--accent); font-size: 12px; font-weight: 600; }
+.macro-card { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--head); overflow: hidden; }
+.macro-card.is-disabled { opacity: .74; }
+.macro-card-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 7px 10px; background: var(--paper); cursor: pointer; list-style: none; }
+.macro-card-summary::-webkit-details-marker { display: none; }
+.macro-card[open] > .macro-card-summary { border-bottom: 1px solid var(--line); }
+.macro-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 1 1 200px; }
+.macro-card-caret { display: inline-block; color: var(--dim); font-size: 11px; transition: transform .15s; }
+.macro-card[open] .macro-card-caret { transform: rotate(90deg); }
+.macro-card-index { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 5px; border-radius: 4px; background: var(--using); color: var(--accent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.macro-card-name { color: var(--title); font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+.macro-card-meta { color: var(--dim); font-size: 12px; }
+.macro-pill { display: inline-block; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--head); color: var(--dim); font-size: 11px; font-weight: 600; }
+.macro-pill.is-off { border-color: var(--danger); color: var(--danger); }
+.macro-pill.is-first { border-color: var(--gold); background: var(--using); color: var(--title); }
+.macro-card-actions { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 0 auto; }
+.macro-card-body { display: grid; gap: 10px; padding: 10px; }
+.macro-head { display: grid; grid-template-columns: minmax(160px, 1fr) 92px 128px auto; align-items: end; gap: 8px 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.macro-head-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 28px; }
+.macro-field { display: grid; gap: 3px; margin: 0; color: var(--dim); font-size: 12px; }
+.macro-field > span { font-weight: 600; color: var(--title); }
 .macro-field input, .macro-field select { margin: 0 !important; }
-.macro-check { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; font-size: 14px; white-space: nowrap; }
+.macro-check { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .macro-name { min-width: 0; }
 .macro-number { width: 100% !important; }
-.macro-section-title { display: block; margin: 12px 0 7px; color: var(--title); font-size: 15px; }
-.macro-condition { margin: 9px 0 0; }
-.macro-condition-ui { display: grid; gap: 7px; margin: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
-.macro-condition-row { display: grid; grid-template-columns: minmax(170px, .8fr) minmax(180px, 1.2fr) auto; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; background: var(--head); }
-.macro-condition-row > b { font-size: 14px; }
-.macro-condition-row select, .macro-condition-row input { width: 100% !important; margin: 0 !important; }
-.macro-condition-row .condition-values { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.macro-condition-row .condition-values input { min-width: 0; }
-.macro-add-condition, .macro-add-step { width: 100%; margin: 0; border-style: dashed; background: var(--paper); }
-.macro-steps { display: grid; gap: 7px; }
-.macro-step { display: grid; grid-template-columns: 28px minmax(135px, .55fr) minmax(220px, 1.45fr) auto; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
-.macro-step-index { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: white; font-weight: 700; }
-.macro-step select { width: 100%; min-width: 0; margin: 0; }
-.macro-step input { width: min(180px, 100%) !important; margin: 0 !important; }
-.macro-step .step-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.macro-row-actions { display: flex; gap: 5px; }
+.macro-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.macro-panel-head strong { font-size: 13px; color: var(--title); }
+.macro-panel-hint { font-size: 11.5px; color: var(--dim); }
+.macro-condition { margin: 0; font-size: 12px; }
+.macro-condition > summary { color: var(--dim); font-weight: 600; }
+.macro-condition textarea { min-height: 68px; font-size: 12px; margin: 6px 0; }
+.macro-condition-ui { display: grid; gap: 6px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.macro-condition-ui.is-or { border-left: 3px solid var(--gold); background: var(--head); }
+.macro-condition-row { display: grid; grid-template-columns: minmax(135px, .6fr) minmax(0, 1.4fr) auto; align-items: start; gap: 6px 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--head); }
+.macro-condition-ui.is-or .macro-condition-row { background: var(--paper); }
+.macro-condition-row > b { font-size: 12.5px; color: var(--title); padding-top: 5px; }
+.macro-condition-row .condition-values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--dim); }
+.macro-condition-row .condition-values > input[type="number"] { width: 88px !important; margin: 0 !important; color: var(--ink); }
+.macro-condition-row .condition-values > input.macro-item-input { flex: 1 1 145px; min-width: 120px; margin: 0 !important; color: var(--ink); }
+.macro-condition-row .condition-values > input[type="text"]:not(.macro-item-input) { flex: 1 1 160px; min-width: 120px; margin: 0 !important; color: var(--ink); }
+.macro-condition-row .condition-values > select { width: auto; min-width: 88px; margin: 0 !important; color: var(--ink); }
+.macro-named-picker { display: grid; gap: 5px; width: 100%; min-width: 0; }
+.macro-named-controls { display: grid; grid-template-columns: minmax(100px, .85fr) minmax(120px, 1.15fr); gap: 6px; }
+.macro-named-controls input, .macro-named-controls select { width: 100% !important; margin: 0 !important; color: var(--ink); }
+.macro-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.macro-chip { background: var(--using); border-color: var(--line); color: var(--title); }
+.macro-doing-grid { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 3px; }
+.macro-doing-grid .check { margin: 0; font-weight: 500; color: var(--ink); }
+.macro-or-wrap { display: grid; gap: 7px; margin-top: 4px; padding-top: 7px; border-top: 1px dashed var(--line); }
+.macro-or-add { justify-self: start; }
+.macro-add-condition, .macro-add-step { width: 100%; margin: 0; border-style: dashed; background: var(--paper); font-size: 12.5px; }
+.macro-steps-box { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.macro-steps { display: grid; gap: 6px; }
+.macro-step { display: grid; grid-template-columns: 24px minmax(125px, 155px) minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--head); }
+.macro-step-index { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: white; font-size: 12px; font-weight: 700; }
+.macro-step > select { width: 100%; min-width: 0; margin: 0; }
+.macro-step .step-value { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; font-size: 12.5px; color: var(--dim); }
+.macro-step .step-value input[type="number"] { width: 74px !important; margin: 0 !important; color: var(--ink); }
+.macro-step .step-value input[type="text"] { flex: 1 1 135px; min-width: 115px; max-width: 240px; margin: 0 !important; color: var(--ink); }
+.macro-step .step-value select { width: auto; min-width: 88px; margin: 0 !important; color: var(--ink); }
+.macro-step .step-value .check { margin: 0; color: var(--ink); }
+.macro-row-actions { display: flex; gap: 4px; }
 .macro-delete { color: var(--danger); }
-.macro-head > .macro-delete { align-self: end; min-height: 32px; }
-.macro-empty { padding: 14px; text-align: center; color: var(--dim); border: 1px dashed var(--line); border-radius: 8px; }
+.macro-empty { padding: 12px; margin: 6px 0; text-align: center; color: var(--dim); font-size: 12.5px; border: 1px dashed var(--line); border-radius: 8px; background: var(--head); }
+.macro-step-warn { margin: 0; font-size: 12px; color: var(--danger); }
 #custom-macro-details > summary, #loot-details > summary, #config-share-details > summary { margin: -2px 0; color: var(--title); font-size: 16px; font-weight: 700; cursor: pointer; }
 #custom-macro-details[open] > summary, #loot-details[open] > summary, #config-share-details[open] > summary { margin-bottom: 10px; }
 #loot-applied { margin-inline-start: 8px; padding: 2px 6px; border-radius: 4px; background: var(--using); color: var(--accent); font-size: 12px; }
 #loot-dirty { margin-inline-start: 6px; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--gold); background: var(--using); color: var(--title); font-size: 12px; font-weight: 600; }
 @media (max-width: 720px) {
   .macro-head { grid-template-columns: 1fr 1fr; align-items: end; }
+  .macro-head-checks { grid-column: 1 / -1; }
   .macro-condition-row { grid-template-columns: 1fr auto; }
   .macro-condition-row .condition-values { grid-column: 1 / -1; grid-row: 2; }
-  .macro-step { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .macro-named-controls { grid-template-columns: 1fr; }
+  .macro-step { grid-template-columns: 24px minmax(0, 1fr) auto; }
   .macro-step .step-value { grid-column: 2 / -1; }
 }
 .operation-profile summary { font-weight: 700; }
@@ -1466,14 +1508,30 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 </section>
 <section id="custom-macro-section">
 <details id="custom-macro-details">
-<summary>自訂巨集（選填）</summary>
-<p class="section-help">用表單加入製作聖水、箭矢、自動施放技能等巨集。這些巨集會套用到每一份配置。</p>
-<div class="macro-toolbar"><p id="macro-count" class="section-help" role="status">自訂巨集 0 條；每份配置最多 10 條。</p><button class="btn primary" id="add-macro" type="button">＋ 新增巨集</button></div>
+<summary>自訂巨集（選填）<span id="macro-summary-badge" role="status" hidden></span></summary>
+<p class="section-help">用表單加入製作聖水、箭矢、自動施放技能、超重回城等巨集。每張卡片可收合或排序，會套用到每一份配置。</p>
+<div class="macro-toolbar">
+  <p id="macro-count" class="section-help" role="status">自訂巨集 0 條；每份配置最多 10 條。</p>
+  <div class="macro-toolbar-actions">
+    <select id="add-macro-preset" aria-label="套用常用巨集範本">
+      <option value="">＋ 套用常用範本…</option>
+      <option value="holywater">製作聖水（聖水不足時施放）</option>
+      <option value="selfbuff">自動補放技能（缺狀態時自補）</option>
+      <option value="overweight">負重過高回城開倉</option>
+      <option value="homun">定時餵食生命體</option>
+      <option value="arrow">箭矢不足自動製作</option>
+    </select>
+    <button class="btn primary" id="add-macro" type="button">＋ 新增巨集</button>
+  </div>
+</div>
 <div id="macro-list"></div>
-<details id="macro-json-details"><summary>進階：直接編輯巨集 JSON</summary>
-<p class="section-help">可貼上遊戲匯出的巨集陣列。修改後按「套用 JSON」。含換圖或切換配置步驟的巨集會由巡迴產生器重建。</p>
-<textarea id="macros" rows="8" spellcheck="false">[]</textarea>
-<button class="btn" id="apply-macro-json" type="button">套用 JSON</button>
+<details id="macro-json-details" class="route-multi-notice">
+  <summary>進階：直接編輯巨集 JSON</summary>
+  <div class="route-notice-body">
+    <p class="section-help">可貼上遊戲匯出的巨集陣列。修改後按「套用 JSON」。含換圖或切換配置步驟的巨集會由巡迴產生器重建。</p>
+    <textarea id="macros" rows="8" spellcheck="false">[]</textarea>
+    <div class="actions"><button class="btn" id="apply-macro-json" type="button">套用 JSON</button></div>
+  </div>
 </details>
 </details>
 </section>
@@ -3447,7 +3505,97 @@ byId("buff").addEventListener("change", applyRouteBuffDefaults);
 byId("targetJob").addEventListener("change", renderLeaderBuffQuick);
 
 let customMacros = [];
+const collapsedMacros = new WeakSet();
 const macroStepLabels = {skill: "放技能", item: "用道具", equip: "換上裝備", unequip: "卸下裝備", wait: "等待", fly: "用蒼蠅翅膀", butterfly: "用蝴蝶翅膀", town: "回城補給後回來", macro: "接著執行巨集", homunFeed: "餵生命體", arrow: "製作箭矢", produce: "製作物品", quiver: "做成箭矢筒", log: "在紀錄顯示", stop: "停止掛機"};
+
+const macroPresets = {
+  holywater: () => ({
+    name: "自動製作聖水",
+    cooldownSec: 15,
+    cond: {engaged: false, itemBelow: {itemId: 523, qty: 5}, itemMin: {itemId: 713, qty: 1}},
+    steps: [{do: "skill", skill: "AL_HOLYWATER", lv: 1}],
+    _generatorPosition: "last",
+  }),
+  selfbuff: () => ({
+    name: "自動補放技能",
+    cooldownSec: 10,
+    cond: {selfLacks: ["AL_BLESSING"], spAbove: 20},
+    steps: [{do: "skill", skill: "AL_BLESSING", lv: 10, target: "self"}],
+    _generatorPosition: "last",
+  }),
+  overweight: () => ({
+    name: "超重回城開倉",
+    cooldownSec: 60,
+    cond: {weightAbove: 80, engaged: false},
+    steps: [{do: "town", storage: true}],
+    _generatorPosition: "last",
+  }),
+  homun: () => ({
+    name: "自動餵食生命體",
+    cooldownSec: 300,
+    cond: {minIntervalSec: 300},
+    steps: [{do: "homunFeed"}],
+    _generatorPosition: "last",
+  }),
+  arrow: () => ({
+    name: "箭矢不足自動製作",
+    cooldownSec: 30,
+    cond: {engaged: false, itemBelow: {itemId: 1750, qty: 200}},
+    steps: [{do: "arrow", source: 713, times: 5}],
+    _generatorPosition: "last",
+  }),
+};
+
+function formatMacroSkillDisplay(code) {
+  const clean = String(code ?? "").trim();
+  if (!clean) return "";
+  if (typeof routeSkillChoices !== "undefined") {
+    for (const [label, id] of routeSkillChoices) {
+      if (id === clean) return label;
+    }
+  }
+  return clean;
+}
+
+function resolveMacroSkillInput(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  if (typeof routeSkillChoices !== "undefined" && routeSkillChoices.has(trimmed)) {
+    return routeSkillChoices.get(trimmed);
+  }
+  return trimmed.toUpperCase();
+}
+
+function formatMacroItemDisplay(itemId) {
+  const num = Number(itemId);
+  if (!Number.isSafeInteger(num) || num < 1) return itemId ? String(itemId) : "";
+  if (typeof routeItemChoices !== "undefined") {
+    for (const [label, id] of routeItemChoices) {
+      if (Number(id) === num) return label;
+    }
+  }
+  return String(num);
+}
+
+function resolveMacroItemInput(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return 0;
+  if (typeof routeItemChoices !== "undefined" && routeItemChoices.has(trimmed)) {
+    return Number(routeItemChoices.get(trimmed));
+  }
+  const num = Number(trimmed);
+  return Number.isSafeInteger(num) && num > 0 ? num : 0;
+}
+
+function makeMacroItemSearchInput(currentId, placeholder, onChangeId) {
+  const input = macroInput(formatMacroItemDisplay(currentId), "text");
+  input.className = "macro-item-input";
+  input.setAttribute("list", "route-item-options");
+  input.autocomplete = "off";
+  input.placeholder = placeholder;
+  input.oninput = () => onChangeId(resolveMacroItemInput(input.value));
+  return input;
+}
 
 function normalizeMacroActions(macro) {
   return {...macro, steps: (macro.steps ?? []).map(step => {
@@ -3495,39 +3643,69 @@ function saveCustomMacros() {
 }
 
 function renderMacroStep(step, macroIndex, stepIndex) {
+  const stepsList = customMacros[macroIndex].steps;
   const row = element("div", ""); row.className = "macro-step";
   const number = element("span", String(stepIndex + 1)); number.className = "macro-step-index";
   const type = macroSelect(Object.entries(macroStepLabels), step.do);
-  type.onchange = () => { customMacros[macroIndex].steps[stepIndex] = defaultMacroStep(type.value); saveCustomMacros(); renderMacroEditor(); };
+  type.onchange = () => { stepsList[stepIndex] = defaultMacroStep(type.value); saveCustomMacros(); renderMacroEditor(); };
   row.append(number, type);
   const field = element("span", ""); field.className = "step-value";
   const bind = (input, key, number = false) => {
-    input.oninput = () => { customMacros[macroIndex].steps[stepIndex][key] = number ? Number(input.value) : input.value; saveCustomMacros(); };
+    input.oninput = () => { stepsList[stepIndex][key] = number ? Number(input.value) : input.value; saveCustomMacros(); };
     field.append(input);
   };
   if (step.do === "skill") {
-    bind(macroInput(step.skill), "skill"); field.prepend("技能 ID ");
-    field.append(" 等級 "); bind(macroInput(step.lv, "number", 1, 10), "lv", true);
+    const skillInput = macroInput(formatMacroSkillDisplay(step.skill), "text");
+    skillInput.setAttribute("list", "route-skill-options");
+    skillInput.autocomplete = "off";
+    skillInput.placeholder = "輸入技能名稱或代碼";
+    skillInput.oninput = () => { stepsList[stepIndex].skill = resolveMacroSkillInput(skillInput.value); saveCustomMacros(); };
+    field.append("技能", skillInput, "Lv.");
+    bind(macroInput(step.lv, "number", 1, 10), "lv", true);
     const target = macroSelect([["", "預設對象"], ["self", "自己"], ["ally", "隊友"]], step.target ?? "");
     target.onchange = () => { target.value ? step.target = target.value : delete step.target; saveCustomMacros(); }; field.append(target);
-  } else if (step.do === "item") { field.append("道具 ID "); bind(macroInput(step.itemId, "number", 1), "itemId", true); }
-  else if (step.do === "equip") { field.append("裝備 ID "); bind(macroInput(step.itemId, "number", 1), "itemId", true); }
-  else if (step.do === "unequip") { const slot = macroSelect([["weapon", "武器"], ["offhand", "副手"], ["armor", "鎧甲"], ["garment", "披肩"], ["shoes", "鞋子"], ["head", "頭飾"], ["accessory", "飾品"], ["ammo", "箭矢"]], step.slot); slot.onchange = () => { step.slot = slot.value; saveCustomMacros(); }; field.append(slot); }
-  else if (step.do === "wait") { bind(macroInput(step.sec, "number", 1, 60), "sec", true); field.append(" 秒"); }
-  else if (step.do === "macro") { field.append("巨集名稱 "); bind(macroInput(step.name), "name"); }
-  else if (step.do === "arrow") { field.append("材料 ID "); bind(macroInput(step.source, "number", 1), "source", true); field.append(" 次數 "); bind(macroInput(step.times, "number", 1, 100), "times", true); }
-  else if (step.do === "produce") { field.append("成品 ID "); bind(macroInput(step.itemId, "number", 1), "itemId", true); field.append(" 數量 "); bind(macroInput(step.qty, "number", 1, 100), "qty", true); }
-  else if (step.do === "quiver") { field.append("箭矢 ID "); bind(macroInput(step.arrowId, "number", 1), "arrowId", true); field.append(" 筒數 "); bind(macroInput(step.qty, "number", 1, 100), "qty", true); }
-  else if (step.do === "log") bind(macroInput(step.text), "text");
-  else if (step.do === "town") { const storage = macroInput("", "checkbox"); storage.checked = Boolean(step.storage); storage.onchange = () => { storage.checked ? step.storage = true : delete step.storage; saveCustomMacros(); }; field.append(storage, "順便開倉"); }
-  else field.textContent = "不需額外設定";
+  } else if (step.do === "item") {
+    field.append("道具", makeMacroItemSearchInput(step.itemId, "輸入道具名稱或 ID", id => { stepsList[stepIndex].itemId = id; saveCustomMacros(); }));
+  } else if (step.do === "equip") {
+    field.append("裝備", makeMacroItemSearchInput(step.itemId, "輸入裝備名稱或 ID", id => { stepsList[stepIndex].itemId = id; saveCustomMacros(); }));
+  } else if (step.do === "unequip") {
+    const slot = macroSelect([["weapon", "武器"], ["offhand", "副手"], ["armor", "鎧甲"], ["garment", "披肩"], ["shoes", "鞋子"], ["head", "頭飾"], ["accessory", "飾品"], ["ammo", "箭矢"]], step.slot);
+    slot.onchange = () => { step.slot = slot.value; saveCustomMacros(); };
+    field.append("部位", slot);
+  } else if (step.do === "wait") {
+    bind(macroInput(step.sec, "number", 1, 60), "sec", true); field.append("秒");
+  } else if (step.do === "macro") {
+    const nameInput = macroInput(step.name); nameInput.placeholder = "輸入巨集名稱";
+    field.append("目標巨集"); bind(nameInput, "name");
+  } else if (step.do === "arrow") {
+    field.append("材料", makeMacroItemSearchInput(step.source, "材料名稱或 ID", id => { stepsList[stepIndex].source = id; saveCustomMacros(); }), "次數");
+    bind(macroInput(step.times, "number", 1, 100), "times", true);
+  } else if (step.do === "produce") {
+    field.append("成品", makeMacroItemSearchInput(step.itemId, "成品名稱或 ID", id => { stepsList[stepIndex].itemId = id; saveCustomMacros(); }), "數量");
+    bind(macroInput(step.qty, "number", 1, 100), "qty", true);
+  } else if (step.do === "quiver") {
+    field.append("箭矢", makeMacroItemSearchInput(step.arrowId, "箭矢名稱或 ID", id => { stepsList[stepIndex].arrowId = id; saveCustomMacros(); }), "筒數");
+    bind(macroInput(step.qty, "number", 1, 100), "qty", true);
+  } else if (step.do === "log") {
+    const logInput = macroInput(step.text); logInput.placeholder = "輸入紀錄文字";
+    bind(logInput, "text");
+  } else if (step.do === "town") {
+    const label = element("label", ""); label.className = "check";
+    const storage = macroInput("", "checkbox"); storage.checked = Boolean(step.storage);
+    storage.onchange = () => { storage.checked ? step.storage = true : delete step.storage; saveCustomMacros(); };
+    label.append(storage, "順便開倉");
+    field.append(label);
+  } else {
+    field.textContent = "不需額外設定";
+  }
   row.append(field);
-  const up = element("button", "▲"); up.type = "button"; up.disabled = stepIndex === 0;
-  up.onclick = () => { const steps = customMacros[macroIndex].steps; [steps[stepIndex - 1], steps[stepIndex]] = [steps[stepIndex], steps[stepIndex - 1]]; saveCustomMacros(); renderMacroEditor(); };
-  const remove = element("button", "移除"); remove.type = "button";
-  remove.classList.add("macro-delete");
-  remove.onclick = () => { customMacros[macroIndex].steps.splice(stepIndex, 1); saveCustomMacros(); renderMacroEditor(); };
-  const actions = element("span", ""); actions.className = "macro-row-actions"; actions.append(up, remove);
+  const up = element("button", "▲"); up.type = "button"; up.className = "btn tiny"; up.disabled = stepIndex === 0; up.title = "上移步驟";
+  up.onclick = () => { [stepsList[stepIndex - 1], stepsList[stepIndex]] = [stepsList[stepIndex], stepsList[stepIndex - 1]]; saveCustomMacros(); renderMacroEditor(); };
+  const down = element("button", "▼"); down.type = "button"; down.className = "btn tiny"; down.disabled = stepIndex === stepsList.length - 1; down.title = "下移步驟";
+  down.onclick = () => { [stepsList[stepIndex + 1], stepsList[stepIndex]] = [stepsList[stepIndex], stepsList[stepIndex + 1]]; saveCustomMacros(); renderMacroEditor(); };
+  const remove = element("button", "✕"); remove.type = "button"; remove.className = "btn tiny macro-delete"; remove.title = "移除步驟"; remove.setAttribute("aria-label", "移除步驟");
+  remove.onclick = () => { stepsList.splice(stepIndex, 1); saveCustomMacros(); renderMacroEditor(); };
+  const actions = element("span", ""); actions.className = "macro-row-actions"; actions.append(up, down, remove);
   row.append(actions); return row;
 }
 
@@ -3567,14 +3745,21 @@ function validateOrGroups(cond) {
 
 function renderNamedConditions(values, choices, update) {
   const selected = Array.isArray(values) ? [...values] : [];
-  const wrap = element("span", "");
+  const wrap = element("div", "");
+  wrap.className = "macro-named-picker";
+  const controls = element("div", "");
+  controls.className = "macro-named-controls";
   const search = macroInput("", "search");
   search.placeholder = "輸入名稱快速搜尋";
   search.setAttribute("aria-label", "搜尋條件選項");
-  const picker = element("span", "");
-  wrap.append(search, picker);
+  const selectHost = element("span", "");
+  controls.append(search, selectHost);
+  const chips = element("div", "");
+  chips.className = "macro-chips";
+  wrap.append(controls, chips);
   const draw = () => {
-    picker.replaceChildren();
+    selectHost.replaceChildren();
+    chips.replaceChildren();
     const query = search.value.trim().toLowerCase();
     const matches = [...choices]
       .filter(([id]) => !selected.some(value => String(value) === String(id)))
@@ -3590,25 +3775,27 @@ function renderNamedConditions(values, choices, update) {
       draw();
       search.focus();
     };
-    picker.append(add);
+    selectHost.append(add);
+    chips.hidden = !selected.length;
     selected.forEach((id, index) => {
       const name = choices.get(id) ?? choices.get(Number(id)) ?? String(id);
       const remove = element("button", name + " ×");
       remove.type = "button";
+      remove.className = "btn tiny macro-chip";
       remove.setAttribute("aria-label", "移除 " + name);
       remove.onclick = () => {
         selected.splice(index, 1);
         update([...selected]);
         draw();
       };
-      picker.append(remove);
+      chips.append(remove);
     });
   };
   search.addEventListener("input", draw);
   search.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing) return;
     event.preventDefault();
-    const add = picker.querySelector("select");
+    const add = selectHost.querySelector("select");
     if (add.options.length === 2) {
       add.selectedIndex = 1;
       add.onchange();
@@ -3724,10 +3911,26 @@ function macroStatusChoices(key) {
   return new Map([...new Map(entries)].sort((a, b) => a[1].localeCompare(b[1], "zh-TW")));
 }
 
-function renderMacroCondition(macro, groupIndex = null, refresh = renderMacroEditor, save = saveCustomMacros) {
-  const wrap = element("div", ""); wrap.className = "macro-condition-ui";
-  wrap.append(element("strong", groupIndex === null ? "觸發條件（同一組全部成立才執行）" : `或者（OR）第 ${groupIndex + 1} 組`));
+function renderMacroCondition(macro, groupIndex = null, refresh = renderMacroEditor, save = saveCustomMacros, onRemoveGroup = null) {
+  const wrap = element("div", "");
+  wrap.className = groupIndex === null ? "macro-condition-ui" : "macro-condition-ui is-or";
   const cond = groupIndex === null ? macro.cond ?? {} : macro.cond.or[groupIndex];
+  const entries = Object.entries(cond).filter(([key]) => key !== "or");
+  const head = element("div", "");
+  head.className = "macro-panel-head";
+  head.append(element("strong", groupIndex === null ? "觸發條件" : `或者（OR）第 ${groupIndex + 1} 組`));
+  if (groupIndex === null) {
+    const hint = element("span", entries.length ? `同一組 ${entries.length} 項全部成立才執行` : "尚未加入條件（將無條件觸發）");
+    hint.className = "macro-panel-hint";
+    head.append(hint);
+  } else if (onRemoveGroup) {
+    const removeGroup = element("button", "移除這組");
+    removeGroup.type = "button";
+    removeGroup.className = "btn tiny macro-delete";
+    removeGroup.onclick = onRemoveGroup;
+    head.append(removeGroup);
+  }
+  wrap.append(head);
   const change = (key, value, remove = false) => {
     macro.cond ??= {};
     const target = groupIndex === null ? macro.cond : macro.cond.or[groupIndex];
@@ -3735,7 +3938,7 @@ function renderMacroCondition(macro, groupIndex = null, refresh = renderMacroEdi
     else target[key] = value;
     save();
   };
-  for (const [key, current] of Object.entries(cond).filter(([key]) => key !== "or")) {
+  for (const [key, current] of entries) {
     const def = macroConditionByKey.get(key); if (!def) continue;
     const [, , label, type, , min, max] = def;
     const row = element("div", ""); row.className = "macro-condition-row"; row.append(element("b", label));
@@ -3747,19 +3950,24 @@ function renderMacroCondition(macro, groupIndex = null, refresh = renderMacroEdi
     }
     else if (key === "maps" || key === "nearMonsters" || key === "notNearMonsters") {
       const catalog = JSON.parse(byId("ro-catalog.json").textContent);
-      const entries = key === "maps"
+      const listEntries = key === "maps"
         ? catalog.map(map => [map.id, map.name])
         : catalog.flatMap(map => map.monsters.map(monster => [monster.id, monster.name]));
-      const choices = new Map([...new Map(entries)].sort((a, b) => a[1].localeCompare(b[1], "zh-TW")));
+      const choices = new Map([...new Map(listEntries)].sort((a, b) => a[1].localeCompare(b[1], "zh-TW")));
       values.append(renderNamedConditions(current, choices, update));
     }
     else if (type === "list") { const input = macroInput(Array.isArray(current) ? current.join(", ") : ""); input.placeholder = "輸入 ID，多個用逗號分隔"; input.oninput = () => update(input.value.split(",").map(value => value.trim()).filter(Boolean)); values.append(input); }
     else if (type === "item") {
-      const itemId = macroInput(current?.itemId ?? "", "number", 1); itemId.placeholder = "道具 ID";
-      const qty = macroInput(current?.qty ?? "", "number", 1, 30000); qty.placeholder = "數量";
-      const apply = () => update({itemId: Number(itemId.value), qty: Number(qty.value)}); itemId.oninput = apply; qty.oninput = apply; values.append(itemId, qty, "個");
+      let currentItemId = Number(current?.itemId) || 0;
+      const qty = macroInput(current?.qty ?? 1, "number", 1, 30000); qty.placeholder = "數量";
+      const apply = () => update({itemId: currentItemId, qty: Number(qty.value)});
+      const itemInput = makeMacroItemSearchInput(currentItemId, "輸入道具名稱或 ID", id => { currentItemId = id; apply(); });
+      qty.oninput = apply;
+      values.append(itemInput, qty, "個");
     } else if (type === "doing") {
       const selected = new Set(current ?? []);
+      const grid = element("div", "");
+      grid.className = "macro-doing-grid";
       for (const [id, name] of [["idle", "待機"], ["searching", "找怪"], ["attacking", "攻擊"], ["casting", "詠唱"], ["sitting", "坐著"], ["looting", "撿東西"]]) {
         const choice = element("label", "");
         choice.className = "check";
@@ -3771,11 +3979,12 @@ function renderMacroCondition(macro, groupIndex = null, refresh = renderMacroEdi
           update([...selected]);
         };
         choice.append(input, name);
-        values.append(choice);
+        grid.append(choice);
       }
+      values.append(grid);
     }
     else { const input = macroInput(current, "number", type === "percent" ? 0 : min, type === "percent" ? 100 : max); input.oninput = () => update(Number(input.value)); values.append(input, type === "percent" ? "%" : ""); }
-    const remove = element("button", "✕"); remove.type = "button"; remove.classList.add("macro-delete"); remove.onclick = () => { change(key, undefined, true); refresh(); }; row.append(values, remove); wrap.append(row);
+    const remove = element("button", "✕"); remove.type = "button"; remove.className = "btn tiny macro-delete"; remove.setAttribute("aria-label", `移除條件 ${label}`); remove.onclick = () => { change(key, undefined, true); refresh(); }; row.append(values, remove); wrap.append(row);
   }
   const add = document.createElement("select"); add.append(new Option("＋ 新增條件…", ""));
   for (const group of ["自己", "隊友", "目標", "周圍"]) { const options = macroConditionDefs.filter(def => def[0] === group && !(def[1] in cond)); if (!options.length) continue; const optgroup = document.createElement("optgroup"); optgroup.label = group; optgroup.append(...options.map(def => new Option(def[2], def[1]))); add.append(optgroup); }
@@ -3788,23 +3997,21 @@ function renderMacroCondition(macro, groupIndex = null, refresh = renderMacroEdi
 
 function renderOrGroups(macro, refresh, save) {
   const wrap = element("div", "");
+  wrap.className = "macro-or-wrap";
   const groups = Array.isArray(macro.cond?.or) ? macro.cond.or : [];
   groups.forEach((group, index) => {
     if (!group || typeof group !== "object" || Array.isArray(group)) return;
-    const editor = renderMacroCondition(macro, index, refresh, save);
-    const remove = element("button", "移除這組");
-    remove.type = "button";
-    remove.onclick = () => {
+    const editor = renderMacroCondition(macro, index, refresh, save, () => {
       groups.splice(index, 1);
       if (!groups.length) delete macro.cond.or;
       save();
       refresh();
-    };
-    editor.append(remove);
+    });
     wrap.append(editor);
   });
-  const add = element("button", "＋ 新增 OR 條件組");
+  const add = element("button", `＋ 新增 OR 條件組（${groups.length}/5）`);
   add.type = "button";
+  add.className = "btn tiny macro-or-add";
   add.disabled = groups.length >= 5;
   add.onclick = () => {
     macro.cond ??= {};
@@ -3824,52 +4031,153 @@ function renderRouteOr(id = "output") {
 }
 renderRouteOr();
 
+function describeMacroMeta(macro) {
+  const condKeys = Object.keys(macro.cond ?? {}).filter(k => k !== "or").length;
+  const orCount = Array.isArray(macro.cond?.or) ? macro.cond.or.length : 0;
+  const condPart = orCount ? `${condKeys} 條件＋${orCount} OR` : `${condKeys} 條件`;
+  const stepPart = `${macro.steps?.length ?? 0} 步驟`;
+  const cdPart = `冷卻 ${macro.cooldownSec ?? 30}s`;
+  return [condPart, stepPart, cdPart, macro.once ? "只執行一次" : ""].filter(Boolean).join(" · ");
+}
+
 function renderMacroEditor() {
   const list = byId("macro-list"); list.replaceChildren();
-  if (!customMacros.length) { const empty = element("p", "尚未新增自訂巨集。"); empty.className = "macro-empty"; list.append(empty); }
+  if (!customMacros.length) {
+    const empty = element("p", "尚未新增自訂巨集。可點右上角「＋ 新增巨集」或從「套用常用範本」快速建立。");
+    empty.className = "macro-empty";
+    list.append(empty);
+  }
   customMacros.forEach((macro, index) => {
-    const card = element("article", ""); card.className = "macro-card";
+    const card = element("details", "");
+    card.className = "macro-card" + (macro.enabled === false ? " is-disabled" : "");
+    card.open = !collapsedMacros.has(macro);
+    card.ontoggle = () => {
+      if (card.open) collapsedMacros.delete(macro);
+      else collapsedMacros.add(macro);
+    };
+
+    const summary = element("summary", "");
+    summary.className = "macro-card-summary";
+    const titleWrap = element("span", "");
+    titleWrap.className = "macro-card-title";
+    const caret = element("span", "▸"); caret.className = "macro-card-caret"; caret.setAttribute("aria-hidden", "true");
+    const badgeIdx = element("span", String(index + 1).padStart(2, "0")); badgeIdx.className = "macro-card-index";
+    const titleName = element("strong", macro.name?.trim() || "未命名巨集"); titleName.className = "macro-card-name";
+    const posPill = element("span", (macro._generatorPosition ?? "last") === "first" ? "最前面" : "最後面");
+    posPill.className = "macro-pill" + ((macro._generatorPosition ?? "last") === "first" ? " is-first" : "");
+    const statusPill = element("span", "已停用"); statusPill.className = "macro-pill is-off"; statusPill.hidden = macro.enabled !== false;
+    const metaText = element("span", describeMacroMeta(macro)); metaText.className = "macro-card-meta";
+    titleWrap.append(caret, badgeIdx, titleName, posPill, statusPill, metaText);
+
+    const syncSummary = () => {
+      titleName.textContent = macro.name?.trim() || "未命名巨集";
+      const isFirst = (macro._generatorPosition ?? "last") === "first";
+      posPill.textContent = isFirst ? "最前面" : "最後面";
+      posPill.className = "macro-pill" + (isFirst ? " is-first" : "");
+      statusPill.hidden = macro.enabled !== false;
+      card.classList.toggle("is-disabled", macro.enabled === false);
+      metaText.textContent = describeMacroMeta(macro);
+    };
+
+    const cardActions = element("span", "");
+    cardActions.className = "macro-card-actions";
+    const makeAction = (text, title, onClick, {disabled = false, danger = false} = {}) => {
+      const btn = element("button", text);
+      btn.type = "button";
+      btn.className = "btn tiny" + (danger ? " macro-delete" : "");
+      btn.title = title;
+      btn.disabled = disabled;
+      btn.onclick = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick();
+      };
+      return btn;
+    };
+    cardActions.append(
+      makeAction("▲", "上移這條巨集", () => {
+        [customMacros[index - 1], customMacros[index]] = [customMacros[index], customMacros[index - 1]];
+        saveCustomMacros(); renderMacroEditor();
+      }, {disabled: index === 0}),
+      makeAction("▼", "下移這條巨集", () => {
+        [customMacros[index + 1], customMacros[index]] = [customMacros[index], customMacros[index + 1]];
+        saveCustomMacros(); renderMacroEditor();
+      }, {disabled: index === customMacros.length - 1}),
+      makeAction("複製", "複製這條巨集", () => {
+        if (customMacros.length >= 10) return;
+        const copy = structuredClone(macro);
+        copy.name = `${copy.name || "巨集"} 複本`.slice(0, 40);
+        customMacros.splice(index + 1, 0, copy);
+        saveCustomMacros(); renderMacroEditor();
+      }, {disabled: customMacros.length >= 10}),
+      makeAction("刪除", "刪除此巨集", () => {
+        customMacros.splice(index, 1);
+        saveCustomMacros(); renderMacroEditor();
+      }, {danger: true}),
+    );
+    summary.append(titleWrap, cardActions);
+    card.append(summary);
+
+    const body = element("div", "");
+    body.className = "macro-card-body";
     const head = element("div", ""); head.className = "macro-head";
     const enabled = macroInput("", "checkbox"); enabled.checked = macro.enabled !== false;
-    enabled.onchange = () => { enabled.checked ? delete macro.enabled : macro.enabled = false; saveCustomMacros(); };
+    enabled.onchange = () => { enabled.checked ? delete macro.enabled : macro.enabled = false; syncSummary(); saveCustomMacros(); };
     const name = macroInput(macro.name); name.className = "macro-name"; name.maxLength = 40; name.placeholder = "巨集名稱";
-    name.oninput = () => { macro.name = name.value; saveCustomMacros(); };
+    name.oninput = () => { macro.name = name.value; syncSummary(); saveCustomMacros(); };
     const cooldown = macroInput(macro.cooldownSec ?? 30, "number", 5, 86400); cooldown.className = "macro-number";
-    cooldown.oninput = () => { macro.cooldownSec = Number(cooldown.value); saveCustomMacros(); };
+    cooldown.oninput = () => { macro.cooldownSec = Number(cooldown.value); syncSummary(); saveCustomMacros(); };
     const once = macroInput("", "checkbox"); once.checked = Boolean(macro.once);
-    once.onchange = () => { once.checked ? macro.once = true : delete macro.once; saveCustomMacros(); };
+    once.onchange = () => { once.checked ? macro.once = true : delete macro.once; syncSummary(); saveCustomMacros(); };
     const position = macroSelect([["first", "放在最前面"], ["last", "放在最後面"]], macro._generatorPosition ?? "last");
-    position.onchange = () => { macro._generatorPosition = position.value; saveCustomMacros(); };
-    const remove = element("button", "刪除"); remove.type = "button";
-    remove.classList.add("macro-delete");
-    remove.onclick = () => { customMacros.splice(index, 1); saveCustomMacros(); renderMacroEditor(); };
+    position.onchange = () => { macro._generatorPosition = position.value; syncSummary(); saveCustomMacros(); };
     const checkLabel = (input, text) => { const label = element("label", ""); label.className = "macro-check"; label.append(input, text); return label; };
     const fieldLabel = (title, input) => { const label = element("label", ""); label.className = "macro-field"; label.append(element("span", title), input); return label; };
+    const checks = element("div", ""); checks.className = "macro-head-checks";
+    checks.append(checkLabel(enabled, "啟用"), checkLabel(once, "只執行一次"));
     head.append(
-      checkLabel(enabled, "啟用"),
       fieldLabel("巨集名稱", name),
       fieldLabel("冷卻（秒）", cooldown),
       fieldLabel("執行順序", position),
-      checkLabel(once, "只執行一次"),
-      remove,
+      checks,
     );
-    card.append(head);
-    card.append(element("strong", "觸發條件")); card.lastElementChild.className = "macro-section-title";
-    card.append(renderMacroCondition(macro));
-    const condition = document.createElement("details"); condition.className = "macro-condition";
-    const summary = element("summary", "進階：直接編輯觸發條件 JSON"); condition.append(summary);
-    const cond = document.createElement("textarea"); cond.rows = 3; cond.spellcheck = false; cond.value = macro.cond ? JSON.stringify(macro.cond, null, 2) : "{}";
-    const apply = element("button", "套用條件 JSON"); apply.type = "button";
-    apply.onclick = () => { try { const value = JSON.parse(cond.value); Object.keys(value).length ? macro.cond = value : delete macro.cond; saveCustomMacros(); renderMacroEditor(); } catch { status("觸發條件 JSON 格式有誤。", true); } };
-    condition.append(cond, apply); card.append(condition);
-    card.append(element("strong", "執行步驟")); card.lastElementChild.className = "macro-section-title";
-    const steps = element("div", ""); steps.className = "macro-steps"; macro.steps.forEach((step, stepIndex) => steps.append(renderMacroStep(step, index, stepIndex))); card.append(steps);
+    body.append(head);
+
+    body.append(renderMacroCondition(macro));
+
+    const stepsBox = element("div", ""); stepsBox.className = "macro-steps-box";
+    const stepsHead = element("div", ""); stepsHead.className = "macro-panel-head";
+    stepsHead.append(element("strong", "執行步驟"), Object.assign(element("span", `${macro.steps.length} / 10 步`), {className: "macro-panel-hint"}));
+    stepsBox.append(stepsHead);
+    if (!macro.steps.length) {
+      const warn = element("p", "至少需要 1 個執行步驟才能匯出。");
+      warn.className = "macro-step-warn";
+      stepsBox.append(warn);
+    }
+    const steps = element("div", ""); steps.className = "macro-steps";
+    macro.steps.forEach((step, stepIndex) => steps.append(renderMacroStep(step, index, stepIndex)));
+    stepsBox.append(steps);
     const addStep = macroSelect([["", "＋ 新增步驟…"], ...Object.entries(macroStepLabels)], ""); addStep.disabled = macro.steps.length >= 10;
     addStep.onchange = () => { if (addStep.value) { macro.steps.push(defaultMacroStep(addStep.value)); saveCustomMacros(); renderMacroEditor(); } };
     addStep.className = "macro-add-step";
-    card.append(addStep); list.append(card);
+    stepsBox.append(addStep);
+    body.append(stepsBox);
+
+    const condition = document.createElement("details"); condition.className = "macro-condition";
+    const condSummary = element("summary", "進階：直接編輯觸發條件 JSON"); condition.append(condSummary);
+    const condArea = document.createElement("textarea"); condArea.rows = 3; condArea.spellcheck = false; condArea.value = macro.cond ? JSON.stringify(macro.cond, null, 2) : "{}";
+    const apply = element("button", "套用條件 JSON"); apply.type = "button"; apply.className = "btn tiny";
+    apply.onclick = () => { try { const parsed = JSON.parse(condArea.value); Object.keys(parsed).length ? macro.cond = parsed : delete macro.cond; saveCustomMacros(); renderMacroEditor(); } catch { status("觸發條件 JSON 格式有誤。", true); } };
+    condition.append(condArea, apply);
+    body.append(condition);
+
+    card.append(body);
+    list.append(card);
   });
-  byId("add-macro").disabled = customMacros.length >= 10;
+  const atLimit = customMacros.length >= 10;
+  byId("add-macro").disabled = atLimit;
+  const presetSelect = byId("add-macro-preset");
+  if (presetSelect) presetSelect.disabled = atLimit;
 }
 
 function applyMacroJson() {
@@ -3881,11 +4189,25 @@ function applyMacroJson() {
   } catch (error) { status(`巨集 JSON 格式有誤：${error.message}`, true); }
 }
 
-byId("add-macro").onclick = () => { customMacros.push({name: `巨集 ${customMacros.length + 1}`, cooldownSec: 30, cond: {hpBelow: 30}, steps: [{do: "wait", sec: 1}], _generatorPosition: "last"}); saveCustomMacros(); renderMacroEditor(); };
+byId("add-macro").onclick = () => {
+  if (customMacros.length >= 10) return;
+  customMacros.push({name: `巨集 ${customMacros.length + 1}`, cooldownSec: 30, cond: {hpBelow: 30}, steps: [{do: "wait", sec: 1}], _generatorPosition: "last"});
+  saveCustomMacros();
+  renderMacroEditor();
+};
+byId("add-macro-preset").onchange = event => {
+  const key = event.target.value;
+  event.target.value = "";
+  if (!key || !macroPresets[key] || customMacros.length >= 10) return;
+  customMacros.push(macroPresets[key]());
+  saveCustomMacros();
+  renderMacroEditor();
+};
 byId("apply-macro-json").onclick = applyMacroJson;
 
 function updateMacroCount() {
   const count = byId("macro-count");
+  const badge = byId("macro-summary-badge");
   try {
     const macros = JSON.parse(value("macros"));
     if (!Array.isArray(macros)) throw new Error();
@@ -3894,8 +4216,13 @@ function updateMacroCount() {
     const rebuilt = macros.length - custom;
     count.textContent = `自訂巨集 ${custom} 條；每份配置最多 10 條，巡迴與等待巨集也會計入。` +
       (rebuilt ? ` 另有 ${rebuilt} 條換圖／配置切換巨集將由產生器重建。` : "");
+    if (badge) {
+      badge.hidden = custom === 0;
+      badge.textContent = custom ? `已設 ${custom} 條` : "";
+    }
   } catch {
     count.textContent = "巨集 JSON 格式尚未完成。";
+    if (badge) badge.hidden = true;
   }
 }
 
@@ -4762,7 +5089,7 @@ let routeDraftReady = false;
 
 function draftFields() {
   return [...byId("generator").querySelectorAll("input[id], select[id], textarea[id]")]
-    .filter(field => field.type !== "file" && field.id !== "route-sequence-input" && !field.id.startsWith("guide-") && !field.closest("#loot-section, #route-io-details, #config-share-section"));
+    .filter(field => field.type !== "file" && !["route-sequence-input", "add-macro-preset"].includes(field.id) && !field.id.startsWith("guide-") && !field.closest("#loot-section, #route-io-details, #config-share-section"));
 }
 
 function buildFullConfigObject(includeSelected = false) {
