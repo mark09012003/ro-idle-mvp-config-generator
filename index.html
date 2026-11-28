@@ -1535,7 +1535,6 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
       <li>重複經過同一張地圖時，系統會自動切分到不同配置檔（<code>01</code>、<code>02</code>…），靠切換配置記住順序，不受打王時間長短影響、組隊也不會拆散。</li>
       <li>匯入遊戲時請<strong>嚴格依檔名（<code>01</code>、<code>02</code>…）儲存</strong>，不要自行改名，否則巨集的「切換配置」會找不到目標。</li>
       <li>帶隊／輔助／協助須各自匯入對應資料夾的 <code>01</code>～末份配置，全員統一先套用 <strong><code>01</code></strong> 再開始掛機。</li>
-      <li>中途死亡或回城補給後，角色會回到<strong>當下所在配置的第一張圖</strong>繼續往下巡迴。</li>
     </ul>
   </div>
 </details>
@@ -2581,7 +2580,6 @@ SOFTWARE.
     const fmtKph = n => (Math.round(n * 10) / 10).toFixed(1);
     const fmtKph2 = n => (Math.round(n * 100) / 100).toFixed(2);
     const hasHighPriority = timing.highPriorityCount > 0;
-    const hasAnyPriorityTier = route.some(r => r.priority === "high" || r.priority === "low");
 
     // 0. Priority-first multi-visit interleaving: add evenly-spaced extra visit(s) to ★ 主攻 maps to maximize their kills/hr
     if (hasHighPriority && route.length >= 3) {
@@ -2757,37 +2755,7 @@ SOFTWARE.
       }
     }
 
-    // 4. Sort unique maps by priority (★ 主攻 → 一般 → 順路), then shortest respawn first (so post-death return to 01 checks top-priority fast bosses first)
-    if (timing.uniqueMapCount === route.length) {
-      const rankMap = {high: 0, normal: 1, low: 2};
-      const scored = route.map((row, idx) => ({
-        row,
-        idx,
-        rank: rankMap[row.priority] ?? 1,
-        key: routeShortestTargetRespawn(row)?.earliest ?? Number.POSITIVE_INFINITY,
-      }));
-      const sorted = [...scored].sort((a, b) => a.rank - b.rank || a.key - b.key || a.idx - b.idx);
-      const changed = sorted.some((entry, i) => entry.idx !== i);
-      const hasMixedRespawns = new Set(scored.map(s => s.key).filter(Number.isFinite)).size >= 2;
-      if (changed && (hasAnyPriorityTier || hasMixedRespawns)) {
-        const nextRoute = sorted.map(s => s.row);
-        const plan = canPlanUnderCap(nextRoute);
-        if (plan.ok) {
-          const firstNames = nextRoute.slice(0, 3).map(r => r.map.name).join(" → ");
-          suggestions.push({
-            kind: hasAnyPriorityTier ? "priority-sort" : "sort-respawn",
-            title: hasAnyPriorityTier
-              ? "依 MVP 優先級排序（★ 主攻排前面，死回 01 優先巡主攻王）"
-              : "依重生時間由短到長排序（死回 01 優先巡短重生王）",
-            detail: `死亡或回城後角色會先回到當前配置第 1 張圖；改為（${firstNames}…）可確保重啟巡迴時第一時間先找${hasAnyPriorityTier ? "主攻目標" : "重生最快的王"}。`,
-            actionLabel: hasAnyPriorityTier ? "套用主攻優先排序" : "套用短→長排序",
-            nextRoute,
-          });
-        }
-      }
-    }
-
-    // 5. Fast loop with high respawn efficiency: explain WHY not to stretch dwell time, and show real kills/hr gain from adding MVP maps!
+    // 4. Fast loop with high respawn efficiency: explain WHY not to stretch dwell time, and show real kills/hr gain from adding MVP maps!
     if (timing.totalMaxKillsPerHour > 0 && timing.overallEfficiency >= 0.85 && timing.notReadyCount > 0) {
       const inRoute = new Set(route.map(r => r.map.id));
       const candidates = catalogMaps
@@ -5700,7 +5668,6 @@ function renderPreview() {
       element("li", `角色配置檔需預留至少 ${results.length} 格空位（遊戲單角色最多 10 份配置）。`),
       element("li", `下載後請嚴格以名稱 ${names} 逐一儲存（勿改名，否則巨集的「切換配置」會找不到目標）。`),
       element("li", "隊伍所有角色（帶隊／輔助／協助）皆須匯入對應檔案並統一先套用 01 再啟動掛機。"),
-      element("li", "中途死亡或回城補給後，會先回到當下所在配置的第一張圖繼續巡迴。"),
     );
     checklist.append(ol);
     nodes.push(checklist);
