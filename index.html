@@ -1071,12 +1071,14 @@ main { padding: 2px clamp(0px, 1.5vw, 17px) 18px; gap: 8px; }
 .health-item.is-info { border-left-color: var(--accent); color: var(--dim); }
 .health-item.is-ok { border-left-color: var(--accent); background: var(--using); color: var(--title); font-weight: 600; }
 .health-tag { display: inline-block; margin-inline-end: 6px; font-weight: 700; }
-.buff-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 2px 0 6px; }
-.buff-quick-label { font-size: 12px; color: var(--dim); }
-.buff-quick .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
-.role-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.role-tabs .role-tab { height: 28px; padding: 0 12px; font-size: 13px; background: var(--head); }
-.role-tabs .role-tab[aria-selected="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+.buff-quick, .job-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 2px 0 6px; }
+.buff-quick-label, .job-quick-label { font-size: 12px; color: var(--dim); }
+.buff-quick .btn[aria-pressed="true"], .job-quick .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+.role-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -1px; position: relative; z-index: 1; }
+.role-tabs .role-tab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: 13px; border-radius: 8px 8px 0 0; background: var(--paper); color: var(--dim); }
+.role-tabs .role-tab[aria-selected="true"] { border-color: var(--line); border-bottom-color: var(--head); background: var(--head); color: var(--title); font-weight: 700; box-shadow: inset 0 2px 0 var(--accent); }
+.role-tab-badge { padding: 0 5px; border-radius: 4px; background: var(--head); border: 1px solid var(--line); color: var(--dim); font-size: 11px; font-weight: 600; line-height: 1.5; }
+.role-tabs .role-tab[aria-selected="true"] .role-tab-badge { background: var(--using); color: var(--accent); border-color: var(--line); }
 #route > li[draggable="true"] .route-index { cursor: grab; }
 #route > li.is-dragging { opacity: .55; }
 #route > li.is-drag-over { border-color: var(--accent); background: var(--using); }
@@ -1114,25 +1116,57 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .count-help { display: block; margin: 0 0 6px; color: var(--dim); font-size: 12px; font-weight: normal; line-height: 1.45; }
 .switch-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 7px; margin-bottom: 10px; }
 #generator .switch-heading h2 { margin: 0; padding: 0; border: 0; }
-.role-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
-.role-settings > fieldset { min-width: 0; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--head); }
-.role-settings > fieldset > legend { color: var(--title); font-size: 14px; font-weight: 700; padding-inline: 5px; }
-.role-settings > fieldset > .role-description { margin: 0 0 8px; }
+.role-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 10px; }
+.role-settings > fieldset { min-width: 0; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 0 10px 10px 10px; background: var(--head); display: grid; gap: 10px; }
+.role-settings[data-solo="true"] > fieldset { border-radius: 10px; }
+.role-settings > fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.role-settings > fieldset > .role-description { margin: 0; }
 .leader-recommendation { padding: 8px 10px; margin: 0 0 8px; border-left: 3px solid var(--accent); border-radius: 4px; background: var(--using); }
 .leader-recommendation p { margin: 2px 0 0; }
 .leader-recommendation ol { margin: 2px 0 0; padding-inline-start: 1.5em; }
-.role-settings #lead-buff-picker { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.role-settings #leader-death-settings { margin-top: 10px; }
-.role-settings #route-buff-options .check { margin-top: 4px; }
-.switch-basics { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--head); }
-.section-monsters .switch-basics { margin-top: 12px; }
-.switch-basics { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 16px; }
-.switch-basics #partySize { margin-bottom: 0; }
-.switch-wait { margin: 0 0 4px; color: var(--dim); }
-#advanced-route { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
-#advanced-route > summary { padding: 8px 12px; font-weight: 600; }
-.advanced-route-content { padding: 10px 12px; border-top: 1px solid var(--line); }
-.role-advanced { margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.leader-card { display: grid; gap: 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.leader-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.leader-card-head > strong { font-size: 13px; color: var(--title); }
+.leader-tip { font-size: 12px; color: var(--dim); }
+.leader-tip > summary { color: var(--accent); font-weight: 600; }
+.leader-tip > p { margin: 4px 0 0; line-height: 1.5; }
+.leader-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; align-items: start; }
+.leader-col { min-width: 0; display: grid; gap: 4px; }
+.leader-col label { margin: 0; }
+.leader-buff-note { margin: 0; }
+.leader-precast-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 7px; border-top: 1px dashed var(--line); }
+.leader-precast-bar .check { margin: 0; }
+.leader-level-inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; }
+.leader-level-inline input { width: 68px !important; margin: 0 !important; }
+.leader-buff-hint { font-size: 12px; color: var(--dim); }
+.leader-death-wrap { position: relative; display: grid; gap: 5px; }
+.sr-select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; margin: 0; }
+.death-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.death-choice { display: grid; gap: 2px; text-align: left; height: auto; padding: 7px 9px; border-radius: 7px; background: var(--head); line-height: 1.35; white-space: normal; }
+.death-choice strong { font-size: 12.5px; color: var(--title); }
+.death-choice small { font-size: 11.5px; font-weight: normal; color: var(--dim); }
+.death-choices .death-choice[aria-pressed="true"] { border-color: var(--accent); background: var(--using); }
+.death-choices .death-choice[aria-pressed="true"] strong { color: var(--title); }
+.leader-flow-preview { padding: 7px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--using); color: var(--ink); font-size: 12px; line-height: 1.5; }
+.leader-flow-preview strong { color: var(--title); margin-inline-end: 6px; }
+.leader-flow-preview[data-incomplete="true"] { border-left-color: var(--gold); }
+.switch-basics { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--head); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.section-monsters .switch-basics { margin-top: 10px; }
+.switch-basics #party-size-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: none; margin: 0; }
+.switch-basics #partySize { width: auto; min-width: 135px; margin: 0; }
+.party-mode-pill { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--dim); font-size: 12px; font-weight: 600; }
+.party-mode-pill[data-mode="solo"] { border-color: var(--gold); background: var(--using); color: var(--title); }
+.party-mode-pill[data-mode="party"] { border-color: var(--accent); background: var(--using); color: var(--accent); }
+.role-advanced, #advanced-route { margin: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.role-advanced > summary, #advanced-route > summary { padding: 7px 10px; font-size: 13px; font-weight: 600; color: var(--title); display: flex; align-items: center; gap: 6px; }
+.role-advanced-badge { padding: 0 6px; border-radius: 4px; background: var(--using); border: 1px solid var(--line); color: var(--accent); font-size: 11px; font-weight: 600; }
+.advanced-route-content, .role-advanced-body { padding: 9px 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.role-advanced-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 6px 12px; }
+.role-advanced-grid label { margin: 0; }
+.role-departure-note { margin: 0; }
+@media (max-width: 720px) {
+  .leader-grid, .death-choices { grid-template-columns: 1fr; }
+}
 #party-size-field { max-width: 230px; }
 
 .header-actions { display: flex; gap: 6px; flex: 0 0 auto; }
@@ -1238,6 +1272,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 [data-theme="dark"] .macro-step-index { color: var(--face); }
 [data-theme="dark"] #status[data-error=true] { color: var(--danger); }
 [data-theme="dark"] .map-grid label:has(input:checked) { border-color: var(--accent); }
+[data-theme="dark"] .death-choices .death-choice:not([aria-pressed="true"]) { background: var(--head); }
 
 </style>
 
@@ -1329,65 +1364,100 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 </details>
 <p id="guide-route-summary" class="section-help"></p>
 <div class="switch-basics">
-    <label id="party-size-field">隊伍總人數（含自己）<select id="partySize" required><option value="">請選擇人數</option></select></label>
-    <p class="section-help switch-wait">選擇 2 人以上時，會自動啟用等待隊友。</p>
+  <label id="party-size-field">隊伍總人數（含自己）<select id="partySize" required><option value="">請選擇人數</option></select></label>
+  <span id="party-mode-pill" class="party-mode-pill" role="status">請選擇人數（2 人以上自動啟用等待隊友）</span>
 </div>
     <div id="buff-picker-slot">
-      <div id="lead-buff-picker">
-    <label id="target-job-field">帶隊角色職業
-      <select id="targetJob" required>
-        <option value="">請選擇帶隊角色職業</option>
-        <option value="monk">武僧（含武術宗師）</option>
-        <option value="priest">祭司（含神官）</option>
-        <option value="knight">騎士（含騎士領主）</option>
-        <option value="crusader">十字軍（含聖殿十字軍）</option>
-        <option value="wizard">巫師（含超魔導師）</option>
-        <option value="sage">賢者（含智者）</option>
-        <option value="hunter">獵人（含神射手）</option>
-        <option value="bard">詩人（含搞笑藝人）</option>
-        <option value="dancer">舞孃（含冷豔舞姬）</option>
-        <option value="assassin">刺客（含十字刺客）</option>
-        <option value="rogue">流氓（含太保）</option>
-        <option value="blacksmith">鐵匠（含神工匠）</option>
-        <option value="alchemist">鍊金術師（含創造者）</option>
-      </select>
-    </label>
-        <label>判斷帶隊角色身上的 Buff（必填）<input id="buff-search" type="text" list="buff-options" autocomplete="off" placeholder="輸入 Buff 或職業名稱搜尋" required></label>
-        <datalist id="buff-options"></datalist>
-        <input id="buff" type="hidden">
-        <div id="leader-buff-quick" class="buff-quick" hidden></div>
-        <p class="section-help">帶隊角色身上缺少所選 Buff 時換圖。</p>
-        <div id="route-buff-options">
+      <div id="lead-buff-picker" class="leader-card">
+        <div class="leader-card-head">
+          <strong>職業與換圖 Buff</strong>
+          <details class="leader-tip">
+            <summary>推薦帶隊職業與組隊提醒</summary>
+            <p>推薦鐵匠（神工匠）、鍊金術師（創造者）、神射手、武術宗師，這些職業能自行補 Buff，方便用來判斷換圖。</p>
+            <p id="leader-tip-party">輔助與協助會在同圖有帶隊職業、隊友人數不足時等待；請讓「帶隊職業」在隊伍中只有一人，避免遊戲誤判同職業隊友。</p>
+          </details>
+        </div>
+        <div class="leader-grid">
+          <div class="leader-col">
+            <label id="target-job-field">帶隊角色職業
+              <select id="targetJob" required>
+                <option value="">請選擇帶隊角色職業</option>
+                <option value="monk">武僧（含武術宗師）</option>
+                <option value="priest">祭司（含神官）</option>
+                <option value="knight">騎士（含騎士領主）</option>
+                <option value="crusader">十字軍（含聖殿十字軍）</option>
+                <option value="wizard">巫師（含超魔導師）</option>
+                <option value="sage">賢者（含智者）</option>
+                <option value="hunter">獵人（含神射手）</option>
+                <option value="bard">詩人（含搞笑藝人）</option>
+                <option value="dancer">舞孃（含冷豔舞姬）</option>
+                <option value="assassin">刺客（含十字刺客）</option>
+                <option value="rogue">流氓（含太保）</option>
+                <option value="blacksmith">鐵匠（含神工匠）</option>
+                <option value="alchemist">鍊金術師（含創造者）</option>
+              </select>
+            </label>
+            <div id="leader-job-quick" class="job-quick">
+              <span class="job-quick-label">推薦：</span>
+              <button class="btn tiny" type="button" data-quick-job="blacksmith" aria-pressed="false">鐵匠</button>
+              <button class="btn tiny" type="button" data-quick-job="alchemist" aria-pressed="false">鍊金</button>
+              <button class="btn tiny" type="button" data-quick-job="hunter" aria-pressed="false">神射手</button>
+              <button class="btn tiny" type="button" data-quick-job="monk" aria-pressed="false">武宗</button>
+            </div>
+          </div>
+          <div class="leader-col">
+            <label>判斷帶隊角色身上的 Buff（必填）<input id="buff-search" type="text" list="buff-options" autocomplete="off" placeholder="輸入 Buff 或職業名稱搜尋" required></label>
+            <datalist id="buff-options"></datalist>
+            <input id="buff" type="hidden">
+            <div id="leader-buff-quick" class="buff-quick" hidden></div>
+            <p class="section-help leader-buff-note">帶隊角色身上缺少所選 Buff 時換圖。</p>
+          </div>
+        </div>
+        <div id="route-buff-options" class="leader-precast-bar">
           <label class="check"><input id="buffBeforeMove" type="checkbox" disabled>換圖前自己補 Buff</label>
-          <p id="route-buff-help" class="section-help">選擇可對自己施放的 Buff 即可啟用。</p>
-          <label id="route-buff-level-label" class="number-field" hidden>補放等級<input id="routeBuffLevel" type="number" min="1" max="10" value="1"></label>
+          <label id="route-buff-level-label" class="leader-level-inline" hidden><span>補放等級 Lv.</span><input id="routeBuffLevel" type="number" min="1" max="10" value="1"></label>
+          <span id="route-buff-help" class="leader-buff-hint">選擇可對自己施放的 Buff 即可啟用。</span>
         </div>
       </div>
     </div>
-<div id="leader-death-settings">
-    <label id="wait-position-field">死亡後的行為<select id="waitPosition" required>
+<div id="leader-death-settings" class="leader-death-wrap">
+  <label id="wait-position-field">死亡後的行為
+    <select id="waitPosition" class="sr-select" required tabindex="-1" aria-hidden="true">
       <option value="">請選擇死亡後的行為</option>
       <option value="top">回到原圖再次找王</option>
       <option value="bottom">跳過並換到下一張圖</option>
-    </select></label>
-  <p class="section-help">影響輸出配置回到原圖後，優先執行哪個巨集。</p>
+    </select>
+  </label>
+  <div id="wait-position-choices" class="death-choices" role="group" aria-label="死亡後的行為">
+    <button class="btn death-choice" type="button" data-wait-pos="top" aria-pressed="false">
+      <strong>回到原圖再次找王</strong>
+      <small>先等隊友集合，繼續打這張圖的王</small>
+    </button>
+    <button class="btn death-choice" type="button" data-wait-pos="bottom" aria-pressed="false">
+      <strong>跳過並換到下一張圖</strong>
+      <small>直接切換到下一張，避免回圖再死或空跑</small>
+    </button>
+  </div>
 </div>
-<details id="advanced-route">
-  <summary>進階設定</summary>
+<details id="advanced-route" class="role-advanced">
+  <summary>進階設定<span id="role-output-advanced-badge" class="role-advanced-badge" hidden>已自訂</span></summary>
   <div class="advanced-route-content">
-<label>離開地圖前<select id="departure">
-<option value="auto">沿用角色設定</option>
-<option value="none">直接換圖</option>
-<option value="teleport">瞬間移動 Lv.2</option>
-<option value="fly">蒼蠅翅膀</option>
-<option value="butterfly">蝴蝶翅膀</option>
-</select></label>
-<div id="leader" class="fields">
-<p id="buff-status" role="status" hidden></p>
-</div>
-<label>換圖前等待秒數（0 為不等待，會在補 Buff 前執行）<input id="routeWait" type="number" min="0" max="60" step="1" value="0" required></label>
-<label>等待隊員秒數<input id="partyWaitSeconds" type="number" min="1" max="60" step="1" value="6"></label>
-<details><summary>額外換圖條件</summary><p class="section-help">上方設定是第一組。每個 OR 組請填完整；產生時每組都會包含來源地圖與換圖所需的安全條件。</p><div id="route-or"></div></details>
+    <div class="role-advanced-grid">
+      <label>離開地圖前<select id="departure">
+        <option value="auto">沿用角色設定</option>
+        <option value="none">直接換圖</option>
+        <option value="teleport">瞬間移動 Lv.2</option>
+        <option value="fly">蒼蠅翅膀</option>
+        <option value="butterfly">蝴蝶翅膀</option>
+      </select></label>
+      <label>換圖前等待秒數（補 Buff 前）<input id="routeWait" type="number" min="0" max="60" step="1" value="0" required></label>
+      <label id="party-wait-seconds-field">等待隊員秒數<input id="partyWaitSeconds" type="number" min="1" max="60" step="1" value="6"></label>
+    </div>
+    <p id="role-output-departure-note" class="section-help role-departure-note"></p>
+    <div id="leader" class="fields">
+      <p id="buff-status" role="status" hidden></p>
+    </div>
+    <details><summary>額外換圖條件</summary><p class="section-help">上方設定是第一組。每個 OR 組請填完整；產生時每組都會包含來源地圖與換圖所需的安全條件。</p><div id="route-or"></div></details>
   </div>
 </details>
 <div id="role-settings" class="role-settings"></div>
@@ -4027,7 +4097,10 @@ const routeConditionEditor = {cond: {}};
 const roleRouteConditions = {output: routeConditionEditor, support: {cond: {}}, assist: {cond: {}}};
 function renderRouteOr(id = "output") {
   const field = byId(id === "output" ? "route-or" : `role-${id}-route-or`);
-  field.replaceChildren(renderOrGroups(roleRouteConditions[id], () => renderRouteOr(id), clearPreview));
+  field.replaceChildren(renderOrGroups(roleRouteConditions[id], () => renderRouteOr(id), () => {
+    if (typeof updateRoleTabBadgesAndAdvanced === "function") updateRoleTabBadgesAndAdvanced();
+    clearPreview();
+  }));
 }
 renderRouteOr();
 
@@ -4230,11 +4303,130 @@ function routeMode() {
   return value("combatMode") === "output" ? "leader" : "follower";
 }
 
+function updatePartyModePill(partySizeRaw, isSolo) {
+  const pill = byId("party-mode-pill");
+  const size = Number(partySizeRaw);
+  if (pill) {
+    if (!Number.isInteger(size) || size < 1) {
+      pill.textContent = "請選擇人數（2 人以上自動啟用等待隊友）";
+      pill.dataset.mode = "";
+    } else if (isSolo) {
+      pill.textContent = "單人模式 · 不等待隊友，僅需帶隊設定";
+      pill.dataset.mode = "solo";
+    } else {
+      pill.textContent = `${size} 人組隊 · 同圖隊友少於 ${size - 1} 人時自動等待`;
+      pill.dataset.mode = "party";
+    }
+  }
+  const tipParty = byId("leader-tip-party");
+  if (tipParty) tipParty.hidden = isSolo;
+  const waitSecField = byId("party-wait-seconds-field");
+  if (waitSecField) waitSecField.hidden = isSolo;
+}
+
+function updateLeaderQuickJobPills() {
+  const currentJob = value("targetJob");
+  for (const btn of byId("leader-job-quick")?.querySelectorAll("[data-quick-job]") ?? []) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.quickJob === currentJob));
+  }
+}
+
+function updateWaitPositionChoices() {
+  const current = value("waitPosition");
+  for (const btn of byId("wait-position-choices")?.querySelectorAll("[data-wait-pos]") ?? []) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.waitPos === current));
+  }
+}
+
+function describeRoleActionShort(id) {
+  const action = byId(`role-${id}-action`)?.value;
+  if (!action) return "";
+  if (action === "fly") return "蒼蠅翅膀";
+  if (action === "butterfly") return "蝴蝶翅膀";
+  if (action === "none") return "直接換圖";
+  if (action === "wait") return `等 ${byId(`role-${id}-seconds`)?.value || 5}s`;
+  if (action === "item") return byId(`role-${id}-item`)?.value.trim() || "用道具";
+  if (action === "skill") return byId(`role-${id}-skill`)?.value.trim() || "放技能";
+  const dep = byId(id === "output" ? "departure" : `role-${id}-departure`)?.value;
+  return {none: "直接換圖", teleport: "瞬移 Lv.2", fly: "蒼蠅翅膀", butterfly: "蝴蝶翅膀"}[dep] ?? "預設";
+}
+
+function updateRoleTabBadgesAndAdvanced() {
+  if (typeof combatRoles === "undefined") return;
+  for (const {id} of combatRoles) {
+    const actionEl = byId(`role-${id}-action`);
+    if (!actionEl) continue;
+    const isCustomCombat = checked(id === "output" ? "customCombat" : `role-${id}-customCombat`);
+    const badge = byId(`role-tab-badge-${id}`);
+    if (badge) {
+      const shortAct = describeRoleActionShort(id);
+      badge.textContent = isCustomCombat ? `${shortAct} · 自訂` : shortAct;
+    }
+    const prefix = id === "output" ? "" : `role-${id}-`;
+    const depVal = byId(`${prefix}departure`)?.value ?? "auto";
+    const waitVal = Number(byId(`${prefix}routeWait`)?.value ?? 0);
+    const partyWaitVal = byId(`${prefix}partyWaitSeconds`)?.value ?? "6";
+    const orCount = roleRouteConditions[id]?.cond?.or?.length ?? 0;
+    const hasCustomAdv = isCustomCombat || depVal !== "auto" || waitVal > 0 || (partyWaitVal !== "" && partyWaitVal !== "6") || orCount > 0;
+    const advBadge = byId(`role-${id}-advanced-badge`);
+    if (advBadge) advBadge.hidden = !hasCustomAdv;
+    const note = byId(`role-${id}-departure-note`);
+    if (note) {
+      note.textContent = actionEl.value === "default"
+        ? "目前已啟用此處的「離開地圖前」與「換圖前等待秒數」。"
+        : "目前由上方「換圖前的行動」覆蓋；若要改用此處的「離開地圖前」或等待秒數，調整欄位時上方會自動切回「沿用進階設定」。";
+    }
+  }
+}
+
+function updateLeaderFlowPreview(isSolo, skill, routeBuffEnabled) {
+  const box = byId("leader-flow-preview");
+  if (!box || !byId("role-output-action")) return;
+  const buffId = value("buff");
+  const buffName = skill?.[1] ?? (buffId || "");
+  const parts = [];
+  if (buffName) {
+    parts.push(`未交戰且缺少「${buffName}」`);
+  } else {
+    parts.push("尚未選擇換圖 Buff");
+  }
+  const actionVal = value("role-output-action");
+  const routeWait = Number(value("routeWait") || 0);
+  if (actionVal === "default" && routeWait > 0) parts.push(`等待 ${routeWait}s`);
+  if (actionVal === "wait") parts.push(`等待 ${value("role-output-seconds") || 5}s`);
+  if (routeBuffEnabled) parts.push(`自補 Lv.${value("routeBuffLevel") || 1}`);
+  if (actionVal === "fly") parts.push("使用蒼蠅翅膀");
+  else if (actionVal === "butterfly") parts.push("使用蝴蝶翅膀");
+  else if (actionVal === "item") parts.push(`使用 ${value("role-output-item").trim() || "指定道具"}`);
+  else if (actionVal === "skill") parts.push(`施放 ${value("role-output-skill").trim() || "指定技能"} Lv.${value("role-output-level") || 1}`);
+  else if (actionVal === "default") {
+    const dep = value("departure");
+    const eff = dep === "auto" ? (routeBuffEnabled ? "teleport" : "none") : dep;
+    const depText = {teleport: "瞬間移動 Lv.2", fly: "使用蒼蠅翅膀", butterfly: "使用蝴蝶翅膀"}[eff];
+    if (depText) parts.push(depText);
+  }
+  parts.push("切換到下一張圖");
+  const waitPos = value("waitPosition");
+  const tail = isSolo
+    ? "單人模式（不等待隊友）"
+    : waitPos === "top"
+      ? "死亡後：回到原圖再找王"
+      : waitPos === "bottom"
+        ? "死亡後：跳過換下一張圖"
+        : "死亡後：尚未選擇";
+  box.dataset.incomplete = String(!buffName || (!isSolo && !waitPos));
+  box.replaceChildren(element("strong", "目前帶隊流程"), `${parts.join(" → ")} ｜ ${tail}`);
+}
+
 function updateOptions() {
-  const isSolo = Number(value("partySize")) === 1;
+  const partySizeRaw = value("partySize");
+  const isSolo = Number(partySizeRaw) === 1;
   byId("leader-death-settings").hidden = isSolo;
   byId("waitPosition").required = !isSolo;
   byId("targetJob").required = !isSolo;
+  updatePartyModePill(partySizeRaw, isSolo);
+  updateLeaderQuickJobPills();
+  updateWaitPositionChoices();
   const downloadAll = byId("download-all-modes");
   if (downloadAll) {
     downloadAll.disabled = isSolo;
@@ -4250,7 +4442,7 @@ function updateOptions() {
     byId(`role-${id}-custom-combat-fields`).disabled = !checked(`role-${id}-customCombat`);
   }
   updateMacroCount();
-  byId("guide-route-summary").textContent = `已帶入隊伍總人數 ${value("partySize")} 人及換圖 Buff 設定。`;
+  byId("guide-route-summary").textContent = `已帶入隊伍總人數 ${partySizeRaw} 人及換圖 Buff 設定。`;
   const skill = leaderBuffs().find(([id]) => id === value("buff"));
   const canPrecast = skill && skill[2].scope !== "others";
   const routeBuffEnabled = Boolean(canPrecast && checked("buffBeforeMove"));
@@ -4262,6 +4454,8 @@ function updateOptions() {
   routeLevel.required = routeBuffEnabled;
   routeLevel.max = skill?.[2].maxLv ?? 10;
   if (Number(routeLevel.value) > Number(routeLevel.max)) routeLevel.value = routeLevel.max;
+  updateRoleTabBadgesAndAdvanced();
+  updateLeaderFlowPreview(isSolo, skill, routeBuffEnabled);
 }
 
 function download(urlData, filename, type) {
@@ -4347,6 +4541,12 @@ function handleHealthAction(action) {
     const rolePanel = el.closest("[data-role-panel]");
     if (rolePanel && typeof setActiveRoleTab === "function") {
       setActiveRoleTab(rolePanel.dataset.rolePanel);
+    }
+    if (action.target === "waitPosition") {
+      const box = byId("leader-death-settings");
+      box?.scrollIntoView?.({behavior: "smooth", block: "center"});
+      byId("wait-position-choices")?.querySelector("button")?.focus({preventScroll: true});
+      return;
     }
     el.scrollIntoView?.({behavior: "smooth", block: "center"});
     if (typeof el.focus === "function" && el.matches("input, select, textarea, button")) {
@@ -4707,6 +4907,8 @@ function setActiveRoleTab(id) {
 
 function syncRoleTabsForSolo(isSolo) {
   const tabsBar = byId("role-tabs");
+  const container = byId("role-settings");
+  if (container) container.dataset.solo = String(isSolo);
   if (!tabsBar) return;
   tabsBar.hidden = isSolo;
   if (isSolo) setActiveRoleTab("output");
@@ -4725,11 +4927,15 @@ function renderRoleSettings() {
   tabsBar.setAttribute("role", "tablist");
   tabsBar.setAttribute("aria-label", "角色設定分頁");
   for (const {id, label} of combatRoles) {
-    const tab = element("button", label);
+    const tab = element("button", "");
     tab.type = "button";
     tab.className = "btn role-tab";
     tab.setAttribute("role", "tab");
     tab.dataset.roleTab = id;
+    const tabBadge = element("span", "");
+    tabBadge.id = `role-tab-badge-${id}`;
+    tabBadge.className = "role-tab-badge";
+    tab.append(element("span", label), tabBadge);
     tab.onclick = () => setActiveRoleTab(id);
     roleTabButtons.set(id, tab);
     tabsBar.append(tab);
@@ -4780,38 +4986,74 @@ function renderRoleSettings() {
         input.disabled = !visible;
         input.required = visible;
       }
+      updateRoleTabBadgesAndAdvanced();
     };
     action.onchange();
     if (id === "output") {
-      const recommendation = element("aside", "");
-      recommendation.className = "leader-recommendation";
-      recommendation.append(
-        element("strong", "推薦帶隊職業"),
-        element("p", "鐵匠、鍊金術師、神射手、武術宗師。這些職業能自行補 Buff，方便用來判斷換圖。"),
-        element("p", "輔助與協助會在同圖有帶隊職業、隊友人數不足時等待。請讓帶隊職業在隊伍中只有一人，因為遊戲的職業條件無法區分同職業的不同隊友。"),
-      );
-      panel.append(recommendation, byId("buff-picker-slot"), byId("leader-death-settings"));
+      const behaviorCard = element("div", "");
+      behaviorCard.className = "leader-card";
+      const behaviorHead = element("div", "");
+      behaviorHead.className = "leader-card-head";
+      behaviorHead.append(element("strong", "換圖與死亡行為"));
+      const behaviorGrid = element("div", "");
+      behaviorGrid.className = "leader-grid";
+      const actionCol = element("div", "");
+      actionCol.className = "leader-col";
+      actionCol.append(fields);
+      behaviorGrid.append(actionCol, byId("leader-death-settings"));
+      behaviorCard.append(behaviorHead, behaviorGrid);
+      const flowPreview = element("div", "");
+      flowPreview.id = "leader-flow-preview";
+      flowPreview.className = "leader-flow-preview";
+      flowPreview.setAttribute("role", "status");
+      panel.append(byId("buff-picker-slot"), behaviorCard, flowPreview);
+    } else {
+      const actionCard = element("div", "");
+      actionCard.className = "leader-card";
+      const actionHead = element("div", "");
+      actionHead.className = "leader-card-head";
+      actionHead.append(element("strong", "換圖前的行動"));
+      actionCard.append(actionHead, fields);
+      panel.append(actionCard);
     }
-    panel.append(fields);
     const advanced = id === "output" ? routeAdvanced : element("details", "");
+    let advancedBody;
     if (id !== "output") {
       advanced.className = "role-advanced";
-      advanced.append(element("summary", "進階設定"));
+      const advSummary = element("summary", "進階設定");
+      const advBadge = element("span", "已自訂");
+      advBadge.id = `role-${id}-advanced-badge`;
+      advBadge.className = "role-advanced-badge";
+      advBadge.hidden = true;
+      advSummary.append(advBadge);
+      advanced.append(advSummary);
+      advancedBody = element("div", "");
+      advancedBody.className = "role-advanced-body";
+      const advGrid = element("div", "");
+      advGrid.className = "role-advanced-grid";
       const wait = macroInput("0", "number", 0, 60);
       wait.id = `role-${id}-routeWait`;
-      const waitLabel = element("label", "換圖前額外等待秒數（0 為不等待）");
+      const waitLabel = element("label", "換圖前額外等待秒數");
       waitLabel.append(wait);
       const partyWaitLabel = byId("partyWaitSeconds").closest("label").cloneNode(true);
+      partyWaitLabel.removeAttribute("id");
       partyWaitLabel.querySelector("input").id = `role-${id}-partyWaitSeconds`;
       const departure = byId("departure").cloneNode(true);
       departure.id = `role-${id}-departure`;
       const departureLabel = element("label", "離開地圖前");
       departureLabel.append(departure);
+      advGrid.append(departureLabel, waitLabel, partyWaitLabel);
+      const depNote = element("p", "");
+      depNote.id = `role-${id}-departure-note`;
+      depNote.className = "section-help role-departure-note";
       const or = element("div", "");
       or.id = `role-${id}-route-or`;
       const orDetails = element("details", "");
       orDetails.append(element("summary", "額外換圖條件"), or);
-      advanced.append(departureLabel, waitLabel, partyWaitLabel, orDetails);
+      advancedBody.append(advGrid, depNote, orDetails);
+      advanced.append(advancedBody);
+    } else {
+      advancedBody = routeAdvanced.querySelector(".advanced-route-content");
     }
     const combat = id === "output" ? combatTemplate : combatSource.cloneNode(true);
     combat.querySelector("summary").textContent = "怪物控制與選怪條件";
@@ -4826,7 +5068,7 @@ function renderRoleSettings() {
       }
       combat.querySelector('[id$="-customCombat"]').onchange = renderRoute;
     }
-    (id === "output" ? routeAdvanced.querySelector(".advanced-route-content") : advanced).append(combat);
+    advancedBody.append(combat);
     panel.append(advanced);
     const advancedPrefix = id === "output" ? "" : `role-${id}-`;
     const departureFields = new Set([`${advancedPrefix}departure`, `${advancedPrefix}routeWait`]);
@@ -4837,6 +5079,21 @@ function renderRoleSettings() {
     });
     byId("role-settings").append(panel);
     if (id !== "output") renderRouteOr(id);
+  }
+
+  for (const btn of byId("leader-job-quick")?.querySelectorAll("[data-quick-job]") ?? []) {
+    btn.onclick = () => {
+      byId("targetJob").value = btn.dataset.quickJob;
+      updateOptions();
+      clearPreview();
+    };
+  }
+  for (const btn of byId("wait-position-choices")?.querySelectorAll("[data-wait-pos]") ?? []) {
+    btn.onclick = () => {
+      byId("waitPosition").value = btn.dataset.waitPos;
+      updateOptions();
+      clearPreview();
+    };
   }
 }
 
