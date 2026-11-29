@@ -2764,9 +2764,9 @@ SOFTWARE.
           const sim = evalCandidate(candidate);
           const newGaps = cyclicGapsForMap(candidate, pick.map.id);
           const newMinGapSec = Math.min(...newGaps) * sim.estStopSec;
-          if (newMinGapSec < pick.respawn.earliest * 0.9) continue;
+          if (newMinGapSec < pick.respawn.earliest) continue;
           const pickSim = sim.targetRows.find(r => r.map.id === pick.map.id && r.monster?.id === pick.monster?.id);
-          if (!pickSim || pickSim.hitRate < pickSim.findProb * 0.65) continue;
+          if (!pickSim || pickSim.hitRate < pickSim.findProb * 0.7) continue;
           if (sim.totalKillsPerHour < timing.totalKillsPerHour * 0.98) continue;
           const prioGain = sim.priorityKillsPerHour - timing.priorityKillsPerHour;
           const prioEffGain = sim.priorityEfficiency - timing.priorityEfficiency;
@@ -2855,12 +2855,12 @@ SOFTWARE.
       }
     }
 
-    // 2. Interleave a short-respawn primary (non-順路) boss map a 2nd time ONLY if it genuinely improves weightedScore & primary kills/hr
+    // 2. Interleave a short-respawn primary (non-順路) boss map a 2nd time ONLY if post-interleave gap >= 100% of earliest respawn (never arrive while guaranteed dead)
     const alreadyInterleaved = suggestions.some(s => s.kind === "priority-interleave");
     const singleVisitShortTargets = alreadyInterleaved ? [] : timing.targetRows.filter(row =>
       row.visits === 1 && row.respawn && row.priority !== "low" &&
       timing.estLoopSec >= row.respawn.latest * 1.6 &&
-      (timing.estLoopSec / 2) >= row.respawn.earliest * 0.85,
+      (timing.estLoopSec / 2) >= row.respawn.earliest,
     ).sort((a, b) => a.efficiency - b.efficiency || a.respawn.earliest - b.respawn.earliest);
 
     if (singleVisitShortTargets.length) {
@@ -2879,13 +2879,19 @@ SOFTWARE.
         const plan = canPlanUnderCap(candidate);
         if (plan.ok) {
           const simInterleave = evalCandidate(candidate);
+          const newMinGapSec = Math.min(...cyclicGapsForMap(candidate, pick.map.id)) * simInterleave.estStopSec;
+          const pickSim = simInterleave.targetRows.find(r => r.map.id === pick.map.id && r.monster?.id === pick.monster?.id);
           const gain = simInterleave.primaryKillsPerHour - timing.primaryKillsPerHour;
-          if (gain > 0.05 && simInterleave.weightedScore > timing.weightedScore) {
+          if (
+            newMinGapSec >= pick.respawn.earliest &&
+            pickSim && pickSim.hitRate >= pickSim.findProb * 0.7 &&
+            gain > 0.05 && simInterleave.weightedScore > timing.weightedScore
+          ) {
             const pct = Math.round((gain / Math.max(0.01, timing.primaryKillsPerHour)) * 100);
             suggestions.push({
               kind: "interleave",
               title: `短重生王穿插多巡一次：「${pick.map.name}」（主目標每小時 +${fmtKph(gain)} 隻）`,
-              detail: `「${pick.monster.name}」重生遠快於單輪時間（約 ${Math.round(timing.estLoopSec / 60)} 分），在半輪處多插 1 站可讓主目標擊殺由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(simInterleave.primaryKillsPerHour)} 隻／時（+${pct}%，共 ${plan.profileCount} 份配置）。`,
+              detail: `「${pick.monster.name}」重生遠快於單輪時間（約 ${Math.round(timing.estLoopSec / 60)} 分），在半輪處多插 1 站後回訪間隔約 ${Math.round(newMinGapSec / 60)} 分（皆已重生），主目標擊殺由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(simInterleave.primaryKillsPerHour)} 隻／時（+${pct}%，共 ${plan.profileCount} 份配置）。`,
               actionLabel: "套用穿插多巡",
               nextRoute: candidate,
             });
@@ -2947,8 +2953,12 @@ SOFTWARE.
       }
     }
 
-    // 4. High overall efficiency: confirm good balance between find probability & loop speed, and show real kills/hr gain from adding MVP maps!
-    if (timing.totalMaxKillsPerHour > 0 && timing.overallEfficiency >= 0.78 && !suggestions.some(s => s.kind === "switch-buff")) {
+    // 4. Fill respawn downtime with NEW unvisited MVP maps (instead of repeating dead maps!), or confirm good loop balance
+    if (
+      timing.totalMaxKillsPerHour > 0 &&
+      (timing.overallEfficiency >= 0.78 || timing.notReadyCount > 0) &&
+      !suggestions.some(s => s.kind === "switch-buff" || s.kind === "priority-trim")
+    ) {
       const inRoute = new Set(route.map(r => r.map.id));
       const candidates = catalogMaps
         .filter(m => !inRoute.has(m.id))
@@ -2966,12 +2976,10 @@ SOFTWARE.
         })
         .filter(Boolean)
         .sort((a, b) => a.score - b.score)
-        .slice(0, 3);
+        .slice(0, 4);
 
-      let addAdvice = "";
-      let expandRoute = null;
-      let expandLabel = "";
-      if (candidates.length && route.length < 16) {
+      let bestExpand = null;
+      if (candidates.length && route.length < 20) {
         const picked = [];
         for (const cand of candidates) {
           const trial = [...route, ...picked.map(p => p.row), cand.row];
@@ -2979,24 +2987,32 @@ SOFTWARE.
           const plan = canPlanUnderCap(trial);
           if (!plan.ok) break;
           picked.push(cand);
-        }
-        if (picked.length) {
-          const trialRoute = [...route, ...picked.map(p => p.row)];
-          const simAdd = evalCandidate(trialRoute);
-          const gain = simAdd.totalKillsPerHour - timing.totalKillsPerHour;
-          if (gain > 0.2) {
-            expandRoute = trialRoute;
-            expandLabel = `加入這 ${picked.length} 張 MVP 圖`;
-            addAdvice = ` 若想再提高總擊殺數，可補加 ${picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")}，預估由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(simAdd.totalKillsPerHour)} 隻／時（+${fmtKph(gain)} 隻／時）。`;
+          const simAdd = evalCandidate(trial);
+          if (hasHighPriority && simAdd.priorityEfficiency < timing.priorityEfficiency - 0.01) continue;
+          const gain = simAdd.primaryKillsPerHour - timing.primaryKillsPerHour;
+          if (gain > 0.2 && (!bestExpand || simAdd.primaryKillsPerHour > bestExpand.sim.primaryKillsPerHour)) {
+            bestExpand = {picked: [...picked], trialRoute: trial, sim: simAdd, gain};
           }
         }
       }
-      if (addAdvice || timing.notReadyCount > 0) {
+
+      if (bestExpand && timing.overallEfficiency < 0.78 && timing.notReadyCount > 0) {
+        suggestions.push({
+          kind: "fill-live-mvps",
+          title: `補入 ${bestExpand.picked.length} 張尚未排入的 MVP 圖填滿重生空窗（+${fmtKph(bestExpand.gain)} 隻／時）`,
+          detail: `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，部分王還沒復活；與其重複空跑已死的圖，改補入有活王的 ${bestExpand.picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")} 可把單輪拉到約 ${Math.round(bestExpand.sim.estLoopSec / 60)} 分，主目標擊殺由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(bestExpand.sim.primaryKillsPerHour)} 隻／時。`,
+          actionLabel: `補入這 ${bestExpand.picked.length} 張 MVP 圖`,
+          nextRoute: bestExpand.trialRoute,
+        });
+      } else if (timing.overallEfficiency >= 0.78 && (bestExpand || timing.notReadyCount > 0)) {
+        const addAdvice = bestExpand
+          ? ` 若想把剩餘重生空窗填滿、提高總擊殺數，可補入尚未排入的 ${bestExpand.picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")}，主目標由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(bestExpand.sim.primaryKillsPerHour)} 隻／時（+${fmtKph(bestExpand.gain)} 隻／時）。`
+          : "";
         suggestions.push({
           kind: "fast-loop-ok",
           title: `目前停留時間與尋王機率搭配良好（整體效率 ${Math.round(timing.overallEfficiency * 100)}%）`,
           detail: `綜合「每站骰怪遇王率」與「輪迴回訪速度」，目前設定已接近最佳平衡（預估 ${fmtKph(timing.totalKillsPerHour)} 隻／時）。${addAdvice}`,
-          ...(expandRoute ? {actionLabel: expandLabel, nextRoute: expandRoute} : {}),
+          ...(bestExpand ? {actionLabel: `加入這 ${bestExpand.picked.length} 張 MVP 圖`, nextRoute: bestExpand.trialRoute} : {}),
         });
       }
     }
