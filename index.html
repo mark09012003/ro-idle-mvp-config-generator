@@ -2108,7 +2108,14 @@ SOFTWARE.
         }
       }
       const priority = ["high", "normal", "low"].includes(obj.priority) ? obj.priority : "normal";
-      return {map, targets, smallRules, priority};
+      const monsterPriorities = {};
+      if (obj.monsterPriorities && typeof obj.monsterPriorities === "object" && !Array.isArray(obj.monsterPriorities)) {
+        for (const [k, pVal] of Object.entries(obj.monsterPriorities)) {
+          const mon = resolveMonster(k);
+          if (mon && ["high", "normal", "low"].includes(pVal)) monsterPriorities[mon.id] = pVal;
+        }
+      }
+      return {map, targets, smallRules, priority, ...(Object.keys(monsterPriorities).length ? {monsterPriorities} : {})};
     });
 
     if (rows.length > 1) {
@@ -2441,6 +2448,13 @@ SOFTWARE.
     return {avgKillCycleSec, killsPerHour, killsPerLoop, hitRate, findProb: p, efficiency, idleLagSec};
   }
 
+  function resolveMonsterPriority(monster, rowPriority = "normal", monsterPriorities = null, hasCoSelectedMvp = false) {
+    const explicit = monster && monsterPriorities ? monsterPriorities[monster.id] : undefined;
+    if (["high", "normal", "low"].includes(explicit)) return explicit;
+    if (hasCoSelectedMvp && monster && monster.kind !== "mvp") return "low";
+    return ["high", "normal", "low"].includes(rowPriority) ? rowPriority : "normal";
+  }
+
   function analyzeRouteTiming(route, options = {}) {
     const buffId = String(options.buff ?? "").trim().toUpperCase();
     const buffBeforeMove = Boolean(options.buffBeforeMove);
@@ -2468,16 +2482,21 @@ SOFTWARE.
     const estLoopSec = totalStops * estStopSec;
     const loopsPerHour = totalStops > 1 && estLoopSec > 0 ? 3600 / estLoopSec : 0;
 
-    // Collect unique maps in first-appearance order
-    const priorityWeights = {high: 3, normal: 1, low: 0.4};
+    // Normalized efficiency tier weights so short-respawn Mini-Bosses ("順路") cannot drown out long-respawn ★ 主攻 MVPs
+    const tierWeights = {high: 5, normal: 1, low: 0.15};
     const seenMaps = new Map();
     route.forEach((row, idx) => {
       const p = ["high", "normal", "low"].includes(row.priority) ? row.priority : "normal";
       if (!seenMaps.has(row.map.id)) {
-        seenMaps.set(row.map.id, {map: row.map, targets: new Set(), indices: [], priority: p});
+        seenMaps.set(row.map.id, {map: row.map, targets: new Set(), indices: [], priority: p, monsterPriorities: {}});
       }
       const entry = seenMaps.get(row.map.id);
       if (p === "high" || (p === "low" && entry.priority === "normal")) entry.priority = p;
+      if (row.monsterPriorities && typeof row.monsterPriorities === "object") {
+        for (const [mid, mp] of Object.entries(row.monsterPriorities)) {
+          if (["high", "normal", "low"].includes(mp)) entry.monsterPriorities[mid] = mp;
+        }
+      }
       entry.indices.push(idx);
       for (const tid of row.targets ?? []) entry.targets.add(tid);
     });
@@ -2491,13 +2510,20 @@ SOFTWARE.
     let totalKillsPerHour = 0;
     let totalKillsPerLoop = 0;
     let totalMaxKillsPerHour = 0;
+    let primaryCount = 0;
+    let primaryKillsPerHour = 0;
+    let primaryMaxKillsPerHour = 0;
+    let primaryEfficiencySum = 0;
+    let lowPriorityCount = 0;
+    let lowKillsPerHour = 0;
     let highPriorityCount = 0;
     let priorityKillsPerHour = 0;
     let priorityMaxKillsPerHour = 0;
+    let priorityEfficiencySum = 0;
     let weightedScore = 0;
+    let weightedMax = 0;
 
-    for (const {map, targets, indices, priority} of seenMaps.values()) {
-      const weight = priorityWeights[priority] ?? 1;
+    for (const {map, targets, indices, priority, monsterPriorities} of seenMaps.values()) {
       const baseFindSec = getMapFindSec(map.id);
       const meanFindSec = Math.max(1, Math.round(baseFindSec / searcherCount));
       const searchSec = buffSec + 2.5;
@@ -2509,13 +2535,16 @@ SOFTWARE.
       const minReturnSec = totalStops <= 1 ? 0 : minGapStops * estStopSec;
       const maxReturnSec = totalStops <= 1 ? 0 : maxGapStops * estStopSec;
       const pickedMonsters = map.monsters.filter(m => targets.has(m.id));
-      const timedMonsters = pickedMonsters.filter(m => monsterShortestRespawn(m));
+      const hasCoSelectedMvp = pickedMonsters.some(m => m.kind === "mvp");
+      const timedMonsters = pickedMonsters
+        .filter(m => monsterShortestRespawn(m))
+        .sort((a, b) => (a.kind === "mvp" ? 0 : 1) - (b.kind === "mvp" ? 0 : 1));
       const list = timedMonsters.length ? timedMonsters : pickedMonsters.slice(0, 1);
 
       if (!list.length) {
         alwaysCount++;
         targetRows.push({
-          map, priority, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
+          map, priority, isDefaultDemoted: false, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
           meanFindSec, findProb,
           monster: null, respawn: null, status: "always", shortfallSec: 0, loopsNeeded: 1,
           killsPerHour: 0, killsPerLoop: 0, hitRate: 0, efficiency: 1, idleLagSec: 0,
@@ -2524,11 +2553,14 @@ SOFTWARE.
       }
 
       for (const mon of list) {
+        const monPriority = resolveMonsterPriority(mon, priority, monsterPriorities, hasCoSelectedMvp);
+        const isDefaultDemoted = !monsterPriorities?.[mon.id] && hasCoSelectedMvp && mon.kind !== "mvp";
+        const weight = tierWeights[monPriority] ?? 1;
         const respawn = monsterShortestRespawn(mon);
         if (!respawn) {
           alwaysCount++;
           targetRows.push({
-            map, priority, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
+            map, priority: monPriority, isDefaultDemoted, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
             meanFindSec, findProb,
             monster: mon, respawn: null, status: "always", shortfallSec: 0, loopsNeeded: 1,
             killsPerHour: 0, killsPerLoop: 0, hitRate: 1, efficiency: 1, idleLagSec: 0,
@@ -2538,18 +2570,34 @@ SOFTWARE.
         const meanRespawn = respawn.earliest + respawn.variance / 2;
         const maxKph = 3600 / Math.max(1, meanRespawn + meanFindSec);
         totalMaxKillsPerHour += maxKph;
-        if (priority === "high") {
+        weightedMax += weight;
+        if (monPriority === "high") {
           highPriorityCount++;
           priorityMaxKillsPerHour += maxKph;
+        }
+        if (monPriority === "low") {
+          lowPriorityCount++;
+        } else {
+          primaryCount++;
+          primaryMaxKillsPerHour += maxKph;
         }
         if (totalStops <= 1) {
           totalKillsPerHour += maxKph;
           totalKillsPerLoop += 1;
-          if (priority === "high") priorityKillsPerHour += maxKph;
-          weightedScore += maxKph * weight;
+          if (monPriority === "high") {
+            priorityKillsPerHour += maxKph;
+            priorityEfficiencySum += 1;
+          }
+          if (monPriority === "low") {
+            lowKillsPerHour += maxKph;
+          } else {
+            primaryKillsPerHour += maxKph;
+            primaryEfficiencySum += 1;
+          }
+          weightedScore += weight;
           alwaysCount++;
           targetRows.push({
-            map, priority, visits: 1, minGapStops: 1, maxGapStops: 1, minReturnSec: 0, maxReturnSec: 0,
+            map, priority: monPriority, isDefaultDemoted, visits: 1, minGapStops: 1, maxGapStops: 1, minReturnSec: 0, maxReturnSec: 0,
             meanFindSec, findProb: 1,
             monster: mon, respawn, status: "always", shortfallSec: 0, loopsNeeded: 1,
             killsPerHour: maxKph, killsPerLoop: 1, hitRate: 1, efficiency: 1, idleLagSec: 0,
@@ -2559,8 +2607,17 @@ SOFTWARE.
         const sim = simulateBossThroughput(gapsSec, respawn, findProb);
         totalKillsPerHour += sim.killsPerHour;
         totalKillsPerLoop += sim.killsPerLoop;
-        if (priority === "high") priorityKillsPerHour += sim.killsPerHour;
-        weightedScore += sim.killsPerHour * weight;
+        if (monPriority === "high") {
+          priorityKillsPerHour += sim.killsPerHour;
+          priorityEfficiencySum += sim.efficiency;
+        }
+        if (monPriority === "low") {
+          lowKillsPerHour += sim.killsPerHour;
+        } else {
+          primaryKillsPerHour += sim.killsPerHour;
+          primaryEfficiencySum += sim.efficiency;
+        }
+        weightedScore += sim.efficiency * weight;
 
         let status;
         let shortfallSec = 0;
@@ -2568,7 +2625,7 @@ SOFTWARE.
         if (minReturnSec >= respawn.latest) {
           if (sim.efficiency < 0.8) {
             status = "slow";
-            slowLagCount++;
+            if (monPriority !== "low") slowLagCount++;
           } else {
             status = "ready";
             readyCount++;
@@ -2583,7 +2640,7 @@ SOFTWARE.
           loopsNeeded = Math.ceil(respawn.earliest / Math.max(1, minReturnSec));
         }
         targetRows.push({
-          map, priority, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
+          map, priority: monPriority, isDefaultDemoted, visits: indices.length, minGapStops, maxGapStops, minReturnSec, maxReturnSec,
           meanFindSec, findProb: sim.findProb,
           monster: mon, respawn, status, shortfallSec, loopsNeeded,
           killsPerHour: sim.killsPerHour,
@@ -2595,11 +2652,11 @@ SOFTWARE.
       }
     }
 
-    const overallEfficiency = totalMaxKillsPerHour > 0
-      ? Math.min(1, totalKillsPerHour / totalMaxKillsPerHour)
-      : 1;
-    const priorityEfficiency = priorityMaxKillsPerHour > 0
-      ? Math.min(1, priorityKillsPerHour / priorityMaxKillsPerHour)
+    const overallEfficiency = primaryCount > 0
+      ? Math.min(1, primaryEfficiencySum / primaryCount)
+      : (weightedMax > 0 ? Math.min(1, weightedScore / weightedMax) : 1);
+    const priorityEfficiency = highPriorityCount > 0
+      ? Math.min(1, priorityEfficiencySum / highPriorityCount)
       : 1;
 
     return {
@@ -2620,12 +2677,18 @@ SOFTWARE.
       totalKillsPerHour,
       totalKillsPerLoop,
       totalMaxKillsPerHour,
+      primaryCount,
+      primaryKillsPerHour,
+      primaryMaxKillsPerHour,
+      lowPriorityCount,
+      lowKillsPerHour,
       overallEfficiency,
       highPriorityCount,
       priorityKillsPerHour,
       priorityMaxKillsPerHour,
       priorityEfficiency,
       weightedScore,
+      weightedMax,
       readyCount,
       windowCount,
       notReadyCount,
@@ -2687,6 +2750,7 @@ SOFTWARE.
             targets: [...route[origIdx].targets],
             smallRules: structuredClone(route[origIdx].smallRules ?? {}),
             priority: route[origIdx].priority ?? "high",
+            ...(route[origIdx].monsterPriorities ? {monsterPriorities: {...route[origIdx].monsterPriorities}} : {}),
           });
           let bestCand = null;
           for (const extraCopies of [1, 2]) {
@@ -2697,7 +2761,8 @@ SOFTWARE.
             if (!plan.ok) continue;
             const sim = evalCandidate(candidate);
             const prioGain = sim.priorityKillsPerHour - timing.priorityKillsPerHour;
-            if (prioGain > 0.03 && sim.weightedScore > timing.weightedScore && (!bestCand || sim.weightedScore > bestCand.sim.weightedScore)) {
+            const prioEffGain = sim.priorityEfficiency - timing.priorityEfficiency;
+            if ((prioGain > 0.02 || prioEffGain > 0.03) && sim.weightedScore > timing.weightedScore && (!bestCand || sim.weightedScore > bestCand.sim.weightedScore)) {
               bestCand = {candidate, sim, plan, extraCopies, prioGain};
             }
           }
@@ -2715,10 +2780,18 @@ SOFTWARE.
       }
     }
 
-    // 0b. Trim low-priority ("順路") maps if loop is slowing down ★ 主攻 targets (pick optimal subset count to avoid respawn phase-miss)
+    // 0b. Trim purely low-priority ("順路") maps if loop is slowing down ★ 主攻 targets (never trim a map that has a high/normal boss!)
     if (hasHighPriority && timing.priorityEfficiency < 0.85) {
+      const mapHasPrimary = new Set(
+        timing.targetRows.filter(r => r.respawn && r.priority !== "low").map(r => r.map.id),
+      );
+      const mapHasLow = new Set(
+        timing.targetRows.filter(r => r.respawn && r.priority === "low").map(r => r.map.id),
+      );
       const lowIndices = [];
-      route.forEach((r, idx) => { if (r.priority === "low") lowIndices.push(idx); });
+      route.forEach((r, idx) => {
+        if (!mapHasPrimary.has(r.map.id) && (mapHasLow.has(r.map.id) || r.priority === "low")) lowIndices.push(idx);
+      });
       if (lowIndices.length) {
         let bestTrim = null;
         for (let k = 1; k <= lowIndices.length; k++) {
@@ -2738,7 +2811,7 @@ SOFTWARE.
           suggestions.push({
             kind: "priority-trim",
             title: `精簡 ${bestTrim.dropCount} 張「順路」地圖，加速主攻王回訪（主攻 +${pct}%）`,
-            detail: `移除 ${bestTrim.dropCount} 張「順路」地圖可把單輪由 ${Math.round(timing.estLoopSec / 60)} 分調整為 ${Math.max(1, Math.round(bestTrim.sim.estLoopSec / 60))} 分，讓「★ 主攻」每小時擊殺由 ${fmtKph2(timing.priorityKillsPerHour)} → ${fmtKph2(bestTrim.sim.priorityKillsPerHour)} 隻。`,
+            detail: `移除 ${bestTrim.dropCount} 張純「順路」地圖可把單輪由 ${Math.round(timing.estLoopSec / 60)} 分調整為 ${Math.max(1, Math.round(bestTrim.sim.estLoopSec / 60))} 分，讓「★ 主攻」每小時擊殺由 ${fmtKph2(timing.priorityKillsPerHour)} → ${fmtKph2(bestTrim.sim.priorityKillsPerHour)} 隻。`,
             actionLabel: `套用精簡 ${bestTrim.dropCount} 張順路圖`,
             nextRoute: bestTrim.trimmed,
           });
@@ -2774,10 +2847,10 @@ SOFTWARE.
       }
     }
 
-    // 2. Interleave a short-respawn map a 2nd time ONLY if it genuinely increases totalKillsPerHour (skip if priority-interleave already covered)
+    // 2. Interleave a short-respawn primary (non-順路) boss map a 2nd time ONLY if it genuinely improves weightedScore & primary kills/hr
     const alreadyInterleaved = suggestions.some(s => s.kind === "priority-interleave");
     const singleVisitShortTargets = alreadyInterleaved ? [] : timing.targetRows.filter(row =>
-      row.visits === 1 && row.respawn &&
+      row.visits === 1 && row.respawn && row.priority !== "low" &&
       timing.estLoopSec >= row.respawn.latest * 1.6 &&
       (timing.estLoopSec / 2) >= row.respawn.earliest * 0.85,
     ).sort((a, b) => a.efficiency - b.efficiency || a.respawn.earliest - b.respawn.earliest);
@@ -2790,19 +2863,21 @@ SOFTWARE.
         map: route[origIdx].map,
         targets: [...route[origIdx].targets],
         smallRules: structuredClone(route[origIdx].smallRules ?? {}),
+        priority: route[origIdx].priority ?? "normal",
+        ...(route[origIdx].monsterPriorities ? {monsterPriorities: {...route[origIdx].monsterPriorities}} : {}),
       };
       const candidate = [...route.slice(0, insertAt), cloneRow, ...route.slice(insertAt)];
       if (!hasAdjacentDuplicate(candidate)) {
         const plan = canPlanUnderCap(candidate);
         if (plan.ok) {
           const simInterleave = evalCandidate(candidate);
-          const gain = simInterleave.totalKillsPerHour - timing.totalKillsPerHour;
-          if (gain > 0.05) {
-            const pct = Math.round((gain / Math.max(0.01, timing.totalKillsPerHour)) * 100);
+          const gain = simInterleave.primaryKillsPerHour - timing.primaryKillsPerHour;
+          if (gain > 0.05 && simInterleave.weightedScore > timing.weightedScore) {
+            const pct = Math.round((gain / Math.max(0.01, timing.primaryKillsPerHour)) * 100);
             suggestions.push({
               kind: "interleave",
-              title: `短重生王穿插多巡一次：「${pick.map.name}」（每小時 +${fmtKph(gain)} 隻）`,
-              detail: `「${pick.monster.name}」重生遠快於單輪時間（約 ${Math.round(timing.estLoopSec / 60)} 分），在半輪處多插 1 站可讓總擊殺數由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(simInterleave.totalKillsPerHour)} 隻／時（+${pct}%，共 ${plan.profileCount} 份配置）。`,
+              title: `短重生王穿插多巡一次：「${pick.map.name}」（主目標每小時 +${fmtKph(gain)} 隻）`,
+              detail: `「${pick.monster.name}」重生遠快於單輪時間（約 ${Math.round(timing.estLoopSec / 60)} 分），在半輪處多插 1 站可讓主目標擊殺由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(simInterleave.primaryKillsPerHour)} 隻／時（+${pct}%，共 ${plan.profileCount} 份配置）。`,
               actionLabel: "套用穿插多巡",
               nextRoute: candidate,
             });
@@ -2828,25 +2903,34 @@ SOFTWARE.
           const dur = getBuffDurationSec(id, meta.maxLv);
           if (!dur || dur < 30) continue;
           const sim = evalCandidate(route, {buff: id, buffBeforeMove: true, routeBuffLevel: meta.maxLv, buffSecOverride: dur});
-          const scoreGain = hasHighPriority
-            ? (sim.weightedScore - timing.weightedScore) / Math.max(0.01, timing.weightedScore)
+          if (hasHighPriority && sim.priorityEfficiency < timing.priorityEfficiency - 0.005) continue;
+          const scoreGain = (sim.weightedScore - timing.weightedScore) / Math.max(0.01, timing.weightedScore);
+          const primaryGain = timing.primaryCount > 0
+            ? (sim.primaryKillsPerHour - timing.primaryKillsPerHour) / Math.max(0.01, timing.primaryKillsPerHour)
             : (sim.totalKillsPerHour - timing.totalKillsPerHour) / Math.max(0.01, timing.totalKillsPerHour);
-          if (scoreGain > 0.04 && sim.totalKillsPerHour > timing.totalKillsPerHour * 1.02 && (!bestBuff || sim.weightedScore > bestBuff.score)) {
-            const avgFind = sim.targetRows.filter(r => r.respawn).reduce((a, r) => a + r.findProb, 0) /
-              Math.max(1, sim.targetRows.filter(r => r.respawn).length);
-            bestBuff = {id, name, maxLv: meta.maxLv, dur, kph: sim.totalKillsPerHour, score: sim.weightedScore, loopSec: sim.estLoopSec, avgFind};
+          if (scoreGain > 0.03 && primaryGain > 0.015 && (!bestBuff || sim.weightedScore > bestBuff.score)) {
+            const primaryRows = sim.targetRows.filter(r => r.respawn && r.priority !== "low");
+            const sampleRows = primaryRows.length ? primaryRows : sim.targetRows.filter(r => r.respawn);
+            const avgFind = sampleRows.reduce((a, r) => a + r.findProb, 0) / Math.max(1, sampleRows.length);
+            bestBuff = {
+              id, name, maxLv: meta.maxLv, dur,
+              kph: timing.primaryCount > 0 ? sim.primaryKillsPerHour : sim.totalKillsPerHour,
+              baseKph: timing.primaryCount > 0 ? timing.primaryKillsPerHour : timing.totalKillsPerHour,
+              score: sim.weightedScore, loopSec: sim.estLoopSec, avgFind,
+            };
           }
         }
       }
       if (bestBuff) {
-        const pct = Math.round(((bestBuff.kph - timing.totalKillsPerHour) / Math.max(0.01, timing.totalKillsPerHour)) * 100);
+        const pct = Math.round(((bestBuff.kph - bestBuff.baseKph) / Math.max(0.01, bestBuff.baseKph)) * 100);
         const isLonger = bestBuff.dur > timing.buffSec;
+        const kphLabel = timing.lowPriorityCount > 0 && timing.primaryCount > 0 ? "主目標每小時擊殺" : "預估每小時擊殺";
         const reason = isLonger
-          ? `目前每站停留 ${timing.buffSec} 秒對這些地圖的骰怪尋王機率偏低（容易漏掉已存活的王）；改用較長效的「${bestBuff.name}」（${bestBuff.dur} 秒）可把平均單次遇王率拉高至約 ${Math.round(bestBuff.avgFind * 100)}%，減少頻繁換圖耗損，預估每小時擊殺由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestBuff.kph)} 隻（+${pct}%）。`
-          : `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，回訪太慢導致王重生後空等過久；改用「${bestBuff.name}」（${bestBuff.dur} 秒）可縮短至約 ${Math.max(1, Math.round(bestBuff.loopSec / 60))} 分／輪（平均單次遇王率約 ${Math.round(bestBuff.avgFind * 100)}%），預估每小時擊殺由 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestBuff.kph)} 隻（+${pct}%）。`;
+          ? `目前每站停留 ${timing.buffSec} 秒對主目標地圖的骰怪尋王機率偏低（容易漏掉已存活的王）；改用較長效的「${bestBuff.name}」（${bestBuff.dur} 秒）可把主目標單次遇王率拉高至約 ${Math.round(bestBuff.avgFind * 100)}%，減少頻繁換圖耗損，${kphLabel}由 ${fmtKph2(bestBuff.baseKph)} → ${fmtKph2(bestBuff.kph)} 隻（+${pct}%）。`
+          : `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，回訪太慢導致王重生後空等過久；改用「${bestBuff.name}」（${bestBuff.dur} 秒）可縮短至約 ${Math.max(1, Math.round(bestBuff.loopSec / 60))} 分／輪（主目標單次遇王率約 ${Math.round(bestBuff.avgFind * 100)}%），${kphLabel}由 ${fmtKph2(bestBuff.baseKph)} → ${fmtKph2(bestBuff.kph)} 隻（+${pct}%）。`;
         suggestions.push({
           kind: "switch-buff",
-          title: `改用${isLonger ? "較長效" : "較短效"} Buff「${bestBuff.name} Lv.${bestBuff.maxLv}」提升每小時打王數（+${pct}%）`,
+          title: `改用${isLonger ? "較長效" : "較短效"} Buff「${bestBuff.name} Lv.${bestBuff.maxLv}」提升打王效率（+${pct}%）`,
           detail: reason,
           actionLabel: `改用 ${bestBuff.name}`,
           buffId: bestBuff.id,
@@ -2909,9 +2993,9 @@ SOFTWARE.
       }
     }
 
-    // 6. Ultra-long respawn bosses mixed into a short loop
+    // 6. Ultra-long respawn bosses mixed into a short loop (skip 順路 targets)
     const ultraLong = timing.targetRows.filter(r =>
-      r.status === "not-ready" && r.respawn &&
+      r.status === "not-ready" && r.respawn && r.priority !== "low" &&
       r.respawn.earliest >= 14400 && r.respawn.earliest >= timing.estLoopSec * 3,
     );
     if (ultraLong.length) {
@@ -3078,7 +3162,7 @@ SOFTWARE.
     return items;
   }
 
-  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, analyzeRouteTiming, recommendRouteOptimizations};
+  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, resolveMonsterPriority, analyzeRouteTiming, recommendRouteOptimizations};
 })();
 
 </script>
@@ -3688,8 +3772,32 @@ function monsterEditor(row) {
       clearPreview();
     };
     const respawn = respawnLabel(monster);
-    label.append(input, ` ${monsterDisplayName(monster)}${respawn ? ` · 重生 ${respawn}` : ""}`);
-    details.append(label);
+    const isTimedBoss = Boolean(respawn || monster.kind === "mvp" || monster.kind === "boss");
+    if (isTimedBoss) {
+      const wrap = element("div", "");
+      wrap.style.display = "flex";
+      wrap.style.alignItems = "center";
+      wrap.style.gap = "8px";
+      wrap.style.flexWrap = "wrap";
+      label.append(input, ` ${monsterDisplayName(monster)}${respawn ? ` · 重生 ${respawn}` : ""}`);
+      const effPrio = effectiveMonsterPriorityForRow(row, monster);
+      const prioSel = makePrioritySelect(row.map.id, effPrio, () => {
+        renderRoute();
+        if (results.length) renderPreview();
+        saveRouteDraft();
+      }, monster.id);
+      prioSel.hidden = !input.checked;
+      input.addEventListener("change", () => {
+        prioSel.hidden = !input.checked;
+        prioSel.value = effectiveMonsterPriorityForRow(row, monster);
+        prioSel.dataset.priority = prioSel.value;
+      });
+      wrap.append(label, prioSel);
+      details.append(wrap);
+    } else {
+      label.append(input, ` ${monsterDisplayName(monster)}${respawn ? ` · 重生 ${respawn}` : ""}`);
+      details.append(label);
+    }
     if (note) {
       note.className = "section-help monster-note";
       updateNote();
@@ -3762,31 +3870,63 @@ function moveRow(index, destination) {
 }
 
 function cloneRouteRow(row) {
+  const mp = row.monsterPriorities && typeof row.monsterPriorities === "object" ? {...row.monsterPriorities} : undefined;
   return {
     map: row.map,
     targets: [...row.targets],
     smallRules: structuredClone(row.smallRules ?? {}),
     priority: ["high", "normal", "low"].includes(row.priority) ? row.priority : "normal",
+    ...(mp && Object.keys(mp).length ? {monsterPriorities: mp} : {}),
   };
 }
 
 function setMapPriority(mapId, priority) {
   const clean = ["high", "normal", "low"].includes(priority) ? priority : "normal";
   for (const row of route) {
-    if (row.map.id === mapId) row.priority = clean;
+    if (row.map.id !== mapId) continue;
+    row.priority = clean;
+    if (row.monsterPriorities) {
+      const picked = row.map.monsters.filter(m => row.targets.includes(m.id));
+      const hasMvp = picked.some(m => m.kind === "mvp");
+      for (const mon of picked) {
+        if (!hasMvp || mon.kind === "mvp") delete row.monsterPriorities[mon.id];
+      }
+      if (!Object.keys(row.monsterPriorities).length) delete row.monsterPriorities;
+    }
   }
 }
 
-function makePrioritySelect(mapId, current, onChanged) {
+function setMonsterPriority(mapId, monsterId, priority) {
+  const clean = ["high", "normal", "low"].includes(priority) ? priority : "normal";
+  for (const row of route) {
+    if (row.map.id !== mapId) continue;
+    row.monsterPriorities ??= {};
+    row.monsterPriorities[monsterId] = clean;
+    const picked = row.map.monsters.filter(m => row.targets.includes(m.id));
+    const timed = picked.filter(m => m.kind === "mvp" || m.kind === "boss" || respawnLabel(m));
+    if (timed.length <= 1) row.priority = clean;
+  }
+}
+
+function effectiveMonsterPriorityForRow(row, monster) {
+  const picked = row.map.monsters.filter(m => row.targets.includes(m.id));
+  const hasMvp = picked.some(m => m.kind === "mvp");
+  return RoConfigBuilder.resolveMonsterPriority(monster, row.priority, row.monsterPriorities, hasMvp);
+}
+
+function makePrioritySelect(mapId, current, onChanged, monsterId = null, customTitle = "") {
   const clean = ["high", "normal", "low"].includes(current) ? current : "normal";
   const sel = macroSelect([["high", "★ 主攻"], ["normal", "一般"], ["low", "順路"]], clean);
   sel.className = "route-priority-select";
   sel.dataset.priority = clean;
-  sel.setAttribute("aria-label", "獵殺優先級");
-  sel.title = "設定此地圖 MVP／Boss 的獵殺優先級（供最佳化排法優先多打）";
+  sel.setAttribute("aria-label", monsterId != null ? "個別怪物獵殺優先級" : "獵殺優先級");
+  sel.title = customTitle || (monsterId != null
+    ? "個別設定此怪物的獵殺優先級（不會影響同圖其他王）"
+    : "設定此地圖主目標 MVP／Boss 的獵殺優先級（同圖附帶小王預設為順路，可於展開或預覽表個別調整）");
   sel.onchange = () => {
     sel.dataset.priority = sel.value;
-    setMapPriority(mapId, sel.value);
+    if (monsterId != null) setMonsterPriority(mapId, monsterId, sel.value);
+    else setMapPriority(mapId, sel.value);
     onChanged();
   };
   return sel;
@@ -3959,12 +4099,17 @@ function renderRoute() {
     const details = monsterEditor(row);
     const targetSummary = element("p", "");
     const updateSummary = () => {
-      const names = row.map.monsters.filter(monster => row.targets.includes(monster.id))
-        .map(monster => {
-          const respawn = respawnLabel(monster);
-          const name = monsterDisplayName(monster);
-          return respawn ? `${name} · 重生 ${respawn}` : name;
-        });
+      const picked = row.map.monsters.filter(monster => row.targets.includes(monster.id));
+      const multiTimed = picked.filter(m => m.kind === "mvp" || m.kind === "boss" || respawnLabel(m)).length > 1;
+      const names = picked.map(monster => {
+        const respawn = respawnLabel(monster);
+        const name = monsterDisplayName(monster);
+        const effPrio = multiTimed && (monster.kind === "mvp" || monster.kind === "boss" || respawn)
+          ? effectiveMonsterPriorityForRow(row, monster)
+          : null;
+        const tag = effPrio === "high" ? "★ " : effPrio === "low" ? "[順路] " : "";
+        return respawn ? `${tag}${name} · 重生 ${respawn}` : `${tag}${name}`;
+      });
       targetSummary.textContent = names.join("、") || "只巡迴此地圖";
     };
     updateSummary();
@@ -4034,10 +4179,13 @@ function buildRoutePlanObject() {
   return {
     format: "ro-idle-route-plan",
     version: 1,
-    route: route.map(({map, targets, smallRules, priority}) => {
+    route: route.map(({map, targets, smallRules, priority, monsterPriorities}) => {
       const targetNames = map.monsters.filter(m => targets.includes(m.id)).map(m => m.name);
       const cleanRules = Object.fromEntries(
         Object.entries(smallRules ?? {}).filter(([, r]) => r && (r.action || r.escape !== undefined)),
+      );
+      const cleanMonPrio = Object.fromEntries(
+        Object.entries(monsterPriorities ?? {}).filter(([, p]) => ["high", "normal", "low"].includes(p)),
       );
       return {
         mapId: map.id,
@@ -4045,6 +4193,7 @@ function buildRoutePlanObject() {
         targets: [...targets],
         targetNames,
         ...(priority && priority !== "normal" ? {priority} : {}),
+        ...(Object.keys(cleanMonPrio).length ? {monsterPriorities: cleanMonPrio} : {}),
         ...(Object.keys(cleanRules).length ? {smallRules: cleanRules} : {}),
       };
     }),
@@ -4154,14 +4303,18 @@ function buildCompactRouteSharePayload() {
   return {
     format: "ro-idle-route-plan",
     version: 1,
-    route: route.map(({map, targets, smallRules, priority}) => {
+    route: route.map(({map, targets, smallRules, priority, monsterPriorities}) => {
       const cleanRules = Object.fromEntries(
         Object.entries(smallRules ?? {}).filter(([, r]) => r && (r.action || r.escape !== undefined)),
+      );
+      const cleanMonPrio = Object.fromEntries(
+        Object.entries(monsterPriorities ?? {}).filter(([, p]) => ["high", "normal", "low"].includes(p)),
       );
       return {
         mapId: map.id,
         targets: [...targets],
         ...(priority && priority !== "normal" ? {priority} : {}),
+        ...(Object.keys(cleanMonPrio).length ? {monsterPriorities: cleanMonPrio} : {}),
         ...(Object.keys(cleanRules).length ? {smallRules: cleanRules} : {}),
       };
     }),
@@ -5631,12 +5784,12 @@ function renderRouteTimingCard() {
     );
     if (timing.totalMaxKillsPerHour > 0) {
       const effPct = Math.round(timing.overallEfficiency * 100);
-      addPill(
-        timing.totalStops <= 1
+      const killSummary = timing.lowPriorityCount > 0 && timing.primaryCount > 0
+        ? `主目標：約 ${fmtNum(timing.primaryKillsPerHour)} 隻／時（＋順路 ${fmtNum(timing.lowKillsPerHour)} 隻／時）`
+        : timing.totalStops <= 1
           ? `預估擊殺：約 ${fmtNum(timing.totalKillsPerHour)} 隻／時`
-          : `預估擊殺：約 ${fmtNum(timing.totalKillsPerHour)} 隻／時 · ${fmtNum(timing.totalKillsPerLoop)} 隻／輪`,
-        effPct >= 85 ? "is-ok" : effPct >= 65 ? "is-warn" : "is-error",
-      );
+          : `預估擊殺：約 ${fmtNum(timing.totalKillsPerHour)} 隻／時 · ${fmtNum(timing.totalKillsPerLoop)} 隻／輪`;
+      addPill(killSummary, effPct >= 85 ? "is-ok" : effPct >= 65 ? "is-warn" : "is-error");
       if (timing.highPriorityCount > 0) {
         const pEff = Math.round(timing.priorityEfficiency * 100);
         addPill(
@@ -5645,7 +5798,7 @@ function renderRouteTimingCard() {
         );
       }
       if (timing.totalStops > 1) {
-        addPill(`重生利用率 ${effPct}%`, effPct >= 85 ? "is-ok" : effPct >= 65 ? "is-warn" : "is-error");
+        addPill(`${timing.lowPriorityCount > 0 && timing.primaryCount > 0 ? "主目標" : ""}重生利用率 ${effPct}%`, effPct >= 85 ? "is-ok" : effPct >= 65 ? "is-warn" : "is-error");
       }
     }
     if (timing.totalStops > 1) addPill(`空跑保底：約 ${formatDuration(timing.minLoopSec)}`);
@@ -5662,11 +5815,14 @@ function renderRouteTimingCard() {
     const tbody = table.createTBody();
     for (const row of timing.targetRows) {
       const tr = tbody.insertRow();
+      const demotedTip = row.isDefaultDemoted
+        ? "此地圖另有 MVP，小王預設列為「順路」（不干擾主攻排程），你仍可個別調回「一般」或「★ 主攻」"
+        : "";
       tr.insertCell().append(makePrioritySelect(row.map.id, row.priority, () => {
         renderRoute();
         refresh(false);
         saveRouteDraft();
-      }));
+      }, row.monster ? row.monster.id : null, demotedTip));
       tr.insertCell().textContent = row.visits > 1 ? `${row.map.name}（×${row.visits}）` : row.map.name;
       tr.insertCell().textContent = row.monster ? monsterDisplayName(row.monster) : "未勾選怪物";
       tr.insertCell().textContent = row.monster ? (respawnLabel(row.monster) || "常駐") : "—";
@@ -6430,14 +6586,18 @@ function buildFullConfigObject(includeSelected = false) {
     format: "ro-idle-generator-config",
     version: 1,
     exportedAt: Date.now(),
-    route: route.map(({map, targets, smallRules, priority}) => {
+    route: route.map(({map, targets, smallRules, priority, monsterPriorities}) => {
       const cleanRules = Object.fromEntries(
         Object.entries(smallRules ?? {}).filter(([, r]) => r && (r.action || r.escape !== undefined)),
+      );
+      const cleanMonPrio = Object.fromEntries(
+        Object.entries(monsterPriorities ?? {}).filter(([, p]) => ["high", "normal", "low"].includes(p)),
       );
       return {
         mapId: map.id,
         targets: [...targets],
         ...(priority && priority !== "normal" ? {priority} : {}),
+        ...(Object.keys(cleanMonPrio).length ? {monsterPriorities: cleanMonPrio} : {}),
         ...(Object.keys(cleanRules).length ? {smallRules: cleanRules} : {}),
       };
     }),
@@ -6547,7 +6707,14 @@ function applyFullConfigObject(draft, {resetFirst = false} = {}) {
       }
     }
     const safePriority = ["high", "normal", "low"].includes(row.priority) ? row.priority : "normal";
-    route.push({map, targets: safeTargets, smallRules: safeRules, priority: safePriority});
+    const safeMonPrio = {};
+    if (row.monsterPriorities && typeof row.monsterPriorities === "object" && !Array.isArray(row.monsterPriorities)) {
+      for (const [k, pVal] of Object.entries(row.monsterPriorities)) {
+        const monId = Number(k);
+        if (validMonIds.has(monId) && ["high", "normal", "low"].includes(pVal)) safeMonPrio[monId] = pVal;
+      }
+    }
+    route.push({map, targets: safeTargets, smallRules: safeRules, priority: safePriority, ...(Object.keys(safeMonPrio).length ? {monsterPriorities: safeMonPrio} : {})});
   }
   for (const id of draft.selectedMaps ?? []) if (mapsById.has(id)) selectedMaps.add(id);
   if (fields) {
