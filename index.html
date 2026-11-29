@@ -2652,9 +2652,9 @@ SOFTWARE.
       }
     }
 
-    const overallEfficiency = primaryCount > 0
-      ? Math.min(1, primaryEfficiencySum / primaryCount)
-      : (weightedMax > 0 ? Math.min(1, weightedScore / weightedMax) : 1);
+    const overallEfficiency = primaryMaxKillsPerHour > 0
+      ? Math.min(1, primaryKillsPerHour / primaryMaxKillsPerHour)
+      : (totalMaxKillsPerHour > 0 ? Math.min(1, totalKillsPerHour / totalMaxKillsPerHour) : 1);
     const priorityEfficiency = highPriorityCount > 0
       ? Math.min(1, priorityEfficiencySum / highPriorityCount)
       : 1;
@@ -2766,7 +2766,7 @@ SOFTWARE.
           const newMinGapSec = Math.min(...newGaps) * sim.estStopSec;
           if (newMinGapSec < pick.respawn.earliest) continue;
           const pickSim = sim.targetRows.find(r => r.map.id === pick.map.id && r.monster?.id === pick.monster?.id);
-          if (!pickSim || pickSim.hitRate < pickSim.findProb * 0.7) continue;
+          if (!pickSim || pickSim.hitRate < pickSim.findProb * 0.5) continue;
           if (sim.totalKillsPerHour < timing.totalKillsPerHour * 0.98) continue;
           const prioGain = sim.priorityKillsPerHour - timing.priorityKillsPerHour;
           const prioEffGain = sim.priorityEfficiency - timing.priorityEfficiency;
@@ -2884,7 +2884,7 @@ SOFTWARE.
           const gain = simInterleave.primaryKillsPerHour - timing.primaryKillsPerHour;
           if (
             newMinGapSec >= pick.respawn.earliest &&
-            pickSim && pickSim.hitRate >= pickSim.findProb * 0.7 &&
+            pickSim && pickSim.hitRate >= pickSim.findProb * 0.5 &&
             gain > 0.05 && simInterleave.weightedScore > timing.weightedScore
           ) {
             const pct = Math.round((gain / Math.max(0.01, timing.primaryKillsPerHour)) * 100);
@@ -2900,7 +2900,7 @@ SOFTWARE.
       }
     }
 
-    // 3. Buff duration optimization balancing encounter roll probability (findProb), switching overhead, and return lag
+    // 3. Buff skill & level optimization: evaluate ALL levels (1..maxLv) of safe self-buffs + current non-hazardous buff's own levels
     if (timing.buffSec < 30) {
       suggestions.push({
         kind: "short-buff-warn",
@@ -2910,28 +2910,49 @@ SOFTWARE.
     } else if (targetJob && buffJobs.length && timing.totalMaxKillsPerHour > 0) {
       const allowedGroups = new Set(jobFamilyBuffGroups[targetJob] ?? []);
       let bestBuff = null;
+      const seenCand = new Set();
       for (const job of buffJobs) {
         if (!allowedGroups.has(job.id)) continue;
         for (const [id, name, meta] of job.buffs) {
-          if (meta?.scope === "others" || id === timing.buffId || !safeSelfBuffs.has(id)) continue;
-          const dur = getBuffDurationSec(id, meta.maxLv);
-          if (!dur || dur < 30) continue;
-          const sim = evalCandidate(route, {buff: id, buffBeforeMove: true, routeBuffLevel: meta.maxLv, buffSecOverride: dur});
-          if (hasHighPriority && sim.priorityEfficiency < timing.priorityEfficiency - 0.005) continue;
-          const scoreGain = (sim.weightedScore - timing.weightedScore) / Math.max(0.01, timing.weightedScore);
-          const primaryGain = timing.primaryCount > 0
-            ? (sim.primaryKillsPerHour - timing.primaryKillsPerHour) / Math.max(0.01, timing.primaryKillsPerHour)
-            : (sim.totalKillsPerHour - timing.totalKillsPerHour) / Math.max(0.01, timing.totalKillsPerHour);
-          if (scoreGain > 0.03 && primaryGain > 0.015 && (!bestBuff || sim.weightedScore > bestBuff.score)) {
-            const primaryRows = sim.targetRows.filter(r => r.respawn && r.priority !== "low");
-            const sampleRows = primaryRows.length ? primaryRows : sim.targetRows.filter(r => r.respawn);
-            const avgFind = sampleRows.reduce((a, r) => a + r.findProb, 0) / Math.max(1, sampleRows.length);
-            bestBuff = {
-              id, name, maxLv: meta.maxLv, dur,
-              kph: timing.primaryCount > 0 ? sim.primaryKillsPerHour : sim.totalKillsPerHour,
-              baseKph: timing.primaryCount > 0 ? timing.primaryKillsPerHour : timing.totalKillsPerHour,
-              score: sim.weightedScore, loopSec: sim.estLoopSec, avgFind,
-            };
+          if (meta?.scope === "others") continue;
+          const isCurrentSkill = id === timing.buffId;
+          const isSafe = safeSelfBuffs.has(id) || (isCurrentSkill && !getHazardousBuffReason(id));
+          if (!isSafe) continue;
+          const maxLv = Math.max(1, Number(meta?.maxLv) || 1);
+          // Test highest level for each distinct duration >= 30s
+          const byDur = new Map();
+          for (let lv = 1; lv <= maxLv; lv++) {
+            const dur = getBuffDurationSec(id, lv);
+            if (!dur || dur < 30) continue;
+            if (isCurrentSkill && dur === timing.buffSec) continue;
+            byDur.set(dur, lv);
+          }
+          for (const [dur, lv] of byDur.entries()) {
+            const key = `${id}:${lv}`;
+            if (seenCand.has(key)) continue;
+            seenCand.add(key);
+            const sim = evalCandidate(route, {buff: id, buffBeforeMove: true, routeBuffLevel: lv, buffSecOverride: dur});
+            if (hasHighPriority && sim.priorityEfficiency < timing.priorityEfficiency - 0.01) continue;
+            const baseKph = timing.primaryCount > 0 ? timing.primaryKillsPerHour : timing.totalKillsPerHour;
+            const simKph = timing.primaryCount > 0 ? sim.primaryKillsPerHour : sim.totalKillsPerHour;
+            const primaryGain = (simKph - baseKph) / Math.max(0.01, baseKph);
+            const scoreGain = (sim.weightedScore - timing.weightedScore) / Math.max(0.01, timing.weightedScore);
+            const prioEffGain = hasHighPriority ? (sim.priorityEfficiency - timing.priorityEfficiency) : 0;
+            const qualifies = primaryGain >= 0.04 || (hasHighPriority && prioEffGain >= 0.04 && primaryGain >= 0.01) || (scoreGain >= 0.03 && primaryGain >= 0.02);
+            if (!qualifies) continue;
+            // Rank primarily by primary MVP kills/hr + priority efficiency; break close ties (<1%) in favor of keeping current skill
+            const rankScore = simKph * (1 + (hasHighPriority ? sim.priorityEfficiency * 0.6 : 0)) + (isCurrentSkill ? 0.01 * simKph : 0);
+            if (!bestBuff || rankScore > bestBuff.rankScore) {
+              const primaryRows = sim.targetRows.filter(r => r.respawn && r.priority !== "low");
+              const sampleRows = primaryRows.length ? primaryRows : sim.targetRows.filter(r => r.respawn);
+              const avgFind = sampleRows.reduce((a, r) => a + r.findProb, 0) / Math.max(1, sampleRows.length);
+              bestBuff = {
+                id, name, lv, dur, isCurrentSkill,
+                kph: simKph, baseKph,
+                prioKph: sim.priorityKillsPerHour, prioEff: sim.priorityEfficiency,
+                rankScore, loopSec: sim.estLoopSec, avgFind,
+              };
+            }
           }
         }
       }
@@ -2939,47 +2960,54 @@ SOFTWARE.
         const pct = Math.round(((bestBuff.kph - bestBuff.baseKph) / Math.max(0.01, bestBuff.baseKph)) * 100);
         const isLonger = bestBuff.dur > timing.buffSec;
         const kphLabel = timing.lowPriorityCount > 0 && timing.primaryCount > 0 ? "主目標每小時擊殺" : "預估每小時擊殺";
+        const prioNote = hasHighPriority
+          ? `，★ 主攻效率 ${Math.round(timing.priorityEfficiency * 100)}% → ${Math.round(bestBuff.prioEff * 100)}%`
+          : "";
+        const verb = bestBuff.isCurrentSkill
+          ? `調整「${bestBuff.name}」為 Lv.${bestBuff.lv}（${bestBuff.dur} 秒）`
+          : `改用${isLonger ? "較長效" : "較短效"} Buff「${bestBuff.name} Lv.${bestBuff.lv}」（${bestBuff.dur} 秒）`;
         const reason = isLonger
-          ? `目前每站停留 ${timing.buffSec} 秒對主目標地圖的骰怪尋王機率偏低（容易漏掉已存活的王）；改用較長效的「${bestBuff.name}」（${bestBuff.dur} 秒）可把主目標單次遇王率拉高至約 ${Math.round(bestBuff.avgFind * 100)}%，減少頻繁換圖耗損，${kphLabel}由 ${fmtKph2(bestBuff.baseKph)} → ${fmtKph2(bestBuff.kph)} 隻（+${pct}%）。`
-          : `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，回訪太慢導致王重生後空等過久；改用「${bestBuff.name}」（${bestBuff.dur} 秒）可縮短至約 ${Math.max(1, Math.round(bestBuff.loopSec / 60))} 分／輪（主目標單次遇王率約 ${Math.round(bestBuff.avgFind * 100)}%），${kphLabel}由 ${fmtKph2(bestBuff.baseKph)} → ${fmtKph2(bestBuff.kph)} 隻（+${pct}%）。`;
+          ? `目前每站停留 ${timing.buffSec} 秒對主目標地圖的骰怪尋王機率偏低（容易漏掉已存活的王）；${verb}可把主目標單次遇王率拉高至約 ${Math.round(bestBuff.avgFind * 100)}%，減少頻繁換圖耗損，${kphLabel}由 ${fmtKph2(bestBuff.baseKph)} → ${fmtKph2(bestBuff.kph)} 隻（+${pct}%${prioNote}）。`
+          : `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，回訪偏慢導致王重生後空等過久；${verb}可縮短至約 ${Math.max(1, Math.round(bestBuff.loopSec / 60))} 分／輪（主目標單次遇王率約 ${Math.round(bestBuff.avgFind * 100)}%），${kphLabel}由 ${fmtKph2(bestBuff.baseKph)} → ${fmtKph2(bestBuff.kph)} 隻（+${pct}%${prioNote}）。`;
         suggestions.push({
           kind: "switch-buff",
-          title: `改用${isLonger ? "較長效" : "較短效"} Buff「${bestBuff.name} Lv.${bestBuff.maxLv}」提升打王效率（+${pct}%）`,
+          title: `${verb}，提升打王效率（+${pct}%）`,
           detail: reason,
-          actionLabel: `改用 ${bestBuff.name}`,
+          actionLabel: bestBuff.isCurrentSkill ? `調整為 Lv.${bestBuff.lv}` : `改用 ${bestBuff.name} Lv.${bestBuff.lv}`,
           buffId: bestBuff.id,
-          buffLv: bestBuff.maxLv,
+          buffLv: bestBuff.lv,
         });
       }
     }
 
-    // 4. Fill respawn downtime with NEW unvisited MVP maps (instead of repeating dead maps!), or confirm good loop balance
+    // 4. Confirm good loop balance (and only suggest adding extra MVP maps when the user's route is very short <= 8 maps & <= 25m loop)
     if (
       timing.totalMaxKillsPerHour > 0 &&
-      (timing.overallEfficiency >= 0.78 || timing.notReadyCount > 0) &&
-      !suggestions.some(s => s.kind === "switch-buff" || s.kind === "priority-trim")
+      timing.overallEfficiency >= 0.82 &&
+      !suggestions.some(s => s.kind === "switch-buff" || s.kind === "priority-trim" || s.kind === "priority-interleave")
     ) {
-      const inRoute = new Set(route.map(r => r.map.id));
-      const candidates = catalogMaps
-        .filter(m => !inRoute.has(m.id))
-        .map(m => {
-          const mvps = m.monsters.filter(mon => (mon.kind === "mvp" || mon.id === 1873) && monsterShortestRespawn(mon));
-          if (!mvps.length) return null;
-          const r = monsterShortestRespawn(mvps[0]);
-          const fSec = getMapFindSec(m.id);
-          return {
-            map: m,
-            mon: mvps[0],
-            score: r.earliest + fSec * 3,
-            row: {map: m, targets: mvps.map(x => x.id), smallRules: {}, priority: "normal"},
-          };
-        })
-        .filter(Boolean)
-        .sort((a, b) => a.score - b.score)
-        .slice(0, 4);
-
-      let bestExpand = null;
-      if (candidates.length && route.length < 20) {
+      let addAdvice = "";
+      let expandRoute = null;
+      let expandLabel = "";
+      if (route.length <= 8 && timing.estLoopSec <= 25 * 60 && timing.notReadyCount > 0) {
+        const inRoute = new Set(route.map(r => r.map.id));
+        const candidates = catalogMaps
+          .filter(m => !inRoute.has(m.id))
+          .map(m => {
+            const mvps = m.monsters.filter(mon => (mon.kind === "mvp" || mon.id === 1873) && monsterShortestRespawn(mon));
+            if (!mvps.length) return null;
+            const r = monsterShortestRespawn(mvps[0]);
+            const fSec = getMapFindSec(m.id);
+            return {
+              map: m,
+              mon: mvps[0],
+              score: r.earliest + fSec * 3,
+              row: {map: m, targets: mvps.map(x => x.id), smallRules: {}, priority: "normal"},
+            };
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.score - b.score)
+          .slice(0, 3);
         const picked = [];
         for (const cand of candidates) {
           const trial = [...route, ...picked.map(p => p.row), cand.row];
@@ -2987,39 +3015,29 @@ SOFTWARE.
           const plan = canPlanUnderCap(trial);
           if (!plan.ok) break;
           picked.push(cand);
-          const simAdd = evalCandidate(trial);
-          if (hasHighPriority && simAdd.priorityEfficiency < timing.priorityEfficiency - 0.01) continue;
+        }
+        if (picked.length) {
+          const trialRoute = [...route, ...picked.map(p => p.row)];
+          const simAdd = evalCandidate(trialRoute);
           const gain = simAdd.primaryKillsPerHour - timing.primaryKillsPerHour;
-          if (gain > 0.2 && (!bestExpand || simAdd.primaryKillsPerHour > bestExpand.sim.primaryKillsPerHour)) {
-            bestExpand = {picked: [...picked], trialRoute: trial, sim: simAdd, gain};
+          if (gain > 0.4 && (!hasHighPriority || simAdd.priorityEfficiency >= timing.priorityEfficiency - 0.01)) {
+            expandRoute = trialRoute;
+            expandLabel = `補入這 ${picked.length} 張 MVP 圖`;
+            addAdvice = ` 若想善用剩餘重生空窗多打幾隻王，也可考慮補入 ${picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")}（主目標 +${fmtKph(gain)} 隻／時）。`;
           }
         }
       }
-
-      if (bestExpand && timing.overallEfficiency < 0.78 && timing.notReadyCount > 0) {
-        suggestions.push({
-          kind: "fill-live-mvps",
-          title: `補入 ${bestExpand.picked.length} 張尚未排入的 MVP 圖填滿重生空窗（+${fmtKph(bestExpand.gain)} 隻／時）`,
-          detail: `目前單輪約 ${Math.round(timing.estLoopSec / 60)} 分，部分王還沒復活；與其重複空跑已死的圖，改補入有活王的 ${bestExpand.picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")} 可把單輪拉到約 ${Math.round(bestExpand.sim.estLoopSec / 60)} 分，主目標擊殺由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(bestExpand.sim.primaryKillsPerHour)} 隻／時。`,
-          actionLabel: `補入這 ${bestExpand.picked.length} 張 MVP 圖`,
-          nextRoute: bestExpand.trialRoute,
-        });
-      } else if (timing.overallEfficiency >= 0.78 && (bestExpand || timing.notReadyCount > 0)) {
-        const addAdvice = bestExpand
-          ? ` 若想把剩餘重生空窗填滿、提高總擊殺數，可補入尚未排入的 ${bestExpand.picked.map(p => `${p.map.name}（${p.mon.name}）`).join("、")}，主目標由 ${fmtKph(timing.primaryKillsPerHour)} → ${fmtKph(bestExpand.sim.primaryKillsPerHour)} 隻／時（+${fmtKph(bestExpand.gain)} 隻／時）。`
-          : "";
-        suggestions.push({
-          kind: "fast-loop-ok",
-          title: `目前停留時間與尋王機率搭配良好（整體效率 ${Math.round(timing.overallEfficiency * 100)}%）`,
-          detail: `綜合「每站骰怪遇王率」與「輪迴回訪速度」，目前設定已接近最佳平衡（預估 ${fmtKph(timing.totalKillsPerHour)} 隻／時）。${addAdvice}`,
-          ...(bestExpand ? {actionLabel: `加入這 ${bestExpand.picked.length} 張 MVP 圖`, nextRoute: bestExpand.trialRoute} : {}),
-        });
-      }
+      suggestions.push({
+        kind: "fast-loop-ok",
+        title: `目前停留時間與尋王機率搭配良好（整體效率 ${Math.round(timing.overallEfficiency * 100)}%）`,
+        detail: `綜合「每站骰怪遇王率」與「輪迴回訪速度」，目前這組路線的停留時間與回訪節奏已相當理想（主目標約 ${fmtKph(timing.primaryCount > 0 ? timing.primaryKillsPerHour : timing.totalKillsPerHour)} 隻／時）。${addAdvice}`,
+        ...(expandRoute ? {actionLabel: expandLabel, nextRoute: expandRoute} : {}),
+      });
     }
 
-    // 6. Ultra-long respawn bosses mixed into a short loop (skip 順路 targets)
+    // 6. Ultra-long respawn bosses mixed into a short loop (skip 順路 and user-explicit ★ 主攻 targets)
     const ultraLong = timing.targetRows.filter(r =>
-      r.status === "not-ready" && r.respawn && r.priority !== "low" &&
+      r.status === "not-ready" && r.respawn && r.priority === "normal" &&
       r.respawn.earliest >= 14400 && r.respawn.earliest >= timing.estLoopSec * 3,
     );
     if (ultraLong.length) {
