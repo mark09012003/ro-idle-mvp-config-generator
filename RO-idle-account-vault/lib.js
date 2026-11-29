@@ -348,7 +348,7 @@ function keepAccountStorage(existingStorage, liveStorage, characters) {
   return next;
 }
 
-function describeCharacters(characters) {
+  function describeCharacters(characters) {
   if (!characters || !characters.length) return "還沒有角色";
   return characters
     .map((character) => {
@@ -358,6 +358,208 @@ function describeCharacters(characters) {
       return `${character.name}${job}${level}${running}`;
     })
     .join("、");
+}
+
+const VALID_ROUTE_ROLES = new Set(["output", "support", "assist"]);
+
+function cleanBackupText(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function normalizeBackupProfile(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const id = cleanBackupText(raw.id, 80) || (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `imp-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
+  const provider = cleanBackupText(raw.provider, 16);
+  const account = cleanBackupText(raw.account, 64) || null;
+  const name = cleanBackupText(raw.name, 64) || account || (provider === "google" ? "Google 帳號" : "帳號未記錄");
+  const accountId = parseAccountId(raw.accountId);
+  const characters = pickCharacters({ characters: raw.characters });
+  const base = {
+    id,
+    name,
+    account,
+    accountId,
+    provider,
+    label: cleanBackupText(raw.label, 24),
+    team: cleanBackupText(raw.team, 16),
+    jobLabel: cleanBackupText(raw.jobLabel, 16),
+    pinned: Boolean(raw.pinned),
+    ...(Number.isFinite(raw.sortOrder) ? { sortOrder: raw.sortOrder } : {}),
+    characters,
+    cookies: Array.isArray(raw.cookies) ? raw.cookies : [],
+    localStorageData: raw.localStorageData && typeof raw.localStorageData === "object" && !Array.isArray(raw.localStorageData) ? raw.localStorageData : {},
+    sessionStorageData: raw.sessionStorageData && typeof raw.sessionStorageData === "object" && !Array.isArray(raw.sessionStorageData) ? raw.sessionStorageData : {},
+    fingerprint: cleanBackupText(raw.fingerprint, 64),
+    createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+    updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
+  };
+  return googleAccountOnly(base);
+}
+
+function buildVaultBackup(storageDump) {
+  const dump = storageDump && typeof storageDump === "object" ? storageDump : {};
+  const profiles = (Array.isArray(dump.profiles) ? dump.profiles : [])
+    .map(normalizeBackupProfile)
+    .filter(Boolean);
+  const validIds = new Set(profiles.map((item) => item.id));
+  const teams = [...new Set(
+    (Array.isArray(dump.teams) ? dump.teams : [])
+      .map((team) => cleanBackupText(team, 16))
+      .filter(Boolean)
+  )];
+  const credentials = {};
+  for (const [key, value] of Object.entries(dump)) {
+    if (!key.startsWith("credentials:")) continue;
+    const id = key.slice("credentials:".length);
+    if (!validIds.has(id) || !value || typeof value !== "object") continue;
+    const account = cleanBackupText(value.account, 128);
+    const password = typeof value.password === "string" ? value.password : "";
+    if (account && password) credentials[key] = { account, password };
+  }
+  const routeCharacterRoles = {};
+  if (dump.routeCharacterRoles && typeof dump.routeCharacterRoles === "object") {
+    for (const [key, role] of Object.entries(dump.routeCharacterRoles)) {
+      if (typeof key === "string" && key.trim() && VALID_ROUTE_ROLES.has(role)) {
+        routeCharacterRoles[key.trim()] = role;
+      }
+    }
+  }
+  return {
+    format: "ro-idle-account-vault-backup",
+    version: 1,
+    exportedAt: Date.now(),
+    teams,
+    viewTeam: cleanBackupText(dump.viewTeam, 16),
+    profiles,
+    credentials,
+    routeCharacterRoles,
+  };
+}
+
+function parseVaultBackup(input) {
+  let data = input;
+  if (typeof input === "string") {
+    try {
+      data = JSON.parse(input.replace(/^\uFEFF/, ""));
+    } catch {
+      throw new Error("備份檔不是有效的 JSON 格式。");
+    }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("備份檔格式不正確。");
+  }
+  const isStructured = data.format === "ro-idle-account-vault-backup";
+  if (isStructured && (typeof data.version !== "number" || data.version > 1)) {
+    throw new Error("這個備份檔來自較新的版本，請更新擴充功能後再匯入。");
+  }
+  const rawProfiles = Array.isArray(data.profiles) ? data.profiles : null;
+  const rawTeams = Array.isArray(data.teams) ? data.teams : [];
+  if (!rawProfiles && !rawTeams.length) {
+    throw new Error("這不是帳號櫃備份檔（找不到 profiles 或 teams 資料）。");
+  }
+  const profiles = (rawProfiles || []).map(normalizeBackupProfile).filter(Boolean);
+  const validIds = new Set(profiles.map((item) => item.id));
+  const teams = [...new Set(rawTeams.map((team) => cleanBackupText(team, 16)).filter(Boolean))];
+  profiles.forEach((profile) => {
+    if (profile.team && !teams.includes(profile.team)) teams.push(profile.team);
+  });
+
+  const credentials = {};
+  const credSource = isStructured && data.credentials && typeof data.credentials === "object" ? data.credentials : data;
+  for (const [key, value] of Object.entries(credSource)) {
+    if (!key.startsWith("credentials:")) continue;
+    const id = key.slice("credentials:".length);
+    if (!validIds.has(id) || !value || typeof value !== "object") continue;
+    const account = cleanBackupText(value.account, 128);
+    const password = typeof value.password === "string" ? value.password : "";
+    if (account && password) credentials[key] = { account, password };
+  }
+
+  const routeCharacterRoles = {};
+  if (data.routeCharacterRoles && typeof data.routeCharacterRoles === "object") {
+    for (const [key, role] of Object.entries(data.routeCharacterRoles)) {
+      if (typeof key === "string" && key.trim() && VALID_ROUTE_ROLES.has(role)) {
+        routeCharacterRoles[key.trim()] = role;
+      }
+    }
+  }
+
+  return {
+    teams,
+    viewTeam: cleanBackupText(data.viewTeam, 16),
+    profiles,
+    credentials,
+    routeCharacterRoles,
+  };
+}
+
+function mergeVaultBackup(current, backup) {
+  const existingProfiles = Array.isArray(current?.profiles) ? current.profiles.slice() : [];
+  const existingTeams = Array.isArray(current?.teams) ? current.teams.slice() : [];
+  const existingRoles = current?.routeRoles && typeof current.routeRoles === "object" ? { ...current.routeRoles } : {};
+
+  const mergedTeams = [...existingTeams];
+  let teamsAdded = 0;
+  for (const team of backup.teams || []) {
+    if (team && !mergedTeams.includes(team)) {
+      mergedTeams.push(team);
+      teamsAdded += 1;
+    }
+  }
+
+  const mergedProfiles = existingProfiles.slice();
+  const credentialsToSet = {};
+  let added = 0;
+  let updated = 0;
+  let credentialsImported = 0;
+
+  for (const incoming of backup.profiles || []) {
+    const matchIndex = mergedProfiles.findIndex((item) => {
+      if (item.id === incoming.id) return true;
+      if (isGoogleAccount(item) !== isGoogleAccount(incoming)) return false;
+      if (sameAccountId(item.accountId, incoming.accountId)) return true;
+      if (!isGoogleAccount(incoming) && item.account && incoming.account && item.account === incoming.account && !idsDiffer(item, incoming)) return true;
+      return false;
+    });
+    const oldCred = backup.credentials?.[`credentials:${incoming.id}`];
+    if (matchIndex >= 0) {
+      const target = mergedProfiles[matchIndex];
+      const combined = googleAccountOnly({
+        ...target,
+        ...incoming,
+        id: target.id,
+        label: incoming.label || target.label || "",
+        team: incoming.team || target.team || "",
+        characters: incoming.characters?.length ? incoming.characters : (target.characters || []),
+        updatedAt: Math.max(target.updatedAt || 0, incoming.updatedAt || 0, Date.now()),
+      });
+      mergedProfiles[matchIndex] = combined;
+      if (oldCred && !isGoogleAccount(combined)) {
+        credentialsToSet[`credentials:${target.id}`] = oldCred;
+        credentialsImported += 1;
+      }
+      updated += 1;
+    } else {
+      mergedProfiles.push(incoming);
+      if (oldCred && !isGoogleAccount(incoming)) {
+        credentialsToSet[`credentials:${incoming.id}`] = oldCred;
+        credentialsImported += 1;
+      }
+      added += 1;
+    }
+  }
+
+  const mergedRoles = { ...existingRoles, ...(backup.routeCharacterRoles || {}) };
+  const viewTeam = cleanBackupText(current?.viewTeam, 16) || cleanBackupText(backup.viewTeam, 16) || "";
+
+  return {
+    profiles: mergedProfiles,
+    teams: mergedTeams,
+    viewTeam,
+    credentialsToSet,
+    routeRoles: mergedRoles,
+    stats: { added, updated, teamsAdded, credentialsImported },
+  };
 }
 
   root.AccountVault = {
@@ -388,5 +590,8 @@ function describeCharacters(characters) {
     switchLocked,
     keepAccountStorage,
     describeCharacters,
+    buildVaultBackup,
+    parseVaultBackup,
+    mergeVaultBackup,
   };
 })(globalThis);

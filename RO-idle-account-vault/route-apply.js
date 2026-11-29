@@ -258,6 +258,11 @@
       if (first.config?.partyAssist === true || sections.includes("party")) return "assist";
       return "support";
     }
+    const rules = Array.isArray(first.config?.monsterRules) ? first.config.monsterRules : [];
+    const sections = Array.isArray(first.sections) ? first.sections : [];
+    if (rules.length > 0 && rules.every((rule) => rule && rule.escape === "sight") && first.config?.partyAssist !== true && !sections.includes("party")) {
+      return "support";
+    }
     return "";
   }
 
@@ -414,15 +419,31 @@
       };
     }
 
+    const existingSet = new Set(existingNames);
+    const overwritten = incomingNames.filter((name) => existingSet.has(name));
+    const created = incomingNames.filter((name) => !existingSet.has(name));
     const applyName = incomingSet.has("01") ? "01" : incomingNames[0];
     return {
       ok: true,
       toDelete,
       toSave: incomingEntries,
+      overwritten,
+      created,
       applyName,
       keptExisting,
       finalCount,
     };
+  }
+
+  function checkRoleWarning(pack, selectedRole, character, savedRole) {
+    if (!pack || !character) return "";
+    if (pack.kind === "single" && pack.detectedSingleRole && savedRole && pack.detectedSingleRole !== savedRole) {
+      return `注意：此單一配置偵測為「${roleLabel(pack.detectedSingleRole)}」，與此角色記住的「${roleLabel(savedRole)}」不同，請確認是否套用。`;
+    }
+    if (pack.kind === "multi" && selectedRole === "output" && SUPPORT_JOBS.has(String(character.job || "").trim().toLowerCase())) {
+      return "提示：目前以「帶隊」套用到輔助職業，若此角為純輔助請改選「輔助」。";
+    }
+    return "";
   }
 
   function describeRange(entries) {
@@ -458,6 +479,7 @@
     parseUploadedFile,
     mergeAutoconfigOntoBase,
     planProfileOperations,
+    checkRoleWarning,
     describeRange,
     describePackSummary,
   };

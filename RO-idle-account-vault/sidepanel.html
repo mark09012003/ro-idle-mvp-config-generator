@@ -14,12 +14,20 @@
 
     <main>
       <section class="live-account" aria-label="目前遊戲狀態" aria-live="polite">
-        <div><span class="live-label">目前帳號</span><strong id="live-account-name">讀取中…</strong></div>
-        <div><span class="live-label">目前角色</span><strong id="live-character-name">讀取中…</strong></div>
+        <div class="live-top">
+          <span class="live-dot" id="live-status-dot" aria-hidden="true"></span>
+          <div class="live-fields">
+            <div class="live-line"><span class="live-label">目前帳號</span><strong id="live-account-name">讀取中…</strong></div>
+            <div class="live-line"><span class="live-label">目前角色</span><strong id="live-character-name">讀取中…</strong></div>
+          </div>
+          <button class="icon-btn live-refresh" id="refresh-live" type="button" title="重新同步遊戲狀態" aria-label="重新同步遊戲狀態">↻</button>
+        </div>
+        <div class="live-sub" id="live-status-note" hidden></div>
         <button class="btn tiny" id="remember-current-google" type="button" hidden>記住目前 Google 帳號</button>
       </section>
       <section class="route-apply" id="route-apply" aria-label="巡迴配置套用"></section>
       <input id="route-zip-input" type="file" accept=".zip,.json,application/zip,application/json" hidden />
+      <input id="vault-backup-input" type="file" accept=".json,application/json" hidden />
       <section class="list-wrap">
         <div class="team-tabs" id="team-tabs" role="tablist"></div>
         <div id="team-confirm" hidden></div>
@@ -36,6 +44,7 @@
         <div class="list-head">
           <h2>已保存的帳號</h2>
           <span id="list-count" class="count"></span>
+          <input id="account-search" class="list-search" type="search" placeholder="搜尋帳號／角色…" aria-label="搜尋帳號或角色" autocomplete="off" />
         </div>
         <div id="list"></div>
         <div class="toolbar">
@@ -43,11 +52,13 @@
           <button class="btn" id="open-info" type="button">官方網站</button>
           <button class="btn" id="open-config-generator" type="button">巡迴配置產生器</button>
           <button class="btn" id="open-logs" type="button">戰鬥紀錄</button>
+          <button class="btn tiny" id="export-backup" type="button" title="將所有隊伍、帳號、帳密與巡迴身分匯出為備份檔">匯出備份</button>
+          <button class="btn tiny" id="import-backup" type="button" title="從備份檔或舊版匯出 JSON 還原並合併帳號">匯入備份</button>
           <label class="pointer-activity-toggle" hidden><input id="pointer-activity" type="checkbox" />背景持續接收</label>
         </div>
       </section>
 
-      <p class="toast" id="toast" role="status"></p>
+      <p class="toast" id="toast" role="status" title="點擊關閉提示"></p>
     </main>
     <script src="lib.js"></script>
     <script src="route-apply.js"></script>

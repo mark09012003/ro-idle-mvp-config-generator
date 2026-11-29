@@ -6,6 +6,8 @@ const listCountEl = document.querySelector("#list-count");
 const toastEl = document.querySelector("#toast");
 const routeApplyEl = document.querySelector("#route-apply");
 const routeZipInputEl = document.querySelector("#route-zip-input");
+const vaultBackupInputEl = document.querySelector("#vault-backup-input");
+const accountSearchEl = document.querySelector("#account-search");
 
 
 const state = {
@@ -27,9 +29,19 @@ const state = {
   routeTargetCharKey: "",
   routeLastLiveChar: "",
   routeBusy: false,
+  routeCollapsed: false,
   routeStatus: "",
   routeStatusTone: "",
 };
+
+function isGameUrl(url) {
+  if (typeof url !== "string" || !url.startsWith(AccountVault.SITE)) return false;
+  try {
+    return !new URL(url).pathname.startsWith("/info");
+  } catch {
+    return false;
+  }
+}
 
 let awaitTimer = null;
 
@@ -74,14 +86,29 @@ function formatTime(value) {
   }).format(value);
 }
 
-function setToast(message) {
+let toastTimer = null;
+
+function setToast(message, durationMs = 6000) {
+  clearTimeout(toastTimer);
+  toastTimer = null;
   state.toast = message;
   toastEl.textContent = message;
   toastEl.classList.remove("show");
   if (!message) return;
   void toastEl.offsetWidth;
   toastEl.classList.add("show");
+  if (durationMs > 0) {
+    toastTimer = setTimeout(() => {
+      if (state.toast === message) {
+        state.toast = "";
+        toastEl.textContent = "";
+        toastEl.classList.remove("show");
+      }
+    }, durationMs);
+  }
 }
+
+toastEl.addEventListener("click", () => setToast("", 0));
 
 async function readPageSnapshot() {
   const localStorageData = {};
@@ -818,11 +845,15 @@ function characterViewKey(profile) {
 }
 
 function renderProfileRow(profile) {
-  const row = el("article", { class: "row" });
+  const isActive = Boolean(activeProfile() && activeProfile().id === profile.id);
+  const row = el("article", { class: isActive ? "row active" : "row" });
   row.dataset.profileId = profile.id;
+  row.dataset.active = isActive ? "true" : "false";
   row.dataset.chars = characterViewKey(profile);
   const head = el("header", { class: "row-head" });
-  const title = el("span", { class: "row-name" }, [el("span", { class: "row-title" }, [shownLabel(profile)])]);
+  const titleChildren = [el("span", { class: "row-title" }, [shownLabel(profile) || shownAccount(profile) || profile.name])];
+  if (isActive) titleChildren.push(el("span", { class: "badge live-acct" }, ["登入中"]));
+  const title = el("span", { class: "row-name" }, titleChildren);
   head.append(el("button", {
     class: profile.pinned ? "icon-btn on" : "icon-btn",
     type: "button",
@@ -1058,12 +1089,16 @@ async function rememberGoogleAccount(team, identifier, current = null) {
 async function addAccountAndFill(team,account,password) {
   account=account.trim();
   if(!account||!password)throw new Error("請填寫帳號與密碼。");
-  const existing=state.profiles.find(item=>item.account===account && !AccountVault.isGoogleAccount(item));
-  const now=Date.now();
-  const profile=existing || {id:crypto.randomUUID(),name:account,account,team,characters:[],cookies:[],localStorageData:{},sessionStorageData:{},fingerprint:"",provider:"",label:"",jobLabel:"",pinned:false,createdAt:now,updatedAt:now};
-  await chrome.storage.local.set({["credentials:"+profile.id]:{account,password}});
-  state.confirm=null;newAccountDraft.account="";newAccountDraft.password="";
-  await persist({profiles:existing?state.profiles:[profile,...state.profiles],pendingTeam:"",awaitingTeam:false,viewTeam:team});
+  const existing = state.profiles.find((item) => item.account === account && !AccountVault.isGoogleAccount(item));
+  const now = Date.now();
+  const profile = existing || { id: crypto.randomUUID(), name: account, account, team, characters: [], cookies: [], localStorageData: {}, sessionStorageData: {}, fingerprint: "", provider: "", label: "", jobLabel: "", pinned: false, createdAt: now, updatedAt: now };
+  if (!preview && globalThis.chrome?.storage?.local) {
+    await chrome.storage.local.set({ ["credentials:" + profile.id]: { account, password } });
+  }
+  state.confirm = null;
+  newAccountDraft.account = "";
+  newAccountDraft.password = "";
+  await persist({ profiles: existing ? state.profiles : [profile, ...state.profiles], pendingTeam: "", awaitingTeam: false, viewTeam: team });
   await fillCredentials(profile);
 }
 
@@ -1111,9 +1146,18 @@ function expectedIds() {
 }
 
 function patchProfileRow(row, profile) {
+  const isActive = Boolean(activeProfile() && activeProfile().id === profile.id);
+  row.classList.toggle("active", isActive);
+  row.dataset.active = isActive ? "true" : "false";
   const title = row.querySelector(".row-title");
-  const titleText = shownLabel(profile);
+  const titleText = shownLabel(profile) || shownAccount(profile) || profile.name;
   if (title && title.textContent !== titleText) title.textContent = titleText;
+  const rowName = row.querySelector(".row-name");
+  if (rowName) {
+    const badge = rowName.querySelector(".badge.live-acct");
+    if (isActive && !badge) rowName.append(el("span", { class: "badge live-acct" }, ["登入中"]));
+    else if (!isActive && badge) badge.remove();
+  }
   const count = row.querySelector(".row-count");
   const detail = shownDetail(profile);
   if (count && count.textContent !== detail) count.textContent = detail;
@@ -1217,24 +1261,40 @@ function renderConfirm(profile) {
 }
 
 function renderLiveIdentity() {
-  const accountEl=document.querySelector("#live-account-name");
-  const characterEl=document.querySelector("#live-character-name");
-  if(!accountEl || !characterEl)return;
-  const current=state.current;
-  let account="讀取中…", character="讀取中…";
-  if(current){
-    if(!current.loggedIn){
-      account=current.error && /讀取失敗|Failed|fetch|permission/i.test(current.error)?"無法讀取":"未登入";character="—";
+  const accountEl = document.querySelector("#live-account-name");
+  const characterEl = document.querySelector("#live-character-name");
+  const dotEl = document.querySelector("#live-status-dot");
+  const noteEl = document.querySelector("#live-status-note");
+  if (!accountEl || !characterEl) return;
+  const current = state.current;
+  let account = "讀取中…", character = "讀取中…";
+  let dotState = "";
+  let note = "";
+  if (current) {
+    if (!current.loggedIn) {
+      account = current.error && /讀取失敗|Failed|fetch|permission/i.test(current.error) ? "無法讀取" : "未登入";
+      character = "—";
       if (current.tabCount === 0 && account !== "無法讀取") account = "未開啟遊戲";
-    }else{
-      const profile=activeProfile();
+      if (account === "無法讀取") dotState = "warn";
+    } else {
+      const profile = activeProfile();
+      dotState = profile ? "online" : "warn";
       const providerLabel = AccountVault.isGoogleAccount(current) ? "Google 帳號" : "帳號 ID";
-      account=(profile && profile.account) || current.account || current.loginName || (current.accountId!=null?providerLabel+"："+current.accountId:"已登入（帳號無法辨識）");
-      character=current.activeCharacterName || "尚未選角或無法辨識";
+      account = (profile && (shownLabel(profile) || profile.account)) || current.account || current.loginName || (current.accountId != null ? providerLabel + "：" + current.accountId : "已登入（帳號無法辨識）");
+      character = current.activeCharacterName || "選角畫面（尚未進入角色）";
+      if (!current.charactersKnown) note = "已登入，角色資料同步中，稍後自動重試。";
+      else if (!profile) note = AccountVault.isGoogleAccount(current) ? "此 Google 帳號尚未加入帳號櫃，可點下方記住。" : "此登入帳號尚未加入帳號櫃。";
     }
   }
-  accountEl.textContent=account;accountEl.title=account;
-  characterEl.textContent=character;characterEl.title=character;
+  accountEl.textContent = account;
+  accountEl.title = account;
+  characterEl.textContent = character;
+  characterEl.title = character;
+  if (dotEl) dotEl.dataset.state = dotState;
+  if (noteEl) {
+    noteEl.textContent = note;
+    noteEl.hidden = !note;
+  }
   const remember = document.querySelector("#remember-current-google");
   remember.hidden = !(current?.loggedIn && AccountVault.isGoogleAccount(current) &&
     ((current.account && current.account !== "Google 帳號") || current.accountId != null) && !activeProfile());
@@ -1338,8 +1398,6 @@ async function refreshBody() {
     state.routeTargetCharKey = "";
   }
   if (await AccountVault.switchLocked()) return;
-  if(state.current && state.current.loggedIn && !state.current.charactersKnown) setToast("已登入，但角色 JSON 尚未讀取成功，稍後會重試。");
-  else if(state.current && state.current.loggedIn && !activeProfile()) setToast("已讀到登入資料，但尚未找到對應帳號，清單暫未更新。");
   const captured = await captureAwaitingAccount();
   if (!captured) {
     const updated = await rememberLiveCharacters();
@@ -1579,19 +1637,33 @@ async function enterOnPage() { setToast("請在遊戲頁面自行選擇角色。
 
 async function removeProfile(profile) {
   state.confirm = null;
-  await chrome.storage.local.remove("credentials:" + profile.id);
+  if (state.menuId === profile.id) state.menuId = null;
+  delete credentialDrafts[profile.id];
+  if (!preview && globalThis.chrome?.storage?.local) {
+    await chrome.storage.local.remove("credentials:" + profile.id);
+  }
   const profiles = state.profiles.filter((item) => item.id !== profile.id);
-  await persist({ profiles }, `已從清單移除「${profile.name}」。`);
+  await persist({ profiles }, `已從清單移除「${mentionName(profile)}」。`);
 }
 
-async function switchTo(profile) { state.confirm=null; await fillCredentials(profile); }
+async function switchTo(profile) { state.confirm = null; await fillCredentials(profile); }
 
 async function fillCredentials(profile, edit = false) {
   if (AccountVault.isGoogleAccount(profile)) {
     setToast("Google 帳號僅供記憶，請在遊戲內手動登入。");
     return;
   }
+  if (state.routeBusy) {
+    setToast("正在寫入巡迴配置，請等待完成後再切換帳號。");
+    return;
+  }
   if (credentialBusy) return;
+  if (preview || !globalThis.chrome?.tabs) {
+    await api.applyProfile(profile);
+    await refresh();
+    setToast(`預覽模式：已切換到「${mentionName(profile)}」。`);
+    return;
+  }
   credentialBusy = true;
   try { await fillStoredCredentials(profile, edit); }
   finally { credentialBusy = false; }
@@ -1600,7 +1672,7 @@ let credentialBusy = false;
 async function fillStoredCredentials(profile, edit) {
   const tabs = await chrome.tabs.query({currentWindow: true});
   const active = tabs.find(tab => tab.active);
-  const gameTabs = tabs.filter(tab => tab.url?.startsWith(AccountVault.SITE) && new URL(tab.url).pathname !== "/info");
+  const gameTabs = tabs.filter(tab => isGameUrl(tab.url));
   let tab = gameTabs.find(tab => tab.active) || gameTabs[0];
   const stores = await chrome.cookies.getAllCookieStores();
   const store = stores.find(item => item.tabIds.includes((tab || active)?.id));
@@ -1617,19 +1689,19 @@ async function fillStoredCredentials(profile, edit) {
   const key = "credentials:" + profile.id;
   const stored = await chrome.storage.local.get(key);
   const saved = stored[key];
-  if(!saved || edit){
-    state.menuId=profile.id;renderList();
+  if (!saved || !saved.account || !saved.password || edit) {
+    state.menuId = profile.id;
+    renderList();
     setToast("請在帳號下方保存帳密，再按切換。帳密儲存在本機，未加密。");
     return;
   }
-  const credentials={...saved};
-  if(!credentials)return;
-  await chrome.storage.local.set({[key]: {account: credentials.account, password: credentials.password}});
+  const credentials = { account: saved.account, password: saved.password };
+  await chrome.storage.local.set({ [key]: { account: credentials.account, password: credentials.password } });
   await AccountVault.setSwitchLock(true);
   try {
-    const query={domain:"ro-idle.app",storeId:store.id};
-    const plain=await chrome.cookies.getAll(query);
-    const partitioned=await chrome.cookies.getAll({...query,partitionKey:{topLevelSite:"https://ro-idle.app"}});
+    const query = { domain: "ro-idle.app", storeId: store.id };
+    const plain = await chrome.cookies.getAll(query);
+    const partitioned = await chrome.cookies.getAll({ ...query, partitionKey: { topLevelSite: "https://ro-idle.app" } }).catch(() => []);
     const seen=new Set();
     for(const cookie of [...plain,...partitioned]){
       const identity=JSON.stringify([cookie.name,cookie.domain,cookie.path,cookie.storeId,cookie.partitionKey]);
@@ -1809,6 +1881,11 @@ async function saveProfileEdits(profile, fields) {
     setToast("請填寫登入帳號與密碼。");
     return;
   }
+  const duplicate = state.profiles.find((item) => item.id !== profile.id && !AccountVault.isGoogleAccount(item) && item.account === account);
+  if (duplicate) {
+    setToast(`清單裡已經有相同的登入帳號「${account}」，請確認是否重複。`);
+    return;
+  }
   const label = cleanLabel(fields.label, 24);
   const team = cleanLabel(fields.team, 16);
   const profiles = state.profiles.map((item) => (item.id === profile.id ? {
@@ -1819,7 +1896,9 @@ async function saveProfileEdits(profile, fields) {
     name: account,
     updatedAt: Date.now(),
   } : item));
-  await chrome.storage.local.set({ [fields.key]: { account, password } });
+  if (!preview && globalThis.chrome?.storage?.local) {
+    await chrome.storage.local.set({ [fields.key]: { account, password } });
+  }
   delete credentialDrafts[profile.id];
   state.menuId = null;
   state.confirm = null;
@@ -1983,10 +2062,17 @@ function effectiveRoleForCharacter(character, pack) {
   return available[0];
 }
 
-function countAppliedForCurrentBatch() {
+function countAppliedSummary() {
   const batchId = state.routePack?.batchId;
-  if (!batchId) return 0;
-  return Object.values(state.routeApplied || {}).filter((record) => record && record.batchId === batchId).length;
+  if (!batchId || !RouteApply) return { applied: 0, total: 0, scoped: false };
+  if (state.viewTeam) {
+    const teamProfiles = state.profiles.filter((profile) => profile.team === state.viewTeam);
+    const keys = [...new Set(teamProfiles.flatMap((profile) => (profile.characters || []).map((c) => RouteApply.characterKey(c))).filter(Boolean))];
+    const applied = keys.filter((key) => state.routeApplied[key]?.batchId === batchId).length;
+    return { applied, total: keys.length, scoped: true };
+  }
+  const applied = Object.values(state.routeApplied || {}).filter((record) => record && record.batchId === batchId).length;
+  return { applied, total: 0, scoped: false };
 }
 
 async function selectCharacterRole(character, roleId) {
@@ -2005,8 +2091,9 @@ async function handleRouteZipFile(file) {
   try {
     const pack = await RouteApply.parseUploadedFile(file);
     state.routePack = pack;
+    state.routeCollapsed = false;
     await api.saveRouteState({ routePack: pack });
-    setRouteStatus(`已載入「${pack.fileName}」，請選擇角色身分並點擊套用。`, "ok");
+    setRouteStatus(`已載入「${pack.fileName}」，請確認角色身分並點擊套用。`, "ok");
     renderList();
   } catch (error) {
     setRouteStatus(error.message || String(error), "error");
@@ -2015,6 +2102,7 @@ async function handleRouteZipFile(file) {
 
 async function clearRoutePack() {
   state.routePack = null;
+  state.routeCollapsed = false;
   state.routeStatus = "";
   state.routeStatusTone = "";
   await api.saveRouteState({ routePack: null });
@@ -2025,13 +2113,9 @@ async function clearRoutePack() {
 async function findActiveGameTab() {
   const tabs = await chrome.tabs.query({ url: `${AccountVault.SITE}*` });
   const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const isGameTab = (item) => {
-    if (!item || !item.url || !item.url.startsWith(AccountVault.SITE)) return false;
-    try { return !new URL(item.url).pathname.startsWith("/info"); } catch { return true; }
-  };
-  return activeTabs.find(isGameTab)
-    || tabs.find((item) => item.id === state.current?.tabId && isGameTab(item))
-    || tabs.find(isGameTab)
+  return activeTabs.find((item) => isGameUrl(item.url))
+    || tabs.find((item) => item.id === state.current?.tabId && isGameUrl(item.url))
+    || tabs.find((item) => isGameUrl(item.url))
     || tabs[0]
     || null;
 }
@@ -2107,6 +2191,10 @@ async function sendGameCharacterCommandInTab(charId, command) {
 
 async function applyCurrentRoutePack() {
   if (state.routeBusy || !RouteApply) return;
+  if (credentialBusy) {
+    setRouteStatus("目前正在切換帳號，請完成登入後再套用配置。", "error");
+    return;
+  }
   const pack = state.routePack;
   if (!pack) {
     setRouteStatus("請先匯入巡迴配置 ZIP 檔。", "error");
@@ -2162,6 +2250,10 @@ async function applyCurrentRoutePack() {
     });
     const snap = snapInjected?.result;
     if (!snap || !snap.ok) {
+      if (snap && [401, 403, 404].includes(snap.status)) {
+        refresh().catch(() => {});
+        throw new Error("遊戲分頁的登入帳號可能剛切換，已重新同步狀態，請確認目標角色後再按一次。");
+      }
       throw new Error(snap?.error || "無法讀取角色設定，請確認遊戲分頁已登入。");
     }
 
@@ -2238,12 +2330,15 @@ function renderRouteApply() {
   ]);
 
   if (!pack) {
-    head.append(el("button", {
-      class: "btn tiny",
-      type: "button",
-      ...(state.routeBusy ? { disabled: "" } : {}),
-      onClick: () => routeZipInputEl && routeZipInputEl.click(),
-    }, ["匯入 ZIP…"]));
+    head.append(
+      el("span", { class: "route-apply-summary-pill" }, [""]),
+      el("button", {
+        class: "btn tiny",
+        type: "button",
+        ...(state.routeBusy ? { disabled: "" } : {}),
+        onClick: () => routeZipInputEl && routeZipInputEl.click(),
+      }, ["匯入 ZIP…"])
+    );
     routeApplyEl.append(head);
     if (state.routeStatus) {
       routeApplyEl.append(el("p", {
@@ -2254,7 +2349,22 @@ function renderRouteApply() {
     return;
   }
 
+  const progress = countAppliedSummary();
+  const progressText = progress.scoped && progress.total
+    ? `本隊 ${progress.applied}/${progress.total}`
+    : (progress.applied ? `已套用 ${progress.applied} 隻` : "");
+
   head.append(
+    el("span", { class: "route-apply-summary-pill", title: pack.fileName }, [progressText || pack.fileName]),
+    el("button", {
+      class: "btn tiny",
+      type: "button",
+      ...(state.routeBusy ? { disabled: "" } : {}),
+      onClick: () => {
+        state.routeCollapsed = !state.routeCollapsed;
+        renderRouteApply();
+      },
+    }, [state.routeCollapsed ? "展開" : "收合"]),
     el("button", {
       class: "btn tiny",
       type: "button",
@@ -2270,11 +2380,13 @@ function renderRouteApply() {
   );
   routeApplyEl.append(head);
 
-  const appliedCount = countAppliedForCurrentBatch();
-  const metaText = `${RouteApply.describePackSummary(pack)}${appliedCount ? ` · 本批已套用 ${appliedCount} 隻` : ""}`;
+  if (state.routeCollapsed) return;
+
+  const metaParts = [RouteApply.describePackSummary(pack)];
+  if (progressText) metaParts.push(progressText);
   routeApplyEl.append(el("div", { class: "route-apply-pack" }, [
     el("div", { class: "route-apply-file", title: pack.fileName }, [pack.fileName]),
-    el("div", { class: "route-apply-meta" }, [metaText]),
+    el("div", { class: "route-apply-meta" }, [metaParts.join(" · ")]),
   ]));
 
   const characters = liveApplyCharacters();
@@ -2343,6 +2455,12 @@ function renderRouteApply() {
     ]));
   }
 
+  const savedRole = targetKey ? state.routeRoles[targetKey] : "";
+  const warningText = RouteApply.checkRoleWarning(pack, selectedRole, target, savedRole);
+  if (warningText) {
+    routeApplyEl.append(el("p", { class: "route-apply-warn" }, [warningText]));
+  }
+
   const entries = selectedRole ? pack.roles?.[selectedRole] : null;
   const range = RouteApply.describeRange(entries);
   const applyName = entries?.some((item) => item.name === "01") ? "01" : (entries?.[0]?.name || "");
@@ -2381,10 +2499,92 @@ function renderRouteApply() {
   }
 }
 
+async function exportVaultBackupFile() {
+  let dump;
+  if (preview || !globalThis.chrome?.storage?.local) {
+    dump = {
+      profiles: state.profiles,
+      teams: state.teams,
+      viewTeam: state.viewTeam,
+      routeCharacterRoles: state.routeRoles,
+    };
+  } else {
+    dump = await chrome.storage.local.get(null);
+  }
+  const backup = AccountVault.buildVaultBackup(dump);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([JSON.stringify(backup, null, 2) + "\n"], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `ro-vault-backup-${stamp}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  const credCount = Object.keys(backup.credentials).length;
+  setToast(`已匯出備份（${backup.profiles.length} 個帳號、${credCount} 組帳密、${backup.teams.length} 個隊伍）。`);
+}
+
+async function importVaultBackupFile(file) {
+  if (!file) return;
+  const text = await file.text();
+  const parsed = AccountVault.parseVaultBackup(text);
+  const merged = AccountVault.mergeVaultBackup(
+    { profiles: state.profiles, teams: state.teams, viewTeam: state.viewTeam, routeRoles: state.routeRoles },
+    parsed
+  );
+  if (!preview && globalThis.chrome?.storage?.local && Object.keys(merged.credentialsToSet).length) {
+    await chrome.storage.local.set(merged.credentialsToSet);
+  }
+  state.routeRoles = merged.routeRoles;
+  await api.saveRouteState({ routeRoles: merged.routeRoles });
+  const { added, updated, teamsAdded, credentialsImported } = merged.stats;
+  const parts = [];
+  if (added) parts.push(`新增 ${added} 個帳號`);
+  if (updated) parts.push(`更新 ${updated} 個帳號`);
+  if (credentialsImported) parts.push(`${credentialsImported} 組帳密`);
+  if (teamsAdded) parts.push(`${teamsAdded} 個隊伍`);
+  await persist(
+    { profiles: merged.profiles, teams: merged.teams, viewTeam: merged.viewTeam },
+    parts.length ? `備份匯入完成：${parts.join("、")}。` : "備份檔內容與目前相同，未變更。"
+  );
+}
+
 if (routeZipInputEl) {
   routeZipInputEl.addEventListener("change", () => {
     const file = routeZipInputEl.files && routeZipInputEl.files[0];
     routeZipInputEl.value = "";
     if (file) handleRouteZipFile(file);
+  });
+}
+
+if (accountSearchEl) {
+  accountSearchEl.addEventListener("input", () => {
+    state.query = accountSearchEl.value;
+    renderList();
+  });
+}
+
+const refreshLiveBtn = document.querySelector("#refresh-live");
+if (refreshLiveBtn) {
+  refreshLiveBtn.addEventListener("click", guard(async () => {
+    await refresh();
+    setToast("已重新同步目前遊戲狀態。", 3000);
+  }));
+}
+
+const exportBackupBtn = document.querySelector("#export-backup");
+if (exportBackupBtn) {
+  exportBackupBtn.addEventListener("click", guard(exportVaultBackupFile));
+}
+
+const importBackupBtn = document.querySelector("#import-backup");
+if (importBackupBtn && vaultBackupInputEl) {
+  importBackupBtn.addEventListener("click", () => vaultBackupInputEl.click());
+  vaultBackupInputEl.addEventListener("change", () => {
+    const file = vaultBackupInputEl.files && vaultBackupInputEl.files[0];
+    vaultBackupInputEl.value = "";
+    if (file) {
+      importVaultBackupFile(file).catch((error) => setToast(error.message || String(error)));
+    }
   });
 }
