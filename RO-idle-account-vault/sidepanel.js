@@ -1,9 +1,11 @@
-const { AccountVault } = globalThis;
+const { AccountVault, RouteApply } = globalThis;
 const preview = new URLSearchParams(location.search).has("preview");
 
 const listEl = document.querySelector("#list");
 const listCountEl = document.querySelector("#list-count");
 const toastEl = document.querySelector("#toast");
+const routeApplyEl = document.querySelector("#route-apply");
+const routeZipInputEl = document.querySelector("#route-zip-input");
 
 
 const state = {
@@ -19,6 +21,14 @@ const state = {
   awaitingTeam: false,
   scrollToActive: false,
   renamingTeam: false,
+  routePack: null,
+  routeRoles: {},
+  routeApplied: {},
+  routeTargetCharKey: "",
+  routeLastLiveChar: "",
+  routeBusy: false,
+  routeStatus: "",
+  routeStatusTone: "",
 };
 
 let awaitTimer = null;
@@ -99,6 +109,7 @@ async function readPageSnapshot() {
   let me = null;
   let characters = null;
   let status = 0;
+  let characterError = "";
   try {
     const meResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
     status = meResponse.status;
@@ -110,7 +121,7 @@ async function readPageSnapshot() {
     const characterResponse = await fetch("/api/characters", { credentials: "same-origin" });
     if (characterResponse.ok) characters = await characterResponse.json();
   } catch (error) {
-    return { localStorageData, me, status, error: String(error && error.message ? error.message : error) };
+    characterError = String(error && error.message ? error.message : error);
   }
   let altCharacters = [];
   const primary = characters && Array.isArray(characters.characters) ? characters.characters : [];
@@ -152,6 +163,7 @@ async function readPageSnapshot() {
     providerHint: String(providerHint || "").trim().slice(0, 16),
     activeCharacterName: playing ? playing[1].trim().slice(0, 24) : "",
     status,
+    error: characterError,
   };
 }
 
@@ -182,6 +194,9 @@ const memory = {
   pendingTeam: "",
   awaitingTeam: false,
   scene: "alpha",
+  routeApplyPack: null,
+  routeCharacterRoles: {},
+  routeAppliedBatches: {},
 };
 
 const previewScenes = {
@@ -234,8 +249,26 @@ async function snapshotFromScene(scene) {
 
 const chromeApi = {
   async loadVault() {
-    const stored = await chrome.storage.local.get({ profiles: [], teams: [], viewTeam: "", pendingTeam: "", awaitingTeam: false });
-    return { profiles: stored.profiles.map(AccountVault.googleAccountOnly), teams: stored.teams, viewTeam: stored.viewTeam, pendingTeam: stored.pendingTeam, awaitingTeam: stored.awaitingTeam };
+    const stored = await chrome.storage.local.get({
+      profiles: [],
+      teams: [],
+      viewTeam: "",
+      pendingTeam: "",
+      awaitingTeam: false,
+      routeApplyPack: null,
+      routeCharacterRoles: {},
+      routeAppliedBatches: {},
+    });
+    return {
+      profiles: stored.profiles.map(AccountVault.googleAccountOnly),
+      teams: stored.teams,
+      viewTeam: stored.viewTeam,
+      pendingTeam: stored.pendingTeam,
+      awaitingTeam: stored.awaitingTeam,
+      routeApplyPack: stored.routeApplyPack || null,
+      routeCharacterRoles: stored.routeCharacterRoles && typeof stored.routeCharacterRoles === "object" ? stored.routeCharacterRoles : {},
+      routeAppliedBatches: stored.routeAppliedBatches && typeof stored.routeAppliedBatches === "object" ? stored.routeAppliedBatches : {},
+    };
   },
   async saveVault(vault) {
     await chrome.storage.local.set({
@@ -246,10 +279,25 @@ const chromeApi = {
       awaitingTeam: Boolean(vault.awaitingTeam),
     });
   },
+  async saveRouteState(patch) {
+    const payload = {};
+    if (Object.prototype.hasOwnProperty.call(patch, "routePack")) payload.routeApplyPack = patch.routePack;
+    if (Object.prototype.hasOwnProperty.call(patch, "routeRoles")) payload.routeCharacterRoles = patch.routeRoles;
+    if (Object.prototype.hasOwnProperty.call(patch, "routeApplied")) payload.routeAppliedBatches = patch.routeApplied;
+    if (Object.keys(payload).length) await chrome.storage.local.set(payload);
+  },
   async readCurrent(targetTab, storeId) {
     const tabs = await chrome.tabs.query({ url: `${AccountVault.SITE}*` });
     const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tab = targetTab || activeTabs.find((item) => item.url && item.url.startsWith(AccountVault.SITE)) || tabs[0];
+    const isGameTab = (item) => {
+      if (!item || !item.url || !item.url.startsWith(AccountVault.SITE)) return false;
+      try { return !new URL(item.url).pathname.startsWith("/info"); } catch { return true; }
+    };
+    const tab = targetTab
+      || activeTabs.find(isGameTab)
+      || tabs.find(isGameTab)
+      || activeTabs.find((item) => item.url && item.url.startsWith(AccountVault.SITE))
+      || tabs[0];
     const cookies = AccountVault.durableCookies((await AccountVault.listSiteCookies()).filter(cookie => storeId == null || cookie.storeId === storeId));
     if (!tab || tab.id == null) {
       return {
@@ -263,6 +311,7 @@ const chromeApi = {
         storageCount: 0,
         fingerprint: await AccountVault.fingerprintCookies(cookies),
         tabCount: tabs.length,
+        tabId: null,
         error: "請先打開 ro-idle.app。",
       };
     }
@@ -274,7 +323,7 @@ const chromeApi = {
     const loginName = typeof snapshot.loginName === "string" ? snapshot.loginName.trim().slice(0, 64) : "";
     return {
       loggedIn,
-      account: (AccountVault.isGoogleAccount({provider}) ? AccountVault.pickGoogleAccount(snapshot.me) : AccountVault.pickAccount(snapshot.me)) || loginName || (AccountVault.isGoogleAccount({provider}) ? "Google 帳號" : null),
+      account: (AccountVault.isGoogleAccount({provider}) ? AccountVault.pickGoogleAccount(snapshot.me) : AccountVault.pickAccount(snapshot.me)) || loginName || null,
       accountId,
       loginName,
       provider,
@@ -287,6 +336,7 @@ const chromeApi = {
       storageCount: Object.keys(snapshot.localStorageData || {}).length,
       fingerprint: await AccountVault.fingerprintCookies(cookies),
       tabCount: tabs.length,
+      tabId: tab.id,
       activeCharacterName: typeof snapshot.activeCharacterName === "string" ? snapshot.activeCharacterName.trim().slice(0, 24) : "",
       error: snapshot.error || (loggedIn ? "" : "這個分頁目前沒有登入。"),
     };
@@ -342,7 +392,16 @@ const previewApi = {
       memory.teams = ["主隊", "練功隊", "倉庫隊"];
       memory.viewTeam = "主隊";
     }
-    return { profiles: memory.profiles, teams: memory.teams, viewTeam: memory.viewTeam, pendingTeam: memory.pendingTeam || "", awaitingTeam: Boolean(memory.awaitingTeam) };
+    return {
+      profiles: memory.profiles,
+      teams: memory.teams,
+      viewTeam: memory.viewTeam,
+      pendingTeam: memory.pendingTeam || "",
+      awaitingTeam: Boolean(memory.awaitingTeam),
+      routeApplyPack: memory.routeApplyPack,
+      routeCharacterRoles: memory.routeCharacterRoles,
+      routeAppliedBatches: memory.routeAppliedBatches,
+    };
   },
   async saveVault(vault) {
     memory.profiles = vault.profiles;
@@ -350,6 +409,11 @@ const previewApi = {
     memory.viewTeam = vault.viewTeam;
     memory.pendingTeam = vault.pendingTeam || "";
     memory.awaitingTeam = Boolean(vault.awaitingTeam);
+  },
+  async saveRouteState(patch) {
+    if (Object.prototype.hasOwnProperty.call(patch, "routePack")) memory.routeApplyPack = patch.routePack;
+    if (Object.prototype.hasOwnProperty.call(patch, "routeRoles")) memory.routeCharacterRoles = patch.routeRoles;
+    if (Object.prototype.hasOwnProperty.call(patch, "routeApplied")) memory.routeAppliedBatches = patch.routeApplied;
   },
   async readCurrent() {
     return snapshotFromScene(previewScenes[memory.scene]);
@@ -743,9 +807,13 @@ async function removeTeam(team) {
 
 function characterViewKey(profile) {
   const playing = activeProfile() && activeProfile().id === profile.id ? playingCharacterName() : "";
+  const batchId = state.routePack ? state.routePack.batchId : "";
   return (profile.characters || []).map((character) => {
     const inUse = Boolean(playing) && cleanLabel(character && character.name, 24) === playing;
-    return `${characterCaption(character)}\n${character && character.running ? 1 : 0}\n${inUse ? 1 : 0}`;
+    const key = RouteApply ? RouteApply.characterKey(character) : "";
+    const role = key ? (state.routeRoles[key] || "") : "";
+    const applied = Boolean(batchId && key && state.routeApplied[key]?.batchId === batchId);
+    return `${characterCaption(character)}\n${character && character.running ? 1 : 0}\n${inUse ? 1 : 0}\n${role}\n${applied ? 1 : 0}`;
   }).join("\n");
 }
 
@@ -899,6 +967,17 @@ function renderCharacterList(profile) {
       el("span", { class: "char-caption" }, [characterCaption(character)]),
     ]);
     if (inUse) name.append(el("span", { class: "badge using" }, ["使用中"]));
+    if (RouteApply) {
+      const charKey = RouteApply.characterKey(character);
+      const savedRole = charKey ? state.routeRoles[charKey] : "";
+      const applied = Boolean(state.routePack && charKey && state.routeApplied[charKey]?.batchId === state.routePack.batchId);
+      if (savedRole) {
+        name.append(el("span", { class: "badge route-role", title: `記住的巡迴身分：${RouteApply.roleLabel(savedRole)}` }, [RouteApply.roleShort(savedRole)]));
+      }
+      if (applied) {
+        name.append(el("span", { class: "badge route-applied", title: "已套用目前匯入的巡迴配置包" }, ["✓ 已套用"]));
+      }
+    }
     enter.append(name);
     row.append(enter);
     if (character.name) {
@@ -1144,12 +1223,13 @@ function renderLiveIdentity() {
   const current=state.current;
   let account="讀取中…", character="讀取中…";
   if(current){
-    if(current.tabCount===0){account="未開啟遊戲";character="—";}
-    else if(!current.loggedIn){
+    if(!current.loggedIn){
       account=current.error && /讀取失敗|Failed|fetch|permission/i.test(current.error)?"無法讀取":"未登入";character="—";
+      if (current.tabCount === 0 && account !== "無法讀取") account = "未開啟遊戲";
     }else{
       const profile=activeProfile();
-      account=(profile && profile.account) || current.account || current.loginName || (current.accountId!=null?"帳號 ID："+current.accountId:"已登入（帳號無法辨識）");
+      const providerLabel = AccountVault.isGoogleAccount(current) ? "Google 帳號" : "帳號 ID";
+      account=(profile && profile.account) || current.account || current.loginName || (current.accountId!=null?providerLabel+"："+current.accountId:"已登入（帳號無法辨識）");
       character=current.activeCharacterName || "尚未選角或無法辨識";
     }
   }
@@ -1162,6 +1242,7 @@ function renderLiveIdentity() {
 
 function render() {
   renderLiveIdentity();
+  renderRouteApply();
   renderTeamTabs();
   renderList();
 }
@@ -1227,6 +1308,11 @@ async function refreshBody() {
   state.viewTeam = cleanLabel(vault.viewTeam, 16);
   state.pendingTeam = cleanLabel(vault.pendingTeam, 16);
   state.awaitingTeam = Boolean(vault.awaitingTeam);
+  if (!state.routeBusy) {
+    state.routePack = vault.routeApplyPack || null;
+    state.routeRoles = vault.routeCharacterRoles && typeof vault.routeCharacterRoles === "object" ? vault.routeCharacterRoles : {};
+    state.routeApplied = vault.routeAppliedBatches && typeof vault.routeAppliedBatches === "object" ? vault.routeAppliedBatches : {};
+  }
   try {
     state.current = await api.readCurrent();
     if (state.current && playingHold) state.current.activeCharacterName = notePlayingFromLive(state.current.activeCharacterName);
@@ -1242,8 +1328,14 @@ async function refreshBody() {
       storageCount: 0,
       fingerprint: "",
       tabCount: 0,
+      tabId: null,
       error: `讀取失敗：${error.message || error}`,
     };
+  }
+  const liveCharSig = `${state.current?.accountId ?? ""}:${cleanLabel(state.current?.activeCharacterName, 24)}`;
+  if (liveCharSig !== state.routeLastLiveChar) {
+    state.routeLastLiveChar = liveCharSig;
+    state.routeTargetCharKey = "";
   }
   if (await AccountVault.switchLocked()) return;
   if(state.current && state.current.loggedIn && !state.current.charactersKnown) setToast("已登入，但角色 JSON 尚未讀取成功，稍後會重試。");
@@ -1846,3 +1938,453 @@ document.querySelector("#open-logs").addEventListener("click", guard(async () =>
   await chrome.runtime.sendMessage({type: "ro-vault:prepare-log-viewer"}).catch(() => {});
   await chrome.tabs.create({url: chrome.runtime.getURL("logs.html")});
 }));
+
+function setRouteStatus(text, tone = "") {
+  state.routeStatus = text;
+  state.routeStatusTone = tone;
+  renderRouteApply();
+}
+
+function liveApplyCharacters() {
+  if (!state.current?.loggedIn) return [];
+  return (Array.isArray(state.current.characters) ? state.current.characters : []).filter(
+    (character) => character && character.id != null && String(character.id).trim() !== ""
+  );
+}
+
+function resolveRouteTargetCharacter() {
+  const characters = liveApplyCharacters();
+  if (!characters.length || !RouteApply) return null;
+  if (state.routeTargetCharKey) {
+    const manual = characters.find((character) => RouteApply.characterKey(character) === state.routeTargetCharKey);
+    if (manual) return manual;
+  }
+  const activeName = cleanLabel(state.current?.activeCharacterName, 24);
+  if (activeName) {
+    const activeMatch = characters.find((character) => cleanLabel(character.name, 24) === activeName);
+    if (activeMatch) return activeMatch;
+  }
+  if (characters.length === 1) return characters[0];
+  return characters.find((character) => character.running) || characters[0];
+}
+
+function effectiveRoleForCharacter(character, pack) {
+  if (!pack || !RouteApply) return "";
+  if (pack.kind === "single") return "single";
+  const available = RouteApply.ROLES
+    .map((role) => role.id)
+    .filter((id) => Array.isArray(pack.roles?.[id]) && pack.roles[id].length > 0);
+  if (!available.length) return "";
+  const key = RouteApply.characterKey(character);
+  const saved = key ? state.routeRoles[key] : "";
+  if (saved && available.includes(saved)) return saved;
+  const guessed = RouteApply.guessRoleForJob(character?.job);
+  if (guessed && available.includes(guessed)) return guessed;
+  return available[0];
+}
+
+function countAppliedForCurrentBatch() {
+  const batchId = state.routePack?.batchId;
+  if (!batchId) return 0;
+  return Object.values(state.routeApplied || {}).filter((record) => record && record.batchId === batchId).length;
+}
+
+async function selectCharacterRole(character, roleId) {
+  if (!RouteApply || !character) return;
+  const key = RouteApply.characterKey(character);
+  if (!key) return;
+  const nextRoles = { ...state.routeRoles, [key]: roleId };
+  state.routeRoles = nextRoles;
+  await api.saveRouteState({ routeRoles: nextRoles });
+  renderRouteApply();
+  renderList();
+}
+
+async function handleRouteZipFile(file) {
+  if (!file || !RouteApply) return;
+  try {
+    const pack = await RouteApply.parseUploadedFile(file);
+    state.routePack = pack;
+    await api.saveRouteState({ routePack: pack });
+    setRouteStatus(`已載入「${pack.fileName}」，請選擇角色身分並點擊套用。`, "ok");
+    renderList();
+  } catch (error) {
+    setRouteStatus(error.message || String(error), "error");
+  }
+}
+
+async function clearRoutePack() {
+  state.routePack = null;
+  state.routeStatus = "";
+  state.routeStatusTone = "";
+  await api.saveRouteState({ routePack: null });
+  renderRouteApply();
+  renderList();
+}
+
+async function findActiveGameTab() {
+  const tabs = await chrome.tabs.query({ url: `${AccountVault.SITE}*` });
+  const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const isGameTab = (item) => {
+    if (!item || !item.url || !item.url.startsWith(AccountVault.SITE)) return false;
+    try { return !new URL(item.url).pathname.startsWith("/info"); } catch { return true; }
+  };
+  return activeTabs.find(isGameTab)
+    || tabs.find((item) => item.id === state.current?.tabId && isGameTab(item))
+    || tabs.find(isGameTab)
+    || tabs[0]
+    || null;
+}
+
+async function readGameCharacterConfigInTab(charId, expectedName) {
+  try {
+    const response = await fetch(`/api/characters/${encodeURIComponent(charId)}?deferCatchup=1`, {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) {
+      return { ok: false, status: response.status, error: `讀取角色設定失敗（HTTP ${response.status}），請確認已登入正確帳號。` };
+    }
+    const payload = await response.json();
+    const snapshot = payload && payload.snapshot;
+    if (!snapshot || typeof snapshot !== "object" || !snapshot.character) {
+      return { ok: false, error: "伺服器未回傳有效的角色設定快照。" };
+    }
+    const liveName = String(snapshot.character.name || "").trim();
+    if (expectedName && liveName && liveName !== expectedName) {
+      return { ok: false, error: `角色不符（目前伺服器回傳「${liveName}」，非「${expectedName}」），請重新整理後再試。` };
+    }
+    return {
+      ok: true,
+      name: liveName || expectedName || "",
+      config: snapshot.config && typeof snapshot.config === "object" ? snapshot.config : {},
+      profiles: Array.isArray(snapshot.profiles) ? snapshot.profiles : [],
+      activeProfile: snapshot.activeProfile || null,
+    };
+  } catch (error) {
+    return { ok: false, error: `讀取角色設定失敗：${error && error.message ? error.message : String(error)}` };
+  }
+}
+
+async function sendGameCharacterCommandInTab(charId, command) {
+  const retryableCodes = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const commandId = globalThis.crypto && typeof globalThis.crypto.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const response = await fetch(`/api/characters/${encodeURIComponent(charId)}/commands`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-ro-client": "1",
+        },
+        body: JSON.stringify({ commandId, command }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await response.text();
+      let body = {};
+      try { body = text ? JSON.parse(text) : {}; } catch { body = {}; }
+      if (response.ok) return { ok: true };
+      const code = body?.error?.code || `HTTP_${response.status}`;
+      const message = body?.error?.message || `伺服器拒絕請求（HTTP ${response.status}）`;
+      if (attempt < 3 && (retryableCodes.has(code) || [429, 502, 503, 504].includes(response.status))) {
+        await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
+        continue;
+      }
+      return { ok: false, status: response.status, code, error: message };
+    } catch (error) {
+      if (attempt < 3) {
+        await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
+        continue;
+      }
+      return { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+  }
+  return { ok: false, error: "伺服器忙碌，重試後仍未成功，請稍後再試。" };
+}
+
+async function applyCurrentRoutePack() {
+  if (state.routeBusy || !RouteApply) return;
+  const pack = state.routePack;
+  if (!pack) {
+    setRouteStatus("請先匯入巡迴配置 ZIP 檔。", "error");
+    return;
+  }
+  const target = resolveRouteTargetCharacter();
+  if (!target) {
+    setRouteStatus("找不到可套用的遊戲角色，請先開啟並登入 ro-idle.app。", "error");
+    return;
+  }
+  const roleId = effectiveRoleForCharacter(target, pack);
+  const entries = roleId ? pack.roles?.[roleId] : null;
+  if (!Array.isArray(entries) || !entries.length) {
+    setRouteStatus("此配置包沒有對應身分的設定檔。", "error");
+    return;
+  }
+
+  const charKey = RouteApply.characterKey(target);
+  if (pack.kind === "multi" && charKey && state.routeRoles[charKey] !== roleId) {
+    state.routeRoles = { ...state.routeRoles, [charKey]: roleId };
+    await api.saveRouteState({ routeRoles: state.routeRoles });
+  }
+
+  state.routeBusy = true;
+  const range = RouteApply.describeRange(entries);
+  const roleTag = pack.kind === "multi" ? `（${RouteApply.roleShort(roleId)}）` : "";
+  setRouteStatus(`正在讀取「${target.name}」伺服器設定…`);
+
+  try {
+    if (preview || !globalThis.chrome?.scripting) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const nextApplied = {
+        ...state.routeApplied,
+        [charKey]: { batchId: pack.batchId, role: roleId, appliedAt: Date.now(), range, deletedCount: 0 },
+      };
+      state.routeApplied = nextApplied;
+      await api.saveRouteState({ routeApplied: nextApplied });
+      state.routeBusy = false;
+      setRouteStatus(`✓ 預覽模擬：已為「${target.name}」${roleTag}套用 ${range}。`, "ok");
+      renderList();
+      return;
+    }
+
+    const tab = await findActiveGameTab();
+    if (!tab || tab.id == null) {
+      throw new Error("找不到已開啟的 ro-idle.app 遊戲分頁。");
+    }
+
+    const [snapInjected] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: readGameCharacterConfigInTab,
+      args: [String(target.id), cleanLabel(target.name, 24)],
+    });
+    const snap = snapInjected?.result;
+    if (!snap || !snap.ok) {
+      throw new Error(snap?.error || "無法讀取角色設定，請確認遊戲分頁已登入。");
+    }
+
+    const plan = RouteApply.planProfileOperations(snap.profiles, entries, { cleanExtraNumeric: true });
+    if (!plan.ok) {
+      throw new Error(plan.error);
+    }
+
+    const mergedItems = plan.toSave.map((entry) => ({
+      name: entry.name,
+      config: RouteApply.mergeAutoconfigOntoBase(snap.config, entry.profile),
+    }));
+
+    const sendCommand = async (command, stepLabel) => {
+      const [cmdInjected] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: sendGameCharacterCommandInTab,
+        args: [String(target.id), command],
+      });
+      const result = cmdInjected?.result;
+      if (!result || !result.ok) {
+        throw new Error(`${stepLabel}失敗：${result?.error || "未知錯誤"}`);
+      }
+    };
+
+    for (let i = 0; i < plan.toDelete.length; i += 1) {
+      const delName = plan.toDelete[i];
+      setRouteStatus(`清除「${target.name}」多餘舊配置 ${delName}（${i + 1}/${plan.toDelete.length}）…`);
+      await sendCommand({ type: "profileDelete", name: delName }, `清除舊配置 ${delName}`);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+
+    for (let i = 0; i < mergedItems.length; i += 1) {
+      const item = mergedItems[i];
+      setRouteStatus(`寫入「${target.name}」配置 ${item.name}（${i + 1}/${mergedItems.length}）…`);
+      await sendCommand({ type: "profileSave", name: item.name, config: item.config }, `寫入配置 ${item.name}`);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+
+    setRouteStatus(`套用「${target.name}」配置 ${plan.applyName}…`);
+    await sendCommand({ type: "profileApply", name: plan.applyName }, `套用配置 ${plan.applyName}`);
+
+    const nextApplied = {
+      ...state.routeApplied,
+      [charKey]: {
+        batchId: pack.batchId,
+        role: roleId,
+        appliedAt: Date.now(),
+        range,
+        deletedCount: plan.toDelete.length,
+      },
+    };
+    state.routeApplied = nextApplied;
+    await api.saveRouteState({ routeApplied: nextApplied });
+
+    const cleanedNote = plan.toDelete.length ? `，並清除舊配置 ${plan.toDelete.join("、")}` : "";
+    state.routeBusy = false;
+    setRouteStatus(`✓ 已為「${target.name}」${roleTag}寫入 ${range}${cleanedNote}，並套用 ${plan.applyName}。`, "ok");
+    setToast(`已套用「${target.name}」巡迴配置（${range}）。`);
+    renderList();
+  } catch (error) {
+    state.routeBusy = false;
+    setRouteStatus(error.message || String(error), "error");
+  }
+}
+
+function renderRouteApply() {
+  if (!routeApplyEl || !RouteApply) return;
+  const pack = state.routePack;
+  routeApplyEl.replaceChildren();
+
+  const head = el("div", { class: "route-apply-head" }, [
+    el("h2", { class: "route-apply-title" }, ["巡迴配置套用"]),
+  ]);
+
+  if (!pack) {
+    head.append(el("button", {
+      class: "btn tiny",
+      type: "button",
+      ...(state.routeBusy ? { disabled: "" } : {}),
+      onClick: () => routeZipInputEl && routeZipInputEl.click(),
+    }, ["匯入 ZIP…"]));
+    routeApplyEl.append(head);
+    if (state.routeStatus) {
+      routeApplyEl.append(el("p", {
+        class: "route-apply-status",
+        "data-tone": state.routeStatusTone || "",
+      }, [state.routeStatus]));
+    }
+    return;
+  }
+
+  head.append(
+    el("button", {
+      class: "btn tiny",
+      type: "button",
+      ...(state.routeBusy ? { disabled: "" } : {}),
+      onClick: () => routeZipInputEl && routeZipInputEl.click(),
+    }, ["換檔"]),
+    el("button", {
+      class: "btn tiny",
+      type: "button",
+      ...(state.routeBusy ? { disabled: "" } : {}),
+      onClick: guard(clearRoutePack),
+    }, ["清除"])
+  );
+  routeApplyEl.append(head);
+
+  const appliedCount = countAppliedForCurrentBatch();
+  const metaText = `${RouteApply.describePackSummary(pack)}${appliedCount ? ` · 本批已套用 ${appliedCount} 隻` : ""}`;
+  routeApplyEl.append(el("div", { class: "route-apply-pack" }, [
+    el("div", { class: "route-apply-file", title: pack.fileName }, [pack.fileName]),
+    el("div", { class: "route-apply-meta" }, [metaText]),
+  ]));
+
+  const characters = liveApplyCharacters();
+  const target = resolveRouteTargetCharacter();
+  if (!target) {
+    routeApplyEl.append(el("p", { class: "route-apply-status" }, [
+      state.current?.loggedIn ? "尚未讀取到目前帳號的角色清單。" : "請先開啟並登入 ro-idle.app，即可一鍵寫入 01～末份並套用 01。",
+    ]));
+    if (state.routeStatus) {
+      routeApplyEl.append(el("p", {
+        class: "route-apply-status",
+        "data-tone": state.routeStatusTone || "",
+      }, [state.routeStatus]));
+    }
+    return;
+  }
+
+  const targetKey = RouteApply.characterKey(target);
+  const charRow = el("div", { class: "route-apply-row" }, [
+    el("span", { class: "route-apply-row-label" }, ["目標角色"]),
+  ]);
+  if (characters.length === 1) {
+    charRow.append(el("span", { class: "route-apply-char-name", title: characterCaption(target) }, [characterCaption(target)]));
+  } else {
+    const activeName = cleanLabel(state.current?.activeCharacterName, 24);
+    const select = el("select", {
+      class: "route-apply-select",
+      "aria-label": "選擇要套用巡迴配置的角色",
+      ...(state.routeBusy ? { disabled: "" } : {}),
+    });
+    characters.forEach((character) => {
+      const key = RouteApply.characterKey(character);
+      const isLive = Boolean(activeName) && cleanLabel(character.name, 24) === activeName;
+      const isDone = Boolean(state.routeApplied[key]?.batchId === pack.batchId);
+      const text = `${characterCaption(character)}${isLive ? "（使用中）" : ""}${isDone ? " ✓" : ""}`;
+      const option = el("option", { value: key }, [text]);
+      if (key === targetKey) option.selected = true;
+      select.append(option);
+    });
+    select.addEventListener("change", () => {
+      state.routeTargetCharKey = select.value;
+      renderRouteApply();
+    });
+    charRow.append(select);
+  }
+  routeApplyEl.append(charRow);
+
+  const selectedRole = effectiveRoleForCharacter(target, pack);
+  if (pack.kind === "multi") {
+    const pills = el("div", { class: "route-role-pills", role: "group", "aria-label": "角色巡迴身分" });
+    RouteApply.ROLES.forEach((role) => {
+      const entries = pack.roles?.[role.id];
+      const available = Array.isArray(entries) && entries.length > 0;
+      const pressed = selectedRole === role.id;
+      pills.append(el("button", {
+        class: "route-role-pill",
+        type: "button",
+        "aria-pressed": pressed ? "true" : "false",
+        ...(!available || state.routeBusy ? { disabled: "" } : {}),
+        onClick: guard(() => selectCharacterRole(target, role.id)),
+      }, [role.short]));
+    });
+    routeApplyEl.append(el("div", { class: "route-apply-row" }, [
+      el("span", { class: "route-apply-row-label" }, ["角色身分"]),
+      pills,
+    ]));
+  }
+
+  const entries = selectedRole ? pack.roles?.[selectedRole] : null;
+  const range = RouteApply.describeRange(entries);
+  const applyName = entries?.some((item) => item.name === "01") ? "01" : (entries?.[0]?.name || "");
+  const appliedRecord = targetKey ? state.routeApplied[targetKey] : null;
+  const isAppliedCurrent = Boolean(appliedRecord && appliedRecord.batchId === pack.batchId);
+  const sameRoleApplied = Boolean(isAppliedCurrent && appliedRecord.role === selectedRole);
+
+  const buttonLabel = state.routeBusy
+    ? "寫入套用中…"
+    : (sameRoleApplied ? `重新寫入 ${range} 並套用 ${applyName}` : `寫入 ${range} 並套用 ${applyName}`);
+
+  const actions = el("div", { class: "route-apply-actions" }, [
+    el("button", {
+      class: "btn primary route-apply-run",
+      type: "button",
+      ...(state.routeBusy || !entries?.length ? { disabled: "" } : {}),
+      onClick: guard(applyCurrentRoutePack),
+    }, [buttonLabel]),
+  ]);
+  if (isAppliedCurrent) {
+    const appliedRoleNote = pack.kind === "multi" && appliedRecord.role && appliedRecord.role !== selectedRole
+      ? `（先前套用：${RouteApply.roleShort(appliedRecord.role)}）`
+      : "";
+    actions.append(el("span", {
+      class: "badge route-applied",
+      title: `已套用 ${appliedRecord.range || range}${appliedRoleNote}`,
+    }, ["✓ 已套用"]));
+  }
+  routeApplyEl.append(actions);
+
+  if (state.routeStatus) {
+    routeApplyEl.append(el("p", {
+      class: "route-apply-status",
+      "data-tone": state.routeStatusTone || "",
+    }, [state.routeStatus]));
+  }
+}
+
+if (routeZipInputEl) {
+  routeZipInputEl.addEventListener("change", () => {
+    const file = routeZipInputEl.files && routeZipInputEl.files[0];
+    routeZipInputEl.value = "";
+    if (file) handleRouteZipFile(file);
+  });
+}
