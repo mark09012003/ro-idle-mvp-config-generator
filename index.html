@@ -2736,46 +2736,54 @@ SOFTWARE.
     const fmtKph2 = n => (Math.round(n * 100) / 100).toFixed(2);
     const hasHighPriority = timing.highPriorityCount > 0;
 
-    // 0. Priority-first multi-visit interleaving: add evenly-spaced extra visit(s) to ★ 主攻 maps to maximize their kills/hr
+    // 0. Priority-first multi-visit interleaving: ONLY add extra visit(s) to ★ 主攻 maps when current return gap genuinely exceeds respawn and post-interleave gap stays >= 90% of earliest respawn (never stuff a 60m boss into every 30m segment!)
     if (hasHighPriority && route.length >= 3) {
       const highTargets = timing.targetRows
-        .filter(r => r.priority === "high" && r.respawn && r.efficiency < 0.94)
+        .filter(r =>
+          r.priority === "high" && r.respawn && r.efficiency < 0.9 &&
+          r.minReturnSec >= r.respawn.earliest * 1.35,
+        )
         .sort((a, b) => a.efficiency - b.efficiency || a.respawn.earliest - b.respawn.earliest);
-      if (highTargets.length) {
-        const pick = highTargets[0];
+      for (const pick of highTargets) {
         const origIdx = route.findIndex(r => r.map.id === pick.map.id);
-        if (origIdx >= 0) {
-          const cloneOne = () => ({
-            map: route[origIdx].map,
-            targets: [...route[origIdx].targets],
-            smallRules: structuredClone(route[origIdx].smallRules ?? {}),
-            priority: route[origIdx].priority ?? "high",
-            ...(route[origIdx].monsterPriorities ? {monsterPriorities: {...route[origIdx].monsterPriorities}} : {}),
+        if (origIdx < 0) continue;
+        const cloneOne = () => ({
+          map: route[origIdx].map,
+          targets: [...route[origIdx].targets],
+          smallRules: structuredClone(route[origIdx].smallRules ?? {}),
+          priority: route[origIdx].priority ?? "high",
+          ...(route[origIdx].monsterPriorities ? {monsterPriorities: {...route[origIdx].monsterPriorities}} : {}),
+        });
+        let bestCand = null;
+        for (const extraCopies of [1, 2]) {
+          const raw = [...route, ...Array.from({length: extraCopies}, cloneOne)];
+          const candidate = spreadRepeatedMaps(raw);
+          if (!candidate || hasAdjacentDuplicate(candidate)) continue;
+          const plan = canPlanUnderCap(candidate);
+          if (!plan.ok) continue;
+          const sim = evalCandidate(candidate);
+          const newGaps = cyclicGapsForMap(candidate, pick.map.id);
+          const newMinGapSec = Math.min(...newGaps) * sim.estStopSec;
+          if (newMinGapSec < pick.respawn.earliest * 0.9) continue;
+          const pickSim = sim.targetRows.find(r => r.map.id === pick.map.id && r.monster?.id === pick.monster?.id);
+          if (!pickSim || pickSim.hitRate < pickSim.findProb * 0.65) continue;
+          if (sim.totalKillsPerHour < timing.totalKillsPerHour * 0.98) continue;
+          const prioGain = sim.priorityKillsPerHour - timing.priorityKillsPerHour;
+          const prioEffGain = sim.priorityEfficiency - timing.priorityEfficiency;
+          if ((prioGain > 0.03 || prioEffGain > 0.05) && sim.weightedScore > timing.weightedScore && (!bestCand || sim.weightedScore > bestCand.sim.weightedScore)) {
+            bestCand = {candidate, sim, plan, extraCopies, prioGain, newMinGapSec};
+          }
+        }
+        if (bestCand) {
+          const pct = Math.round((bestCand.prioGain / Math.max(0.01, timing.priorityKillsPerHour)) * 100);
+          suggestions.push({
+            kind: "priority-interleave",
+            title: `★ 主攻王穿插多打：「${pick.map.name}」每小時 +${fmtKph2(bestCand.prioGain)} 隻（+${pct}%）`,
+            detail: `目前回訪「${pick.monster.name}」需約 ${Math.round(pick.minReturnSec / 60)} 分（遠長於重生時間）；均勻多穿插 ${bestCand.extraCopies} 次後回訪間隔縮短為約 ${Math.round(bestCand.newMinGapSec / 60)} 分（共 ${bestCand.plan.profileCount} 份配置），主攻每小時擊殺由 ${fmtKph2(timing.priorityKillsPerHour)} → ${fmtKph2(bestCand.sim.priorityKillsPerHour)} 隻，總擊殺 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestCand.sim.totalKillsPerHour)} 隻／時。`,
+            actionLabel: "套用主攻穿插多打",
+            nextRoute: bestCand.candidate,
           });
-          let bestCand = null;
-          for (const extraCopies of [1, 2]) {
-            const raw = [...route, ...Array.from({length: extraCopies}, cloneOne)];
-            const candidate = spreadRepeatedMaps(raw);
-            if (!candidate || hasAdjacentDuplicate(candidate)) continue;
-            const plan = canPlanUnderCap(candidate);
-            if (!plan.ok) continue;
-            const sim = evalCandidate(candidate);
-            const prioGain = sim.priorityKillsPerHour - timing.priorityKillsPerHour;
-            const prioEffGain = sim.priorityEfficiency - timing.priorityEfficiency;
-            if ((prioGain > 0.02 || prioEffGain > 0.03) && sim.weightedScore > timing.weightedScore && (!bestCand || sim.weightedScore > bestCand.sim.weightedScore)) {
-              bestCand = {candidate, sim, plan, extraCopies, prioGain};
-            }
-          }
-          if (bestCand) {
-            const pct = Math.round((bestCand.prioGain / Math.max(0.01, timing.priorityKillsPerHour)) * 100);
-            suggestions.push({
-              kind: "priority-interleave",
-              title: `★ 主攻王穿插多打：「${pick.map.name}」每小時 +${fmtKph2(bestCand.prioGain)} 隻（+${pct}%）`,
-              detail: `將你設為「★ 主攻」的「${pick.monster.name}」均勻多穿插 ${bestCand.extraCopies} 次（共 ${bestCand.plan.profileCount} 份配置），主攻每小時擊殺由 ${fmtKph2(timing.priorityKillsPerHour)} → ${fmtKph2(bestCand.sim.priorityKillsPerHour)} 隻，總擊殺 ${fmtKph(timing.totalKillsPerHour)} → ${fmtKph(bestCand.sim.totalKillsPerHour)} 隻／時。`,
-              actionLabel: "套用主攻穿插多打",
-              nextRoute: bestCand.candidate,
-            });
-          }
+          break;
         }
       }
     }
