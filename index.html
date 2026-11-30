@@ -1460,6 +1460,22 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .cmp-tag-low { color: var(--dim); }
 .cmp-miss { color: var(--dim); opacity: 0.7; }
 
+/* Integrated inline monster editor inside visual route cards */
+.rv-card-actions .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+.rv-boss-name-wrap .route-priority-select { height: 22px; font-size: 11px; padding: 0 5px; }
+.rv-monster-drawer { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--face); display: grid; gap: 7px; }
+.rv-monster-drawer-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.rv-monster-drawer-head strong { font-size: 12px; color: var(--title); }
+.rv-monster-drawer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rv-monster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 5px 10px; }
+.rv-monster-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; background: var(--paper); border: 1px solid var(--line); }
+.rv-monster-row:has(input:checked) { border-color: var(--accent); background: var(--using); }
+.rv-monster-row label.check { margin: 0; font-size: 12px; font-weight: normal; flex: 1 1 auto; }
+.rv-monster-row .route-priority-select { height: 22px; font-size: 11px; padding: 0 4px; }
+.rv-monster-drawer table { width: 100%; margin: 2px 0 0; font-size: 12px; }
+.rv-monster-drawer th, .rv-monster-drawer td { padding: 4px 6px; }
+.rv-monster-drawer select { min-width: 86px; }
+
 </style>
 
 
@@ -1683,8 +1699,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   <h2>地圖與巡迴路線</h2>
   <details class="leader-tip">
     <summary>選怪提示與刷懷錶範例</summary>
-    <p><strong>怪物目標怎麼選：</strong>加入地圖時，每張只會預先勾選 MVP。要把 Boss 或小怪加入目標，請在清單展開該地圖的「怪物設定」勾選。</p>
-    <p><strong>刷懷錶範例：</strong>將篩選切到「所有地圖」搜尋「狂暴大腳熊」→ 勾選「普隆德拉迷宮森林 2樓」與「龍之城王陵」加入巡迴 → 展開「怪物設定」勾選「狂暴大腳熊」。</p>
+    <p><strong>怪物目標怎麼選：</strong>加入地圖時，每張只會預先勾選 MVP。要把 Boss 或小怪加入目標，直接點該站卡片上的「⚙ 怪物」即可就地展開勾選與設定個別規則，也可在王的旁邊直接切換「★ 主攻／一般／順路」。</p>
+    <p><strong>刷懷錶範例：</strong>將篩選切到「所有地圖」搜尋「狂暴大腳熊」→ 勾選「普隆德拉迷宮森林 2樓」與「龍之城王陵」加入巡迴 → 點該站卡片的「⚙ 怪物」勾選「狂暴大腳熊」。</p>
   </details>
 </div>
 <details id="map-picker-details" class="map-picker-details" open>
@@ -1710,7 +1726,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   <div class="route-heading-tools">
     <div class="route-view-switch" role="group" aria-label="巡迴檢視模式">
       <button class="btn tiny" id="route-view-visual" type="button" data-route-view="visual" aria-pressed="true">🗺 圖像導覽</button>
-      <button class="btn tiny" id="route-view-list" type="button" data-route-view="list" aria-pressed="false">☰ 清單編輯</button>
+      <button class="btn tiny" id="route-view-list" type="button" data-route-view="list" aria-pressed="false">☰ 精簡清單</button>
     </div>
     <span id="route-count" aria-live="polite">0 張地圖</span>
     <button class="btn tiny" id="route-undo" type="button" disabled>還原上一步</button>
@@ -3970,14 +3986,48 @@ function ruleSelect(label, current, choices, onChange) {
   return select;
 }
 
-function monsterEditor(row) {
-  const details = element("details", "");
-  details.className = "route-monsters";
-  details.open = Boolean(row.editorOpen);
-  details.ontoggle = () => { row.editorOpen = details.open; };
+function monsterEditor(row, {inline = false, onUpdate = null} = {}) {
   const monsters = row.map.monsters;
-  details.append(element("summary", `怪物設定（${monsters.length} 種）`));
-  for (const monster of monsters) {
+  const sortedMonsters = inline
+    ? [...monsters].sort((a, b) => {
+      const rank = m => m.kind === "mvp" ? 0 : m.kind === "boss" ? 1 : 2;
+      return rank(a) - rank(b);
+    })
+    : monsters;
+
+  const container = inline ? element("div", "") : element("details", "");
+  container.className = inline ? "rv-monster-drawer" : "route-monsters";
+  if (!inline) {
+    container.open = Boolean(row.editorOpen);
+    container.ontoggle = () => { row.editorOpen = container.open; };
+    container.append(element("summary", `怪物設定（已選 ${row.targets.length}／${monsters.length} 種）`));
+  } else {
+    const head = element("div", "");
+    head.className = "rv-monster-drawer-head";
+    head.append(element("strong", `⚙ 怪物設定（已選 ${row.targets.length}／${monsters.length} 種）`));
+    const tools = element("div", "");
+    tools.className = "rv-monster-drawer-tools";
+    const mvpIds = monsters.filter(isMvpTarget).map(m => m.id);
+    const bossIds = monsters.filter(m => m.kind === "mvp" || m.kind === "boss" || m.id === 1873).map(m => m.id);
+    const addQuickBtn = (label, fn) => {
+      const b = element("button", label);
+      b.type = "button";
+      b.className = "btn tiny";
+      b.onclick = () => { fn(); clearPreview(); if (onUpdate) onUpdate(); };
+      tools.append(b);
+    };
+    if (mvpIds.length) addQuickBtn("只選 MVP", () => { row.targets = [...mvpIds]; });
+    if (bossIds.length > mvpIds.length) addQuickBtn("全選 MVP／Boss", () => { row.targets = [...bossIds]; });
+    if (row.targets.length) addQuickBtn("全取消", () => { row.targets = []; });
+    addQuickBtn("收合", () => { row.editorOpen = false; });
+    head.append(tools);
+    container.append(head);
+  }
+
+  const listHost = inline ? element("div", "") : container;
+  if (inline) listHost.className = "rv-monster-grid";
+
+  for (const monster of sortedMonsters) {
     const label = element("label", "");
     label.className = "check";
     const input = document.createElement("input");
@@ -3991,22 +4041,30 @@ function monsterEditor(row) {
         : "要打詛咒蠅王（MVP），請勾選上方的詛咒蠅。";
     };
     input.onchange = () => {
-      row.targets = input.checked ? [...row.targets, monster.id] : row.targets.filter(id => id !== monster.id);
+      row.targets = input.checked
+        ? [...new Set([...row.targets, monster.id])]
+        : row.targets.filter(id => id !== monster.id);
       updateNote();
       clearPreview();
+      if (onUpdate) onUpdate();
     };
     const respawn = respawnLabel(monster);
     const isTimedBoss = Boolean(respawn || monster.kind === "mvp" || monster.kind === "boss");
     if (isTimedBoss) {
       const wrap = element("div", "");
-      wrap.style.display = "flex";
-      wrap.style.alignItems = "center";
-      wrap.style.gap = "8px";
-      wrap.style.flexWrap = "wrap";
+      if (inline) {
+        wrap.className = "rv-monster-row";
+      } else {
+        wrap.style.display = "flex";
+        wrap.style.alignItems = "center";
+        wrap.style.gap = "8px";
+        wrap.style.flexWrap = "wrap";
+      }
       label.append(input, ` ${monsterDisplayName(monster)}${respawn ? ` · 重生 ${respawn}` : ""}`);
       const effPrio = effectiveMonsterPriorityForRow(row, monster);
       const prioSel = makePrioritySelect(row.map.id, effPrio, () => {
-        renderRoute();
+        if (onUpdate) onUpdate();
+        else renderRoute();
         if (results.length) renderPreview();
         saveRouteDraft();
       }, monster.id);
@@ -4017,37 +4075,44 @@ function monsterEditor(row) {
         prioSel.dataset.priority = prioSel.value;
       });
       wrap.append(label, prioSel);
-      details.append(wrap);
+      listHost.append(wrap);
+    } else if (inline) {
+      const wrap = element("div", "");
+      wrap.className = "rv-monster-row";
+      label.append(input, ` ${monsterDisplayName(monster)}${respawn ? ` · 重生 ${respawn}` : ""}`);
+      wrap.append(label);
+      listHost.append(wrap);
     } else {
       label.append(input, ` ${monsterDisplayName(monster)}${respawn ? ` · 重生 ${respawn}` : ""}`);
-      details.append(label);
+      listHost.append(label);
     }
     if (note) {
       note.className = "section-help monster-note";
       updateNote();
-      details.append(note);
+      container.append(note);
     }
   }
-  if (!["customCombat", "role-support-customCombat", "role-assist-customCombat"].some(checked) || !monsters.length) return details;
+  if (inline) container.append(listHost);
+  if (!["customCombat", "role-support-customCombat", "role-assist-customCombat"].some(checked) || !monsters.length) return container;
 
   const table = element("table", "");
   const header = table.createTHead().insertRow();
   for (const title of ["怪物", "動作", "逃生"]) header.append(element("th", title));
   const body = table.createTBody();
-  for (const monster of monsters) {
+  for (const monster of sortedMonsters) {
     const rule = row.smallRules[monster.id] ??= {};
     const line = body.insertRow();
     line.insertCell().textContent = monster.name;
     line.insertCell().append(ruleSelect(`${monster.name} 動作`, rule.action ?? "", [
       ["", "沿用所屬方案"], ["defend", "被打才還手"], ["attack", "主動打"], ["priority", "優先打"], ["lure", "引怪"],
-    ], action => { rule.action = action || undefined; }));
+    ], action => { rule.action = action || undefined; saveRouteDraft(); }));
     line.insertCell().append(ruleSelect(`${monster.name} 逃生`, rule.escape ?? "default", [
       ["default", "沿用所屬方案"], ["sight", "看到就逃"], ["attacked", "被打才逃"],
       ["afterTarget", "先打完目標再逃"], ["", "不逃"],
-    ], escape => { rule.escape = escape === "default" ? undefined : escape; }));
+    ], escape => { rule.escape = escape === "default" ? undefined : escape; saveRouteDraft(); }));
   }
-  details.append(table);
-  return details;
+  container.append(table);
+  return container;
 }
 
 const routeUndoStack = [];
@@ -4218,8 +4283,11 @@ for (const btn of document.querySelectorAll("[data-route-view]")) {
   btn.onclick = () => {
     routeViewMode = btn.dataset.routeView;
     try { localStorage.setItem(ROUTE_VIEW_STORAGE_KEY, routeViewMode); } catch {}
-    applyRouteViewMode();
-    if (routeViewMode !== "list") renderRouteVisualBoard();
+    if (routeViewMode === "list") renderRoute();
+    else {
+      applyRouteViewMode();
+      renderRouteVisualBoard();
+    }
   };
 }
 
@@ -4513,7 +4581,7 @@ function renderRouteVisualBoard() {
       card.draggable = route.length > 1;
 
       card.addEventListener("dragstart", event => {
-        if (event.target.closest("input, select, button, a, textarea")) {
+        if (event.target.closest("input, select, button, a, textarea, .rv-monster-drawer, summary, details")) {
           event.preventDefault();
           return;
         }
@@ -4625,20 +4693,19 @@ function renderRouteVisualBoard() {
           commitVisualReorder(() => {
             route.push(cloneRouteRow(row));
           }, `已在尾端再加入一次「${row.map.name}」。`)),
-        mkBtn("⚙ 怪物", `展開並編輯 ${row.map.name} 的勾選怪物與個別規則`, false, () => {
-          if (routeViewMode === "visual") {
-            routeViewMode = "both";
-            try { localStorage.setItem(ROUTE_VIEW_STORAGE_KEY, routeViewMode); } catch {}
-            applyRouteViewMode();
-          }
-          const listItems = byId("route")?.children;
-          const li = listItems?.[index];
-          if (li) {
-            const det = li.querySelector("details");
-            if (det) det.open = true;
-            li.scrollIntoView({behavior: "smooth", block: "center"});
-          }
-        }),
+        (() => {
+          const b = mkBtn(
+            `⚙ 怪物 (${row.targets.length}/${row.map.monsters.length})`,
+            `就地展開或收合 ${row.map.name} 的怪物勾選與個別規則`,
+            false,
+            () => {
+              row.editorOpen = !row.editorOpen;
+              renderDynamic();
+            },
+          );
+          b.setAttribute("aria-pressed", String(Boolean(row.editorOpen)));
+          return b;
+        })(),
         mkBtn("✕", `從巡迴移除 ${row.map.name}`, false, () =>
           commitVisualReorder(() => {
             route.splice(index, 1);
@@ -4699,14 +4766,18 @@ function renderRouteVisualBoard() {
           const kindTag = element("span", mon.kind === "mvp" ? "MVP" : mon.kind === "boss" ? "Boss" : "一般");
           kindTag.className = `rv-kind-tag is-${mon.kind === "mvp" ? "mvp" : mon.kind === "boss" ? "boss" : "normal"}`;
           nameWrap.append(kindTag, monsterDisplayName(mon));
-          if (tr?.priority === "high") {
-            const star = element("span", "★ 主攻");
-            star.className = "timing-badge is-window";
-            nameWrap.append(star);
-          } else if (tr?.priority === "low") {
-            const low = element("span", tr.isDefaultDemoted ? "順路（預設）" : "順路");
-            low.className = "timing-badge is-always";
-            nameWrap.append(low);
+          if (respawn || mon.kind === "mvp" || mon.kind === "boss") {
+            const effPrio = effectiveMonsterPriorityForRow(row, mon);
+            const prioSel = makePrioritySelect(row.map.id, effPrio, () => {
+              renderDynamic();
+              if (results.length) renderPreview();
+              saveRouteDraft();
+              if (typeof refreshCompareIfOpen === "function") refreshCompareIfOpen();
+            }, mon.id);
+            if (tr?.isDefaultDemoted) {
+              prioSel.title = "同圖已有 MVP，預設歸為順路；可直接切換此王的個別優先度";
+            }
+            nameWrap.append(prioSel);
           }
 
           const nums = element("div", "");
@@ -4775,7 +4846,19 @@ function renderRouteVisualBoard() {
           : `→ 下一站 ${String(nextIdx + 1).padStart(2, "0")} ${nextMap.map.name}`;
       foot.append(element("span", leftInfo), element("span", rightInfo));
 
-      cBody.append(cHead, timeGrid, bossList, foot);
+      const cardChildren = [cHead, timeGrid, bossList];
+      if (row.editorOpen) {
+        cardChildren.push(monsterEditor(row, {
+          inline: true,
+          onUpdate: () => {
+            renderDynamic();
+            saveRouteDraft();
+            if (typeof refreshCompareIfOpen === "function") refreshCompareIfOpen();
+          },
+        }));
+      }
+      cardChildren.push(foot);
+      cBody.append(...cardChildren);
       card.append(spine, cBody);
       flow.append(card);
     });
