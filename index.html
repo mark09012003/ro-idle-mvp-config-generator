@@ -1398,6 +1398,68 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 [data-theme="dark"] .map-grid label:has(input:checked) { border-color: var(--accent); }
 [data-theme="dark"] .death-choices .death-choice:not([aria-pressed="true"]) { background: var(--head); }
 
+/* Compact route section & map picker */
+.route-head-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.route-head-bar h2 { margin: 0; }
+.leader-tip { margin: 0; font-size: 12px; color: var(--dim); }
+.leader-tip summary { cursor: pointer; font-weight: 700; color: var(--accent); list-style: none; user-select: none; }
+.leader-tip summary::-webkit-details-marker { display: none; }
+.leader-tip summary::before { content: "💡 "; }
+.leader-tip[open] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--head); }
+.leader-tip p { margin: 6px 0 0; line-height: 1.5; color: var(--ink); }
+.map-picker-details { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; background: var(--face); }
+.map-picker-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; font-weight: 700; font-size: 13px; color: var(--title); user-select: none; }
+.map-picker-details[open] > summary { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.preview-ops-details { margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--face); }
+.preview-ops-details > summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--title); user-select: none; }
+.preview-ops-details[open] > summary { margin-bottom: 8px; }
+
+/* Saved Config Presets & Side-by-Side Comparison */
+.preset-section { padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.preset-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.preset-bar-title { font-weight: 700; font-size: 13px; color: var(--title); white-space: nowrap; }
+.preset-select { flex: 1 1 240px; min-width: 180px; max-width: 440px; height: 30px; font-size: 13px; padding: 2px 8px; }
+.preset-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.preset-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.preset-save-row[hidden] { display: none; }
+.preset-save-row input { flex: 1 1 240px; min-width: 180px; height: 30px; padding: 2px 8px; font-size: 13px; }
+.preset-status { margin: 6px 0 0; font-size: 12px; color: var(--accent); }
+.preset-status:empty { display: none; }
+.preset-status[data-error="true"] { color: var(--danger); }
+
+.compare-panel { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.compare-panel[hidden] { display: none; }
+.compare-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.compare-head strong { font-size: 13px; color: var(--title); }
+.compare-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.compare-pick { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--face); font-size: 12px; cursor: pointer; user-select: none; color: var(--ink); }
+.compare-pick:has(input:checked) { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+.compare-pick input { margin: 0; width: auto; height: auto; }
+.compare-empty { margin: 4px 0; font-size: 12px; color: var(--dim); }
+.compare-scroll { overflow-x: auto; margin-bottom: 10px; }
+.compare-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 480px; }
+.compare-table th, .compare-table td { padding: 6px 8px; border: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.compare-table thead th { background: var(--head); color: var(--title); font-weight: 700; }
+.compare-table tbody th { background: var(--face); color: var(--dim); font-weight: 700; white-space: nowrap; width: 130px; }
+.compare-table .cmp-best { background: rgba(46, 160, 67, 0.14); font-weight: 700; }
+[data-theme="dark"] .compare-table .cmp-best { background: rgba(74, 222, 128, 0.14); }
+.compare-table .cmp-warn { color: var(--danger); font-weight: 700; }
+.cmp-delta { display: inline-block; margin-left: 5px; font-size: 11px; font-weight: 700; }
+.cmp-delta.pos { color: #1f7a38; }
+.cmp-delta.neg { color: var(--danger); }
+[data-theme="dark"] .cmp-delta.pos { color: #6ee79a; }
+.cmp-sub { display: block; font-size: 11px; color: var(--dim); font-weight: normal; margin-top: 2px; }
+.cmp-col-head { display: flex; flex-direction: column; gap: 4px; }
+.cmp-col-title { font-size: 13px; color: var(--title); }
+.cmp-col-meta { font-size: 11px; color: var(--dim); font-weight: normal; }
+.cmp-diff-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 6px; }
+.cmp-diff-bar strong { font-size: 13px; color: var(--title); }
+.cmp-diff-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); cursor: pointer; }
+.cmp-diff-toggle input { width: auto; height: auto; margin: 0; }
+.cmp-tag-high { color: var(--gold); font-weight: 700; }
+.cmp-tag-low { color: var(--dim); }
+.cmp-miss { color: var(--dim); opacity: 0.7; }
+
 </style>
 
 
@@ -1421,6 +1483,36 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 </div>
 <div class="workspace">
 <form id="generator">
+<section id="preset-bar-section" class="preset-section" aria-label="本機已儲存配置檔與比較">
+  <div class="preset-bar">
+    <span class="preset-bar-title">💾 我的配置檔</span>
+    <select id="preset-select" class="preset-select" aria-label="選擇已儲存的配置檔">
+      <option value="">（尚未儲存任何配置檔）</option>
+    </select>
+    <div class="preset-bar-actions">
+      <button class="btn tiny primary" id="preset-save-open" type="button">儲存目前配置</button>
+      <button class="btn tiny" id="preset-load" type="button" disabled>載入</button>
+      <button class="btn tiny" id="preset-update" type="button" disabled title="以目前畫面覆寫選中的配置檔">覆寫更新</button>
+      <button class="btn tiny" id="preset-rename" type="button" disabled>改名</button>
+      <button class="btn tiny macro-delete" id="preset-delete" type="button" disabled>刪除</button>
+      <button class="btn tiny" id="toggle-compare" type="button" aria-expanded="false">⚖ 配置比較</button>
+    </div>
+  </div>
+  <div id="preset-save-row" class="preset-save-row" hidden>
+    <input id="preset-name-input" type="text" maxlength="40" autocomplete="off" placeholder="輸入配置名稱，例如：武僧 30站 奧丁3次">
+    <button class="btn tiny primary" id="preset-save-confirm" type="button">確定儲存</button>
+    <button class="btn tiny" id="preset-save-cancel" type="button">取消</button>
+  </div>
+  <p id="preset-status" class="preset-status" role="status"></p>
+  <div id="preset-compare-panel" class="compare-panel" hidden>
+    <div class="compare-head">
+      <strong>⚖ 配置方案並排比較（勾選 2～4 組方案即時比較）</strong>
+      <button class="btn tiny" id="close-compare" type="button">收合比較</button>
+    </div>
+    <div id="compare-picks" class="compare-picks"></div>
+    <div id="compare-body"></div>
+  </div>
+</section>
 <div id="guide-controls" hidden>
   <p id="guide-speaker">巡迴嚮導</p>
   <p id="guide-progress" role="status"></p>
@@ -1587,42 +1679,38 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 <div id="role-settings" class="role-settings"></div>
 </section>
 <section id="route-section" class="section-route">
-<h2>地圖與巡迴路線</h2>
-<p class="section-help">勾選地圖並加入巡迴。清單由上往下執行，可自由調整順序、重複加入同一張地圖（系統會自動切分到不同配置檔依序輪巡），或展開地圖修改個別怪物。</p>
-<aside class="leader-recommendation">
-  <strong>怪物目標怎麼選</strong>
-  <p>加入地圖時，每張只會預先勾選 MVP。要把 Boss 或小怪加入目標，請展開該地圖的「怪物設定」，勾選想加入的怪物。</p>
-</aside>
-<aside class="leader-recommendation">
-  <strong>刷懷錶範例</strong>
-  <ol>
-    <li>將地圖篩選切到「所有地圖」，在搜尋欄輸入「狂暴大腳熊」。</li>
-    <li>勾選「普隆德拉迷宮森林 2樓」和「龍之城王陵」，再按「加入巡迴」。</li>
-    <li>在巡迴清單中分別展開這兩張地圖的「怪物設定」，各自勾選「狂暴大腳熊」。</li>
-  </ol>
-</aside>
-<div class="fields">
-<label>搜尋地圖、MVP／Boss 或小怪<input id="map-search" type="search" placeholder="輸入地圖名稱、代碼或怪物名稱"></label>
-<label>按 MVP／Boss 篩選<select id="mvp-filter" disabled>
-<option value="">所有地圖</option><option value="all-mvp">只顯示有 MVP 的地圖</option><option value="all-boss">只顯示有 Boss 的地圖</option>
-</select></label>
+<div class="route-head-bar">
+  <h2>地圖與巡迴路線</h2>
+  <details class="leader-tip">
+    <summary>選怪提示與刷懷錶範例</summary>
+    <p><strong>怪物目標怎麼選：</strong>加入地圖時，每張只會預先勾選 MVP。要把 Boss 或小怪加入目標，請在清單展開該地圖的「怪物設定」勾選。</p>
+    <p><strong>刷懷錶範例：</strong>將篩選切到「所有地圖」搜尋「狂暴大腳熊」→ 勾選「普隆德拉迷宮森林 2樓」與「龍之城王陵」加入巡迴 → 展開「怪物設定」勾選「狂暴大腳熊」。</p>
+  </details>
 </div>
-<fieldset class="targets">
-<legend>勾選要巡迴的地圖</legend>
-<div id="map-choices" class="map-grid"></div>
-</fieldset>
-<div class="map-actions">
-  <button class="btn primary" id="add" type="button" disabled>加入巡迴</button>
-  <span id="map-selection" role="status">已勾選 0 張</span>
-  <button class="btn" id="clear-maps" type="button" hidden>清除勾選</button>
-</div>
+<details id="map-picker-details" class="map-picker-details" open>
+  <summary><span>新增／篩選地圖</span><span id="map-picker-summary-badge" class="route-profile-pill">展開選圖</span></summary>
+  <div class="fields">
+    <label>搜尋地圖、MVP／Boss 或小怪<input id="map-search" type="search" placeholder="輸入地圖名稱、代碼或怪物名稱"></label>
+    <label>按 MVP／Boss 篩選<select id="mvp-filter" disabled>
+      <option value="">所有地圖</option><option value="all-mvp">只顯示有 MVP 的地圖</option><option value="all-boss">只顯示有 Boss 的地圖</option>
+    </select></label>
+  </div>
+  <fieldset class="targets">
+    <legend>勾選要巡迴的地圖</legend>
+    <div id="map-choices" class="map-grid"></div>
+  </fieldset>
+  <div class="map-actions">
+    <button class="btn primary" id="add" type="button" disabled>加入巡迴</button>
+    <span id="map-selection" role="status">已勾選 0 張</span>
+    <button class="btn" id="clear-maps" type="button" hidden>清除勾選</button>
+  </div>
+</details>
 <div class="route-heading">
   <h3 id="route-title">巡迴順序（由上至下）</h3>
   <div class="route-heading-tools">
     <div class="route-view-switch" role="group" aria-label="巡迴檢視模式">
       <button class="btn tiny" id="route-view-visual" type="button" data-route-view="visual" aria-pressed="true">🗺 圖像導覽</button>
-      <button class="btn tiny" id="route-view-both" type="button" data-route-view="both" aria-pressed="false">⊞ 並顯</button>
-      <button class="btn tiny" id="route-view-list" type="button" data-route-view="list" aria-pressed="false">☰ 清單</button>
+      <button class="btn tiny" id="route-view-list" type="button" data-route-view="list" aria-pressed="false">☰ 清單編輯</button>
     </div>
     <span id="route-count" aria-live="polite">0 張地圖</span>
     <button class="btn tiny" id="route-undo" type="button" disabled>還原上一步</button>
@@ -1639,28 +1727,6 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
       <li>匯入遊戲時請<strong>嚴格依檔名（<code>01</code>、<code>02</code>…）儲存</strong>，不要自行改名，否則巨集的「切換配置」會找不到目標。</li>
       <li>帶隊／輔助／協助須各自匯入對應資料夾的 <code>01</code>～末份配置，全員統一先套用 <strong><code>01</code></strong> 再開始掛機。</li>
     </ul>
-  </div>
-</details>
-<details id="route-io-details" class="route-multi-notice">
-  <summary>分享／匯入巡迴路線（檔案、連結、AI 編排）</summary>
-  <div class="route-notice-body">
-    <p class="section-help">可將巡迴路線（地圖順序、目標怪物與個別規則）匯出成檔案或分享連結；也可複製 AI 填寫模板貼給 AI 幫你排順序後貼回。</p>
-    <div class="actions">
-      <button class="btn primary" id="route-io-share-link" type="button">複製分享路線連結</button>
-      <button class="btn" id="route-io-download" type="button">匯出路線檔案</button>
-      <button class="btn" id="route-io-upload-btn" type="button">匯入路線檔案</button>
-      <button class="btn" id="route-io-copy-ai" type="button">複製 AI 填寫模板</button>
-      <button class="btn" id="route-io-copy-json" type="button">複製路線 JSON</button>
-      <input id="route-io-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
-    </div>
-    <label class="check route-io-check"><input id="route-io-include-all" type="checkbox"> AI 填寫模板附全部 254 張地圖對照（預設附 MVP／Boss 地圖）</label>
-    <textarea id="route-io-text" rows="5" spellcheck="false" placeholder="貼上巡迴路線 JSON、分享路線連結（#route=...），或 AI 回覆的 ```json ... ``` 區塊，再按「套用匯入路線」。"></textarea>
-    <div class="actions">
-      <button class="btn primary" id="route-io-import" type="button">套用匯入路線</button>
-      <button class="btn" id="route-io-fill-current" type="button">填入目前路線</button>
-      <button class="btn" id="route-io-clear" type="button">清空</button>
-    </div>
-    <p id="route-io-status" class="section-help" role="status"></p>
   </div>
 </details>
 <p id="empty-route">勾選地圖後，按「加入巡迴」。</p>
@@ -1738,16 +1804,19 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 </section>
 <section id="config-share-section">
 <details id="config-share-details">
-  <summary>分享／匯入完整配置（選填）</summary>
-  <p class="section-help">打包整頁所有設定（隊伍人數、帶隊職業、Buff、三種角色規則、巡迴路線、掉落物篩選與自訂巨集），方便備份或傳給隊友。若只想分享地圖順序，請用上方的「分享／匯入巡迴路線」。</p>
+  <summary>分享／匯入（完整配置、純路線、AI 編排）</summary>
+  <p class="section-help">整合分享與匯入：可複製完整配置或僅路線連結、匯出／匯入 JSON 檔，或複製 AI 編排模板貼回。</p>
   <div class="actions">
-    <button class="btn primary" id="config-share-link" type="button">複製分享配置連結</button>
+    <button class="btn primary" id="config-share-link" type="button">複製完整配置連結</button>
+    <button class="btn" id="config-share-route-link" type="button">複製僅路線連結</button>
     <button class="btn" id="config-share-download" type="button">匯出配置檔案</button>
+    <button class="btn" id="config-share-upload-btn" type="button">匯入檔案</button>
     <button class="btn" id="config-share-copy" type="button">複製配置 JSON</button>
-    <button class="btn" id="config-share-upload-btn" type="button">匯入配置檔案</button>
+    <button class="btn" id="config-share-copy-ai" type="button">複製 AI 填寫模板</button>
     <input id="config-share-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
   </div>
-  <textarea id="config-share-text" rows="4" spellcheck="false" placeholder="貼上配置 JSON、路線 JSON，或整段分享連結（#config=...／#route=...），再按「套用匯入」。"></textarea>
+  <label class="check route-io-check"><input id="route-io-include-all" type="checkbox"> AI 填寫模板附全部 254 張地圖對照（預設附 MVP／Boss 地圖）</label>
+  <textarea id="config-share-text" rows="4" spellcheck="false" placeholder="貼上完整配置 JSON、路線 JSON、AI 回覆的 ```json ... ```，或分享連結（#config=...／#route=...），再按「套用匯入」。"></textarea>
   <div class="actions">
     <button class="btn primary" id="config-share-import" type="button">套用匯入</button>
     <button class="btn" id="config-share-clear" type="button">清空</button>
@@ -1765,10 +1834,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 <option value="assist">協助角色</option>
 </select></label>
 </div>
-<p id="preview-note" class="section-help">展開每份配置，核對等待、離圖和配置切換順序。下載後按配置名稱在遊戲中儲存，從 01 開始。</p>
 <div id="health-check" class="health-check" aria-live="polite"></div>
-<div class="actions"><button class="btn primary" type="submit">產生預覽</button><button class="btn" id="download" type="button" disabled>下載 ZIP</button><button class="btn" id="download-all-modes" type="submit">匯出三種模式 ZIP</button><button class="btn" id="preview-share-config" type="button">分享整套配置</button></div>
-<p class="section-help">三種角色共用路線與隊伍人數，並各自套用自己的進階設定。</p>
+<div class="actions"><button class="btn primary" type="submit">產生預覽</button><button class="btn" id="download" type="button" disabled>下載 ZIP</button><button class="btn" id="download-all-modes" type="submit">匯出三種模式 ZIP</button></div>
 <p id="status" role="status"></p>
 <div id="preview"></div>
 </section>
@@ -3768,6 +3835,19 @@ function updateMapSelection() {
   byId("map-selection").textContent = `已勾選 ${selectedMaps.size} 張`;
   byId("add").disabled = !selectedMaps.size;
   byId("clear-maps").hidden = !selectedMaps.size;
+  updateMapPickerBadge();
+}
+
+function updateMapPickerBadge() {
+  const badge = byId("map-picker-summary-badge");
+  if (!badge) return;
+  if (selectedMaps.size) {
+    badge.textContent = `已勾選 ${selectedMaps.size} 張待加入`;
+  } else if (route.length) {
+    badge.textContent = `目前巡迴 ${route.length} 站 · 點擊展開加圖`;
+  } else {
+    badge.textContent = "展開選圖";
+  }
 }
 
 function isMvpTarget(monster) {
@@ -4113,7 +4193,7 @@ const ROUTE_VIEW_STORAGE_KEY = "ro-idle-route-view";
 let routeViewMode = (() => {
   try {
     const saved = localStorage.getItem(ROUTE_VIEW_STORAGE_KEY);
-    return ["visual", "both", "list"].includes(saved) ? saved : "visual";
+    return ["visual", "list"].includes(saved) ? saved : "visual";
   } catch {
     return "visual";
   }
@@ -4764,6 +4844,8 @@ function renderRoute() {
       : `${route.length} 張地圖`;
   byId("empty-route").hidden = Boolean(route.length);
   updateRouteHistoryButtons();
+  updateMapPickerBadge();
+  if (typeof refreshCompareIfOpen === "function") refreshCompareIfOpen();
 
   const banner = byId("route-split-banner");
   const notice = byId("route-multi-notice");
@@ -5035,58 +5117,6 @@ function buildAiRoutePrompt(includeAllMaps) {
   ].join("\n");
 }
 
-function setRouteIoStatus(text, error = false) {
-  const el = byId("route-io-status");
-  el.textContent = text;
-  el.dataset.error = String(error);
-}
-
-async function copyTextWithFallback(text, successMsg, textareaEl) {
-  try {
-    await navigator.clipboard.writeText(text);
-    setRouteIoStatus(successMsg, false);
-  } catch {
-    if (textareaEl) {
-      textareaEl.value = text;
-      textareaEl.select();
-    }
-    setRouteIoStatus(`${successMsg}（剪貼簿權限受限，已填入下方文字框供手動複製）`, false);
-  }
-}
-
-byId("route-io-copy-ai").onclick = () => {
-  if (!maps.length) return setRouteIoStatus("地圖資料尚未載入完成。", true);
-  const includeAll = checked("route-io-include-all");
-  const prompt = buildAiRoutePrompt(includeAll);
-  void copyTextWithFallback(
-    prompt,
-    `已複製 AI 填寫模板（含 ${includeAll ? `全部 ${maps.length}` : "MVP／Boss"} 張地圖對照），直接貼給 AI 即可。`,
-    byId("route-io-text"),
-  );
-};
-
-byId("route-io-copy-json").onclick = () => {
-  const json = JSON.stringify(buildRoutePlanObject(), null, 2);
-  void copyTextWithFallback(json, `已複製目前巡迴路線 JSON（共 ${route.length} 站）。`, byId("route-io-text"));
-};
-
-byId("route-io-fill-current").onclick = () => {
-  byId("route-io-text").value = JSON.stringify(buildRoutePlanObject(), null, 2);
-  setRouteIoStatus(`已將目前巡迴路線（共 ${route.length} 站）填入文字框。`, false);
-};
-
-byId("route-io-clear").onclick = () => {
-  byId("route-io-text").value = "";
-  setRouteIoStatus("", false);
-};
-
-byId("route-io-download").onclick = () => {
-  if (!route.length) return setRouteIoStatus("目前巡迴路線是空的，請先加入至少一張地圖。", true);
-  const json = JSON.stringify(buildRoutePlanObject(), null, 2) + "\n";
-  download(json, "ro-idle-route-plan.json", "application/json");
-  setRouteIoStatus(`已匯出路線檔案 ro-idle-route-plan.json（共 ${route.length} 站），可直接傳給朋友匯入。`, false);
-};
-
 function buildShareUrl(kind, payload) {
   const token = RoConfigBuilder.encodeShareToken(payload);
   const base = location.protocol === "file:" ? "https://mark09012003.github.io/ro-idle-mvp-config-generator/" : `${location.origin}${location.pathname}`;
@@ -5115,34 +5145,6 @@ function buildCompactRouteSharePayload() {
   };
 }
 
-byId("route-io-share-link").onclick = () => {
-  if (!route.length) return setRouteIoStatus("目前巡迴路線是空的，請先加入至少一張地圖。", true);
-  try {
-    const url = buildShareUrl("route", buildCompactRouteSharePayload());
-    const lengthNote = url.length > 8000 ? "（路線較長，若聊天軟體截斷網址請改用「匯出路線檔案」）" : "";
-    void copyTextWithFallback(
-      url,
-      `已複製分享路線連結（共 ${route.length} 站，長度 ${url.length} 字元）${lengthNote}，朋友點開即可自動載入路線。`,
-      byId("route-io-text"),
-    );
-  } catch (error) {
-    setRouteIoStatus(`產生分享連結失敗：${error.message}`, true);
-  }
-};
-
-byId("route-io-upload-btn").onclick = () => byId("route-io-file").click();
-byId("route-io-file").onchange = async event => {
-  const file = event.target.files?.[0];
-  event.target.value = "";
-  if (!file) return;
-  try {
-    byId("route-io-text").value = await file.text();
-    byId("route-io-import").click();
-  } catch {
-    setRouteIoStatus("無法讀取選擇的檔案。", true);
-  }
-};
-
 function resolveShareInputText(rawText) {
   const trimmed = String(rawText ?? "").trim();
   const hashMatch = trimmed.match(/#(route|config)=([A-Za-z0-9_-]+)/);
@@ -5154,34 +5156,6 @@ function resolveShareInputText(rawText) {
   }
   return null;
 }
-
-byId("route-io-import").onclick = () => {
-  if (!maps.length) return setRouteIoStatus("地圖資料尚未載入完成。", true);
-  try {
-    const rawInput = value("route-io-text");
-    const linkPayload = resolveShareInputText(rawInput);
-    const jsonSource = linkPayload ? JSON.stringify(linkPayload.data) : rawInput;
-    const {rows, warnings, hasCustomRules} = RoConfigBuilder.parseRoutePlan(
-      jsonSource, maps, isMvpTarget,
-    );
-    pushRouteUndo();
-    route.splice(0, route.length, ...rows);
-    renderRoute();
-    renderMapChoices();
-    clearPreview();
-    const extra = [
-      hasCustomRules && !checked("customCombat") ? "含個別怪物規則（若要生效請勾選「啟用自訂攻擊、逃生與選怪規則」）" : "",
-      ...warnings.slice(0, 3),
-      warnings.length > 3 ? `…另有 ${warnings.length - 3} 項提醒` : "",
-    ].filter(Boolean);
-    setRouteIoStatus(
-      `已匯入 ${rows.length} 站巡迴路線！${extra.length ? ` ${extra.join("；")}` : ""}`,
-      warnings.some(w => w.includes("相鄰")),
-    );
-  } catch (error) {
-    setRouteIoStatus(error.message, true);
-  }
-};
 
 byId("map-search").oninput = renderMapChoices;
 byId("mvp-filter").onchange = renderMapChoices;
@@ -6758,23 +6732,12 @@ function renderRouteTimingCard() {
 
 function renderPreview() {
   const nodes = [];
-  if (results.length) nodes.push(renderRouteOverview(), renderRouteTimingCard());
-  if (results.length > 1) {
-    const names = results.map(r => r.profile.name).join("、");
-    const checklist = element("aside", "");
-    checklist.className = "preview-checklist";
-    checklist.dataset.warn = String(results.length > 10);
-    checklist.append(element("strong", results.length > 10
-      ? `⚠ 共切分為 ${results.length} 份配置檔（超過遊戲單角色 10 份上限）`
-      : `多配置檔匯入檢查清單（共 ${results.length} 份：${names}）`));
-    const ol = element("ol", "");
-    ol.append(
-      element("li", `角色配置檔需預留至少 ${results.length} 格空位（遊戲單角色最多 10 份配置）。`),
-      element("li", `下載後請嚴格以名稱 ${names} 逐一儲存（勿改名，否則巨集的「切換配置」會找不到目標）。`),
-      element("li", "隊伍所有角色（帶隊／輔助／協助）皆須匯入對應檔案並統一先套用 01 再啟動掛機。"),
-    );
-    checklist.append(ol);
-    nodes.push(checklist);
+  if (results.length) nodes.push(renderRouteTimingCard());
+  if (results.length > 10) {
+    const warn = element("aside", `⚠ 共切分為 ${results.length} 份配置檔，已超過遊戲單角色 10 份上限，建議精簡路線或提高每份配置張數。`);
+    warn.className = "preview-checklist";
+    warn.dataset.warn = "true";
+    nodes.push(warn);
   }
   const table = element("table", "");
   const head = table.createTHead().insertRow();
@@ -6794,12 +6757,18 @@ function renderPreview() {
     button.onclick = () => download(JSON.stringify(profile, null, 2) + "\n", file, "application/json");
     row.insertCell().append(button);
   }
-  nodes.push(table, renderOperations());
+  const opsDetails = element("details", "");
+  opsDetails.className = "preview-ops-details";
+  opsDetails.append(
+    element("summary", `展開詳細巨集與切圖步驟（共 ${results.length} 份配置）`),
+    renderOperations(),
+  );
+  nodes.push(table, opsDetails);
   byId("preview").replaceChildren(...nodes);
 }
 
 byId("generator").addEventListener("input", event => {
-  if (["source", "map-search", "mvp-filter", "route-io-text", "route-io-include-all", "add-macro-preset"].includes(event.target.id) || event.target.classList?.contains("route-priority-select") || event.target.closest("#map-choices, #loot-section, #route-io-details, #config-share-section, #preview, #route-visual-board")) return;
+  if (["source", "map-search", "mvp-filter", "route-io-include-all", "add-macro-preset"].includes(event.target.id) || event.target.classList?.contains("route-priority-select") || event.target.closest("#preset-bar-section, #map-choices, #loot-section, #config-share-section, #preview, #route-visual-board")) return;
   if (["buff-search", "buff", "routeBuffLevel", "buffBeforeMove"].includes(event.target.id)) {
     timingBuffSecOverride = null;
   }
@@ -7377,7 +7346,7 @@ let routeDraftReady = false;
 
 function draftFields() {
   return [...byId("generator").querySelectorAll("input[id], select[id], textarea[id]")]
-    .filter(field => field.type !== "file" && field.id !== "add-macro-preset" && !field.id.startsWith("guide-") && !field.closest("#loot-section, #route-io-details, #config-share-section, #preview"));
+    .filter(field => field.type !== "file" && field.id !== "add-macro-preset" && !field.id.startsWith("guide-") && !field.closest("#preset-bar-section, #loot-section, #config-share-section, #preview"));
 }
 
 function buildFullConfigObject(includeSelected = false) {
@@ -7622,7 +7591,6 @@ byId("config-share-details").ontoggle = () => {
   byId("toggle-share-config").setAttribute("aria-expanded", String(byId("config-share-details").open));
 };
 byId("toggle-share-config").onclick = () => setConfigSharePanelOpen(!byId("config-share-details").open);
-byId("preview-share-config").onclick = () => setConfigSharePanelOpen(true);
 
 byId("config-share-download").onclick = () => {
   const payload = buildFullConfigObject(false);
@@ -7640,6 +7608,39 @@ byId("config-share-copy").onclick = () => {
       setConfigShareStatus("已將完整配置 JSON 填入文字框供手動複製。", false);
     },
   );
+};
+
+byId("config-share-copy-ai").onclick = () => {
+  if (!maps.length) return setConfigShareStatus("地圖資料尚未載入完成。", true);
+  const includeAll = checked("route-io-include-all");
+  const prompt = buildAiRoutePrompt(includeAll);
+  const msg = `已複製 AI 填寫模板（含 ${includeAll ? `全部 ${maps.length}` : "MVP／Boss"} 張地圖對照），直接貼給 AI 即可。`;
+  navigator.clipboard.writeText(prompt).then(
+    () => setConfigShareStatus(msg, false),
+    () => {
+      byId("config-share-text").value = prompt;
+      byId("config-share-text").select();
+      setConfigShareStatus(`${msg}（剪貼簿權限受限，已填入下方文字框供手動複製）`, false);
+    },
+  );
+};
+
+byId("config-share-route-link").onclick = () => {
+  if (!route.length) return setConfigShareStatus("目前巡迴路線是空的，請先加入至少一張地圖。", true);
+  try {
+    const url = buildShareUrl("route", buildCompactRouteSharePayload());
+    const lengthNote = url.length > 8000 ? "（路線較長，若聊天軟體截斷網址請改用「匯出 JSON 檔」）" : "";
+    navigator.clipboard.writeText(url).then(
+      () => setConfigShareStatus(`已複製純路線連結（共 ${route.length} 站，長度 ${url.length} 字元）${lengthNote}。`, false),
+      () => {
+        byId("config-share-text").value = url;
+        byId("config-share-text").select();
+        setConfigShareStatus(`已產生純路線連結（共 ${route.length} 站，長度 ${url.length} 字元）並填入文字框供複製${lengthNote}。`, false);
+      },
+    );
+  } catch (error) {
+    setConfigShareStatus(`產生路線連結失敗：${error.message}`, true);
+  }
 };
 
 byId("config-share-link").onclick = () => {
@@ -7696,6 +7697,8 @@ function importAnySharedPayload(rawInput) {
     applyFullConfigObject(data, {resetFirst: true});
     clearPreview();
     saveRouteDraft();
+    syncMapPickerCollapse();
+    if (typeof refreshCompareIfOpen === "function") refreshCompareIfOpen();
     return `已匯入完整配置（含 ${route.length} 站路線、隊伍與角色設定${itemSettings ? "、掉落物篩選" : ""}${customMacros.length ? `、${customMacros.length} 條自訂巨集` : ""}）。`;
   }
   const {rows, warnings} = RoConfigBuilder.parseRoutePlan(JSON.stringify(data), maps, isMvpTarget);
@@ -7705,7 +7708,704 @@ function importAnySharedPayload(rawInput) {
   renderMapChoices();
   clearPreview();
   saveRouteDraft();
+  syncMapPickerCollapse();
+  if (typeof refreshCompareIfOpen === "function") refreshCompareIfOpen();
   return `已匯入巡迴路線（共 ${rows.length} 站，保留你原本的隊伍與角色設定）。${warnings.length ? ` ${warnings[0]}` : ""}`;
+}
+
+function syncMapPickerCollapse() {
+  const details = byId("map-picker-details");
+  if (!details) return;
+  details.open = route.length === 0;
+}
+
+/* ===== 本機儲存配置檔（localStorage）與並排比較 ===== */
+const SAVED_PRESETS_KEY = "ro-idle-saved-presets-v1";
+const CURRENT_COMPARE_ID = "__current__";
+let savedPresets = [];
+let presetRowMode = null; // "save" | "rename" | null
+let compareSelectedIds = [];
+let compareOnlyDiffUserPref = null; // null = auto, true/false = user choice
+
+function setPresetStatus(text, error = false) {
+  const el = byId("preset-status");
+  if (!el) return;
+  el.textContent = text;
+  el.dataset.error = String(error);
+}
+
+function loadSavedPresets() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVED_PRESETS_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(p => p && typeof p === "object" && typeof p.id === "string" && typeof p.name === "string" && p.config && typeof p.config === "object");
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedPresets() {
+  try {
+    localStorage.setItem(SAVED_PRESETS_KEY, JSON.stringify(savedPresets));
+    return true;
+  } catch (err) {
+    setPresetStatus(`無法寫入瀏覽器儲存空間（可能是容量已滿或私密瀏覽限制）：${err.message}`, true);
+    return false;
+  }
+}
+
+function formatPresetShortTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = n => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function resolveSnapshotRouteRows(configObj) {
+  const mapsById = new Map(maps.map(m => [m.id, m]));
+  const rows = [];
+  for (const row of configObj?.route ?? []) {
+    const map = mapsById.get(row.mapId);
+    if (!map) continue;
+    const validMonIds = new Set(map.monsters.map(m => m.id));
+    const targets = (Array.isArray(row.targets) ? row.targets : [])
+      .filter(id => Number.isInteger(id) && validMonIds.has(id));
+    const priority = ["high", "normal", "low"].includes(row.priority) ? row.priority : "normal";
+    const monsterPriorities = {};
+    if (row.monsterPriorities && typeof row.monsterPriorities === "object" && !Array.isArray(row.monsterPriorities)) {
+      for (const [k, pVal] of Object.entries(row.monsterPriorities)) {
+        const monId = Number(k);
+        if (validMonIds.has(monId) && ["high", "normal", "low"].includes(pVal)) monsterPriorities[monId] = pVal;
+      }
+    }
+    rows.push({
+      map,
+      targets,
+      smallRules: row.smallRules ?? {},
+      priority,
+      ...(Object.keys(monsterPriorities).length ? {monsterPriorities} : {}),
+    });
+  }
+  return rows;
+}
+
+function evaluateConfigSnapshot(configObj, {isCurrent = false} = {}) {
+  const rows = isCurrent ? route : resolveSnapshotRouteRows(configObj);
+  const fields = configObj?.fields ?? {};
+  const buffId = isCurrent ? value("buff") : String(fields.buff ?? "");
+  const buffBeforeMove = isCurrent
+    ? (!byId("buffBeforeMove").disabled && checked("buffBeforeMove"))
+    : Boolean(fields.buffBeforeMove);
+  const routeBuffLevel = Math.max(1, Number(isCurrent ? value("routeBuffLevel") : fields.routeBuffLevel) || 1);
+  const partySize = Math.max(1, Number(isCurrent ? value("partySize") : fields.partySize) || 1);
+  const groupSize = Math.max(1, Math.min(20, Number(isCurrent ? value("groupSize") : fields.groupSize) || 8));
+  const routeWait = isCurrent ? value("routeWait") : (fields.routeWait ?? "");
+
+  let roleAction;
+  if (isCurrent) {
+    try { roleAction = roleDepartureAction("output"); } catch { roleAction = undefined; }
+  } else if (fields["role-output-action"] === "wait") {
+    const secs = Number(fields["role-output-seconds"]);
+    if (Number.isFinite(secs) && secs > 0) roleAction = {type: "wait", seconds: secs};
+  }
+
+  const searcherCount = isCurrent && timingSearchersOverride != null
+    ? Math.min(partySize, Math.max(1, timingSearchersOverride))
+    : (partySize > 1 ? Math.max(1, partySize - 1) : 1);
+
+  const timing = RoConfigBuilder.analyzeRouteTiming(rows, {
+    buff: buffId,
+    buffBeforeMove,
+    routeBuffLevel,
+    roleAction,
+    routeWait,
+    buffSecOverride: isCurrent ? timingBuffSecOverride : null,
+    extraSecPerStop: timingExtraSecPerStop,
+    searcherCount,
+  });
+
+  let profiles = 0;
+  let splitError = null;
+  if (rows.length) {
+    if (isCurrent) {
+      const split = computeRouteSplitPreview(rows);
+      profiles = split.groups.length;
+      splitError = split.error;
+    } else {
+      const roleId = fields.combatMode || "output";
+      const supportOnly = roleId === "support";
+      const mode = roleId === "output" ? "leader" : "follower";
+      const customCombat = Boolean(roleId === "output" ? fields.customCombat : fields[`role-${roleId}-customCombat`]);
+      try {
+        const {groups} = RoConfigBuilder.planSegments(rows, {
+          macros: Array.isArray(configObj?.customMacros) ? configObj.customMacros : [],
+          mode,
+          supportOnly,
+          customCombat,
+          partySize,
+          groupSize,
+        });
+        profiles = groups.length;
+      } catch (err) {
+        splitError = err.message;
+      }
+    }
+  }
+
+  const buffSkill = leaderBuffs().find(([id]) => id === buffId);
+  const buffName = buffSkill?.[1] ?? (buffId || "未指定 Buff");
+  const buffLabel = buffId ? `${buffName}${buffBeforeMove ? ` Lv.${routeBuffLevel}` : ""}` : "未設定 Buff";
+  const uniqueMaps = new Set(rows.map(r => r.map.id)).size;
+
+  const bossMap = new Map();
+  for (const row of timing.targetRows ?? []) {
+    if (!row.monster || !row.respawn) continue;
+    bossMap.set(`${row.map.id}:${row.monster.id}`, {
+      mapId: row.map.id,
+      mapName: row.map.name,
+      monsterId: row.monster.id,
+      monsterName: row.monster.name,
+      earliestRespawnSec: row.respawn.earliest,
+      priority: row.priority,
+      visits: row.visits,
+      killsPerHour: row.killsPerHour ?? 0,
+      avgGapSec: row.visits > 0 ? Math.round((timing.estLoopSec || 0) / row.visits) : (timing.estLoopSec || 0),
+    });
+  }
+
+  return {
+    stops: rows.length,
+    uniqueMaps,
+    profiles,
+    splitError,
+    buffLabel,
+    buffName,
+    partySize,
+    searcherCount,
+    estStopSec: timing.estStopSec,
+    estLoopSec: timing.estLoopSec,
+    primaryKph: timing.primaryKillsPerHour ?? 0,
+    priorityKph: timing.priorityKillsPerHour ?? 0,
+    priorityEff: timing.priorityEfficiency,
+    overallEff: timing.overallEfficiency,
+    lowKph: timing.lowKillsPerHour ?? 0,
+    bossMap,
+    targetRows: timing.targetRows ?? [],
+  };
+}
+
+function suggestPresetName() {
+  const ev = evaluateConfigSnapshot(null, {isCurrent: true});
+  if (!ev.stops) return `我的配置 ${savedPresets.length + 1}`;
+  const mins = Math.max(1, Math.round(ev.estLoopSec / 60));
+  const buffPart = ev.buffName && ev.buffName !== "未指定 Buff" ? `${ev.buffName} ` : "";
+  return `${buffPart}${ev.stops}站 ${mins}分`.slice(0, 40);
+}
+
+function syncPresetButtons() {
+  const selId = byId("preset-select")?.value || "";
+  const hasSel = Boolean(selId && savedPresets.some(p => p.id === selId));
+  byId("preset-load").disabled = !hasSel;
+  byId("preset-update").disabled = !hasSel;
+  byId("preset-rename").disabled = !hasSel;
+  byId("preset-delete").disabled = !hasSel;
+}
+
+function renderPresetSelect(preferId) {
+  const select = byId("preset-select");
+  if (!select) return;
+  const keepId = preferId !== undefined ? preferId : select.value;
+  select.replaceChildren();
+  if (!savedPresets.length) {
+    select.append(new Option("（尚未儲存任何配置檔 — 點右側「儲存目前配置」）", ""));
+  } else {
+    for (const preset of savedPresets) {
+      let label = preset.name;
+      if (maps.length) {
+        const ev = evaluateConfigSnapshot(preset.config);
+        label = `${preset.name}（${ev.stops}站 · ${ev.profiles}份 · ${formatDuration(ev.estLoopSec)} · ${ev.primaryKph.toFixed(1)}隻/時）`;
+      }
+      select.append(new Option(label, preset.id));
+    }
+    if (keepId && savedPresets.some(p => p.id === keepId)) select.value = keepId;
+  }
+  syncPresetButtons();
+}
+
+function openPresetNameRow(mode, initialName) {
+  presetRowMode = mode;
+  const row = byId("preset-save-row");
+  const input = byId("preset-name-input");
+  const confirmBtn = byId("preset-save-confirm");
+  row.hidden = false;
+  input.value = initialName;
+  confirmBtn.textContent = mode === "rename" ? "確定改名" : "確定儲存";
+  input.focus();
+  input.select();
+}
+
+function closePresetNameRow() {
+  presetRowMode = null;
+  const row = byId("preset-save-row");
+  if (row) row.hidden = true;
+}
+
+function loadPresetById(id) {
+  const preset = savedPresets.find(p => p.id === id);
+  if (!preset) return;
+  applyFullConfigObject(preset.config, {resetFirst: true});
+  clearPreview();
+  saveRouteDraft();
+  syncMapPickerCollapse();
+  if (byId("preset-select")) {
+    byId("preset-select").value = preset.id;
+    syncPresetButtons();
+  }
+  setPresetStatus(`已載入配置檔「${preset.name}」（${route.length} 站）。`, false);
+  refreshCompareIfOpen();
+}
+
+function ensureCompareSelectionDefaults() {
+  const validIds = new Set([CURRENT_COMPARE_ID, ...savedPresets.map(p => p.id)]);
+  compareSelectedIds = compareSelectedIds.filter(id => validIds.has(id));
+  if (compareSelectedIds.length < 2) {
+    const pool = [CURRENT_COMPARE_ID, ...savedPresets.map(p => p.id)];
+    for (const id of pool) {
+      if (!compareSelectedIds.includes(id)) compareSelectedIds.push(id);
+      if (compareSelectedIds.length >= Math.min(3, pool.length)) break;
+    }
+  }
+}
+
+function makeDeltaBadge(diff, {unit = "", decimals = 2, lowerIsBetter = false} = {}) {
+  if (!Number.isFinite(diff) || Math.abs(diff) < (decimals === 0 ? 0.5 : 0.005)) return null;
+  const sign = diff > 0 ? "+" : "";
+  const formatted = decimals === 0 ? `${sign}${Math.round(diff)}${unit}` : `${sign}${diff.toFixed(decimals)}${unit}`;
+  const good = lowerIsBetter ? diff < 0 : diff > 0;
+  const span = element("span", formatted);
+  span.className = `cmp-delta ${good ? "pos" : "neg"}`;
+  return span;
+}
+
+function makeDurationDeltaBadge(diffSec) {
+  if (!Number.isFinite(diffSec) || Math.abs(diffSec) < 30) return null;
+  const sign = diffSec > 0 ? "+" : "-";
+  const span = element("span", `${sign}${formatDuration(Math.abs(Math.round(diffSec)))}`);
+  span.className = "cmp-delta";
+  return span;
+}
+
+function renderPresetComparison() {
+  const panel = byId("preset-compare-panel");
+  if (!panel || panel.hidden) return;
+  const picksEl = byId("compare-picks");
+  const bodyEl = byId("compare-body");
+  ensureCompareSelectionDefaults();
+
+  const candidates = [
+    {id: CURRENT_COMPARE_ID, name: "📝 目前編輯中", meta: "即時狀態", isCurrent: true},
+    ...savedPresets.map(p => ({id: p.id, name: p.name, meta: formatPresetShortTime(p.updatedAt || p.savedAt), preset: p})),
+  ];
+
+  picksEl.replaceChildren();
+  for (const cand of candidates) {
+    const label = element("label", "");
+    label.className = "compare-pick";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = compareSelectedIds.includes(cand.id);
+    cb.onchange = () => {
+      if (cb.checked) {
+        if (compareSelectedIds.length >= 4) {
+          cb.checked = false;
+          setPresetStatus("最多同時比較 4 組配置，請先取消勾選其中一組。", true);
+          return;
+        }
+        if (!compareSelectedIds.includes(cand.id)) compareSelectedIds.push(cand.id);
+      } else {
+        compareSelectedIds = compareSelectedIds.filter(x => x !== cand.id);
+      }
+      setPresetStatus("");
+      renderPresetComparison();
+    };
+    label.append(cb, element("span", cand.name));
+    picksEl.append(label);
+  }
+
+  bodyEl.replaceChildren();
+  if (!savedPresets.length) {
+    bodyEl.append(element("p", "目前還沒有任何已儲存的配置檔。先點上方「儲存目前配置」存下第一組方案，調整路線後再存第二組（或直接與「目前編輯中」比較）即可並排檢視差異。"));
+    bodyEl.firstChild.className = "compare-empty";
+    return;
+  }
+
+  const chosen = compareSelectedIds
+    .map(id => candidates.find(c => c.id === id))
+    .filter(Boolean)
+    .map(c => ({...c, ev: evaluateConfigSnapshot(c.isCurrent ? null : c.preset.config, {isCurrent: Boolean(c.isCurrent)})}));
+
+  if (chosen.length < 2) {
+    const msg = element("p", "請至少勾選 2 組方案進行並排比較。");
+    msg.className = "compare-empty";
+    bodyEl.append(msg);
+    return;
+  }
+
+  const base = chosen[0].ev;
+  const maxOf = fn => {
+    const vals = chosen.map(c => fn(c.ev)).filter(v => Number.isFinite(v));
+    if (!vals.length) return null;
+    const hi = Math.max(...vals);
+    const lo = Math.min(...vals);
+    return hi - lo > 0.005 ? hi : null;
+  };
+  const bestPrimary = maxOf(ev => ev.primaryKph);
+  const bestPriority = maxOf(ev => ev.priorityKph);
+  const bestOverallEff = maxOf(ev => ev.overallEff != null ? ev.overallEff * 100 : NaN);
+
+  // Table 1: Overall Metrics
+  const overviewWrap = element("div", "");
+  overviewWrap.className = "compare-scroll";
+  const overviewTable = element("table", "");
+  overviewTable.className = "compare-table";
+  const oHeadRow = overviewTable.createTHead().insertRow();
+  oHeadRow.append(element("th", "比較項目"));
+  chosen.forEach((c, idx) => {
+    const th = document.createElement("th");
+    const box = element("div", "");
+    box.className = "cmp-col-head";
+    const title = element("span", idx === 0 ? `${c.name}（基準）` : c.name);
+    title.className = "cmp-col-title";
+    const meta = element("span", c.meta || "");
+    meta.className = "cmp-col-meta";
+    box.append(title, meta);
+    if (!c.isCurrent) {
+      const loadBtn = element("button", "載入此方案");
+      loadBtn.type = "button";
+      loadBtn.className = "btn tiny";
+      loadBtn.onclick = () => loadPresetById(c.id);
+      box.append(loadBtn);
+    }
+    th.append(box);
+    oHeadRow.append(th);
+  });
+
+  const oBody = overviewTable.createTBody();
+  const addMetricRow = (label, renderCell) => {
+    const tr = oBody.insertRow();
+    tr.append(element("th", label));
+    chosen.forEach((c, idx) => {
+      const td = tr.insertCell();
+      renderCell(td, c.ev, idx);
+    });
+  };
+
+  addMetricRow("站數／不同地圖", (td, ev) => {
+    td.textContent = ev.stops ? `${ev.stops} 站（${ev.uniqueMaps} 張圖）` : "空路線";
+  });
+  addMetricRow("自動切分配置", (td, ev) => {
+    if (ev.splitError) {
+      td.className = "cmp-warn";
+      td.textContent = `⚠ ${ev.splitError}`;
+    } else if (!ev.stops) {
+      td.textContent = "—";
+    } else {
+      td.textContent = `${ev.profiles} 份${ev.profiles > 10 ? "（超過 10 份上限）" : ""}`;
+      if (ev.profiles > 10) td.className = "cmp-warn";
+    }
+  });
+  addMetricRow("換圖 Buff／每站", (td, ev) => {
+    td.textContent = ev.buffLabel;
+    const sub = element("span", `平均每站 ${formatDuration(ev.estStopSec)} · ${ev.searcherCount} 人尋王`);
+    sub.className = "cmp-sub";
+    td.append(sub);
+  });
+  addMetricRow("單輪總耗時", (td, ev, idx) => {
+    td.textContent = ev.stops ? formatDuration(ev.estLoopSec) : "—";
+    if (idx > 0 && ev.stops && base.stops) {
+      const badge = makeDurationDeltaBadge(ev.estLoopSec - base.estLoopSec);
+      if (badge) td.append(badge);
+    }
+  });
+  addMetricRow("主目標擊殺", (td, ev, idx) => {
+    td.textContent = `${ev.primaryKph.toFixed(2)} 隻／時`;
+    if (bestPrimary !== null && Math.abs(ev.primaryKph - bestPrimary) < 0.005) td.className = "cmp-best";
+    if (idx > 0) {
+      const badge = makeDeltaBadge(ev.primaryKph - base.primaryKph, {decimals: 2});
+      if (badge) td.append(badge);
+    }
+  });
+  addMetricRow("★ 主攻擊殺與效率", (td, ev, idx) => {
+    if (ev.priorityEff == null && ev.priorityKph === 0) {
+      td.className = "cmp-miss";
+      td.textContent = "未設 ★ 主攻";
+      return;
+    }
+    td.textContent = `${ev.priorityKph.toFixed(2)} 隻／時`;
+    if (bestPriority !== null && Math.abs(ev.priorityKph - bestPriority) < 0.005) td.className = "cmp-best";
+    if (idx > 0) {
+      const badge = makeDeltaBadge(ev.priorityKph - base.priorityKph, {decimals: 2});
+      if (badge) td.append(badge);
+    }
+    if (ev.priorityEff != null) {
+      const sub = element("span", `主攻重生利用率 ${Math.round(ev.priorityEff * 100)}%`);
+      sub.className = "cmp-sub";
+      td.append(sub);
+    }
+  });
+  addMetricRow("整體重生利用率", (td, ev, idx) => {
+    if (ev.overallEff == null) { td.textContent = "—"; return; }
+    const pct = ev.overallEff * 100;
+    td.textContent = `${Math.round(pct)}%`;
+    if (bestOverallEff !== null && Math.abs(pct - bestOverallEff) < 0.5) td.className = "cmp-best";
+    if (idx > 0 && base.overallEff != null) {
+      const badge = makeDeltaBadge(pct - base.overallEff * 100, {unit: "%", decimals: 0});
+      if (badge) td.append(badge);
+    }
+  });
+  addMetricRow("順路附帶擊殺", (td, ev, idx) => {
+    td.textContent = `${ev.lowKph.toFixed(2)} 隻／時`;
+    if (idx > 0) {
+      const badge = makeDeltaBadge(ev.lowKph - base.lowKph, {decimals: 2});
+      if (badge) td.append(badge);
+    }
+  });
+
+  overviewWrap.append(overviewTable);
+  bodyEl.append(overviewWrap);
+
+  // Table 2: Boss-by-Boss Diff Table
+  const bossEntries = new Map();
+  for (const c of chosen) {
+    for (const [key, row] of c.ev.bossMap) {
+      if (!bossEntries.has(key)) {
+        bossEntries.set(key, {
+          key,
+          monsterName: row.monsterName,
+          mapName: row.mapName,
+          earliestRespawnSec: row.earliestRespawnSec,
+          anyHigh: false,
+          maxKph: 0,
+          diffSpread: 0,
+          hasDiff: false,
+        });
+      }
+      const entry = bossEntries.get(key);
+      if (row.priority === "high") entry.anyHigh = true;
+      if (row.killsPerHour > entry.maxKph) entry.maxKph = row.killsPerHour;
+    }
+  }
+
+  for (const entry of bossEntries.values()) {
+    const rowsForBoss = chosen.map(c => c.ev.bossMap.get(entry.key) ?? null);
+    const kphs = rowsForBoss.map(r => r ? r.killsPerHour : 0);
+    entry.diffSpread = Math.max(...kphs) - Math.min(...kphs);
+    const sigs = new Set(rowsForBoss.map(r => r ? `${r.visits}|${r.priority}|${Math.round(r.killsPerHour * 100)}` : "NONE"));
+    entry.hasDiff = sigs.size > 1;
+  }
+
+  const allBosses = [...bossEntries.values()].sort((a, b) =>
+    Number(b.anyHigh) - Number(a.anyHigh) ||
+    Number(b.hasDiff) - Number(a.hasDiff) ||
+    (b.diffSpread - a.diffSpread) ||
+    (b.maxKph - a.maxKph) ||
+    a.monsterName.localeCompare(b.monsterName, "zh-Hant"),
+  );
+
+  if (allBosses.length) {
+    const diffCount = allBosses.filter(b => b.hasDiff).length;
+    const onlyDiff = compareOnlyDiffUserPref !== null
+      ? compareOnlyDiffUserPref
+      : (diffCount > 0 && allBosses.length > 10);
+
+    const diffBar = element("div", "");
+    diffBar.className = "cmp-diff-bar";
+    diffBar.append(element("strong", `逐王產出差異對照（共 ${allBosses.length} 隻計時王，${diffCount} 隻有差異）`));
+    const toggleLabel = element("label", "");
+    toggleLabel.className = "cmp-diff-toggle";
+    const toggleCb = document.createElement("input");
+    toggleCb.type = "checkbox";
+    toggleCb.checked = onlyDiff;
+    toggleCb.onchange = () => {
+      compareOnlyDiffUserPref = toggleCb.checked;
+      renderPresetComparison();
+    };
+    toggleLabel.append(toggleCb, element("span", `只看有差異的王（${diffCount}）`));
+    diffBar.append(toggleLabel);
+    bodyEl.append(diffBar);
+
+    const shownBosses = onlyDiff ? allBosses.filter(b => b.hasDiff) : allBosses;
+    if (!shownBosses.length) {
+      const sameMsg = element("p", "所選方案的逐王排程與擊殺率完全一致（取消勾選「只看有差異的王」可檢視完整清單）。");
+      sameMsg.className = "compare-empty";
+      bodyEl.append(sameMsg);
+    } else {
+      const bossWrap = element("div", "");
+      bossWrap.className = "compare-scroll";
+      const bossTable = element("table", "");
+      bossTable.className = "compare-table";
+      const bHead = bossTable.createTHead().insertRow();
+      bHead.append(element("th", "MVP／Boss（地圖 · 重生）"));
+      chosen.forEach((c, idx) => bHead.append(element("th", idx === 0 ? `${c.name}（基準）` : c.name)));
+      const bBody = bossTable.createTBody();
+
+      for (const entry of shownBosses) {
+        const tr = bBody.insertRow();
+        const th = document.createElement("th");
+        th.append(element("span", `${entry.anyHigh ? "★ " : ""}${entry.monsterName}`));
+        const sub = element("span", `${entry.mapName} · ${formatDuration(entry.earliestRespawnSec)}`);
+        sub.className = "cmp-sub";
+        th.append(sub);
+        tr.append(th);
+
+        const baseRow = chosen[0].ev.bossMap.get(entry.key) ?? null;
+        const baseKph = baseRow ? baseRow.killsPerHour : 0;
+        const maxBossKph = entry.diffSpread > 0.005 ? entry.maxKph : null;
+
+        chosen.forEach((c, idx) => {
+          const td = tr.insertCell();
+          const r = c.ev.bossMap.get(entry.key) ?? null;
+          if (!r) {
+            td.className = "cmp-miss";
+            td.textContent = "— 未排入";
+            if (idx > 0 && baseKph > 0) {
+              const badge = makeDeltaBadge(-baseKph, {decimals: 2});
+              if (badge) td.append(badge);
+            }
+            return;
+          }
+          const prioTag = r.priority === "high" ? "★ " : r.priority === "low" ? "順路 " : "";
+          const mainText = element("span", `${prioTag}×${r.visits} · ${r.killsPerHour.toFixed(2)}/時`);
+          if (r.priority === "high") mainText.className = "cmp-tag-high";
+          else if (r.priority === "low") mainText.className = "cmp-tag-low";
+          td.append(mainText);
+          if (maxBossKph !== null && Math.abs(r.killsPerHour - maxBossKph) < 0.005) td.className = "cmp-best";
+          if (idx > 0) {
+            const badge = makeDeltaBadge(r.killsPerHour - baseKph, {decimals: 2});
+            if (badge) td.append(badge);
+          }
+          const gapSub = element("span", `均間隔 ${formatDuration(r.avgGapSec)}`);
+          gapSub.className = "cmp-sub";
+          td.append(gapSub);
+        });
+      }
+      bossWrap.append(bossTable);
+      bodyEl.append(bossWrap);
+    }
+  }
+}
+
+function refreshCompareIfOpen() {
+  const panel = byId("preset-compare-panel");
+  if (panel && !panel.hidden) renderPresetComparison();
+}
+
+function initPresetControls() {
+  savedPresets = loadSavedPresets();
+  renderPresetSelect();
+
+  byId("preset-select").onchange = syncPresetButtons;
+
+  byId("preset-save-open").onclick = () => {
+    openPresetNameRow("save", suggestPresetName());
+  };
+
+  byId("preset-rename").onclick = () => {
+    const selId = byId("preset-select").value;
+    const preset = savedPresets.find(p => p.id === selId);
+    if (!preset) return;
+    openPresetNameRow("rename", preset.name);
+  };
+
+  byId("preset-save-cancel").onclick = () => {
+    closePresetNameRow();
+    setPresetStatus("");
+  };
+
+  const confirmSaveOrRename = () => {
+    const name = byId("preset-name-input").value.trim();
+    if (!name) return setPresetStatus("請輸入配置名稱。", true);
+    if (presetRowMode === "rename") {
+      const selId = byId("preset-select").value;
+      const preset = savedPresets.find(p => p.id === selId);
+      if (!preset) return closePresetNameRow();
+      preset.name = name;
+      preset.updatedAt = Date.now();
+      if (!persistSavedPresets()) return;
+      closePresetNameRow();
+      renderPresetSelect(preset.id);
+      setPresetStatus(`已更名為「${name}」。`, false);
+      refreshCompareIfOpen();
+    } else {
+      const now = Date.now();
+      const preset = {
+        id: `p_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        savedAt: now,
+        updatedAt: now,
+        config: buildFullConfigObject(false),
+      };
+      savedPresets.unshift(preset);
+      if (!persistSavedPresets()) {
+        savedPresets.shift();
+        return;
+      }
+      closePresetNameRow();
+      renderPresetSelect(preset.id);
+      if (!compareSelectedIds.includes(preset.id) && compareSelectedIds.length < 4) {
+        compareSelectedIds.push(preset.id);
+      }
+      setPresetStatus(`已將目前配置儲存為「${name}」（共 ${route.length} 站，存於本機瀏覽器）。`, false);
+      refreshCompareIfOpen();
+    }
+  };
+
+  byId("preset-save-confirm").onclick = confirmSaveOrRename;
+  byId("preset-name-input").onkeydown = event => {
+    if (event.key === "Enter") { event.preventDefault(); confirmSaveOrRename(); }
+    else if (event.key === "Escape") { event.preventDefault(); closePresetNameRow(); }
+  };
+
+  byId("preset-load").onclick = () => {
+    const selId = byId("preset-select").value;
+    if (selId) loadPresetById(selId);
+  };
+
+  byId("preset-update").onclick = () => {
+    const selId = byId("preset-select").value;
+    const preset = savedPresets.find(p => p.id === selId);
+    if (!preset) return;
+    preset.config = buildFullConfigObject(false);
+    preset.updatedAt = Date.now();
+    if (!persistSavedPresets()) return;
+    renderPresetSelect(preset.id);
+    setPresetStatus(`已以目前畫面覆寫更新「${preset.name}」（${route.length} 站）。`, false);
+    refreshCompareIfOpen();
+  };
+
+  byId("preset-delete").onclick = () => {
+    const selId = byId("preset-select").value;
+    const idx = savedPresets.findIndex(p => p.id === selId);
+    if (idx < 0) return;
+    const [removed] = savedPresets.splice(idx, 1);
+    compareSelectedIds = compareSelectedIds.filter(id => id !== removed.id);
+    persistSavedPresets();
+    closePresetNameRow();
+    renderPresetSelect();
+    setPresetStatus(`已刪除配置檔「${removed.name}」。`, false);
+    refreshCompareIfOpen();
+  };
+
+  const setCompareOpen = open => {
+    const panel = byId("preset-compare-panel");
+    panel.hidden = !open;
+    byId("toggle-compare").setAttribute("aria-expanded", String(open));
+    if (open) renderPresetComparison();
+  };
+
+  byId("toggle-compare").onclick = () => setCompareOpen(byId("preset-compare-panel").hidden);
+  byId("close-compare").onclick = () => setCompareOpen(false);
 }
 
 byId("config-share-import").onclick = () => {
@@ -7758,8 +8458,10 @@ Promise.all([loadCatalog(), loadBuffJobs()]).then(() => {
     renderMacroEditor();
     renderRoute();
     renderMapChoices();
+    syncMapPickerCollapse();
     clearPreview();
     saveRouteDraft();
+    refreshCompareIfOpen();
   };
   restoreRouteDraft();
   for (const {id} of combatRoles) {
@@ -7778,9 +8480,16 @@ Promise.all([loadCatalog(), loadBuffJobs()]).then(() => {
   renderRoute();
   renderMapChoices();
   renderHealthCheck();
+  syncMapPickerCollapse();
+  initPresetControls();
   routeDraftReady = maps.length > 0;
   applySharedHashOnLoad();
-  byId("generator").addEventListener("change", () => { renderHealthCheck(); saveRouteDraft(); });
+  byId("generator").addEventListener("change", event => {
+    if (event.target?.closest?.("#preset-bar-section")) return;
+    renderHealthCheck();
+    saveRouteDraft();
+    refreshCompareIfOpen();
+  });
   window.addEventListener("pagehide", saveRouteDraft);
 });
 
