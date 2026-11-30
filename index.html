@@ -3126,10 +3126,13 @@ SOFTWARE.
           }
         }
       }
+      const fmtStop = timing.estStopSec >= 60
+        ? `${Math.floor(timing.estStopSec / 60)} 分${timing.estStopSec % 60 ? ` ${timing.estStopSec % 60} 秒` : ""}`
+        : `${timing.estStopSec} 秒`;
       suggestions.push({
         kind: "fast-loop-ok",
         title: `目前路線排法與回訪節奏已達良好平衡（整體效率 ${Math.round(timing.overallEfficiency * 100)}%）`,
-        detail: `依你設定的換圖 Buff（約 ${formatDuration(timing.estStopSec)}／站），目前路線的回訪節奏已相當理想（主目標約 ${fmtKph(timing.primaryCount > 0 ? timing.primaryKillsPerHour : timing.totalKillsPerHour)} 隻／時）。${addAdvice}`,
+        detail: `依你設定的換圖 Buff（約 ${fmtStop}／站），目前路線的回訪節奏已相當理想（主目標約 ${fmtKph(timing.primaryCount > 0 ? timing.primaryKillsPerHour : timing.totalKillsPerHour)} 隻／時）。${addAdvice}`,
         ...(expandRoute ? {actionLabel: expandLabel, nextRoute: expandRoute} : {}),
       });
     }
