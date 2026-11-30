@@ -1118,6 +1118,104 @@ select.route-priority-select[data-priority="low"] { color: var(--dim); }
 .route-next.route-next-warn { color: var(--danger); font-weight: 600; }
 .map-in-route-badge { display: inline-block; margin-inline-start: 6px; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--using); border: 1px solid var(--line); color: var(--accent); }
 #route > li { margin-bottom: 6px; }
+.route-view-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--head); }
+.route-view-switch .btn { border-color: transparent; background: transparent; color: var(--dim); height: 22px; padding: 0 7px; font-size: 11.5px; }
+.route-view-switch .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+
+/* Visual Route Walkthrough & Reorder Board */
+.route-visual-board { margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--head); overflow: hidden; }
+.rv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.rv-head-title { display: flex; align-items: center; gap: 8px; }
+.rv-head-title strong { font-size: 14px; color: var(--title); }
+.rv-kpis { display: flex; flex-wrap: wrap; gap: 5px; font-size: 11.5px; font-weight: 600; }
+.rv-body { display: grid; gap: 10px; padding: 10px 12px 12px; }
+.rv-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.rv-controls label { display: grid; gap: 3px; margin: 0; font-size: 11.5px; font-weight: 600; color: var(--title); }
+.rv-controls input[type="time"] { width: 112px !important; margin: 0 !important; }
+.rv-controls input[type="number"] { width: 82px !important; margin: 0 !important; }
+.rv-time-input-row { display: inline-flex; align-items: center; gap: 5px; }
+.rv-controls-hint { flex: 1 1 220px; margin: 0; font-size: 11.5px; color: var(--dim); line-height: 1.45; }
+.rv-narrative { padding: 8px 11px; border-radius: 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--using); color: var(--ink); font-size: 12.5px; line-height: 1.6; }
+.rv-narrative strong { color: var(--title); }
+.rv-narrative[data-warn="true"] { border-left-color: var(--danger); }
+
+.rv-minimap-wrap { display: grid; gap: 4px; }
+.rv-minimap-label { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+.rv-minimap { display: flex; gap: 2px; height: 22px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); overflow: hidden; }
+.rv-minimap-seg { flex: 1 1 0; min-width: 14px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 4px; padding: 0 3px; font-size: 10.5px; font-weight: 700; color: var(--title); background: var(--using); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: filter 0.12s, transform 0.12s; }
+.rv-minimap-seg:hover { filter: brightness(0.94); }
+.rv-minimap-seg[data-profile-idx="1"] { background: color-mix(in srgb, var(--gold) 24%, var(--paper)); }
+.rv-minimap-seg[data-profile-idx="2"] { background: color-mix(in srgb, var(--green) 24%, var(--paper)); }
+.rv-minimap-seg[data-profile-idx="3"] { background: color-mix(in srgb, var(--danger) 20%, var(--paper)); }
+.rv-minimap-seg.is-warn { outline: 1.5px solid var(--danger); }
+
+.rv-flow { display: grid; gap: 0; }
+.rv-connector { display: flex; align-items: center; gap: 8px; padding: 3px 0 3px 18px; font-size: 11.5px; color: var(--dim); }
+.rv-connector-line { width: 2px; height: 20px; background: var(--line); margin-inline: 11px 6px; position: relative; flex: 0 0 auto; }
+.rv-connector-line::after { content: "▼"; position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%); font-size: 9px; color: var(--accent); line-height: 1; }
+.rv-connector.is-warn .rv-connector-line { background: var(--danger); }
+.rv-connector.is-warn .rv-connector-line::after { color: var(--danger); }
+.rv-connector.is-warn { color: var(--danger); font-weight: 600; }
+.rv-split-gate { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--gold); background: var(--using); color: var(--title); font-size: 11.5px; font-weight: 700; }
+
+.rv-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); transition: border-color 0.14s, background-color 0.14s, box-shadow 0.14s; }
+.rv-card[draggable="true"] { cursor: grab; }
+.rv-card:hover { border-color: var(--accent); }
+.rv-card.is-start { border-left: 3.5px solid var(--gold); }
+.rv-card.is-warn { border-color: var(--danger); }
+.rv-card.is-dragging { opacity: 0.45; cursor: grabbing; }
+.rv-card.is-drag-over { border-color: var(--accent); background: var(--using); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.rv-card.is-flash { box-shadow: 0 0 0 2.5px var(--gold); }
+
+.rv-spine { display: flex; flex-direction: column; align-items: center; gap: 4px; user-select: none; }
+.rv-num { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; background: var(--using); color: var(--accent); border: 1.5px solid var(--accent); font-variant-numeric: tabular-nums; }
+.rv-card.is-start .rv-num { background: color-mix(in srgb, var(--gold) 22%, var(--paper)); color: var(--title); border-color: var(--gold); }
+.rv-card.is-warn .rv-num { border-color: var(--danger); color: var(--danger); }
+.rv-grip { font-size: 11px; color: var(--dim); letter-spacing: 1px; line-height: 1; }
+
+.rv-card-body { display: grid; gap: 7px; min-width: 0; }
+.rv-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.rv-card-title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.rv-map-name { font-size: 14px; font-weight: 800; color: var(--title); }
+.rv-region { font-size: 11px; color: var(--dim); padding: 0 5px; border-radius: 4px; background: var(--head); border: 1px solid var(--line); }
+.rv-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rv-card-actions .btn { height: 24px; padding: 0 6px; font-size: 11.5px; }
+
+.rv-time-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.rv-time-chip { padding: 5px 8px; border-radius: 6px; background: var(--head); border: 1px solid var(--line); display: grid; gap: 1px; }
+.rv-time-chip span { font-size: 10.5px; color: var(--dim); }
+.rv-time-chip strong { font-size: 12.5px; color: var(--title); font-variant-numeric: tabular-nums; }
+.rv-time-chip small { font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+.rv-boss-list { display: grid; gap: 6px; }
+.rv-boss-item { padding: 7px 9px; border-radius: 7px; background: var(--head); border: 1px solid var(--line); display: grid; gap: 5px; }
+.rv-boss-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.rv-boss-name-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12.5px; color: var(--title); font-weight: 700; }
+.rv-kind-tag { font-size: 10px; font-weight: 800; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); }
+.rv-kind-tag.is-mvp { background: color-mix(in srgb, var(--gold) 24%, var(--paper)); border-color: var(--gold); color: var(--title); }
+.rv-kind-tag.is-boss { background: var(--using); border-color: var(--accent); color: var(--accent); }
+.rv-kind-tag.is-normal { background: var(--paper); color: var(--dim); }
+.rv-boss-nums { font-size: 11.5px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+
+.rv-respawn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.rv-respawn-track { position: relative; height: 9px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; }
+.rv-respawn-window { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--gold) 36%, transparent); }
+.rv-respawn-fill { position: relative; height: 100%; border-radius: 999px; background: var(--accent); }
+.rv-respawn-fill.is-ready { background: var(--green); }
+.rv-respawn-fill.is-window { background: var(--gold); }
+.rv-respawn-fill.is-not-ready { background: var(--danger); }
+.rv-respawn-note { font-size: 11px; color: var(--dim); white-space: nowrap; }
+
+.rv-meta-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-size: 11px; color: var(--dim); padding-top: 2px; border-top: 1px dashed var(--line); }
+.rv-loop-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 12px; border-radius: 8px; border: 1px dashed var(--accent); background: var(--using); color: var(--title); font-size: 12px; font-weight: 600; }
+
+@media (max-width: 720px) {
+  .rv-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rv-card { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; padding: 8px 9px; }
+  .rv-num { width: 28px; height: 28px; font-size: 12px; }
+  .rv-respawn-row { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .rv-respawn-note { white-space: normal; }
+}
 #preview-section .actions { margin-bottom: 8px; }
 .preview-fields { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .preview-fields > label { flex: 1 1 170px; }
@@ -1521,6 +1619,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 <div class="route-heading">
   <h3 id="route-title">巡迴順序（由上至下）</h3>
   <div class="route-heading-tools">
+    <div class="route-view-switch" role="group" aria-label="巡迴檢視模式">
+      <button class="btn tiny" id="route-view-visual" type="button" data-route-view="visual" aria-pressed="true">🗺 圖像導覽</button>
+      <button class="btn tiny" id="route-view-both" type="button" data-route-view="both" aria-pressed="false">⊞ 並顯</button>
+      <button class="btn tiny" id="route-view-list" type="button" data-route-view="list" aria-pressed="false">☰ 清單</button>
+    </div>
     <span id="route-count" aria-live="polite">0 張地圖</span>
     <button class="btn tiny" id="route-undo" type="button" disabled>還原上一步</button>
     <button class="btn tiny macro-delete" id="route-clear" type="button" disabled>清空巡迴</button>
@@ -1561,6 +1664,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   </div>
 </details>
 <p id="empty-route">勾選地圖後，按「加入巡迴」。</p>
+<div id="route-visual-board" class="route-visual-board" hidden aria-label="圖像化巡迴路線講解與順序調整"></div>
 <ol id="route" role="list" aria-labelledby="route-title"></ol>
 <p id="catalog-status" role="status"></p>
 </section>
@@ -1731,6 +1835,23 @@ SOFTWARE.
   const monsterActions = new Set(["attack", "priority", "defend", "lure"]);
   const selectsCursedFly = row => row.map.id === "abbey03" && row.targets.includes(1873);
   const MONSTER_SUMMONS = {"1007":[1008],"1008":[1018],"1038":[1029,1522],"1039":[1101,1431],"1046":[1427],"1047":[1049,1050],"1048":[1051],"1059":[1156,1604],"1086":[1054,1608],"1087":[1439],"1088":[1052],"1089":[1012],"1090":[1002,1113],"1091":[1011],"1092":[1013],"1093":[1063],"1096":[1031,1062],"1097":[1095,1105,1160],"1112":[1192,1566],"1115":[1060,1603],"1120":[1186,1599],"1147":[1194,1477],"1150":[1180,1471],"1157":[1458,1464],"1159":[1127,1558],"1190":[1189,1473],"1200":[1257],"1214":[1057],"1219":[1132],"1250":[1743],"1251":[1515,1607],"1252":[1606],"1272":[1605],"1275":[1744],"1283":[1253],"1289":[1194],"1290":[1016,1028],"1294":[1139],"1295":[1320],"1296":[1133,1134,1135,1282],"1299":[1122,1123,1124,1125,1126],"1301":[1110],"1306":[1243],"1307":[1180],"1310":[1149],"1312":[1364,1594,1600,1601,1602],"1315":[1364],"1366":[1367],"1373":[1179,1490,1508,1509],"1388":[1246,1443,1742,1743,1744],"1389":[1419],"1418":[1531,1564],"1492":[1560],"1506":[1508,1509],"1508":[1509],"1509":[1508],"1511":[1477],"1582":[1433,1595],"1583":[1793],"1618":[1625],"1623":[1617,1620,1621,1624],"1630":[1631],"1646":[1641,1642,1643,1644,1645],"1647":[1640,1642,1643,1644,1645],"1648":[1640,1641,1643,1644,1645],"1649":[1640,1641,1642,1644,1645],"1650":[1640,1641,1642,1643,1645],"1651":[1640,1641,1642,1643,1644],"1658":[1659,1660,1661,1662,1663],"1685":[1365,1669,1675],"1686":[1023,1273],"1688":[1691],"1719":[1756],"1720":[1757,1758,1759,1760],"1721":[1715,1718],"1734":[1739,1740],"1751":[1765,1891],"1752":[1762],"1753":[1761],"1754":[1763],"1755":[1764],"1756":[1757,1758,1759,1760],"1768":[1786,1787],"1783":[1794],"1785":[1791],"1832":[1834,1835],"1839":[1829,1830],"1870":[1864],"1871":[1868],"1873":[1011,1872,1874],"1874":[1011,1872],"1885":[1886],"1990":[1997]};
+  function getMapSummonIds(map) {
+    const base = new Set((map?.monsters ?? []).map(m => m.id));
+    const seen = new Set(base);
+    const out = [];
+    const q = [...base];
+    while (q.length) {
+      const id = q.shift();
+      for (const sid of MONSTER_SUMMONS[id] ?? []) {
+        if (!seen.has(sid)) {
+          seen.add(sid);
+          out.push(sid);
+          q.push(sid);
+        }
+      }
+    }
+    return out;
+  }
   const profileLabel = index => String(index + 1).padStart(2, "0");
 
   function planSegments(route, options) {
@@ -3182,7 +3303,7 @@ SOFTWARE.
     return items;
   }
 
-  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, resolveMonsterPriority, analyzeRouteTiming, recommendRouteOptimizations};
+  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, getMapSummonIds, resolveMonsterPriority, analyzeRouteTiming, recommendRouteOptimizations};
 })();
 
 </script>
@@ -3982,6 +4103,652 @@ function computeRouteSplitPreview(targetRoute = route) {
   }
 }
 
+let timingBuffSecOverride = null;
+let timingExtraSecPerStop = 15;
+let timingSearchersOverride = null;
+const ROUTE_VIEW_STORAGE_KEY = "ro-idle-route-view";
+let routeViewMode = (() => {
+  try {
+    const saved = localStorage.getItem(ROUTE_VIEW_STORAGE_KEY);
+    return ["visual", "both", "list"].includes(saved) ? saved : "visual";
+  } catch {
+    return "visual";
+  }
+})();
+let visualStartTimeStr = (() => {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+})();
+
+function applyRouteViewMode() {
+  for (const btn of document.querySelectorAll("[data-route-view]")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.routeView === routeViewMode));
+  }
+  const hasRoute = route.length > 0;
+  const board = byId("route-visual-board");
+  const listEl = byId("route");
+  if (board) board.hidden = !hasRoute || routeViewMode === "list";
+  if (listEl) listEl.hidden = !hasRoute || routeViewMode === "visual";
+}
+
+for (const btn of document.querySelectorAll("[data-route-view]")) {
+  btn.onclick = () => {
+    routeViewMode = btn.dataset.routeView;
+    try { localStorage.setItem(ROUTE_VIEW_STORAGE_KEY, routeViewMode); } catch {}
+    applyRouteViewMode();
+    if (routeViewMode !== "list") renderRouteVisualBoard();
+  };
+}
+
+function parseStartTimeMs(hhmm) {
+  const m = String(hhmm ?? "").match(/^(\d{1,2}):(\d{2})$/);
+  const base = new Date();
+  base.setSeconds(0, 0);
+  if (m) {
+    base.setHours(Math.min(23, Number(m[1])), Math.min(59, Number(m[2])), 0, 0);
+  }
+  return base.getTime();
+}
+
+function formatClockFrom(baseMs, offsetSec) {
+  const baseDate = new Date(baseMs);
+  const d = new Date(baseMs + Math.round(offsetSec) * 1000);
+  const pad = n => String(n).padStart(2, "0");
+  const dayDiff = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate())) / 86400000);
+  const clock = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return dayDiff > 0 ? `+${dayDiff}天 ${clock}` : clock;
+}
+
+function formatOffsetLabel(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s === 0) return "+0秒（出發）";
+  return `+${formatDuration(s)}`;
+}
+
+function nextRevisitStopsFor(rows, index) {
+  const n = rows.length;
+  if (n <= 1) return 0;
+  const mapId = rows[index].map.id;
+  for (let step = 1; step <= n; step++) {
+    if (rows[(index + step) % n].map.id === mapId) return step;
+  }
+  return n;
+}
+
+function renderRouteVisualBoard() {
+  const board = byId("route-visual-board");
+  if (!board) return;
+  applyRouteViewMode();
+  if (!route.length || routeViewMode === "list") return;
+
+  const curPartySize = Math.max(1, Number(value("partySize")) || 1);
+  const curSearchers = timingSearchersOverride != null
+    ? Math.min(curPartySize, Math.max(1, timingSearchersOverride))
+    : defaultSearcherCount();
+
+  // Header shell + persistent controls + dynamic diagram host (preserves input focus during live edits)
+  const head = element("div", "");
+  head.className = "rv-head";
+  const body = element("div", "");
+  body.className = "rv-body";
+
+  const controls = element("div", "");
+  controls.className = "rv-controls";
+
+  const startWrap = element("label", "出發基準時間");
+  const startRow = element("span", "");
+  startRow.className = "rv-time-input-row";
+  const startInput = document.createElement("input");
+  startInput.type = "time";
+  startInput.id = "visual-start-time";
+  startInput.value = visualStartTimeStr;
+  const nowBtn = element("button", "現在");
+  nowBtn.type = "button";
+  nowBtn.className = "btn tiny";
+  startRow.append(startInput, nowBtn);
+  startWrap.append(startRow);
+
+  const extraWrap = element("label", "每站找王／打王（秒）");
+  const extraInput = macroInput(String(timingExtraSecPerStop), "number", 0, 600);
+  extraInput.id = "visual-extra-sec";
+  extraWrap.append(extraInput);
+
+  const controlsNodes = [startWrap, extraWrap];
+  let searchInput = null;
+  if (curPartySize > 1) {
+    const searchWrap = element("label", "同時找王人數");
+    searchInput = macroInput(String(curSearchers), "number", 1, curPartySize);
+    searchInput.id = "visual-searchers";
+    searchWrap.append(searchInput);
+    controlsNodes.push(searchWrap);
+  }
+  const hint = element("p", "直接拖曳任一站點卡片或點右側 ↑／↓／⤒ 即可即時調整順序，所有預計到此時間與 Boss 重生狀態會同步重算。");
+  hint.className = "rv-controls-hint";
+  controlsNodes.push(hint);
+  controls.append(...controlsNodes);
+
+  const dynamicHost = element("div", "");
+  dynamicHost.className = "rv-dynamic";
+  dynamicHost.style.display = "grid";
+  dynamicHost.style.gap = "10px";
+  body.append(controls, dynamicHost);
+  board.replaceChildren(head, body);
+
+  const renderDynamic = () => {
+    const {groups, error: splitError} = computeRouteSplitPreview();
+    const multiProfile = groups.length > 1;
+    const stationMeta = new Map();
+    let cursor = 0;
+    groups.forEach((group, groupIdx) => {
+      const nextGroup = groups[(groupIdx + 1) % groups.length];
+      group.segment.forEach((_, pos) => {
+        stationMeta.set(cursor, {
+          profileName: group.name,
+          profileIdx: groupIdx % 4,
+          isGroupStart: pos === 0,
+          isGroupEnd: pos === group.segment.length - 1,
+          splitReason: pos === 0 ? group.splitReason : null,
+          nextProfileName: multiProfile ? nextGroup.name : null,
+        });
+        cursor++;
+      });
+    });
+
+    const buffId = value("buff");
+    const buffBeforeMove = !byId("buffBeforeMove").disabled && checked("buffBeforeMove");
+    const routeBuffLevel = Number(value("routeBuffLevel")) || 1;
+    let roleAction;
+    try { roleAction = roleDepartureAction("output"); } catch { roleAction = undefined; }
+    const effSearchers = timingSearchersOverride != null
+      ? Math.min(curPartySize, Math.max(1, timingSearchersOverride))
+      : defaultSearcherCount();
+    const timing = RoConfigBuilder.analyzeRouteTiming(route, {
+      buff: buffId,
+      buffBeforeMove,
+      routeBuffLevel,
+      roleAction,
+      routeWait: value("routeWait"),
+      buffSecOverride: timingBuffSecOverride,
+      extraSecPerStop: timingExtraSecPerStop,
+      searcherCount: effSearchers,
+    });
+
+    const buffSkill = leaderBuffs().find(([id]) => id === buffId);
+    const buffName = buffSkill?.[1] ?? (buffId || "未指定 Buff");
+    const startBaseMs = parseStartTimeMs(visualStartTimeStr);
+    const fmtNum = n => (Math.round(n * 10) / 10).toFixed(1);
+
+    const targetRowMap = new Map();
+    for (const tr of timing.targetRows) {
+      const key = `${tr.map.id}::${tr.monster ? tr.monster.id : "none"}`;
+      targetRowMap.set(key, tr);
+    }
+    const mapMetrics = new Map();
+    for (const tr of timing.targetRows) {
+      if (!mapMetrics.has(tr.map.id)) mapMetrics.set(tr.map.id, tr);
+    }
+
+    const headTitle = element("div", "");
+    headTitle.className = "rv-head-title";
+    headTitle.append(element("strong", `🗺 圖像化巡迴路線講解（共 ${route.length} 站${multiProfile ? ` · ${groups.length} 份配置` : ""}）`));
+    const kpis = element("div", "");
+    kpis.className = "rv-kpis";
+    const addPill = (text, cls = "") => {
+      const p = element("span", text);
+      p.className = `health-pill${cls ? ` ${cls}` : ""}`;
+      kpis.append(p);
+    };
+    addPill(
+      timing.totalStops <= 1
+        ? "定點掛機"
+        : `一輪約 ${formatDuration(timing.estLoopSec)}（${fmtNum(timing.loopsPerHour)} 輪／時）`,
+      "is-ok",
+    );
+    addPill(`每站約 ${formatDuration(timing.estStopSec)}`);
+    if (timing.totalMaxKillsPerHour > 0) {
+      const effPct = Math.round(timing.overallEfficiency * 100);
+      const killText = timing.lowPriorityCount > 0 && timing.primaryCount > 0
+        ? `主目標 ${fmtNum(timing.primaryKillsPerHour)} 隻／時（利用率 ${effPct}%）`
+        : `預估 ${fmtNum(timing.totalKillsPerHour)} 隻／時（利用率 ${effPct}%）`;
+      addPill(killText, effPct >= 85 ? "is-ok" : effPct >= 65 ? "is-warn" : "is-error");
+    }
+    if (timing.slowLagCount) addPill(`輪迴過慢 ${timing.slowLagCount}`, "is-error");
+    head.replaceChildren(headTitle, kpis);
+
+    // Plain-language walkthrough narrative
+    const narrative = element("div", "");
+    narrative.className = "rv-narrative";
+    const hasAdjDup = route.length > 1 &&
+      route.some((r, idx) => r.map.id === route[(idx + 1) % route.length].map.id);
+    narrative.dataset.warn = String(Boolean(splitError || hasAdjDup));
+    const startClockText = formatClockFrom(startBaseMs, 0);
+    const endClockText = formatClockFrom(startBaseMs, timing.estLoopSec);
+    if (route.length === 1) {
+      narrative.append(
+        `從 `, element("strong", `${startClockText} 01 ${route[0].map.name}`),
+        ` 開始定點掛機（無須換圖）。若加入 2 張以上地圖，這裡會自動展開完整巡迴時間軸與預計到站時間。`,
+      );
+    } else {
+      narrative.append(
+        `於 `, element("strong", startClockText),
+        ` 從 `, element("strong", `01 ${route[0].map.name}`),
+        ` 出發，每站依「${buffName}${buffBeforeMove ? ` Lv.${routeBuffLevel}` : ""}」（${timing.buffSec} 秒）＋ 換圖 ${timing.moveOverheadSec} 秒 ＋ 額外 ${timing.extraSecPerStop} 秒 ＝ 平均 `,
+        element("strong", formatDuration(timing.estStopSec)),
+        ` 依序巡迴 ${route.length} 站，預計 `,
+        element("strong", endClockText),
+        `（約 ${formatDuration(timing.estLoopSec)} 後）回到 01 開始下一輪`,
+        multiProfile ? `；全線自動切分為 ${groups.length} 份配置檔銜接。` : "。",
+      );
+      if (hasAdjDup) {
+        narrative.append(element("br", ""), element("strong", "⚠ 偵測到相鄰兩站為同一張地圖，請拖曳隔開或調整順序才能產生配置。"));
+      }
+    }
+
+    // Mini Proportional Loop Bar
+    const miniWrap = element("div", "");
+    miniWrap.className = "rv-minimap-wrap";
+    const miniLabel = element("div", "");
+    miniLabel.className = "rv-minimap-label";
+    miniLabel.append(
+      element("span", `一輪時間比例總覽（起點 ${startClockText}）`),
+      element("span", route.length > 1 ? `點擊任一段可捲動到該站 · 回到起點 ${endClockText}` : "單站定點"),
+    );
+    const minimap = element("div", "");
+    minimap.className = "rv-minimap";
+    route.forEach((row, idx) => {
+      const meta = stationMeta.get(idx);
+      const nextIdx = (idx + 1) % route.length;
+      const isAdjWarn = route.length > 1 && route[nextIdx].map.id === row.map.id;
+      const seg = element("button", `${String(idx + 1).padStart(2, "0")} ${row.map.name}`);
+      seg.type = "button";
+      seg.className = `rv-minimap-seg${isAdjWarn ? " is-warn" : ""}`;
+      seg.dataset.profileIdx = String(meta?.profileIdx ?? 0);
+      const arrClock = formatClockFrom(startBaseMs, idx * timing.estStopSec);
+      const depClock = formatClockFrom(startBaseMs, (idx + 1) * timing.estStopSec);
+      seg.title = `第 ${String(idx + 1).padStart(2, "0")} 站 · ${row.map.name}（${arrClock} → ${depClock}）`;
+      seg.onclick = () => {
+        const targetCard = board.querySelector(`.rv-card[data-station-index="${idx}"]`);
+        if (targetCard) {
+          targetCard.scrollIntoView({behavior: "smooth", block: "center"});
+          targetCard.classList.add("is-flash");
+          setTimeout(() => targetCard.classList.remove("is-flash"), 900);
+        }
+      };
+      minimap.append(seg);
+    });
+    miniWrap.append(miniLabel, minimap);
+
+    // Connected Visual Station Cards with Drag & Drop Reorder
+    const flow = element("div", "");
+    flow.className = "rv-flow";
+    const totalByMap = new Map();
+    for (const r of route) totalByMap.set(r.map.id, (totalByMap.get(r.map.id) ?? 0) + 1);
+    const seenByMap = new Map();
+    let visualDragIdx = null;
+
+    const commitVisualReorder = (actionFn, msg) => {
+      pushRouteUndo();
+      actionFn();
+      renderRoute();
+      renderMapChoices();
+      clearPreview();
+      saveRouteDraft();
+      if (msg) setRouteActionStatus(msg);
+    };
+
+    route.forEach((row, index) => {
+      const visit = (seenByMap.get(row.map.id) ?? 0) + 1;
+      seenByMap.set(row.map.id, visit);
+      const meta = stationMeta.get(index);
+      const prevIdx = (index - 1 + route.length) % route.length;
+      const nextIdx = (index + 1) % route.length;
+      const isAdjDupWithNext = route.length > 1 && route[nextIdx].map.id === row.map.id;
+      const isAdjDupWithPrev = route.length > 1 && index > 0 && route[prevIdx].map.id === row.map.id;
+
+      if (index > 0) {
+        const conn = element("div", "");
+        conn.className = `rv-connector${isAdjDupWithPrev ? " is-warn" : ""}`;
+        const line = element("span", "");
+        line.className = "rv-connector-line";
+        conn.append(line);
+        if (isAdjDupWithPrev) {
+          conn.append(element("span", "⚠ 與上一站為相同地圖，請拖曳隔開"));
+        } else if (multiProfile && meta?.isGroupStart) {
+          const gate = element("span", `⇄ 切換至 配置 ${meta.profileName}${meta.splitReason ? ` · ${meta.splitReason}` : ""}`);
+          gate.className = "rv-split-gate";
+          conn.append(gate);
+        } else {
+          const arriveClock = formatClockFrom(startBaseMs, index * timing.estStopSec);
+          conn.append(element("span", `上一站停留約 ${formatDuration(timing.estStopSec)} 後換圖 → 預計 ${arriveClock} 抵達本站`));
+        }
+        flow.append(conn);
+      }
+
+      const card = element("article", "");
+      card.className = `rv-card${index === 0 ? " is-start" : ""}${isAdjDupWithNext || isAdjDupWithPrev ? " is-warn" : ""}`;
+      card.dataset.stationIndex = String(index);
+      card.draggable = route.length > 1;
+
+      card.addEventListener("dragstart", event => {
+        if (event.target.closest("input, select, button, a, textarea")) {
+          event.preventDefault();
+          return;
+        }
+        visualDragIdx = index;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(index));
+        card.classList.add("is-dragging");
+      });
+      card.addEventListener("dragover", event => {
+        if (visualDragIdx === null || visualDragIdx === index) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        card.classList.add("is-drag-over");
+      });
+      card.addEventListener("dragleave", () => card.classList.remove("is-drag-over"));
+      card.addEventListener("drop", event => {
+        event.preventDefault();
+        card.classList.remove("is-drag-over");
+        if (visualDragIdx === null || visualDragIdx === index) return;
+        const from = visualDragIdx;
+        visualDragIdx = null;
+        const movedName = route[from]?.map.name ?? "";
+        commitVisualReorder(() => {
+          const [moved] = route.splice(from, 1);
+          route.splice(index, 0, moved);
+        }, `已將「${movedName}」調整至第 ${String(index + 1).padStart(2, "0")} 站。`);
+      });
+      card.addEventListener("dragend", () => {
+        visualDragIdx = null;
+        card.classList.remove("is-dragging", "is-drag-over");
+      });
+
+      const spine = element("div", "");
+      spine.className = "rv-spine";
+      const num = element("span", String(index + 1).padStart(2, "0"));
+      num.className = "rv-num";
+      spine.append(num);
+      if (route.length > 1) {
+        const grip = element("span", "⋮⋮");
+        grip.className = "rv-grip";
+        grip.title = "拖曳調整順序";
+        spine.append(grip);
+      }
+
+      const cBody = element("div", "");
+      cBody.className = "rv-card-body";
+
+      const cHead = element("div", "");
+      cHead.className = "rv-card-head";
+      const titleGrp = element("div", "");
+      titleGrp.className = "rv-card-title-group";
+      const mName = element("span", row.map.name);
+      mName.className = "rv-map-name";
+      titleGrp.append(mName);
+      if (row.map.region) {
+        const reg = element("span", row.map.region);
+        reg.className = "rv-region";
+        titleGrp.append(reg);
+      }
+      if (multiProfile && meta) {
+        const pPill = element("span", `配置 ${meta.profileName}`);
+        pPill.className = "route-profile-pill";
+        titleGrp.append(pPill);
+      }
+      if (index === 0) {
+        const st = element("span", "總起點");
+        st.className = "route-start";
+        titleGrp.append(st);
+      }
+      if (totalByMap.get(row.map.id) > 1) {
+        const rep = element("span", `第 ${visit} 次`);
+        rep.className = "route-repeat-badge";
+        titleGrp.append(rep);
+      }
+
+      const actions = element("div", "");
+      actions.className = "rv-card-actions";
+      actions.append(makePrioritySelect(row.map.id, row.priority, () => {
+        renderRoute();
+        if (results.length) renderPreview();
+        saveRouteDraft();
+      }));
+      const mkBtn = (label, title, disabled, fn, extraCls = "") => {
+        const b = element("button", label);
+        b.type = "button";
+        b.className = `btn tiny${extraCls ? ` ${extraCls}` : ""}`;
+        b.title = title;
+        b.disabled = disabled;
+        b.onclick = fn;
+        return b;
+      };
+      actions.append(
+        mkBtn("↑", `將 ${row.map.name} 往前移一站`, index === 0, () =>
+          commitVisualReorder(() => {
+            const [m] = route.splice(index, 1);
+            route.splice(index - 1, 0, m);
+          }, `已將「${row.map.name}」往前移至第 ${String(index).padStart(2, "0")} 站。`)),
+        mkBtn("↓", `將 ${row.map.name} 往後移一站`, index === route.length - 1, () =>
+          commitVisualReorder(() => {
+            const [m] = route.splice(index, 1);
+            route.splice(index + 1, 0, m);
+          }, `已將「${row.map.name}」往後移至第 ${String(index + 2).padStart(2, "0")} 站。`)),
+        mkBtn("⤒", `將 ${row.map.name} 移至第 01 站起點`, index === 0, () =>
+          commitVisualReorder(() => {
+            const [m] = route.splice(index, 1);
+            route.unshift(m);
+          }, `已將「${row.map.name}」設為第 01 站總起點。`)),
+        mkBtn("＋重複", `在路線尾端再加入一次 ${row.map.name}`, false, () =>
+          commitVisualReorder(() => {
+            route.push(cloneRouteRow(row));
+          }, `已在尾端再加入一次「${row.map.name}」。`)),
+        mkBtn("⚙ 怪物", `展開並編輯 ${row.map.name} 的勾選怪物與個別規則`, false, () => {
+          if (routeViewMode === "visual") {
+            routeViewMode = "both";
+            try { localStorage.setItem(ROUTE_VIEW_STORAGE_KEY, routeViewMode); } catch {}
+            applyRouteViewMode();
+          }
+          const listItems = byId("route")?.children;
+          const li = listItems?.[index];
+          if (li) {
+            const det = li.querySelector("details");
+            if (det) det.open = true;
+            li.scrollIntoView({behavior: "smooth", block: "center"});
+          }
+        }),
+        mkBtn("✕", `從巡迴移除 ${row.map.name}`, false, () =>
+          commitVisualReorder(() => {
+            route.splice(index, 1);
+          }, `已移除「${row.map.name}」。`), "macro-delete"),
+      );
+      cHead.append(titleGrp, actions);
+
+      const arriveOffset = index * timing.estStopSec;
+      const arriveClock = formatClockFrom(startBaseMs, arriveOffset);
+      const revisitStops = nextRevisitStopsFor(route, index);
+      const revisitSec = route.length <= 1 ? 0 : revisitStops * timing.estStopSec;
+      const nextVisitClock = route.length <= 1 ? "定點持續" : formatClockFrom(startBaseMs, arriveOffset + revisitSec);
+      const mInfo = mapMetrics.get(row.map.id);
+      const findPct = mInfo && route.length > 1 ? Math.round(mInfo.findProb * 100) : 100;
+      const meanFindText = mInfo ? formatDuration(mInfo.meanFindSec) : "—";
+
+      const timeGrid = element("div", "");
+      timeGrid.className = "rv-time-grid";
+      const mkChip = (label, main, sub) => {
+        const ch = element("div", "");
+        ch.className = "rv-time-chip";
+        ch.append(element("span", label), element("strong", main), element("small", sub));
+        return ch;
+      };
+      timeGrid.append(
+        mkChip("預計到此時間", arriveClock, formatOffsetLabel(arriveOffset)),
+        mkChip("本站預估停留", formatDuration(timing.estStopSec), `Buff ${timing.buffSec}s ＋ 額外 ${timing.extraSecPerStop}s`),
+        mkChip(
+          "下次重訪本站",
+          nextVisitClock,
+          route.length <= 1 ? "不換圖" : `間隔 ${formatDuration(revisitSec)}（隔 ${revisitStops} 站）`,
+        ),
+        mkChip(
+          "單次尋王機率",
+          route.length <= 1 ? "100%" : `${findPct}%`,
+          `平均尋王 ${meanFindText}${timing.searcherCount > 1 ? `（${timing.searcherCount}人）` : ""}`,
+        ),
+      );
+
+      const picked = row.map.monsters.filter(m => row.targets.includes(m.id));
+      const bossList = element("div", "");
+      bossList.className = "rv-boss-list";
+      if (!picked.length) {
+        const emptyBox = element("div", "本站未勾選特定目標怪物（僅路過或打一般怪）。");
+        emptyBox.className = "rv-boss-item";
+        bossList.append(emptyBox);
+      } else {
+        for (const mon of picked) {
+          const tr = targetRowMap.get(`${row.map.id}::${mon.id}`);
+          const respawn = tr?.respawn ?? null;
+          const bItem = element("div", "");
+          bItem.className = "rv-boss-item";
+
+          const bTop = element("div", "");
+          bTop.className = "rv-boss-top";
+          const nameWrap = element("div", "");
+          nameWrap.className = "rv-boss-name-wrap";
+          const kindTag = element("span", mon.kind === "mvp" ? "MVP" : mon.kind === "boss" ? "Boss" : "一般");
+          kindTag.className = `rv-kind-tag is-${mon.kind === "mvp" ? "mvp" : mon.kind === "boss" ? "boss" : "normal"}`;
+          nameWrap.append(kindTag, monsterDisplayName(mon));
+          if (tr?.priority === "high") {
+            const star = element("span", "★ 主攻");
+            star.className = "timing-badge is-window";
+            nameWrap.append(star);
+          } else if (tr?.priority === "low") {
+            const low = element("span", tr.isDefaultDemoted ? "順路（預設）" : "順路");
+            low.className = "timing-badge is-always";
+            nameWrap.append(low);
+          }
+
+          const nums = element("div", "");
+          nums.className = "rv-boss-nums";
+          nums.append(element("span", `官方重生：${respawnLabel(mon) || "常駐"}`));
+          if (respawn && tr) {
+            nums.append(element("span", `預估 ${(Math.round(tr.killsPerHour * 100) / 100).toFixed(2)} 隻／時 · 利用率 ${Math.round(tr.efficiency * 100)}%`));
+          }
+          bTop.append(nameWrap, nums);
+          bItem.append(bTop);
+
+          if (respawn && route.length > 1 && tr) {
+            const rRow = element("div", "");
+            rRow.className = "rv-respawn-row";
+            const track = element("div", "");
+            track.className = "rv-respawn-track";
+            const scaleMax = Math.max(respawn.latest, revisitSec, 1);
+            const winLeft = Math.min(100, (respawn.earliest / scaleMax) * 100);
+            const winWidth = Math.max(2, Math.min(100 - winLeft, ((respawn.latest - respawn.earliest) / scaleMax) * 100));
+            const winEl = element("div", "");
+            winEl.className = "rv-respawn-window";
+            winEl.style.left = `${winLeft.toFixed(1)}%`;
+            winEl.style.width = `${winWidth.toFixed(1)}%`;
+            winEl.title = `官方重生視窗：${formatDuration(respawn.earliest)} ～ ${formatDuration(respawn.latest)}`;
+
+            const fillEl = element("div", "");
+            const fillCls = tr.status === "slow"
+              ? "is-not-ready"
+              : tr.status === "not-ready" && tr.efficiency >= 0.85
+                ? "is-ready"
+                : `is-${tr.status}`;
+            fillEl.className = `rv-respawn-fill ${fillCls}`;
+            fillEl.style.width = `${Math.max(4, Math.min(100, (revisitSec / scaleMax) * 100)).toFixed(1)}%`;
+            track.append(winEl, fillEl);
+
+            const statusNote = element("span", "");
+            statusNote.className = "rv-respawn-note";
+            const bText = tr.status === "ready" ? "已重生"
+              : tr.status === "slow" ? `輪迴過慢（多等 ${formatDuration(Math.round(tr.idleLagSec))}）`
+                : tr.status === "window" ? "落在重生區間內"
+                  : tr.status === "not-ready"
+                    ? (tr.efficiency >= 0.85
+                      ? `多輪快巡（約 ${tr.loopsNeeded} 輪一遇）`
+                      : `尚未復活（還差 ${formatDuration(tr.shortfallSec)}）`)
+                    : "常駐";
+            const badge = element("span", bText);
+            badge.className = `timing-badge ${fillCls}`;
+            statusNote.append(badge);
+            rRow.append(track, statusNote);
+            bItem.append(rRow);
+          }
+          bossList.append(bItem);
+        }
+      }
+
+      const summonIds = RoConfigBuilder.getMapSummonIds ? RoConfigBuilder.getMapSummonIds(row.map) : [];
+      const foot = element("div", "");
+      foot.className = "rv-meta-foot";
+      const leftInfo = `地圖代碼：${row.map.id} · 地圖原怪 ${row.map.monsters.length} 種` +
+        (summonIds.length ? ` ＋ 召喚分身 ${summonIds.length} 種（自動設避開）` : "");
+      const nextMap = route[nextIdx];
+      const rightInfo = route.length <= 1
+        ? "定點留守本站"
+        : nextIdx === 0
+          ? `↻ 下一站回到 01 ${nextMap.map.name}`
+          : `→ 下一站 ${String(nextIdx + 1).padStart(2, "0")} ${nextMap.map.name}`;
+      foot.append(element("span", leftInfo), element("span", rightInfo));
+
+      cBody.append(cHead, timeGrid, bossList, foot);
+      card.append(spine, cBody);
+      flow.append(card);
+    });
+
+    if (route.length > 1) {
+      const endConn = element("div", "");
+      endConn.className = "rv-connector";
+      const endLine = element("span", "");
+      endLine.className = "rv-connector-line";
+      endConn.append(endLine, element("span", `末站停留約 ${formatDuration(timing.estStopSec)} 後結束本輪`));
+      flow.append(endConn);
+
+      const loopEnd = element("div", "");
+      loopEnd.className = "rv-loop-end";
+      loopEnd.append(
+        element("span", `↻ 完成 1 輪循環（共 ${route.length} 站 · 總耗時約 ${formatDuration(timing.estLoopSec)}）→ 回到 01 ${route[0].map.name}${multiProfile ? "（切回配置 01）" : ""}`),
+        element("span", `預計下一輪出發：${endClockText}`),
+      );
+      flow.append(loopEnd);
+    }
+
+    dynamicHost.replaceChildren(narrative, miniWrap, flow);
+  };
+
+  startInput.oninput = () => {
+    if (startInput.value) {
+      visualStartTimeStr = startInput.value;
+      renderDynamic();
+    }
+  };
+  nowBtn.onclick = () => {
+    const now = new Date();
+    visualStartTimeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    startInput.value = visualStartTimeStr;
+    renderDynamic();
+  };
+  extraInput.oninput = () => {
+    const num = Number(extraInput.value);
+    timingExtraSecPerStop = Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
+    const previewExtra = byId("timing-extra-sec");
+    if (previewExtra) previewExtra.value = String(timingExtraSecPerStop);
+    renderDynamic();
+  };
+  if (searchInput) {
+    searchInput.oninput = () => {
+      const num = Math.round(Number(searchInput.value));
+      timingSearchersOverride = Number.isInteger(num) && num >= 1 ? Math.min(curPartySize, num) : null;
+      const previewSearch = byId("timing-searchers");
+      if (previewSearch) previewSearch.value = String(timingSearchersOverride ?? defaultSearcherCount());
+      renderDynamic();
+    };
+  }
+
+  renderDynamic();
+}
+
 function renderRoute() {
   if (lootDetails.open && lootEdit && checked("loot-route-only")) resetLootResults();
   const uniqueMapCount = new Set(route.map(row => row.map.id)).size;
@@ -4133,7 +4900,10 @@ function renderRoute() {
       targetSummary.textContent = names.join("、") || "只巡迴此地圖";
     };
     updateSummary();
-    details.addEventListener("change", updateSummary);
+    details.addEventListener("change", () => {
+      updateSummary();
+      renderRouteVisualBoard();
+    });
     targetSummary.className = "route-targets";
     const next = element("p", "");
     next.className = "route-next";
@@ -4173,6 +4943,7 @@ function renderRoute() {
     item.append(controls);
     return item;
   }));
+  renderRouteVisualBoard();
 }
 
 byId("route-undo").onclick = () => {
@@ -4522,10 +5293,14 @@ byId("buff-search").oninput = () => {
 function applyRouteBuffDefaults() {
   timingBuffSecOverride = null;
   const skill = leaderBuffs().find(([id]) => id === value("buff"));
-  if (!skill || skill[2].scope === "others") return;
+  if (!skill || skill[2].scope === "others") {
+    renderRouteVisualBoard();
+    return;
+  }
   byId("buffBeforeMove").checked = true;
   byId("routeBuffLevel").value = skill[2].maxLv;
   updateOptions();
+  renderRouteVisualBoard();
   clearPreview();
 }
 
@@ -5690,10 +6465,6 @@ function renderRouteOverview() {
   return box;
 }
 
-let timingBuffSecOverride = null;
-let timingExtraSecPerStop = 15;
-let timingSearchersOverride = null;
-
 function defaultSearcherCount() {
   const pSize = Number(value("partySize"));
   if (!Number.isInteger(pSize) || pSize <= 1) return 1;
@@ -5963,16 +6734,19 @@ function renderRouteTimingCard() {
     const num = Number(buffInput.value);
     timingBuffSecOverride = Number.isFinite(num) && num >= 5 ? num : null;
     refresh(false);
+    renderRouteVisualBoard();
   };
   extraInput.oninput = () => {
     const num = Number(extraInput.value);
     timingExtraSecPerStop = Number.isFinite(num) && num >= 0 ? num : 0;
     refresh(false);
+    renderRouteVisualBoard();
   };
   searcherInput.oninput = () => {
     const num = Math.round(Number(searcherInput.value));
     timingSearchersOverride = Number.isInteger(num) && num >= 1 ? Math.min(12, num) : null;
     refresh(false);
+    renderRouteVisualBoard();
   };
 
   refresh(true);
@@ -6022,7 +6796,7 @@ function renderPreview() {
 }
 
 byId("generator").addEventListener("input", event => {
-  if (["source", "map-search", "mvp-filter", "route-io-text", "route-io-include-all", "add-macro-preset"].includes(event.target.id) || event.target.classList?.contains("route-priority-select") || event.target.closest("#map-choices, #loot-section, #route-io-details, #config-share-section, #preview")) return;
+  if (["source", "map-search", "mvp-filter", "route-io-text", "route-io-include-all", "add-macro-preset"].includes(event.target.id) || event.target.classList?.contains("route-priority-select") || event.target.closest("#map-choices, #loot-section, #route-io-details, #config-share-section, #preview, #route-visual-board")) return;
   if (["buff-search", "buff", "routeBuffLevel", "buffBeforeMove"].includes(event.target.id)) {
     timingBuffSecOverride = null;
   }
@@ -6032,6 +6806,8 @@ byId("generator").addEventListener("input", event => {
   updateOptions();
   if (["groupSize", "partySize", "combatMode", "macros"].includes(event.target.id) || event.target.closest("#custom-combat-fields, [id$='-custom-combat-fields']")) {
     renderRoute();
+  } else if (["buff-search", "buff", "routeBuffLevel", "buffBeforeMove", "routeWait"].includes(event.target.id) || event.target.closest("#leader-buff-quick")) {
+    renderRouteVisualBoard();
   }
   clearPreview();
 });
