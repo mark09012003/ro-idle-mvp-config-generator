@@ -38,10 +38,25 @@ globalThis.CombatLogs = {
   skillName(code, labels = {}) {
     if (!code) return "技能";
     if (labels.skills?.[code]) return labels.skills[code];
+    if (labels.buffs?.[code]) return labels.buffs[code];
+    if (labels.statuses?.[code]) return labels.statuses[code];
     if (this.skillAliases[code]) return this.skillAliases[code];
     const [prefix, ...parts] = String(code).split("_");
     const readable = parts.join(" ") || String(code);
     return prefix === "NPC" ? `怪物技能「${readable}」` : readable;
+  },
+  effectName(code, labels = {}) {
+    if (!code) return "狀態效果";
+    if (labels.statuses?.[code]) return labels.statuses[code];
+    if (labels.buffs?.[code]) return labels.buffs[code];
+    if (labels.skills?.[code]) return labels.skills[code];
+    if (this.skillAliases[code]) return this.skillAliases[code];
+    return /^[A-Z]{2,}_[A-Z0-9_]+$/.test(String(code)) ? this.skillName(code, labels) : String(code);
+  },
+  monsterName(id, names = new Map(), fallback = "") {
+    if (id == null) return fallback || "";
+    const numId = Number(id);
+    return names.get(numId) || this.monsterAliases.get(numId) || fallback || ("怪物 #" + id);
   },
   translateSkillCodes(text, labels = {}) {
     return String(text || "").replace(/\b[A-Z]{2,}_[A-Z0-9_]+\b/g, code => this.skillName(code, labels));
@@ -224,20 +239,21 @@ globalThis.CombatLogs = {
     }
     return battles;
   },
-  describeArchivedEvent(row, names, labels, battle) {
+  describeArchivedEvent(row, names = new Map(), labels = {}, battle = {}) {
     const body = row.data?.body;
     if (!body || typeof body !== "object") return this.translateMonsterIds(this.translateSkillCodes(row.text, labels), names);
     const battleMonster = body.monsterId != null && battle.monsterId != null &&
       Number(body.monsterId) === Number(battle.monsterId) ? battle.monsterName : "";
-    const monster = body.monsterName || names.get(Number(body.monsterId)) || this.monsterAliases.get(Number(body.monsterId)) || battleMonster ||
-      (body.monsterId == null ? "" : "怪物 #" + body.monsterId) || battle.monsterName || "目標";
+    const monster = body.monsterName || this.monsterName(body.monsterId, names, battleMonster) || battle.monsterName || "目標";
     const skill = this.skillName(body.skill, labels) + (body.lv ? " Lv." + body.lv : "");
-    const effectKey = body.status ?? body.effect ?? body.buff ?? body.skill;
-    const effect = body.statusName || body.effectName || (effectKey ? this.skillName(effectKey, labels) : "狀態效果");
+    const effectKey = body.status ?? body.ailment ?? body.buffId ?? body.effect ?? body.buff ?? body.skill;
+    const effect = body.statusName || body.effectName || (effectKey ? this.effectName(effectKey, labels) : "狀態效果");
     const item = labels.items?.[body.itemId] || (body.itemId == null ? "道具" : "道具 #" + body.itemId);
     const number = value => Number.isFinite(value) ? value.toLocaleString("zh-TW") : "";
     const damage = number(body.damage);
-    const outcome = body.result === "miss" ? "Miss" : damage ? damage + " 點傷害" : "命中";
+    const outcome = body.result === "miss" ? "Miss"
+      : body.result === "blocked" || body.result === "guard" ? "被擋下"
+      : damage ? damage + " 點傷害" : "命中";
     const message = body.message || body.text || body.detail || body.reason || "";
     const target = body.targetName || body.target || "";
     const actor = [body.ally, body.sourceName, body.masterName, body.source,
@@ -248,6 +264,7 @@ globalThis.CombatLogs = {
       case "ambush": return monster + " 主動衝過來！";
       case "targetSwitch": return `切換目標：${monster}${typeof body.ally === "string" ? "（支援 " + body.ally + "）" : ""}。`;
       case "skillCast": return `開始詠唱 ${skill} → ${monster}${Number.isFinite(body.castMs) ? "（" + body.castMs + " 毫秒）" : ""}。`;
+      case "mobSkillCast": return `${monster} 開始詠唱 ${skill}${Number.isFinite(body.castMs) ? "（" + (body.castMs / 1000).toFixed(1) + " 秒）" : ""}。`;
       case "skillHit": {
         const critTag = body.result === "crit" || body.crit === true ? "暴擊 " : "";
         return `${skill} → ${monster} · ${critTag}${outcome}${body.hits > 1 ? "（" + body.hits + " 次）" : ""}。`;
@@ -259,27 +276,52 @@ globalThis.CombatLogs = {
       }
       case "homunAttack": return `生命體攻擊 ${monster} · ${outcome}。`;
       case "skillInterrupt": return `詠唱中斷 · ${skill}。`;
-      case "ailmentStart": return `異常狀態 · ${effect}。`;
+      case "ailmentStart": return `異常狀態開始 · ${effect}。`;
+      case "ailmentEnd": return `異常狀態解除 · ${effect}。`;
       case "useItem": {
         const parts = [body.hp > 0 ? "HP +" + number(body.hp) : "", body.sp > 0 ? "SP +" + number(body.sp) : ""].filter(Boolean);
         return `使用 ${item}${parts.length ? " · " + parts.join("／") : ""}。`;
       }
       case "monsterAttack": return `${monster} 的攻擊 · ${outcome}。`;
       case "mobSkill":
-      case "monsterSkill": return `${monster} 使用 ${skill}${damage ? " · " + outcome : ""}。`;
+      case "monsterSkill": {
+        if (body.mode === "aggressive") return `${monster} 被激怒，轉為主動攻擊！`;
+        if (Array.isArray(body.summoned) && body.summoned.length) {
+          const mates = body.summoned.map(id => this.monsterName(id, names)).join("、");
+          return `${monster} 使用 ${skill}，召喚 ${mates}！`;
+        }
+        if (body.to !== undefined) {
+          return `${monster} 變身為 ${this.monsterName(body.to, names)}${body.instant ? "（HP 全滿）" : ""}！`;
+        }
+        if (body.heal !== undefined) return `${monster} 使用 ${skill}，回復 ${number(body.heal)} HP。`;
+        if (body.landProtector) return `${monster} 的 ${skill} 被地元素領域擋下。`;
+        if (body.toMonster) return `反彈 ${monster} 的 ${skill} · 造成 ${damage} 點傷害。`;
+        if (body.reflected) return `${monster} 的 ${skill} 反彈 · 承受 ${damage} 點傷害。`;
+        if (body.spDamage !== undefined) return `${monster} 的 ${skill} 吸走 ${number(body.spDamage)} SP。`;
+        if (body.result === "miss") return `${monster} 使用 ${skill} · Miss。`;
+        return `${monster} 使用 ${skill}${damage ? " · " + outcome + (body.hits > 1 ? "（" + body.hits + " 段）" : "") : ""}。`;
+      }
       case "buffStart": return `${effect} 效果開始${target ? "（" + target + "）" : ""}。`;
-      case "buffEnd": return `${effect} 效果結束${target ? "（" + target + "）" : ""}。`;
+      case "buffEnd": return `${effect} ${body.dispelled ? "被解除" : "效果結束"}${target ? "（" + target + "）" : ""}。`;
       case "statusStart": return `${effect} 狀態開始${body.monsterId == null ? "" : " · " + monster}。`;
       case "statusEnd": return `${effect} 狀態結束${body.monsterId == null ? "" : " · " + monster}。`;
       case "support": return `${actor || "隊友"} 使用 ${skill} 支援${target ? " " + target : ""}。`;
       case "devoted": return `${actor || "隊友"} 保護${target ? " " + target : "隊友"}，準備代為承受傷害。`;
       case "devotionHit": return `${actor || "隊友"} 代替${target ? " " + target : "隊友"}承受 ${damage || number(body.amount) || "未知"} 點傷害。`;
       case "heal": return `${actor || "角色"} 恢復 ${number(body.amount ?? body.heal) || "未知"} HP。`;
-      case "system": return message ? "系統：" + message : `系統事件${body.monsterId == null ? "" : " · " + monster}。`;
+      case "system": return message ? "系統：" + this.translateMonsterIds(this.translateSkillCodes(message, labels), names) : `系統事件${body.monsterId == null ? "" : " · " + monster}。`;
       case "monsterJoin": return `${monster} 加入戰鬥${summoner ? "（召喚者：" + summoner + "）" : ""}。`;
-      case "monsterLeave": return `${monster} 離開戰鬥${summoner ? "（召喚者：" + summoner + "）" : ""}。`;
+      case "monsterLeave": {
+        if (body.reason === "suicide") return `${monster} 自行消失。`;
+        if (body.reason === "selfDestruct") return `${monster} 自爆了！`;
+        return `${monster} 離開戰鬥${summoner ? "（召喚者：" + summoner + "）" : ""}。`;
+      }
       case "kill": return "成功擊敗 " + monster + "！";
-      case "mvp": return `MVP！打倒了 ${monster}${Number.isFinite(body.exp) ? " · MVP 經驗 " + number(body.exp) : ""}。`;
+      case "mvp": {
+        const rewardId = body.mvpItem ?? body.itemId;
+        const rewardItem = rewardId != null ? (labels.items?.[rewardId] || ("道具 #" + rewardId)) : "";
+        return `MVP！打倒了 ${monster}${Number.isFinite(body.exp) ? " · MVP 經驗 " + number(body.exp) : ""}${rewardItem ? " · 獎勵 " + rewardItem : ""}。`;
+      }
       case "worldMvp": return `${monster} · ${body.won ? "隊伍獲勝" : "其他隊伍獲勝"}。`;
       case "drop": return `${monster} 掉落 ${item} × ${body.qty ?? 1}。`;
       case "pickup": return `撿到 ${item} × ${body.qty ?? 1}。`;
@@ -288,11 +330,34 @@ globalThis.CombatLogs = {
       case "jobLevelUp": return `Job Level 提升至 ${body.level ?? body.lv ?? "未知"}。`;
       case "death": return "角色死亡。";
       default: {
-        const facts = [message, body.skill ? "技能 " + skill : "", effectKey && !body.skill ? "效果 " + effect : "",
-          body.monsterId == null ? "" : monster, target ? "目標 " + target : ""].filter(Boolean);
+        const facts = [
+          message ? this.translateMonsterIds(this.translateSkillCodes(message, labels), names) : "",
+          body.skill ? "技能 " + skill : "",
+          effectKey && !body.skill ? "效果 " + effect : "",
+          body.monsterId == null ? "" : monster,
+          target ? "目標 " + target : "",
+        ].filter(Boolean);
         return `戰鬥事件（${body.type || "未知類型"}）${facts.length ? " · " + [...new Set(facts)].join(" · ") : ""}。`;
       }
     }
+  },
+  mvpRowRole(row) {
+    if (this.marker(row)) return "milestone";
+    const body = row.data?.body;
+    const type = body?.type || "";
+    if (type) {
+      if (["mvp", "worldMvp", "kill", "death", "drop", "pickup"].includes(type)) return "milestone";
+      if (["playerAttack", "skillHit", "skillCast", "homunAttack"].includes(type)) return "dealt";
+      if (["monsterAttack", "mobSkill", "mobSkillCast", "monsterSkill", "ambush", "monsterJoin", "monsterLeave", "ailmentStart"].includes(type)) return "boss";
+      if (["support", "devoted", "devotionHit", "heal", "buffStart", "buffEnd", "statusStart", "statusEnd", "useItem", "ailmentEnd"].includes(type)) return "support";
+      return "other";
+    }
+    const text = (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "");
+    if (/MVP|擊敗|打倒了|掉落|撿到|撿取|角色死亡|倒下/.test(text)) return "milestone";
+    if (row.tone === "taken" || /對你造成|的攻擊|開始詠唱|使用.+召喚|自爆|被激怒/.test(text)) return "boss";
+    if (row.tone === "dealt" || row.tone === "critical" || /^(?:攻擊|二刀連擊)/.test(text) || /造成\s*[\d,]+\s*點?傷害/.test(text)) return "dealt";
+    if (row.tone === "heal" || /效果開始|效果結束|狀態開始|狀態結束|支援|保護|代替|恢復|使用.+藥/.test(text)) return "support";
+    return "other";
   },
   mvpRespawn(respawn, lastKill, now, {encountered = false, unavailable = false, noCooldown = false} = {}) {
     const start = Array.isArray(respawn) && Number.isFinite(lastKill) ? lastKill + respawn[0] * 1000 : null;
@@ -354,10 +419,15 @@ globalThis.CombatLogs = {
     let heals = 0;
     let mvpExp = 0;
     const sources = new Map();
+    const bossSkills = new Map();
     const drops = new Map();
     const addSource = (name, dmg) => {
       if (!(dmg > 0)) return;
       sources.set(name, (sources.get(name) ?? 0) + dmg);
+    };
+    const addBossSkill = name => {
+      if (!name) return;
+      bossSkills.set(name, (bossSkills.get(name) ?? 0) + 1);
     };
     const addDrop = (name, qty) => {
       if (!name) return;
@@ -388,16 +458,29 @@ globalThis.CombatLogs = {
             addSource(srcName, body.damage);
           }
         } else if (body.type === "monsterAttack" || body.type === "mobSkill" || body.type === "monsterSkill") {
+          if ((body.type === "mobSkill" || body.type === "monsterSkill") && body.skill) {
+            addBossSkill(this.skillName(body.skill, labels));
+          }
           if (Number.isFinite(body.damage) && body.damage > 0) {
-            damageTaken += body.damage;
-            if (body.damage > maxHitTaken) maxHitTaken = body.damage;
+            if (body.toMonster) {
+              damageDealt += body.damage;
+              addSource("反彈傷害", body.damage);
+            } else {
+              damageTaken += body.damage;
+              if (body.damage > maxHitTaken) maxHitTaken = body.damage;
+            }
           }
         } else if (body.type === "death") {
           deaths++;
         } else if (body.type === "heal" && Number.isFinite(body.amount ?? body.heal)) {
           heals += body.amount ?? body.heal;
-        } else if (body.type === "mvp" && Number.isFinite(body.exp)) {
-          mvpExp += body.exp;
+        } else if (body.type === "mvp") {
+          if (Number.isFinite(body.exp)) mvpExp += body.exp;
+          const rewardId = body.mvpItem ?? body.itemId;
+          if (rewardId != null) {
+            const rewardName = labels.items?.[rewardId] || `道具 #${rewardId}`;
+            addDrop(rewardName, 1);
+          }
         } else if (body.type === "drop" || body.type === "pickup") {
           const itemName = labels.items?.[body.itemId] || (body.itemId != null ? `道具 #${body.itemId}` : "");
           addDrop(itemName, body.qty ?? 1);
@@ -444,6 +527,10 @@ globalThis.CombatLogs = {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
       .map(([name, dmg]) => ({name, damage: dmg, share: damageDealt > 0 ? Math.round((dmg / damageDealt) * 100) : 0}));
+    const bossSkillList = [...bossSkills.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name, count]) => ({name, count}));
     const dropList = [...drops.entries()].map(([name, qty]) => ({name, qty}));
     return {
       totalRows: deduped.length,
@@ -459,6 +546,7 @@ globalThis.CombatLogs = {
       heals,
       mvpExp,
       topSources,
+      bossSkills: bossSkillList,
       drops: dropList,
     };
   },

@@ -1,6 +1,6 @@
 
 const LOG_PREFS_KEY = "ro-vault-log-viewer-prefs-v1";
-const RECORDER_VERSION = "1.11.0";
+const RECORDER_VERSION = "1.11.1";
 const rowsEl = document.querySelector("#rows");
 const statusEl = document.querySelector("#status");
 const moreEl = document.querySelector("#more");
@@ -350,6 +350,11 @@ playbackSpeedEl.onchange = () => {saveViewerPrefs();startLinePlayback();};
 
 const mvpDetailEntries = new Map();
 let logEventLabels = {};
+let monsterNamesMap = new Map();
+function formatDisplayLineText(row) {
+  const raw = (row?.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "");
+  return CombatLogs.translateMonsterIds(CombatLogs.translateSkillCodes(raw, logEventLabels), monsterNamesMap);
+}
 const logEventLabelsReady = fetch("log-event-labels.json")
   .then(response => response.ok ? response.json() : {})
   .then(labels => {
@@ -426,6 +431,12 @@ function renderMvpBattleSummary(box, stats) {
     line.textContent = "主要輸出：" + stats.topSources.map(s => `${s.name} ${s.share}%`).join(" · ");
     extras.push(line);
   }
+  if (stats.bossSkills?.length) {
+    const line = document.createElement("div");
+    line.className = "mvp-summary-extra";
+    line.textContent = "王招紀錄：" + stats.bossSkills.map(s => `${s.name} ×${s.count}`).join(" · ");
+    extras.push(line);
+  }
   if (stats.drops.length) {
     const line = document.createElement("div");
     line.className = "mvp-summary-extra";
@@ -436,12 +447,83 @@ function renderMvpBattleSummary(box, stats) {
   box.replaceChildren(grid, ...extras);
 }
 
-function createMvpDetail(battle, characterKey, title) {
+const MVP_ROLE_FILTERS = [
+  ["all", "全部"],
+  ["dealt", "我方輸出"],
+  ["boss", "怪物・承傷"],
+  ["support", "輔助・狀態"],
+  ["milestone", "掉寶・結算"],
+];
+
+function mvpRoleBadgeInfo(row, role, text) {
+  const type = row.data?.body?.type || "";
+  if (role === "milestone") {
+    if (type === "death" || (/角色死亡|倒下/.test(text) && !/怪物|打倒|擊敗/.test(text))) {
+      return {label: "陣亡", badge: "death"};
+    }
+    if (type === "drop" || type === "pickup" || /掉落|撿到|撿取/.test(text)) {
+      return {label: "掉寶", badge: "loot"};
+    }
+    return {label: "結算", badge: "milestone"};
+  }
+  if (role === "dealt") return {label: "輸出", badge: "dealt"};
+  if (role === "boss") {
+    if (type === "monsterAttack" || (row.tone === "taken" && !/使用|詠唱|召喚|自爆|被激怒/.test(text))) {
+      return {label: "承傷", badge: "boss"};
+    }
+    return {label: "王招", badge: "boss"};
+  }
+  if (role === "support") return {label: "輔助", badge: "support"};
+  return {label: "系統", badge: "other"};
+}
+
+function mvpResultPillMeta(result) {
+  if (result === "取得 MVP 獎勵") return {label: "MVP 獎勵", cls: "is-mvp"};
+  if (result === "隊伍獲勝") return {label: "隊伍獲勝", cls: "is-won"};
+  if (result === "其他隊伍獲勝") return {label: "其他隊伍", cls: "is-lost"};
+  return result ? {label: result, cls: ""} : null;
+}
+
+function createMvpDetail(battle, characterKey, title, cardMeta = {}) {
   const detail = document.createElement("details");
   detail.className = "mvp-detail";
   const summary = document.createElement("summary");
   summary.className = "mvp-entry";
-  summary.textContent = title;
+  summary.title = title;
+
+  const entryBody = document.createElement("div");
+  entryBody.className = "mvp-entry-body";
+  const topRow = document.createElement("div");
+  topRow.className = "mvp-entry-top";
+  const nameEl = document.createElement("span");
+  nameEl.className = "mvp-entry-name";
+  nameEl.textContent = cardMeta.monsterName || battle.monsterName || (battle.monsterId != null ? CombatLogs.monsterName(battle.monsterId, monsterNamesMap) : "MVP 訊息");
+  topRow.append(nameEl);
+  const pillMeta = mvpResultPillMeta(cardMeta.result ?? battle.result);
+  if (pillMeta) {
+    const pill = document.createElement("span");
+    pill.className = "mvp-result-pill" + (pillMeta.cls ? " " + pillMeta.cls : "");
+    pill.textContent = pillMeta.label;
+    topRow.append(pill);
+  }
+  if (cardMeta.dur) {
+    const durEl = document.createElement("span");
+    durEl.className = "mvp-entry-dur";
+    durEl.textContent = cardMeta.dur;
+    topRow.append(durEl);
+  }
+  const metaRow = document.createElement("div");
+  metaRow.className = "mvp-entry-meta";
+  metaRow.textContent = [cardMeta.when, cardMeta.character].filter(Boolean).join(" · ");
+  if (cardMeta.backfilled) {
+    const tag = document.createElement("span");
+    tag.className = "mvp-entry-tag";
+    tag.textContent = "舊紀錄補存";
+    metaRow.append(" ", tag);
+  }
+  entryBody.append(topRow, metaRow);
+  summary.append(entryBody);
+
   const toolbar = document.createElement("div");
   toolbar.className = "mvp-detail-toolbar";
   const mode = document.createElement("select");
@@ -469,6 +551,29 @@ function createMvpDetail(battle, characterKey, title) {
   const summaryBox = document.createElement("div");
   summaryBox.className = "mvp-battle-summary";
   summaryBox.hidden = true;
+  const roleFilters = document.createElement("div");
+  roleFilters.className = "mvp-role-filters";
+  roleFilters.hidden = true;
+  roleFilters.setAttribute("role", "group");
+  roleFilters.setAttribute("aria-label", "依戰鬥分類篩選明細");
+  let activeRoleFilter = "all";
+  const roleButtons = new Map();
+  for (const [roleKey, label] of MVP_ROLE_FILTERS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mvp-role-btn";
+    btn.dataset.role = roleKey;
+    btn.dataset.label = label;
+    btn.textContent = label;
+    btn.setAttribute("aria-pressed", String(roleKey === activeRoleFilter));
+    btn.onclick = () => {
+      activeRoleFilter = roleKey;
+      for (const [k, b] of roleButtons) b.setAttribute("aria-pressed", String(k === activeRoleFilter));
+      renderDetailRows(false);
+    };
+    roleButtons.set(roleKey, btn);
+    roleFilters.append(btn);
+  }
   const state = document.createElement("p");
   state.className = "mvp-detail-status";
   state.setAttribute("role", "status");
@@ -477,7 +582,7 @@ function createMvpDetail(battle, characterKey, title) {
   rows.tabIndex = 0;
   rows.setAttribute("role", "region");
   rows.setAttribute("aria-label", "此場 MVP 戰鬥明細");
-  detail.append(summary, toolbar, summaryBox, state, rows);
+  detail.append(summary, toolbar, summaryBox, roleFilters, state, rows);
 
   let loaded = false;
   let revision = 0;
@@ -491,29 +596,58 @@ function createMvpDetail(battle, characterKey, title) {
   function renderDetailRows(reveal = false) {
     if (!lastData) return;
     const term = detailSearch.value.trim().toLocaleLowerCase();
-    const formatted = lastData.rows.map(row => ({
-      row,
-      timeText: new Date(CombatLogs.eventTime(row)).toLocaleTimeString("zh-TW", {timeZone:"Asia/Taipei", hour12:false}),
-      text: CombatLogs.describeArchivedEvent(row, lastNames, lastLabels, battle).replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""),
-    }));
-    const visible = term ? formatted.filter(item => item.text.toLocaleLowerCase().includes(term)) : formatted;
-    const entries = visible.map(({row, timeText, text}) => {
+    const counts = {all: 0, dealt: 0, boss: 0, support: 0, milestone: 0};
+    const formatted = lastData.rows.map(row => {
+      const role = CombatLogs.mvpRowRole(row);
+      counts.all++;
+      if (role in counts) counts[role]++;
+      return {
+        row,
+        role,
+        timeText: new Date(CombatLogs.eventTime(row)).toLocaleTimeString("zh-TW", {timeZone:"Asia/Taipei", hour12:false}),
+        text: CombatLogs.describeArchivedEvent(row, lastNames, lastLabels, battle).replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""),
+      };
+    });
+    roleFilters.hidden = formatted.length === 0;
+    for (const [roleKey, btn] of roleButtons) {
+      const count = counts[roleKey] ?? 0;
+      btn.textContent = `${btn.dataset.label} (${count})`;
+      btn.disabled = roleKey !== "all" && count === 0;
+    }
+    const visible = formatted.filter(item => {
+      if (activeRoleFilter !== "all" && item.role !== activeRoleFilter) return false;
+      if (term && !item.text.toLocaleLowerCase().includes(term)) return false;
+      return true;
+    });
+    const entries = visible.map(({row, role, timeText, text}) => {
       const line = document.createElement("div");
       line.className = "saved-log";
       line.dataset.category = CombatLogs.category(row);
+      line.dataset.role = role;
       if (row.tone) line.dataset.tone = row.tone;
+      const badgeInfo = mvpRoleBadgeInfo(row, role, text);
+      line.dataset.badge = badgeInfo.badge;
       const time = document.createElement("time");
       time.className = "log-time";
       time.textContent = timeText;
+      const badge = document.createElement("span");
+      badge.className = "mvp-role-badge";
+      badge.dataset.badge = badgeInfo.badge;
+      badge.textContent = badgeInfo.label;
       const message = document.createElement("pre");
       setHighlightedText(message, text, detailSearch.value);
-      line.append(time, message);
+      line.append(time, badge, message);
       return line;
     });
     rows.replaceChildren(...entries);
+    const activeLabel = roleButtons.get(activeRoleFilter)?.dataset.label || "";
+    const filterNotes = [
+      activeRoleFilter !== "all" ? `分類「${activeLabel}」` : "",
+      term ? `關鍵字「${detailSearch.value.trim()}」` : "",
+    ].filter(Boolean);
     state.textContent = entries.length
-      ? (term
-        ? `符合「${detailSearch.value.trim()}」 ${entries.length}／${lastData.rows.length} 筆`
+      ? (filterNotes.length
+        ? `篩選（${filterNotes.join("、")}）顯示 ${entries.length}／${lastData.rows.length} 筆`
         : `顯示${fromEnd && lastData.more ? "最後" : ""} ${entries.length}／${lastData.total ?? entries.length} 筆`)
       : "這個範圍沒有可顯示的紀錄。";
     more.hidden = !lastData.more;
@@ -584,6 +718,7 @@ function createMvpDetail(battle, characterKey, title) {
         lastSummary.deaths > 0 ? `死亡 ${lastSummary.deaths} 次` : "",
       ].filter(Boolean);
       if (parts.length) headerLines.push(parts.join(" · "));
+      if (lastSummary.bossSkills?.length) headerLines.push("王招：" + lastSummary.bossSkills.map(s => `${s.name}×${s.count}`).join("、"));
       if (lastSummary.drops.length) headerLines.push("掉寶：" + lastSummary.drops.map(d => `${d.name}×${d.qty}`).join("、"));
     }
     const bodyLines = lastData.rows.map(row => {
@@ -607,7 +742,8 @@ function renderMvpArchive() {
   const list = document.querySelector("#mvp-archive-list");
   const filterQuery = mvpFilterQueryEl.value.trim().toLocaleLowerCase();
   const filterResult = mvpFilterResultEl.value;
-  const revision = JSON.stringify([selectedMvpBattleId, mvpLimitEl.value, filterQuery, filterResult, mvpBattles.map(battle => [battle.id, battle.monsterName, battle.result, battle.startedAt, battle.endedAt, battle.character])]);
+  const resolveMonsterName = battle => battle.monsterName || (battle.monsterId != null ? CombatLogs.monsterName(battle.monsterId, monsterNamesMap) : "MVP 訊息");
+  const revision = JSON.stringify([selectedMvpBattleId, mvpLimitEl.value, filterQuery, filterResult, monsterNamesMap.size, mvpBattles.map(battle => [battle.id, resolveMonsterName(battle), battle.result, battle.startedAt, battle.endedAt, battle.character])]);
   if (list.dataset.revision === revision) return;
   list.dataset.revision = revision;
   const history = document.querySelector("#mvp-archive");
@@ -649,7 +785,7 @@ function renderMvpArchive() {
     if (filterResult === "won" && !["取得 MVP 獎勵", "隊伍獲勝"].includes(battle.result)) return false;
     if (filterResult === "lost" && battle.result !== "其他隊伍獲勝") return false;
     if (filterQuery) {
-      const hay = [battle.monsterName, battle.monsterId, battle.character, battle.result].filter(Boolean).join(" ").toLocaleLowerCase();
+      const hay = [resolveMonsterName(battle), battle.monsterId, battle.character, battle.result].filter(Boolean).join(" ").toLocaleLowerCase();
       if (!hay.includes(filterQuery)) return false;
     }
     return true;
@@ -657,12 +793,23 @@ function renderMvpArchive() {
 
   const kept = new Set();
   for (const battle of filtered.slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))) {
+    const monsterName = resolveMonsterName(battle);
     const when = battle.startedAt ? new Date(battle.startedAt).toLocaleString("zh-TW", {timeZone: "Asia/Taipei", hour12: false}) : "日期未記錄";
     const dur = battle.startedAt && battle.endedAt && battle.endedAt > battle.startedAt
       ? CombatLogs.formatDuration(battle.endedAt - battle.startedAt) : "";
-    const title = [when, battle.character || battle.characterId, battle.monsterName || (battle.monsterId ? "怪物 #" + battle.monsterId : "MVP 訊息"), battle.result || "", dur, battle.backfilled ? "舊紀錄補存" : ""].filter(Boolean).join(" · ");
+    const character = battle.character || battle.characterId || "";
+    const title = [when, character, monsterName, battle.result || "", dur, battle.backfilled ? "舊紀錄補存" : ""].filter(Boolean).join(" · ");
     const key = JSON.stringify([selectedCharacterKey, battle.id, battle.startedAt, battle.endedAt, title]);
-    if (!mvpDetailEntries.has(key)) mvpDetailEntries.set(key, createMvpDetail(battle, selectedCharacterKey, title));
+    if (!mvpDetailEntries.has(key)) {
+      mvpDetailEntries.set(key, createMvpDetail(battle, selectedCharacterKey, title, {
+        monsterName,
+        when,
+        dur,
+        character,
+        result: battle.result || "",
+        backfilled: Boolean(battle.backfilled),
+      }));
+    }
     const detail = mvpDetailEntries.get(key);
     kept.add(key);
     list.append(detail);
@@ -701,10 +848,14 @@ const monsterLabelsReady = fetch("monster-labels.json")
 const monsterNamesReady = logCatalogReady
   .then(async maps => {
     const labels = await monsterLabelsReady;
-    return new Map([
+    const merged = new Map([
       ...Object.entries(labels).map(([id, name]) => [Number(id), name]),
       ...maps.flatMap(map => map.monsters.map(monster => [Number(monster.id), monster.name])),
     ]);
+    monsterNamesMap = merged;
+    if (displayedRows.length) renderLogRows(displayedRows);
+    if (mvpBattles.length) renderMvpArchive();
+    return merged;
   });
 
 let liveMvpContext = null;
@@ -921,7 +1072,7 @@ function matches(row) {
     (selectedCategory === "all" || CombatLogs.category(row) === selectedCategory) &&
     (!mvpOnlyEl.checked || CombatLogs.battle(row, mvpBattles)) &&
     (!kindEl.value || row.kind === kindEl.value) &&
-    (!query || [row.account, row.character, row.characterId, CombatLogs.translateSkillCodes(row.text, logEventLabels)].join(" ").toLocaleLowerCase().includes(query));
+    (!query || [row.account, row.character, row.characterId, formatDisplayLineText(row)].join(" ").toLocaleLowerCase().includes(query));
 }
 function reconcileLogChildren(parent, wanted) {
   const keep = new Set(wanted);
@@ -962,9 +1113,7 @@ function renderLogRows(rows) {
       caption.dateTime = new Date(receivedAt).toISOString();
       caption.textContent = "[" + new Date(receivedAt).toLocaleTimeString("zh-TW", {hour12: false, timeZone: "Asia/Taipei"}) + "]";
       const text = document.createElement("pre");
-      const translated = CombatLogs.translateSkillCodes(
-        (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels
-      );
+      const translated = formatDisplayLineText(row);
       setHighlightedText(text, translated, searchEl.value);
       if (row.kind === "事件 JSON") {
         const details = document.createElement("details");
@@ -975,10 +1124,7 @@ function renderLogRows(rows) {
     if (row.kind !== "事件 JSON") {
       const text = article.querySelector(":scope > pre");
       if (text) {
-        const translated = CombatLogs.translateSkillCodes(
-          (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels
-        );
-        setHighlightedText(text, translated, searchEl.value);
+        setHighlightedText(text, formatDisplayLineText(row), searchEl.value);
       }
     }
     const battle = CombatLogs.battle(row, mvpBattles);
@@ -988,10 +1134,15 @@ function renderLogRows(rows) {
         activeSection = sections.get(key) || document.createElement("section");
         activeSection.className = "mvp-battle";
         activeSection.dataset.battleId = battle.id;activeSection.dataset.renderKey = key;
+        const headingText = battle.notice && (!battle.textContext || battle.startedAt === battle.endedAt)
+          ? "MVP 訊息"
+          : "MVP 戰鬥" + (battle.monsterName ? " · " + battle.monsterName : battle.monsterId != null ? " · " + CombatLogs.monsterName(battle.monsterId, monsterNamesMap) : "");
         if (!activeSection.firstElementChild) {
           const heading = document.createElement("h2");
-          heading.textContent = battle.notice && (!battle.textContext || battle.startedAt === battle.endedAt) ? "MVP 訊息" : "MVP 戰鬥" + (battle.monsterName ? " · " + battle.monsterName : battle.monsterId != null ? " · 怪物 #" + battle.monsterId : "");
+          heading.textContent = headingText;
           activeSection.append(heading);
+        } else if (activeSection.firstElementChild.textContent !== headingText) {
+          activeSection.firstElementChild.textContent = headingText;
         }
         sectionRows.set(activeSection, [activeSection.firstElementChild]);
         wanted.push(activeSection);
@@ -1175,7 +1326,7 @@ function formatVisibleRowsAsText() {
   return displayedRows.slice().reverse().map(row => {
     const ts = new Date(Number.isFinite(row.receivedAt) ? row.receivedAt : CombatLogs.eventTime(row))
       .toLocaleString("zh-TW", {timeZone: "Asia/Taipei", hour12: false});
-    const txt = CombatLogs.translateSkillCodes((row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels);
+    const txt = formatDisplayLineText(row);
     return `[${ts}] ${txt}`;
   }).join("\n");
 }

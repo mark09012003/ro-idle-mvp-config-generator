@@ -179,4 +179,56 @@ assert.equal(CombatLogs.translateMonsterIds("怪物 #9999 離開戰鬥。", new 
   assert.match(win.countdownText, /5 分鐘/);
 }
 
+// Complete NPC skills, statuses, buffs, items, rich MVP descriptions, and role classification
+{
+  const fullLabels = require("../log-event-labels.json");
+  assert.equal(fullLabels.skills.NPC_HELLJUDGEMENT, "死亡天譴");
+  assert.equal(fullLabels.skills.NPC_FIREBREATH, "火焰吐息");
+  assert.equal(fullLabels.skills.NPC_DARKTHUNDER, "暗黑雷鳴");
+  assert.equal(fullLabels.skills.RG_CLOSECONFINE, "緊閉牢籠");
+  assert.equal(fullLabels.statuses.agiup, "加速");
+  assert.equal(fullLabels.statuses.stun, "暈眩");
+  assert.equal(fullLabels.buffs.nativeIncAtkRate, "聖音：ATK +100%");
+  assert.equal(fullLabels.items[900110], "無限天地樹果實");
+
+  const names = new Map(Object.entries(monsterLabels).map(([id, name]) => [Number(id), name]));
+  const battle = {monsterId: 1159, monsterName: "皮里恩"};
+  const desc = body => CombatLogs.describeArchivedEvent({data: {body}}, names, fullLabels, battle);
+
+  assert.equal(desc({type: "mobSkillCast", monsterId: 1159, skill: "NPC_EARTHQUAKE", lv: 10, castMs: 2500}),
+    "皮里恩 開始詠唱 地震連繫 Lv.10（2.5 秒）。");
+  assert.equal(desc({type: "mobSkill", monsterId: 1159, skill: "NPC_SUMMONSLAVE", lv: 5, summoned: [1364, 1594]}),
+    "皮里恩 使用 召喚手下 Lv.5，召喚 風靈龜、水靈龜！");
+  assert.equal(desc({type: "mobSkill", monsterId: 1159, skill: "AL_HEAL", lv: 11, heal: 9999}),
+    "皮里恩 使用 治癒術 Lv.11，回復 9,999 HP。");
+  assert.equal(desc({type: "mobSkill", monsterId: 1159, to: 1605, instant: true}),
+    "皮里恩 變身為 迷幻之王（HP 全滿）！");
+  assert.equal(desc({type: "mobSkill", monsterId: 1159, skill: "NPC_HELLJUDGEMENT", landProtector: true}),
+    "皮里恩 的 死亡天譴 被地元素領域擋下。");
+  assert.equal(desc({type: "buffStart", buffId: "nativeIncAtkRate"}), "聖音：ATK +100% 效果開始。");
+  assert.equal(desc({type: "buffEnd", buffId: "nativeIncAtkRate", dispelled: true}), "聖音：ATK +100% 被解除。");
+  assert.equal(desc({type: "ailmentStart", ailment: "stun"}), "異常狀態開始 · 暈眩。");
+  assert.equal(desc({type: "ailmentEnd", ailment: "stun"}), "異常狀態解除 · 暈眩。");
+  assert.equal(desc({type: "monsterLeave", monsterId: 1364, reason: "selfDestruct"}), "風靈龜 自爆了！");
+  assert.equal(desc({type: "mvp", monsterId: 1159, exp: 32000, mvpItem: 900110}),
+    "MVP！打倒了 皮里恩 · MVP 經驗 32,000 · 獎勵 無限天地樹果實。");
+
+  assert.equal(CombatLogs.mvpRowRole({data: {body: {type: "skillHit"}}}), "dealt");
+  assert.equal(CombatLogs.mvpRowRole({data: {body: {type: "mobSkillCast"}}}), "boss");
+  assert.equal(CombatLogs.mvpRowRole({data: {body: {type: "support"}}}), "support");
+  assert.equal(CombatLogs.mvpRowRole({data: {body: {type: "mvp"}}}), "milestone");
+  assert.equal(CombatLogs.mvpRowRole({data: {body: {type: "death"}}}), "milestone");
+
+  // summarizeMvpBattle tracks bossSkills, MVP bonus item, and reflected damage
+  const summary = CombatLogs.summarizeMvpBattle([
+    {id: "b1", kind: "事件 JSON", seq: 1, eventAt: 1000, data: {seq: 1, body: {type: "mobSkill", monsterId: 1159, skill: "NPC_FIREBREATH", damage: 4200}}},
+    {id: "b2", kind: "事件 JSON", seq: 2, eventAt: 2000, data: {seq: 2, body: {type: "mobSkill", monsterId: 1159, skill: "NPC_FIREBREATH", toMonster: true, damage: 1500}}},
+    {id: "b3", kind: "事件 JSON", seq: 3, eventAt: 3000, data: {seq: 3, body: {type: "mvp", monsterId: 1159, exp: 10000, mvpItem: 900110}}},
+  ], {monsterId: 1159, monsterName: "皮里恩", startedAt: 1000, endedAt: 3000}, names, fullLabels);
+  assert.equal(summary.damageTaken, 4200);
+  assert.equal(summary.damageDealt, 1500);
+  assert.deepEqual(summary.bossSkills, [{name: "火焰吐息", count: 2}]);
+  assert.deepEqual(summary.drops, [{name: "無限天地樹果實", qty: 1}]);
+}
+
 console.log("logs-model dedupe tests passed");

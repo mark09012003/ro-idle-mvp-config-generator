@@ -170,3 +170,38 @@ select, input[type="search"] {border: 1px solid #59566f; background: #171721; co
 #live-mvp-list li[data-state="overdue"] {border-left-color:#f0b84c;background:#2f2618;}
 #live-mvp-list li[data-state="overdue"] strong {color:#f6cf79;}
 .mvp-countdown {display:block;font-size:11.5px;color:#d6d2e4;font-variant-numeric:tabular-nums;}
+
+/* Structured MVP Archive Cards, Role Filters & Inline Badges */
+.mvp-entry {display:flex;align-items:flex-start;gap:6px;padding:6px 7px;list-style:none;}
+.mvp-entry::-webkit-details-marker {display:none;}
+.mvp-entry::before {content:"▸";flex:0 0 auto;color:#c89845;font-size:11px;line-height:1.6;transition:transform .12s ease;}
+.mvp-detail[open] > .mvp-entry::before {transform:rotate(90deg);}
+.mvp-entry-body {display:grid;gap:2px;min-width:0;flex:1;}
+.mvp-entry-top {display:flex;align-items:center;flex-wrap:wrap;gap:5px;}
+.mvp-entry-name {font-weight:700;color:#f3ce84;font-size:13.5px;line-height:1.3;}
+.mvp-result-pill {display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.35;background:#2f2c3f;color:#d6d2e4;border:1px solid #595472;}
+.mvp-result-pill.is-mvp {background:#423214;color:#ffd978;border-color:#c6953b;}
+.mvp-result-pill.is-won {background:#193528;color:#8ee4af;border-color:#3f9a66;}
+.mvp-result-pill.is-lost {background:#3c1f27;color:#ff9ba5;border-color:#9e4756;}
+.mvp-entry-dur {margin-left:auto;font-size:11.5px;color:#b8b3c7;font-variant-numeric:tabular-nums;}
+.mvp-entry-meta {font-size:11.5px;color:#a5a0b5;line-height:1.35;font-variant-numeric:tabular-nums;}
+.mvp-entry-tag {display:inline-block;padding:0 4px;border-radius:3px;background:#2c283d;border:1px solid #514a6a;color:#c3bed6;font-size:10.5px;}
+
+.mvp-role-filters {display:flex;flex-wrap:wrap;gap:4px;margin:4px 7px 2px;}
+.mvp-role-btn {padding:2px 7px;border:1px solid #514c69;border-radius:999px;background:#1d1b29;color:#cfcbe0;font-size:11.5px;line-height:1.35;font-variant-numeric:tabular-nums;}
+.mvp-role-btn:hover:not(:disabled) {background:#2f2b44;border-color:#8f82c4;color:#ffffff;}
+.mvp-role-btn[aria-pressed="true"] {background:#5948a3;border-color:#b4a5ff;color:#ffffff;font-weight:700;}
+.mvp-role-btn:disabled {opacity:.42;cursor:default;}
+
+.mvp-detail-rows .saved-log {padding:2px 5px;border-left:2px solid transparent;border-radius:2px;}
+.mvp-detail-rows .saved-log[data-role="milestone"] {background:#262013;border-left-color:#e5b853;}
+.mvp-detail-rows .saved-log[data-badge="death"] {background:#311820;border-left-color:#ff6b7a;color:#ff9ea8;}
+.mvp-detail-rows .saved-log[data-role="boss"] {border-left-color:#a14c59;}
+.mvp-detail-rows .saved-log[data-role="support"] {border-left-color:#449184;}
+.mvp-role-badge {flex:0 0 auto;display:inline-block;min-width:34px;text-align:center;padding:0 4px;border-radius:3px;font-size:11px;font-weight:700;line-height:1.45;background:#272536;color:#beb9d1;border:1px solid #48445e;}
+.mvp-role-badge[data-badge="dealt"] {background:#232b1c;color:#cde493;border-color:#5b7339;}
+.mvp-role-badge[data-badge="boss"] {background:#361c24;color:#ff9aa4;border-color:#8a3f4d;}
+.mvp-role-badge[data-badge="support"] {background:#192e2e;color:#8be2d5;border-color:#3c7b77;}
+.mvp-role-badge[data-badge="milestone"] {background:#3c2f15;color:#ffd978;border-color:#b78c34;}
+.mvp-role-badge[data-badge="loot"] {background:#352c16;color:#f3d27a;border-color:#9e7d32;}
+.mvp-role-badge[data-badge="death"] {background:#4a1a25;color:#ffb4bc;border-color:#c85263;}
