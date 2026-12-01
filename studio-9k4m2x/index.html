@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261201-1">
-  <script type="module" src="popup.js?v=20261201-1"></script>
+  <link rel="stylesheet" href="popup.css?v=20261201-2">
+  <script type="module" src="popup.js?v=20261201-2"></script>
 </head>
 <body>
   <div class="shell">
@@ -318,7 +318,7 @@
             <div class="panel-head">
               <div>
                 <h2>裝備／精煉／卡片</h2>
-                <p class="hint">點選任一部位更換裝備、設定精煉（+0～+10）與插卡；點擊部位右上角「📌」可釘選到 DPS 試算頁直接換裝比較。</p>
+                <p class="hint">點選任一部位更換裝備、設定精煉（+0～+10）與插卡；點擊部位右上角「釘選」可指定該部位到 DPS 試算頁直接換裝比較。</p>
               </div>
               <div class="panel-head-actions">
                 <span id="gear-override-badge" class="badge" hidden></span>
@@ -332,7 +332,7 @@
               <div class="slot-editor-head">
                 <h3 id="slot-editor-title">編輯部位</h3>
                 <div class="slot-editor-actions">
-                  <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">📌 釘選到 DPS 頁</button>
+                  <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">釘選到 DPS 頁</button>
                   <button id="slot-unequip" class="btn btn-outline btn-sm" type="button">卸下裝備</button>
                   <button id="slot-reset" class="btn btn-outline btn-sm" type="button">還原此部位</button>
                 </div>
@@ -421,14 +421,14 @@
           <section id="dps-quick-gear" class="panel quick-gear-panel" aria-label="DPS 頁快速換裝">
             <div class="panel-head quick-gear-head">
               <div>
-                <h2>⚡ 快速換裝（已釘選部位）</h2>
-                <p id="quick-gear-hint" class="hint">在「裝備／卡片」頁點擊 📌，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。</p>
+                <h2>快速換裝（已釘選部位）</h2>
+                <p id="quick-gear-hint" class="hint">在「裝備／卡片」頁點擊「釘選」，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。</p>
               </div>
               <div class="panel-head-actions quick-gear-toolbar">
                 <select id="quick-gear-add-slot" class="quick-gear-add-select" aria-label="加入釘選部位">
                   <option value="">＋ 釘選部位…</option>
                 </select>
-                <button id="quick-gear-sim-now" class="btn btn-primary btn-sm" type="button" hidden>▶ 立即重算 DPS</button>
+                <button id="quick-gear-sim-now" class="btn btn-primary btn-sm" type="button" hidden>立即重算 DPS</button>
                 <button id="quick-gear-goto-tab" class="btn btn-ghost btn-sm" type="button">前往裝備頁</button>
                 <button id="quick-gear-clear" class="btn btn-outline btn-sm" type="button" hidden>取消全部釘選</button>
               </div>
@@ -441,7 +441,7 @@
               <div class="panel-head">
                 <div>
                   <h2>戰鬥目標與模擬條件</h2>
-                  <p class="hint">在本機使用 RO 放置仙境原始戰鬥引擎連續模擬 16 場求平均。</p>
+                  <p class="hint">在本機使用 RO 放置仙境原始戰鬥引擎連續模擬 16 場求平均。所有 DPS 試算條件、Buff 與比較紀錄會自動暫存於瀏覽器。</p>
                 </div>
               </div>
 
@@ -566,7 +566,7 @@
           <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
             <div class="panel-head compare-head">
               <div>
-                <h2 id="compare-title">📊 裝備 DPS 比較</h2>
+                <h2 id="compare-title">裝備 DPS 比較</h2>
                 <p id="compare-subtitle" class="hint">點選任一方案的「設為基準」即可切換比較基準，或點「套用配裝」一鍵切回該組裝備。</p>
               </div>
               <div class="panel-head-actions">

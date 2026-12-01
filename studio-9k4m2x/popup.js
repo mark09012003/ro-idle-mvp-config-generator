@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261201-1";
+const ASSET_VER = "20261201-2";
 const MAX_REBIRTHS = 11;
 const EXTRA_STAT_PER_REBIRTH = 20;
 const host = "https://ro-idle.app";
@@ -9,6 +9,8 @@ const SAVED_STORAGE_KEY = "ro-idle-dps-saved-characters-v1";
 const THEME_STORAGE_KEY = "ro-idle-dps-theme";
 const SKILL_VIEW_STORAGE_KEY = "ro-idle-dps-skill-view";
 const PINNED_SLOTS_KEY = "ro-idle-studio-pinned-slots-v1";
+const DPS_SETTINGS_STORAGE_KEY = "ro-idle-studio-dps-settings-v1";
+const DPS_COMPARE_STORAGE_KEY = "ro-idle-studio-dps-compare-v1";
 const number = new Intl.NumberFormat("zh-TW", {maximumFractionDigits: 2});
 const format = value => Number.isFinite(value) ? number.format(value) : "—";
 const seconds = ms => `${format(ms / 1000)} 秒`;
@@ -65,6 +67,27 @@ let compareRecords = [];
 let compareBaselineId = null;
 let compareNextId = 1;
 let lastSimContext = null;
+let dpsSettingsHydrated = false;
+let restoringDpsSettings = false;
+let dpsSettingsSaveTimer = null;
+const initialDpsSettings = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DPS_SETTINGS_STORAGE_KEY) || "null");
+    return raw && typeof raw === "object" ? raw : null;
+  } catch {
+    return null;
+  }
+})();
+(() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DPS_COMPARE_STORAGE_KEY) || "null");
+    if (raw && Array.isArray(raw.records)) {
+      compareRecords = raw.records.filter(r => r && typeof r.id === "number" && typeof r.dps === "number");
+      compareBaselineId = typeof raw.baselineId === "number" ? raw.baselineId : (compareRecords[0]?.id ?? null);
+      compareNextId = compareRecords.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+    }
+  } catch {}
+})();
 let itemMap = new Map();
 let cardMap = new Map();
 let jobMap = new Map();
@@ -1744,7 +1767,7 @@ function renderGearGrid() {
     const pinBtn = document.createElement("button");
     pinBtn.type = "button";
     pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
-    pinBtn.textContent = isPinned ? "📌 DPS" : "📌";
+    pinBtn.textContent = isPinned ? "已釘選" : "釘選";
     pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
     pinBtn.setAttribute("aria-pressed", String(isPinned));
     pinBtn.onclick = e => {
@@ -1813,7 +1836,7 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   $("slot-editor").hidden = false;
   $("slot-editor-title").textContent = `編輯部位：${slotInfo?.name ?? slot}`;
   const pinBtn = $("slot-pin-dps");
-  pinBtn.textContent = isPinned ? "📌 已釘選於 DPS 頁" : "📌 釘選到 DPS 頁";
+  pinBtn.textContent = isPinned ? "已釘選於 DPS 頁" : "釘選到 DPS 頁";
   pinBtn.classList.toggle("btn-pinned", isPinned);
   pinBtn.setAttribute("aria-pressed", String(isPinned));
   $("slot-reset").disabled = !isModified;
@@ -2007,7 +2030,7 @@ function renderDpsQuickGear() {
   if (head) head.classList.toggle("has-items", hasPinned);
   $("quick-gear-hint").textContent = hasPinned
     ? `已釘選 ${orderedPinned.length} 個部位，可直接在此換裝、精煉與換卡；變更會同步至裝備頁與左側即時能力。`
-    : "在「裝備／卡片」頁點擊 📌，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。";
+    : "在「裝備／卡片」頁點擊「釘選」，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。";
 
   if (!hasPinned) {
     grid.replaceChildren();
@@ -2818,12 +2841,18 @@ function fillLevels() {
 
 function renderAttackSkillSelector() {
   const prevSkill = $("skill").value;
+  const prevLevel = $("skill-level").value;
   $("skill").replaceChildren(...skills.map(({id, name}) => new Option(name, id)));
-  if (skills.some(s => s.id === prevSkill)) $("skill").value = prevSkill;
+  const keptSame = skills.some(s => s.id === prevSkill);
+  if (keptSame) $("skill").value = prevSkill;
   $("mode").querySelector('option[value="skill"]').disabled = !skills.length;
   if (!skills.length && $("mode").value === "skill") $("mode").value = "auto";
   $("skill-fields").hidden = $("mode").value !== "skill";
   fillLevels();
+  if (keptSame && prevLevel && [...$("skill-level").options].some(o => o.value === prevLevel)) {
+    $("skill-level").value = prevLevel;
+    updateSkillPrereqHint();
+  }
 }
 
 let statsVersion = 0;
@@ -3025,6 +3054,11 @@ async function applyLoadedSnapshot(nextSnapshot, {
     initEquipmentEditor(nextCatalog, true);
     renderAttackSkillSelector();
     fillMonsters();
+    if (!dpsSettingsHydrated) {
+      restoreDpsSettings(initialDpsSettings);
+      dpsSettingsHydrated = true;
+      renderComparePanel();
+    }
     renderBuildTab();
     renderSkillTree();
 
@@ -3289,6 +3323,181 @@ function buildAutoCompareLabel(ctx) {
   return parts.length ? parts.join(" ／ ") : `配裝方案 #${compareNextId}`;
 }
 
+function saveCompareRecords() {
+  try {
+    const trimmed = compareRecords.slice(-50);
+    if (trimmed.length !== compareRecords.length) compareRecords = trimmed;
+    localStorage.setItem(DPS_COMPARE_STORAGE_KEY, JSON.stringify({
+      baselineId: compareBaselineId,
+      records: compareRecords,
+    }));
+  } catch {}
+}
+
+function readEffectsRaw(containerId) {
+  const el = $(containerId);
+  if (!el) return [];
+  return [...el.children]
+    .filter(row => row.querySelector(".effect-toggle")?.checked)
+    .map(row => ({
+      id: row.dataset.effect,
+      params: Object.fromEntries(
+        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, input.value])
+      ),
+    }));
+}
+
+function applyEffectsRaw(containerId, savedList) {
+  const el = $(containerId);
+  if (!el || !Array.isArray(savedList)) return;
+  const map = new Map(savedList.filter(x => x && typeof x.id === "string").map(x => [x.id, x.params ?? {}]));
+  for (const row of el.children) {
+    const cb = row.querySelector(".effect-toggle");
+    const fs = row.querySelector(".effect-parameters");
+    if (!cb || !fs) continue;
+    const savedParams = map.get(row.dataset.effect);
+    if (savedParams) {
+      cb.checked = true;
+      fs.hidden = fs.disabled = false;
+      for (const input of row.querySelectorAll("[data-parameter]")) {
+        const val = savedParams[input.dataset.parameter];
+        if (val !== undefined && val !== null && val !== "") input.value = String(val);
+      }
+    } else {
+      cb.checked = false;
+      fs.hidden = fs.disabled = true;
+    }
+  }
+}
+
+function collectDpsSettings() {
+  return {
+    monsterId: $("monster")?.value ?? "",
+    mode: $("mode")?.value ?? "auto",
+    skill: $("skill")?.value ?? "",
+    skillLevel: $("skill-level")?.value ?? "",
+    seconds: $("seconds")?.value ?? "60",
+    ammoItemId: $("ammo-choice")?.value ?? "",
+    mobDefense: Boolean($("mob-defense")?.checked),
+    counterattack: Boolean($("counterattack")?.checked),
+    invincible: Boolean($("invincible")?.checked),
+    keepActiveBuffs: Boolean($("keep-active-buffs")?.checked),
+    autoBuffs: Boolean($("auto-buffs")?.checked),
+    quickActiveBuffs: Boolean($("quick-active-buffs")?.checked),
+    activeBuffIndices: [...($("active-buffs")?.querySelectorAll("input:checked") ?? [])].map(i => Number(i.value)),
+    soulChange: {
+      enabled: Boolean($("soul-change")?.checked),
+      trigger: $("soul-change-trigger")?.value ?? "interval",
+      interval: $("soul-change-interval")?.value ?? "10",
+      threshold: $("soul-change-threshold")?.value ?? "30",
+      dex: $("soul-change-dex")?.value ?? "80",
+      hp: $("soul-change-hp")?.value ?? "5000",
+      sp: $("soul-change-sp")?.value ?? "1000",
+      minSp: $("soul-change-min-sp")?.value ?? "500",
+      healAmount: $("soul-change-heal-amount")?.value ?? "1000",
+      healInterval: $("soul-change-heal-interval")?.value ?? "5",
+    },
+    extraBuffs: readEffectsRaw("extra-buffs"),
+    monsterStatuses: readEffectsRaw("monster-statuses"),
+    compareAutoRecord: Boolean($("compare-auto-record")?.checked),
+  };
+}
+
+function saveDpsSettings() {
+  if (!dpsSettingsHydrated || restoringDpsSettings) return;
+  try {
+    localStorage.setItem(DPS_SETTINGS_STORAGE_KEY, JSON.stringify(collectDpsSettings()));
+  } catch {}
+}
+
+function scheduleSaveDpsSettings() {
+  if (!dpsSettingsHydrated || restoringDpsSettings) return;
+  clearTimeout(dpsSettingsSaveTimer);
+  dpsSettingsSaveTimer = setTimeout(saveDpsSettings, 120);
+}
+
+function restoreDpsSettings(saved) {
+  if (!saved || typeof saved !== "object") return;
+  restoringDpsSettings = true;
+  try {
+    if (saved.monsterId && [...$("monster").options].some(o => o.value === String(saved.monsterId))) {
+      $("monster").value = String(saved.monsterId);
+      updateMonsterPreview();
+    }
+    if (saved.seconds && [...$("seconds").options].some(o => o.value === String(saved.seconds))) {
+      $("seconds").value = String(saved.seconds);
+    }
+    if (saved.ammoItemId && [...$("ammo-choice").options].some(o => o.value === String(saved.ammoItemId))) {
+      $("ammo-choice").value = String(saved.ammoItemId);
+    }
+    if (saved.mode && [...$("mode").options].some(o => o.value === saved.mode && !o.disabled)) {
+      $("mode").value = saved.mode;
+    }
+    $("skill-fields").hidden = $("mode").value !== "skill";
+    if (saved.skill && skills.some(s => s.id === saved.skill)) {
+      $("skill").value = saved.skill;
+      fillLevels();
+      if (saved.skillLevel && [...$("skill-level").options].some(o => o.value === String(saved.skillLevel))) {
+        $("skill-level").value = String(saved.skillLevel);
+      }
+    }
+    updateSkillPrereqHint();
+
+    if (typeof saved.mobDefense === "boolean") $("mob-defense").checked = saved.mobDefense;
+    if (typeof saved.counterattack === "boolean") $("counterattack").checked = saved.counterattack;
+    if (typeof saved.invincible === "boolean") {
+      $("invincible").checked = saved.invincible;
+      if (saved.invincible) $("counterattack").checked = true;
+    }
+    if (typeof saved.keepActiveBuffs === "boolean") $("keep-active-buffs").checked = saved.keepActiveBuffs;
+    if (typeof saved.autoBuffs === "boolean") $("auto-buffs").checked = saved.autoBuffs;
+    if (typeof saved.compareAutoRecord === "boolean") $("compare-auto-record").checked = saved.compareAutoRecord;
+
+    if (saved.soulChange && typeof saved.soulChange === "object") {
+      const sc = saved.soulChange;
+      if (typeof sc.enabled === "boolean") $("soul-change").checked = sc.enabled;
+      if (sc.trigger === "interval" || sc.trigger === "threshold") $("soul-change-trigger").value = sc.trigger;
+      const scMap = [
+        ["soul-change-interval", sc.interval],
+        ["soul-change-threshold", sc.threshold],
+        ["soul-change-dex", sc.dex],
+        ["soul-change-hp", sc.hp],
+        ["soul-change-sp", sc.sp],
+        ["soul-change-min-sp", sc.minSp],
+        ["soul-change-heal-amount", sc.healAmount],
+        ["soul-change-heal-interval", sc.healInterval],
+      ];
+      for (const [id, val] of scMap) {
+        if (val !== undefined && val !== null && val !== "") $(id).value = String(val);
+      }
+      syncSoulChangeFields();
+    }
+
+    const activeBoxes = [...$("active-buffs").querySelectorAll('input[type="checkbox"]')];
+    if (activeBoxes.length) {
+      if (saved.quickActiveBuffs) {
+        for (const box of activeBoxes) box.checked = true;
+      } else if (Array.isArray(saved.activeBuffIndices)) {
+        const idxSet = new Set(saved.activeBuffIndices.map(Number));
+        for (const box of activeBoxes) box.checked = idxSet.has(Number(box.value));
+      }
+      syncActiveBuffControls();
+    }
+
+    if (Array.isArray(saved.extraBuffs)) {
+      applyEffectsRaw("extra-buffs", saved.extraBuffs);
+      filterEffects("buff");
+    }
+    if (Array.isArray(saved.monsterStatuses)) {
+      applyEffectsRaw("monster-statuses", saved.monsterStatuses);
+      filterEffects("status");
+    }
+    updateBuffTabBadge();
+  } finally {
+    restoringDpsSettings = false;
+  }
+}
+
 function recordCurrentComparison({auto = false} = {}) {
   if (!lastSimContext) {
     $("compare-record-feedback").textContent = "請先執行一次模擬計算。";
@@ -3305,6 +3514,7 @@ function recordCurrentComparison({auto = false} = {}) {
   compareRecords.push(record);
   if (compareBaselineId == null) compareBaselineId = record.id;
   if (!auto && custom) input.value = "";
+  saveCompareRecords();
   $("compare-record-feedback").textContent = `已加入比較（共 ${compareRecords.length} 組）`;
   renderComparePanel();
 }
@@ -3345,7 +3555,7 @@ function renderComparePanel() {
     ? compareRecords.reduce((best, r) => (r.dps > best.dps ? r : best), compareRecords[0])
     : null;
 
-  $("compare-title").textContent = `📊 裝備 DPS 比較（共 ${compareRecords.length} 組）`;
+  $("compare-title").textContent = `裝備 DPS 比較（共 ${compareRecords.length} 組）`;
 
   const mismatches = new Set();
   for (const r of compareRecords) {
@@ -3360,7 +3570,7 @@ function renderComparePanel() {
   const warnEl = $("compare-warn");
   if (mismatches.size) {
     warnEl.hidden = false;
-    warnEl.textContent = `⚠ 注意：部分紀錄的「${[...mismatches].join("、")}」與基準方案不同，DPS 差距僅供參考。`;
+    warnEl.textContent = `注意：部分紀錄的「${[...mismatches].join("、")}」與基準方案不同，DPS 差距僅供參考。`;
   } else {
     warnEl.hidden = true;
   }
@@ -3389,7 +3599,7 @@ function renderComparePanel() {
     if (isBest) {
       const p = document.createElement("span");
       p.className = "compare-pill is-best";
-      p.textContent = "👑 最高";
+      p.textContent = "最高 DPS";
       nameRow.append(p);
     }
 
@@ -3521,6 +3731,7 @@ function renderComparePanel() {
     baseBtn.disabled = isBase;
     baseBtn.onclick = () => {
       compareBaselineId = rec.id;
+      saveCompareRecords();
       renderComparePanel();
     };
 
@@ -3537,6 +3748,7 @@ function renderComparePanel() {
     delBtn.onclick = () => {
       compareRecords = compareRecords.filter(r => r.id !== rec.id);
       if (compareBaselineId === rec.id) compareBaselineId = compareRecords[0]?.id ?? null;
+      saveCompareRecords();
       renderComparePanel();
     };
 
@@ -3840,16 +4052,28 @@ $("slot-cards-fill-all").onclick = () => {
 // Buff tab events
 $("scenario").addEventListener("input", event => {
   if (event.target.closest("#active-buffs")) syncActiveBuffControls();
-  if (event.target.type !== "search") scheduleStats();
+  if (event.target.type !== "search") {
+    scheduleStats();
+    scheduleSaveDpsSettings();
+  }
+});
+$("scenario").addEventListener("change", event => {
+  if (event.target.type !== "search") scheduleSaveDpsSettings();
 });
 $("monster-statuses").addEventListener("input", event => {
-  if (event.target.type !== "search") scheduleStats();
+  if (event.target.type !== "search") {
+    scheduleStats();
+    scheduleSaveDpsSettings();
+  }
   updateMonsterStatusSummary();
 });
-$("quick-active-buffs").onchange = () => setAllActiveBuffs($("quick-active-buffs").checked);
-$("keep-active-buffs").onchange = scheduleStats;
-$("active-buffs-all").onclick = () => setAllActiveBuffs(true);
-$("active-buffs-none").onclick = () => setAllActiveBuffs(false);
+$("monster-statuses").addEventListener("change", event => {
+  if (event.target.type !== "search") scheduleSaveDpsSettings();
+});
+$("quick-active-buffs").onchange = () => { setAllActiveBuffs($("quick-active-buffs").checked); scheduleSaveDpsSettings(); };
+$("keep-active-buffs").onchange = () => { scheduleStats(); scheduleSaveDpsSettings(); };
+$("active-buffs-all").onclick = () => { setAllActiveBuffs(true); scheduleSaveDpsSettings(); };
+$("active-buffs-none").onclick = () => { setAllActiveBuffs(false); scheduleSaveDpsSettings(); };
 $("buff-filter").oninput = () => filterEffects("buff");
 $("status-filter").oninput = () => filterEffects("status");
 
@@ -3872,6 +4096,7 @@ $("clear-manual-buffs").onclick = () => {
   filterEffects("buff");
   updateBuffTabBadge();
   scheduleStats();
+  scheduleSaveDpsSettings();
 };
 $("clear-monster-statuses").onclick = () => {
   for (const row of $("monster-statuses").children) {
@@ -3885,18 +4110,26 @@ $("clear-monster-statuses").onclick = () => {
   filterEffects("status");
   updateBuffTabBadge();
   scheduleStats();
+  scheduleSaveDpsSettings();
 };
 
 // Simulate tab events
-$("ammo-choice").onchange = scheduleStats;
+$("calculator").addEventListener("input", event => {
+  if (event.target.type !== "search") scheduleSaveDpsSettings();
+});
+$("calculator").addEventListener("change", event => {
+  if (event.target.type !== "search") scheduleSaveDpsSettings();
+});
+$("ammo-choice").onchange = () => { scheduleStats(); scheduleSaveDpsSettings(); };
 $("search").oninput = fillMonsters;
-$("monster").onchange = () => { updateMonsterPreview(); scheduleStats(); };
-$("skill").onchange = fillLevels;
-$("skill-level").addEventListener("change", updateSkillPrereqHint);
+$("monster").onchange = () => { updateMonsterPreview(); scheduleStats(); scheduleSaveDpsSettings(); };
+$("skill").onchange = () => { fillLevels(); scheduleSaveDpsSettings(); };
+$("skill-level").addEventListener("change", () => { updateSkillPrereqHint(); scheduleSaveDpsSettings(); });
 $("mode").onchange = () => {
   $("skill-fields").hidden = $("mode").value !== "skill";
   updateSkillPrereqHint();
   scheduleStats();
+  scheduleSaveDpsSettings();
 };
 $("invincible").onchange = () => { if ($("invincible").checked) $("counterattack").checked = true; };
 function syncSoulChangeFields() {
@@ -3949,6 +4182,7 @@ $("calculator").onsubmit = async event => {
     $("status").textContent = "請先選擇目標怪物。";
     return;
   }
+  saveDpsSettings();
   const options = {
     monsterId: Number($("monster").value),
     seed: simulationSeed,
@@ -4030,10 +4264,13 @@ $("compare-label-input").addEventListener("keydown", e => {
     recordCurrentComparison({auto: false});
   }
 });
+$("compare-auto-record").onchange = () => scheduleSaveDpsSettings();
+window.addEventListener("pagehide", saveDpsSettings);
 $("compare-copy-btn").onclick = () => { void copyCompareSummary(); };
 $("compare-clear-btn").onclick = () => {
   compareRecords = [];
   compareBaselineId = null;
+  saveCompareRecords();
   $("compare-record-feedback").textContent = "";
   renderComparePanel();
 };
