@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>戰鬥紀錄</title><link rel="stylesheet" href="logs.css"></head>
 <body>
 <main class="battle-window">
-<header class="window-title"><h1><span aria-hidden="true">▣</span> 戰鬥訊息</h1><span class="version">紀錄庫 · 1.9.5</span></header>
+<header class="window-title"><h1><span aria-hidden="true">▣</span> 戰鬥訊息</h1><span class="version">紀錄庫 · 1.11.0</span></header>
 <div class="battle-toolbar">
 <div class="character-controls"><label>角色 <select id="log-character" aria-label="紀錄角色"></select></label><label><input id="record-character" type="checkbox">記錄此角色</label><button id="delete-character-logs" class="btn" type="button">刪除此角色紀錄</button><button class="btn" type="button" id="open-recording-manager">管理記錄角色</button></div>
 <div class="toolbar-actions">
@@ -27,6 +27,8 @@
 <label>播放速度 <select id="playback-speed"><option value="50" selected>快（預設）</option><option value="120">正常</option><option value="250">慢</option></select></label>
 <label>此角色的保存上限 <select id="record-limit" aria-label="此角色的保存上限"><option value="10000" selected>10,000 筆</option><option value="50000">50,000 筆</option><option value="100000">100,000 筆</option><option value="200000">200,000 筆</option></select></label>
 <label>此角色的王戰保存上限 <select id="mvp-record-limit" aria-label="此角色的王戰保存上限"><option value="10">10 場</option><option value="20" selected>20 場</option><option value="50">50 場</option><option value="100">100 場</option></select></label>
+<button id="copy-visible" class="btn" type="button">複製目前顯示</button>
+<button id="export-text" class="btn" type="button">匯出目前篩選 TXT</button>
 <button id="export" class="btn" type="button">匯出全部 JSONL</button>
 </section>
 <div class="combat-log-panes">
@@ -37,16 +39,28 @@
 <p id="live-mvp-target" hidden></p>
 <ul id="live-mvp-list"></ul>
 </details>
-<details id="mvp-archive" class="mvp-archive" open><summary id="mvp-archive-summary">已保存 MVP 戰鬥</summary><div id="mvp-archive-list"></div></details>
+<details id="mvp-archive" class="mvp-archive" open>
+<summary id="mvp-archive-summary">已保存 MVP 戰鬥</summary>
+<div id="mvp-archive-stats" class="mvp-archive-stats" hidden></div>
+<div class="mvp-archive-filters">
+<input id="mvp-filter-query" type="search" placeholder="篩選 MVP 名稱…" aria-label="篩選 MVP 名稱">
+<select id="mvp-filter-result" aria-label="篩選勝負結果"><option value="all">全部結果</option><option value="won">獲勝／取得 MVP</option><option value="lost">其他隊伍獲勝</option></select>
+</div>
+<div id="mvp-archive-list"></div>
+</details>
 </aside>
 <section class="live-log-pane" aria-labelledby="live-log-heading">
+<div class="live-log-header">
 <h2 id="live-log-heading">最新戰鬥訊息</h2>
+<select id="time-range" aria-label="時間範圍"><option value="0">全部時間</option><option value="900000">近 15 分鐘</option><option value="3600000">近 1 小時</option><option value="today">今天</option><option value="86400000">近 24 小時</option></select>
+</div>
+<div id="session-summary" class="session-summary" hidden aria-label="目前顯示紀錄統計"></div>
 <div id="categories" class="category-tabs" role="toolbar" aria-label="戰鬥紀錄分類"></div>
 <div id="log-scroll" class="log-scroll" role="region" aria-label="已保存戰鬥訊息" tabindex="0">
 <div class="history-action"><button id="more" class="btn" type="button">載入更早紀錄</button></div>
 <div id="rows"></div>
 </div>
-<form id="search-form" class="search-bar"><span aria-hidden="true">›</span><input id="search" type="search" placeholder="搜尋文字、帳號或角色…" aria-label="搜尋紀錄"><button class="btn" type="submit">搜尋</button></form>
+<form id="search-form" class="search-bar"><span aria-hidden="true">›</span><input id="search" type="search" placeholder="即時搜尋文字、技能、怪物或帳號…" aria-label="搜尋紀錄"><button id="search-clear" class="btn" type="button" hidden>清除</button><button class="btn" type="submit">搜尋</button></form>
 </section>
 </div>
 <footer class="archive-status"><span id="capture-status" role="status">正在確認保存狀態…</span><span id="storage-usage" title="瀏覽器估算，包含擴充元件的各角色紀錄、舊資料庫及其他本機資料。">本機占用容量查詢中…</span><span id="status" role="status">讀取中…</span></footer>

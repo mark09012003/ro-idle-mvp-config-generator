@@ -1,11 +1,20 @@
 
+const LOG_PREFS_KEY = "ro-vault-log-viewer-prefs-v1";
+const RECORDER_VERSION = "1.11.0";
 const rowsEl = document.querySelector("#rows");
 const statusEl = document.querySelector("#status");
 const moreEl = document.querySelector("#more");
 const searchEl = document.querySelector("#search");
+const searchClearEl = document.querySelector("#search-clear");
 const kindEl = document.querySelector("#kind");
+const timeRangeEl = document.querySelector("#time-range");
+const sessionSummaryEl = document.querySelector("#session-summary");
+const mvpFilterQueryEl = document.querySelector("#mvp-filter-query");
+const mvpFilterResultEl = document.querySelector("#mvp-filter-result");
+const mvpArchiveStatsEl = document.querySelector("#mvp-archive-stats");
 const scrollEl = document.querySelector("#log-scroll");
 const autoScrollEl = document.querySelector("#auto-scroll");
+const fontSizeEl = document.querySelector("#font-size");
 let displayedRows = [];
 let selectedCharacterKey = "";
 const characterEl = document.querySelector("#log-character");
@@ -14,6 +23,74 @@ const deleteCharacterEl = document.querySelector("#delete-character-logs");
 let characterCatalog = [];
 let catalogRevision = "";
 let lastCatalogRefresh = 0;
+
+function loadViewerPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOG_PREFS_KEY) || "null");
+    if (!raw || typeof raw !== "object") return;
+    if (["13", "14", "16", "18"].includes(String(raw.fontSize))) {
+      fontSizeEl.value = String(raw.fontSize);
+      document.documentElement.style.setProperty("--log-font-size", raw.fontSize + "px");
+    }
+    if (typeof raw.linePlayback === "boolean") document.querySelector("#line-playback").checked = raw.linePlayback;
+    if (["50", "120", "250"].includes(String(raw.playbackSpeed))) document.querySelector("#playback-speed").value = String(raw.playbackSpeed);
+    if (["遊戲文字", "事件 JSON", ""].includes(raw.kind)) kindEl.value = raw.kind;
+    if (typeof raw.autoScroll === "boolean") autoScrollEl.checked = raw.autoScroll;
+    if (["0", "900000", "3600000", "today", "86400000"].includes(String(raw.timeRange))) timeRangeEl.value = String(raw.timeRange);
+  } catch {}
+}
+
+function saveViewerPrefs() {
+  try {
+    localStorage.setItem(LOG_PREFS_KEY, JSON.stringify({
+      fontSize: fontSizeEl.value,
+      linePlayback: document.querySelector("#line-playback").checked,
+      playbackSpeed: document.querySelector("#playback-speed").value,
+      kind: kindEl.value,
+      autoScroll: autoScrollEl.checked,
+      timeRange: timeRangeEl.value,
+    }));
+  } catch {}
+}
+
+function setHighlightedText(container, text, query) {
+  const source = String(text || "");
+  const term = (query || "").trim();
+  if (!term) {
+    container.textContent = source;
+    return;
+  }
+  const lower = source.toLocaleLowerCase();
+  const needle = term.toLocaleLowerCase();
+  const frag = document.createDocumentFragment();
+  let pos = 0;
+  let idx = lower.indexOf(needle, pos);
+  while (idx !== -1) {
+    if (idx > pos) frag.append(document.createTextNode(source.slice(pos, idx)));
+    const mark = document.createElement("mark");
+    mark.className = "log-highlight";
+    mark.textContent = source.slice(idx, idx + needle.length);
+    frag.append(mark);
+    pos = idx + needle.length;
+    idx = lower.indexOf(needle, pos);
+  }
+  if (pos < source.length) frag.append(document.createTextNode(source.slice(pos)));
+  container.replaceChildren(frag);
+}
+
+function timeRangeLowerBound() {
+  const val = timeRangeEl.value;
+  if (!val || val === "0") return 0;
+  if (val === "today") {
+    const todayStr = CombatLogs.dayKey(Date.now());
+    const parsed = Date.parse(todayStr + "T00:00:00+08:00");
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  const ms = Number(val);
+  return Number.isFinite(ms) && ms > 0 ? Math.max(0, Date.now() - ms) : 0;
+}
+
+loadViewerPrefs();
 
 let logViewerPort;
 let logViewerClosing = false;
@@ -169,7 +246,10 @@ document.querySelector("#open-recording-manager").onclick = async () => {
 const reloadExtensionEl = document.querySelector("#reload-extension");
 reloadExtensionEl.onclick = () => chrome.runtime.reload();
 const recordLimitEl = document.querySelector("#record-limit");
-VaultLogs.stats().then(stats => {recordLimitEl.value = String(stats.limit);}).catch(error => {statusEl.textContent = error.message;});
+characterSettingsReady
+  .then(() => VaultLogs.stats(selectedCharacterKey))
+  .then(stats => {recordLimitEl.value = String(stats.limit);})
+  .catch(error => {statusEl.textContent = error.message;});
 recordLimitEl.onchange = async () => {
   if (!selectedCharacterKey) return;
   recordLimitEl.disabled = true;
@@ -202,16 +282,33 @@ document.querySelector("#settings-toggle").onclick = event => {
   settings.hidden = !settings.hidden;
   event.target.setAttribute("aria-expanded", String(!settings.hidden));
 };
-document.querySelector("#font-size").onchange = event => {
+fontSizeEl.onchange = event => {
   document.documentElement.style.setProperty("--log-font-size", event.target.value + "px");
+  saveViewerPrefs();
 };
 autoScrollEl.onchange = () => {
+  saveViewerPrefs();
   if (autoScrollEl.checked) {scrollEl.scrollTop = scrollEl.scrollHeight;load(true);}
 };
 scrollEl.addEventListener("scroll", () => {
-  if (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight > 32) autoScrollEl.checked = false;
+  if (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight > 32) {
+    if (autoScrollEl.checked) {autoScrollEl.checked = false;saveViewerPrefs();}
+  }
 });
 document.querySelector("#search-form").onsubmit = event => {event.preventDefault();load(true);};
+let searchDebounceTimer;
+searchEl.oninput = () => {
+  searchClearEl.hidden = !searchEl.value;
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => load(true), 220);
+};
+searchClearEl.onclick = () => {
+  searchEl.value = "";
+  searchClearEl.hidden = true;
+  load(true);
+  searchEl.focus();
+};
+timeRangeEl.onchange = () => {saveViewerPrefs();load(true);};
 
 let selectedCategory = "all";
 let mvpBattles = [];
@@ -248,8 +345,8 @@ function startLinePlayback() {
     reveal(pending[index++]);
   }, Number(playbackSpeedEl.value));
 }
-playbackEl.onchange = startLinePlayback;
-playbackSpeedEl.onchange = startLinePlayback;
+playbackEl.onchange = () => {saveViewerPrefs();startLinePlayback();};
+playbackSpeedEl.onchange = () => {saveViewerPrefs();startLinePlayback();};
 
 const mvpDetailEntries = new Map();
 let logEventLabels = {};
@@ -291,6 +388,54 @@ mvpHistoryPane.addEventListener("toggle", () => {
   }
 });
 
+function renderMvpBattleSummary(box, stats) {
+  if (!stats || !stats.totalRows) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  const grid = document.createElement("div");
+  grid.className = "mvp-summary-grid";
+  const addMetric = (label, value, danger = false) => {
+    const span = document.createElement("span");
+    if (danger) span.className = "is-danger";
+    const strong = document.createElement("strong");
+    strong.textContent = value;
+    span.append(document.createTextNode(label + " "), strong);
+    grid.append(span);
+  };
+  if (stats.durationMs > 0) addMetric("耗時", CombatLogs.formatDuration(stats.durationMs));
+  if (stats.damageDealt > 0) {
+    addMetric("總輸出", stats.damageDealt.toLocaleString("zh-TW") + (stats.dps > 0 ? `（約 ${stats.dps.toLocaleString("zh-TW")}/秒）` : ""));
+  }
+  if (stats.attackCount > 0) {
+    const hitRate = Math.round(((stats.attackCount - stats.missCount) / stats.attackCount) * 100);
+    addMetric("命中/暴擊", `${hitRate}% / ${stats.critCount} 次`);
+  }
+  if (stats.damageTaken > 0) {
+    addMetric("承傷", `${stats.damageTaken.toLocaleString("zh-TW")}（最高 ${stats.maxHitTaken.toLocaleString("zh-TW")}）`, stats.deaths > 0);
+  }
+  if (stats.deaths > 0) addMetric("死亡", `${stats.deaths} 次`, true);
+  if (stats.mvpExp > 0) addMetric("MVP EXP", stats.mvpExp.toLocaleString("zh-TW"));
+
+  const extras = [];
+  if (stats.topSources.length) {
+    const line = document.createElement("div");
+    line.className = "mvp-summary-extra";
+    line.textContent = "主要輸出：" + stats.topSources.map(s => `${s.name} ${s.share}%`).join(" · ");
+    extras.push(line);
+  }
+  if (stats.drops.length) {
+    const line = document.createElement("div");
+    line.className = "mvp-summary-extra";
+    line.textContent = "掉寶／獎勵：" + stats.drops.slice(0, 8).map(d => `${d.name}×${d.qty}`).join("、") +
+      (stats.drops.length > 8 ? ` 等 ${stats.drops.length} 項` : "");
+    extras.push(line);
+  }
+  box.replaceChildren(grid, ...extras);
+}
+
 function createMvpDetail(battle, characterKey, title) {
   const detail = document.createElement("details");
   detail.className = "mvp-detail";
@@ -302,14 +447,15 @@ function createMvpDetail(battle, characterKey, title) {
   const mode = document.createElement("select");
   mode.setAttribute("aria-label", "MVP 紀錄顯示範圍");
   mode.append(new Option("收到的戰鬥訊息（含隊友）", "related"), new Option("同時間全部資料", "all"));
-  const state = document.createElement("p");
-  state.className = "mvp-detail-status";
-  state.setAttribute("role", "status");
-  const rows = document.createElement("div");
-  rows.className = "mvp-detail-rows";
-  rows.tabIndex = 0;
-  rows.setAttribute("role", "region");
-  rows.setAttribute("aria-label", "此場 MVP 戰鬥明細");
+  const detailSearch = document.createElement("input");
+  detailSearch.type = "search";
+  detailSearch.className = "mvp-detail-search";
+  detailSearch.placeholder = "篩選此場訊息…";
+  detailSearch.setAttribute("aria-label", "篩選此場 MVP 訊息");
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "btn";
+  copyBtn.textContent = "複製戰報";
   const more = document.createElement("button");
   more.type = "button";
   more.className = "btn";
@@ -319,13 +465,61 @@ function createMvpDetail(battle, characterKey, title) {
   jump.type = "button";
   jump.className = "btn";
   jump.textContent = "跳到結算";
-  toolbar.append(mode, jump, more);
-  detail.append(summary, toolbar, state, rows);
+  toolbar.append(mode, detailSearch, jump, copyBtn, more);
+  const summaryBox = document.createElement("div");
+  summaryBox.className = "mvp-battle-summary";
+  summaryBox.hidden = true;
+  const state = document.createElement("p");
+  state.className = "mvp-detail-status";
+  state.setAttribute("role", "status");
+  const rows = document.createElement("div");
+  rows.className = "mvp-detail-rows";
+  rows.tabIndex = 0;
+  rows.setAttribute("role", "region");
+  rows.setAttribute("aria-label", "此場 MVP 戰鬥明細");
+  detail.append(summary, toolbar, summaryBox, state, rows);
 
   let loaded = false;
   let revision = 0;
   let limit = 500;
   let fromEnd = false;
+  let lastData = null;
+  let lastNames = new Map();
+  let lastLabels = {};
+  let lastSummary = null;
+
+  function renderDetailRows(reveal = false) {
+    if (!lastData) return;
+    const term = detailSearch.value.trim().toLocaleLowerCase();
+    const formatted = lastData.rows.map(row => ({
+      row,
+      timeText: new Date(CombatLogs.eventTime(row)).toLocaleTimeString("zh-TW", {timeZone:"Asia/Taipei", hour12:false}),
+      text: CombatLogs.describeArchivedEvent(row, lastNames, lastLabels, battle).replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""),
+    }));
+    const visible = term ? formatted.filter(item => item.text.toLocaleLowerCase().includes(term)) : formatted;
+    const entries = visible.map(({row, timeText, text}) => {
+      const line = document.createElement("div");
+      line.className = "saved-log";
+      line.dataset.category = CombatLogs.category(row);
+      if (row.tone) line.dataset.tone = row.tone;
+      const time = document.createElement("time");
+      time.className = "log-time";
+      time.textContent = timeText;
+      const message = document.createElement("pre");
+      setHighlightedText(message, text, detailSearch.value);
+      line.append(time, message);
+      return line;
+    });
+    rows.replaceChildren(...entries);
+    state.textContent = entries.length
+      ? (term
+        ? `符合「${detailSearch.value.trim()}」 ${entries.length}／${lastData.rows.length} 筆`
+        : `顯示${fromEnd && lastData.more ? "最後" : ""} ${entries.length}／${lastData.total ?? entries.length} 筆`)
+      : "這個範圍沒有可顯示的紀錄。";
+    more.hidden = !lastData.more;
+    fitMvpDetail(detail, reveal);
+  }
+
   async function loadDetails(reveal = false) {
     const request = ++revision;
     state.textContent = "讀取中…";
@@ -336,27 +530,13 @@ function createMvpDetail(battle, characterKey, title) {
         monsterNamesReady, logEventLabelsReady,
       ]);
       if (request !== revision) return;
-      const receivedNames = new Map([...names, ...Object.entries(data.monsterNames ?? {}).map(([id, name]) => [Number(id), name])]);
-      const entries = data.rows.map(row => {
-        const line = document.createElement("div");
-        line.className = "saved-log";
-        line.dataset.category = CombatLogs.category(row);
-        if (row.tone) line.dataset.tone = row.tone;
-        const time = document.createElement("time");
-        time.className = "log-time";
-        time.textContent = new Date(CombatLogs.eventTime(row)).toLocaleTimeString("zh-TW", {timeZone:"Asia/Taipei", hour12:false});
-        const message = document.createElement("pre");
-        message.textContent = CombatLogs.describeArchivedEvent(row, receivedNames, labels ?? {}, battle).replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "");
-        line.append(time, message);
-        return line;
-      });
-      rows.replaceChildren(...entries);
-      state.textContent = entries.length
-        ? `顯示${fromEnd && data.more ? "最後" : ""} ${entries.length}／${data.total ?? entries.length} 筆`
-        : "這個範圍沒有可顯示的紀錄。";
-      more.hidden = !data.more;
+      lastData = data;
+      lastNames = new Map([...names, ...Object.entries(data.monsterNames ?? {}).map(([id, name]) => [Number(id), name])]);
+      lastLabels = labels ?? {};
+      lastSummary = CombatLogs.summarizeMvpBattle(data.rows, battle, lastNames, lastLabels);
+      renderMvpBattleSummary(summaryBox, lastSummary);
+      renderDetailRows(reveal);
       loaded = true;
-      fitMvpDetail(detail, reveal);
       if (fromEnd) rows.scrollTop = rows.scrollHeight;
     } catch (error) {
       if (request === revision) state.textContent = "詳細紀錄讀取失敗：" + error.message;
@@ -384,6 +564,7 @@ function createMvpDetail(battle, characterKey, title) {
     else loadDetails(true);
   };
   mode.onchange = () => {limit = 500;loadDetails();};
+  detailSearch.oninput = () => renderDetailRows(false);
   more.onclick = () => {limit += 500;loadDetails();};
   jump.onclick = () => {
     fromEnd = !fromEnd;
@@ -392,22 +573,94 @@ function createMvpDetail(battle, characterKey, title) {
     rows.scrollTop = 0;
     loadDetails();
   };
+  copyBtn.onclick = async () => {
+    if (!lastData) return;
+    const headerLines = [`【MVP 戰報】${title}`];
+    if (lastSummary) {
+      const parts = [
+        lastSummary.durationMs > 0 ? `耗時 ${CombatLogs.formatDuration(lastSummary.durationMs)}` : "",
+        lastSummary.damageDealt > 0 ? `總輸出 ${lastSummary.damageDealt.toLocaleString("zh-TW")}${lastSummary.dps ? `（約 ${lastSummary.dps.toLocaleString("zh-TW")}/秒）` : ""}` : "",
+        lastSummary.damageTaken > 0 ? `承傷 ${lastSummary.damageTaken.toLocaleString("zh-TW")}（最高 ${lastSummary.maxHitTaken.toLocaleString("zh-TW")}）` : "",
+        lastSummary.deaths > 0 ? `死亡 ${lastSummary.deaths} 次` : "",
+      ].filter(Boolean);
+      if (parts.length) headerLines.push(parts.join(" · "));
+      if (lastSummary.drops.length) headerLines.push("掉寶：" + lastSummary.drops.map(d => `${d.name}×${d.qty}`).join("、"));
+    }
+    const bodyLines = lastData.rows.map(row => {
+      const ts = new Date(CombatLogs.eventTime(row)).toLocaleTimeString("zh-TW", {timeZone:"Asia/Taipei", hour12:false});
+      const txt = CombatLogs.describeArchivedEvent(row, lastNames, lastLabels, battle).replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "");
+      return `[${ts}] ${txt}`;
+    });
+    try {
+      await navigator.clipboard.writeText([...headerLines, "---", ...bodyLines].join("\n"));
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = "已複製";
+      setTimeout(() => {copyBtn.textContent = orig;}, 1400);
+    } catch {
+      state.textContent = "剪貼簿寫入失敗。";
+    }
+  };
   return detail;
 }
 
 function renderMvpArchive() {
   const list = document.querySelector("#mvp-archive-list");
-  const revision = JSON.stringify([selectedMvpBattleId, mvpLimitEl.value, mvpBattles.map(battle => [battle.id, battle.monsterName, battle.result, battle.startedAt, battle.endedAt, battle.character])]);
+  const filterQuery = mvpFilterQueryEl.value.trim().toLocaleLowerCase();
+  const filterResult = mvpFilterResultEl.value;
+  const revision = JSON.stringify([selectedMvpBattleId, mvpLimitEl.value, filterQuery, filterResult, mvpBattles.map(battle => [battle.id, battle.monsterName, battle.result, battle.startedAt, battle.endedAt, battle.character])]);
   if (list.dataset.revision === revision) return;
   list.dataset.revision = revision;
   const history = document.querySelector("#mvp-archive");
   const previousScroll = history.scrollTop;
   list.replaceChildren();
   document.querySelector("#mvp-archive-summary").textContent = "已保存 MVP 戰鬥（" + mvpBattles.length + "／" + mvpLimitEl.value + " 場）";
+
+  // Overall MVP win/loss stats bar
+  if (mvpBattles.length) {
+    let mvpRewardCount = 0;
+    let partyWonCount = 0;
+    let lostCount = 0;
+    for (const b of mvpBattles) {
+      if (b.result === "取得 MVP 獎勵") mvpRewardCount++;
+      else if (b.result === "隊伍獲勝") partyWonCount++;
+      else if (b.result === "其他隊伍獲勝") lostCount++;
+    }
+    const decided = mvpRewardCount + partyWonCount + lostCount;
+    const winRate = decided ? Math.round(((mvpRewardCount + partyWonCount) / decided) * 100) : 0;
+    mvpArchiveStatsEl.hidden = false;
+    mvpArchiveStatsEl.replaceChildren();
+    const mk = (text, cls = "") => {
+      const s = document.createElement("span");
+      if (cls) s.className = cls;
+      s.textContent = text;
+      return s;
+    };
+    mvpArchiveStatsEl.append(
+      mk(`MVP ${mvpRewardCount}`, "stat-win"),
+      mk(`隊伍勝 ${partyWonCount}`, "stat-win"),
+      mk(`被搶 ${lostCount}`, lostCount ? "stat-loss" : ""),
+      mk(`勝率 ${winRate}%`),
+    );
+  } else {
+    mvpArchiveStatsEl.hidden = true;
+  }
+
+  const filtered = mvpBattles.filter(battle => {
+    if (filterResult === "won" && !["取得 MVP 獎勵", "隊伍獲勝"].includes(battle.result)) return false;
+    if (filterResult === "lost" && battle.result !== "其他隊伍獲勝") return false;
+    if (filterQuery) {
+      const hay = [battle.monsterName, battle.monsterId, battle.character, battle.result].filter(Boolean).join(" ").toLocaleLowerCase();
+      if (!hay.includes(filterQuery)) return false;
+    }
+    return true;
+  });
+
   const kept = new Set();
-  for (const battle of mvpBattles.slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))) {
+  for (const battle of filtered.slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))) {
     const when = battle.startedAt ? new Date(battle.startedAt).toLocaleString("zh-TW", {timeZone: "Asia/Taipei", hour12: false}) : "日期未記錄";
-    const title = [when, battle.character || battle.characterId, battle.monsterName || (battle.monsterId ? "怪物 #" + battle.monsterId : "MVP 訊息"), battle.result || "", battle.backfilled ? "舊紀錄補存" : ""].filter(Boolean).join(" · ");
+    const dur = battle.startedAt && battle.endedAt && battle.endedAt > battle.startedAt
+      ? CombatLogs.formatDuration(battle.endedAt - battle.startedAt) : "";
+    const title = [when, battle.character || battle.characterId, battle.monsterName || (battle.monsterId ? "怪物 #" + battle.monsterId : "MVP 訊息"), battle.result || "", dur, battle.backfilled ? "舊紀錄補存" : ""].filter(Boolean).join(" · ");
     const key = JSON.stringify([selectedCharacterKey, battle.id, battle.startedAt, battle.endedAt, title]);
     if (!mvpDetailEntries.has(key)) mvpDetailEntries.set(key, createMvpDetail(battle, selectedCharacterKey, title));
     const detail = mvpDetailEntries.get(key);
@@ -415,13 +668,15 @@ function renderMvpArchive() {
     list.append(detail);
   }
   for (const key of mvpDetailEntries.keys()) if (!kept.has(key)) mvpDetailEntries.delete(key);
-  if (!mvpBattles.length) {
+  if (!filtered.length) {
     const empty = document.createElement("p");
-    empty.textContent = "目前保存的紀錄中尚未辨識到 MVP 戰鬥。";
+    empty.textContent = mvpBattles.length ? "沒有符合篩選條件的 MVP 戰鬥。" : "目前保存的紀錄中尚未辨識到 MVP 戰鬥。";
     list.append(empty);
   }
   history.scrollTop = previousScroll;
 }
+mvpFilterQueryEl.oninput = renderMvpArchive;
+mvpFilterResultEl.onchange = renderMvpArchive;
 
 const mvpOnlyEl = document.querySelector("#mvp-only");
 const categoriesEl = document.querySelector("#categories");
@@ -429,13 +684,10 @@ for (const [value, label] of Object.entries(CombatLogs.categories)) {
   const button = document.createElement("button");
   button.className = "btn tiny";
   button.type = "button";
+  button.dataset.category = value;
   button.textContent = label;
   button.setAttribute("aria-pressed", String(value === selectedCategory));
-  button.onclick = () => {
-    selectedCategory = value;
-    for (const sibling of categoriesEl.children) sibling.setAttribute("aria-pressed", String(sibling === button));
-    load(true);
-  };
+  button.onclick = () => selectCategoryTab(value);
   categoriesEl.append(button);
 }
 mvpOnlyEl.onchange = () => load(true);
@@ -495,6 +747,7 @@ function renderLiveMvp() {
       noCooldown: !gameKill && !Number.isFinite(lastKill),
     });
     const row = document.createElement("li");
+    if (status.state) row.dataset.state = status.state;
     const title = document.createElement("strong");
     title.textContent = monster.name + " · " + status.label;
     const detail = document.createElement("span");
@@ -504,6 +757,12 @@ function renderLiveMvp() {
     detail.textContent = kill + (status.start == null ? "" : " · 預估重生 " + mvpDate.format(status.start) +
       (status.end === status.start ? "" : "～" + mvpDate.format(status.end)));
     row.append(title, detail);
+    if (status.countdownText) {
+      const cd = document.createElement("span");
+      cd.className = "mvp-countdown";
+      cd.textContent = status.countdownText;
+      row.append(cd);
+    }
     return row;
   });
   if (!entries.length) {
@@ -581,13 +840,88 @@ let pendingReset = false;
 let pendingAnimateNew = true;
 let latestSavedAt = 0;
 const pendingMvpRefreshKeys = new Set();
+function selectCategoryTab(value) {
+  selectedCategory = value;
+  for (const btn of categoriesEl.children) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.category === value));
+  }
+  load(true);
+}
+
+function renderSessionSummary(rows) {
+  if (!rows.length) {
+    sessionSummaryEl.hidden = true;
+    sessionSummaryEl.replaceChildren();
+    for (const btn of categoriesEl.children) {
+      btn.textContent = CombatLogs.categories[btn.dataset.category] ?? btn.dataset.category;
+    }
+    return;
+  }
+  const s = CombatLogs.summarizeDisplayedRows(rows);
+  for (const btn of categoriesEl.children) {
+    const key = btn.dataset.category;
+    const base = CombatLogs.categories[key] ?? key;
+    const cnt = s.categoryCounts[key] ?? 0;
+    btn.textContent = key === "all" || cnt > 0 ? `${base} (${cnt})` : base;
+  }
+
+  const chips = [];
+  const mkChip = (label, value, {cls = "", onClick = null} = {}) => {
+    const el = document.createElement(onClick ? "button" : "span");
+    if (onClick) {
+      el.type = "button";
+      el.onclick = onClick;
+    }
+    el.className = ["summary-chip", cls, onClick ? "is-clickable" : ""].filter(Boolean).join(" ");
+    const st = document.createElement("strong");
+    st.textContent = value;
+    el.append(document.createTextNode(label + " "), st);
+    return el;
+  };
+
+  if (s.spanMs > 0) chips.push(mkChip("跨度", CombatLogs.formatDuration(s.spanMs)));
+  if (s.kills > 0) {
+    chips.push(mkChip("擊殺", `${s.kills.toLocaleString("zh-TW")}` + (s.killsPerHour ? `（${s.killsPerHour.toLocaleString("zh-TW")}/時）` : "")));
+  }
+  if (s.baseExp > 0 || s.jobExp > 0) {
+    const expStr = `B ${s.baseExp.toLocaleString("zh-TW")}` +
+      (s.baseExpPerHour ? `（${s.baseExpPerHour.toLocaleString("zh-TW")}/時）` : "") +
+      (s.jobExp > 0 ? ` / J ${s.jobExp.toLocaleString("zh-TW")}` : "");
+    chips.push(mkChip("EXP", expStr));
+  }
+  if (s.lootCount > 0) {
+    chips.push(mkChip("掉寶", `${s.lootCount}${s.cardCount ? `（含卡 ${s.cardCount}）` : ""}`, {
+      cls: "is-loot",
+      onClick: () => selectCategoryTab("loot"),
+    }));
+  }
+  if (s.deaths > 0 || s.warnCount > 0) {
+    chips.push(mkChip(s.deaths > 0 ? "死亡／警告" : "警告", s.deaths > 0 ? `${s.deaths} 死 / ${s.warnCount}` : String(s.warnCount), {
+      cls: "is-warn",
+      onClick: () => selectCategoryTab("warn"),
+    }));
+  }
+
+  if (!chips.length) {
+    sessionSummaryEl.hidden = true;
+    sessionSummaryEl.replaceChildren();
+    return;
+  }
+  sessionSummaryEl.hidden = false;
+  sessionSummaryEl.replaceChildren(...chips);
+}
+
 function matches(row) {
   const query = searchEl.value.trim().toLocaleLowerCase();
-  return row.characterKey === selectedCharacterKey && (!selectedMvpBattleId || CombatLogs.battle(row, mvpBattles)?.id === selectedMvpBattleId) &&
+  const minTime = timeRangeLowerBound();
+  const rowTime = Number.isFinite(row.receivedAt) ? row.receivedAt : CombatLogs.eventTime(row);
+  return row.characterKey === selectedCharacterKey &&
+    (!minTime || rowTime >= minTime) &&
+    (!selectedMvpBattleId || CombatLogs.battle(row, mvpBattles)?.id === selectedMvpBattleId) &&
     (selectedCategory === "all" || CombatLogs.category(row) === selectedCategory) &&
     (!mvpOnlyEl.checked || CombatLogs.battle(row, mvpBattles)) &&
     (!kindEl.value || row.kind === kindEl.value) &&
-    (!query || [row.account, row.character, row.characterId, row.text].join(" ").toLocaleLowerCase().includes(query));
+    (!query || [row.account, row.character, row.characterId, CombatLogs.translateSkillCodes(row.text, logEventLabels)].join(" ").toLocaleLowerCase().includes(query));
 }
 function reconcileLogChildren(parent, wanted) {
   const keep = new Set(wanted);
@@ -628,9 +962,10 @@ function renderLogRows(rows) {
       caption.dateTime = new Date(receivedAt).toISOString();
       caption.textContent = "[" + new Date(receivedAt).toLocaleTimeString("zh-TW", {hour12: false, timeZone: "Asia/Taipei"}) + "]";
       const text = document.createElement("pre");
-      text.textContent = CombatLogs.translateSkillCodes(
+      const translated = CombatLogs.translateSkillCodes(
         (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels
       );
+      setHighlightedText(text, translated, searchEl.value);
       if (row.kind === "事件 JSON") {
         const details = document.createElement("details");
         const summary = document.createElement("summary");summary.textContent = row.event || "事件 JSON";
@@ -639,9 +974,12 @@ function renderLogRows(rows) {
     }
     if (row.kind !== "事件 JSON") {
       const text = article.querySelector(":scope > pre");
-      if (text) text.textContent = CombatLogs.translateSkillCodes(
-        (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels
-      );
+      if (text) {
+        const translated = CombatLogs.translateSkillCodes(
+          (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels
+        );
+        setHighlightedText(text, translated, searchEl.value);
+      }
     }
     const battle = CombatLogs.battle(row, mvpBattles);
     if (battle) {
@@ -663,6 +1001,7 @@ function renderLogRows(rows) {
   }
   for (const [section, children] of sectionRows) reconcileLogChildren(section, children);
   reconcileLogChildren(rowsEl, wanted);
+  renderSessionSummary(rows);
 }
 
 async function load(reset = false, animateNew = false, refreshArchive = true) {
@@ -700,7 +1039,8 @@ async function load(reset = false, animateNew = false, refreshArchive = true) {
       const transaction = db.transaction("logs", "readonly");
       const selected = mvpBattles.find(battle => battle.id === selectedMvpBattleId);
       const indexName = selected ? "characterEventAt" : "characterReceivedAt";
-      const range = IDBKeyRange.bound([selectedCharacterKey, selected?.startedAt ?? 0],
+      const minTime = selected ? (selected.startedAt ?? 0) : timeRangeLowerBound();
+      const range = IDBKeyRange.bound([selectedCharacterKey, minTime],
         [selectedCharacterKey, selected ? (selected.endedAt ?? selected.startedAt) : Number.MAX_SAFE_INTEGER]);
       const request = transaction.objectStore("logs").index(indexName).openCursor(range, "prev");
       const found = [];
@@ -750,7 +1090,9 @@ function appendReceivedRows(incoming) {
   });
   if (!current.length) return false;
   if (!lastSavedCharacterKey) lastSavedCharacterKey = selectedCharacterKey;
-  latestSavedAt = Math.max(latestSavedAt, ...current.map(row => row.receivedAt || 0));
+  if (recordingEl.checked) {
+    latestSavedAt = Math.max(latestSavedAt, ...current.map(row => row.receivedAt || 0));
+  }
   if (current.some(row => CombatLogs.mvpIndexRelevant(row))) pendingMvpRefreshKeys.add(selectedCharacterKey);
   if (!canAppendLiveRows()) {
     document.querySelector("#latest").textContent = "回到最新（有新訊息）";
@@ -760,11 +1102,11 @@ function appendReceivedRows(incoming) {
   const added = current.filter(row => !known.has(row.id) && matches(row));
   if (added.length) {
     const addedIds = new Set(added.map(row => row.id));
-    displayedRows = [...added, ...displayedRows].slice(0, 200);
+    displayedRows = CombatLogs.mergeLiveRowsDescending(displayedRows, added, 200);
     offset = displayedRows.length;
     for (const row of displayedRows) if (!addedIds.has(row.id)) revealedLogIds.add(row.id);
     renderLogRows(displayedRows);
-    statusEl.textContent = "目前顯示 " + offset + " 筆";
+    statusEl.textContent = "目前顯示 " + offset + " 筆" + (!recordingEl.checked ? "（即時預覽・未開啟保存）" : "");
     scrollEl.scrollTop = scrollEl.scrollHeight;
     startLinePlayback();
   }
@@ -820,14 +1162,45 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 document.querySelector("#refresh").onclick = () => load(true);
 document.querySelector("#latest").onclick = () => {
   selectedMvpBattleId = "";selectedCategory = "all";
-  for (const category of categoriesEl.children) category.setAttribute("aria-pressed", String(category.textContent === "全部"));
-  mvpOnlyEl.checked = false;searchEl.value = "";kindEl.value = "遊戲文字";
+  for (const category of categoriesEl.children) category.setAttribute("aria-pressed", String(category.dataset.category === "all"));
+  mvpOnlyEl.checked = false;searchEl.value = "";searchClearEl.hidden = true;kindEl.value = "遊戲文字";timeRangeEl.value = "0";
   document.querySelector("#latest").textContent = "回到最新";
-  autoScrollEl.checked = true;load(true);
+  autoScrollEl.checked = true;saveViewerPrefs();load(true);
 };
 moreEl.onclick = () => load();
 searchEl.onchange = () => load(true);
-kindEl.onchange = () => load(true);
+kindEl.onchange = () => {saveViewerPrefs();load(true);};
+
+function formatVisibleRowsAsText() {
+  return displayedRows.slice().reverse().map(row => {
+    const ts = new Date(Number.isFinite(row.receivedAt) ? row.receivedAt : CombatLogs.eventTime(row))
+      .toLocaleString("zh-TW", {timeZone: "Asia/Taipei", hour12: false});
+    const txt = CombatLogs.translateSkillCodes((row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, ""), logEventLabels);
+    return `[${ts}] ${txt}`;
+  }).join("\n");
+}
+
+document.querySelector("#copy-visible").onclick = async event => {
+  if (!displayedRows.length) {statusEl.textContent = "目前沒有可複製的紀錄";return;}
+  try {
+    await navigator.clipboard.writeText(formatVisibleRowsAsText());
+    const orig = event.target.textContent;
+    event.target.textContent = "已複製";
+    setTimeout(() => {event.target.textContent = orig;}, 1400);
+    statusEl.textContent = `已複製目前顯示的 ${displayedRows.length} 筆紀錄`;
+  } catch (error) {statusEl.textContent = "複製失敗：" + error.message;}
+};
+
+document.querySelector("#export-text").onclick = event => {
+  if (!displayedRows.length) {statusEl.textContent = "目前沒有可匯出的紀錄";return;}
+  const name = characterCatalog.find(c => c.key === selectedCharacterKey)?.character || "角色";
+  const url = URL.createObjectURL(new Blob([formatVisibleRowsAsText() + "\n"], {type: "text/plain;charset=utf-8"}));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `RO-LOG-${name}-${CombatLogs.dayKey(Date.now())}.txt`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
 document.querySelector("#export").onclick = async event => {
   event.target.disabled = true;
   try {
@@ -899,12 +1272,12 @@ async function refreshCaptureStatus() {
       if (!status?.ok) throw new Error(status?.error || "無法連接紀錄服務");
     } catch (error) {
       reloadExtensionEl.hidden = false;
-      element.textContent = "本機已保存 " + local.count + " 筆。背景紀錄服務未回應：" + error.message + "。請確認已重新載入 1.9.5 版擴充。";
+      element.textContent = "本機已保存 " + local.count + " 筆。背景紀錄服務未回應：" + error.message + "。請確認已重新載入 " + RECORDER_VERSION + " 版擴充。";
       return;
     }
     if (requestedCharacterKey !== selectedCharacterKey) return;
     const errors = status.captures.filter(capture => capture.error);
-    const outdated = status.recorderVersion !== "1.9.5" || errors.some(capture => /version.*less than|VersionError|版本/i.test(capture.error));
+    const outdated = status.recorderVersion !== RECORDER_VERSION || errors.some(capture => /version.*less than|VersionError|版本/i.test(capture.error));
     reloadExtensionEl.hidden = !outdated;
     const saved = local.lastSavedAt ? "，最後保存 " + new Date(local.lastSavedAt).toLocaleString("zh-TW") : "";
     const selected = characterCatalog.find(character => character.key === selectedCharacterKey);
@@ -945,3 +1318,6 @@ setInterval(async () => {
   statusRefreshBusy = true;
   try {await refreshCaptureStatus();} finally {statusRefreshBusy = false;}
 }, 3000);
+setInterval(() => {
+  if (document.visibilityState !== "hidden" && liveMvpContext?.state) renderLiveMvp();
+}, 15000);

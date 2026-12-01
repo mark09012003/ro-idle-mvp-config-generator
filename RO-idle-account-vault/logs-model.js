@@ -176,8 +176,16 @@ globalThis.CombatLogs = {
     const combatTypes = new Set(["found", "ambush", "targetSwitch", "playerAttack", "monsterAttack", "skillHit", "monsterSkill", "mobSkill", "devoted", "devotionHit", "kill"]);
     records.sort((a, b) => String(a.characterId).localeCompare(String(b.characterId)) || (a.eventAt || 0) - (b.eventAt || 0) || a.seq - b.seq);
     for (const record of records) {
-      if (["death", "stop", "mapChange", "teleport", "arrive"].includes(record.type)) {
+      if (["stop", "mapChange", "teleport", "arrive"].includes(record.type)) {
         for (const [key, battle] of pending) if ((battle.characterKey ?? battle.characterId) === (record.characterKey ?? record.characterId)) pending.delete(key);
+      } else if (record.type === "death") {
+        // Keep recently active MVP encounters briefly so a party kill/worldMvp shortly after player death still links the fight.
+        for (const [key, battle] of pending) {
+          if ((battle.characterKey ?? battle.characterId) === (record.characterKey ?? record.characterId)) {
+            battle.closed = true;
+            battle.diedAt = record.eventAt;
+          }
+        }
       }
       const result = record.type === "mvp" || record.type === "worldMvp";
       if (!result && !combatTypes.has(record.type)) continue;
@@ -185,8 +193,10 @@ globalThis.CombatLogs = {
       const key = (record.characterKey ?? record.characterId) + ":" + record.monsterId;
       let battle = pending.get(key);
       const differentInstance = battle?.uid != null && record.uid != null && String(battle.uid) !== String(record.uid);
-      const newEncounter = record.type === "found" || (battle?.closed && !result);
-      if (!battle || differentInstance || newEncounter || record.seq < battle.end) {
+      const diedTooLongAgo = Boolean(battle?.diedAt && Number.isFinite(record.eventAt) && record.eventAt - battle.diedAt > 60000);
+      const timeGapTooLong = Boolean(battle?.endedAt && Number.isFinite(record.eventAt) && record.eventAt - battle.endedAt > 180000);
+      const newEncounter = record.type === "found" || (battle?.closed && !result) || diedTooLongAgo || timeGapTooLong;
+      if (!battle || differentInstance || newEncounter || (record.seq < battle.end && !result)) {
         battle = {
           id: key + ":" + record.seq + ":" + (record.eventAt || 0),
           characterKey: record.characterKey, characterId: record.characterId, monsterId: record.monsterId,
@@ -200,13 +210,14 @@ globalThis.CombatLogs = {
       }
       if (record.uid != null) battle.uid = record.uid;
       battle.sequences.add(record.seq);
-      battle.end = record.seq;
-      battle.endedAt = record.eventAt;
+      battle.end = Math.max(battle.end, record.seq);
+      if (Number.isFinite(record.eventAt)) battle.endedAt = Math.max(battle.endedAt || 0, record.eventAt);
       if (record.monsterName) battle.monsterName = record.monsterName;
       if (record.type === "kill") battle.closed = true;
       if (result) {
         battle.closed = true;
         battle.result = record.type === "mvp" ? "取得 MVP 獎勵" : record.won ? "隊伍獲勝" : "其他隊伍獲勝";
+        delete battle.diedAt;
         battles.push(battle);
         pending.delete(key);
       }
@@ -237,8 +248,22 @@ globalThis.CombatLogs = {
       case "ambush": return monster + " 主動衝過來！";
       case "targetSwitch": return `切換目標：${monster}${typeof body.ally === "string" ? "（支援 " + body.ally + "）" : ""}。`;
       case "skillCast": return `開始詠唱 ${skill} → ${monster}${Number.isFinite(body.castMs) ? "（" + body.castMs + " 毫秒）" : ""}。`;
-      case "skillHit": return `${skill} → ${monster} · ${outcome}${body.hits > 1 ? "（" + body.hits + " 次）" : ""}。`;
-      case "playerAttack": return `攻擊 ${monster} · ${outcome}。`;
+      case "skillHit": {
+        const critTag = body.result === "crit" || body.crit === true ? "暴擊 " : "";
+        return `${skill} → ${monster} · ${critTag}${outcome}${body.hits > 1 ? "（" + body.hits + " 次）" : ""}。`;
+      }
+      case "playerAttack": {
+        const critTag = body.result === "crit" || body.crit === true ? "暴擊 " : "";
+        const daTag = body.doubleAttack ? "二刀連擊 " : "";
+        return `${daTag}攻擊 ${monster} · ${critTag}${outcome}。`;
+      }
+      case "homunAttack": return `生命體攻擊 ${monster} · ${outcome}。`;
+      case "skillInterrupt": return `詠唱中斷 · ${skill}。`;
+      case "ailmentStart": return `異常狀態 · ${effect}。`;
+      case "useItem": {
+        const parts = [body.hp > 0 ? "HP +" + number(body.hp) : "", body.sp > 0 ? "SP +" + number(body.sp) : ""].filter(Boolean);
+        return `使用 ${item}${parts.length ? " · " + parts.join("／") : ""}。`;
+      }
       case "monsterAttack": return `${monster} 的攻擊 · ${outcome}。`;
       case "mobSkill":
       case "monsterSkill": return `${monster} 使用 ${skill}${damage ? " · " + outcome : ""}。`;
@@ -278,7 +303,232 @@ globalThis.CombatLogs = {
       : now < start ? "冷卻中（推估）"
       : now <= end ? "可能已重生"
       : "預估區間已過";
-    return {label, start, end};
+    const state = encountered ? "fighting"
+      : unavailable ? (start != null && now >= start ? "window" : "cooldown")
+      : start == null ? (noCooldown ? "ready" : "unknown")
+      : now < start ? "cooldown"
+      : now <= end ? "window"
+      : "overdue";
+    let countdownText = "";
+    if (!encountered && start != null) {
+      if (now < start) countdownText = `約 ${this.formatDuration(start - now)} 後進入重生窗`;
+      else if (now <= end) countdownText = `重生窗剩餘約 ${this.formatDuration(end - now)}`;
+      else countdownText = `已超過預估區間 ${this.formatDuration(now - end)}`;
+    }
+    return {label, state, start, end, countdownText};
+  },
+  formatDuration(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return "0 秒";
+    const totalSec = Math.round(ms / 1000);
+    if (totalSec < 60) return `${totalSec} 秒`;
+    const hours = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (hours > 0) return mins > 0 ? `${hours} 小時 ${mins} 分` : `${hours} 小時`;
+    return secs > 0 ? `${mins} 分 ${secs} 秒` : `${mins} 分鐘`;
+  },
+  mergeLiveRowsDescending(existing, incoming, limit = 200) {
+    const map = new Map();
+    for (const row of existing ?? []) if (row?.id) map.set(row.id, row);
+    for (const row of incoming ?? []) if (row?.id) map.set(row.id, row);
+    return [...map.values()]
+      .sort((a, b) => {
+        const ra = Number.isFinite(a.receivedAt) ? a.receivedAt : this.eventTime(a);
+        const rb = Number.isFinite(b.receivedAt) ? b.receivedAt : this.eventTime(b);
+        if (rb !== ra) return rb - ra;
+        const sa = a.seq ?? a.data?.seq ?? 0;
+        const sb = b.seq ?? b.data?.seq ?? 0;
+        if (sb !== sa) return sb - sa;
+        return String(b.id).localeCompare(String(a.id));
+      })
+      .slice(0, limit);
+  },
+  summarizeMvpBattle(rows, battle = {}, names = new Map(), labels = {}) {
+    let damageDealt = 0;
+    let attackCount = 0;
+    let critCount = 0;
+    let missCount = 0;
+    let damageTaken = 0;
+    let maxHitTaken = 0;
+    let deaths = 0;
+    let heals = 0;
+    let mvpExp = 0;
+    const sources = new Map();
+    const drops = new Map();
+    const addSource = (name, dmg) => {
+      if (!(dmg > 0)) return;
+      sources.set(name, (sources.get(name) ?? 0) + dmg);
+    };
+    const addDrop = (name, qty) => {
+      if (!name) return;
+      drops.set(name, (drops.get(name) ?? 0) + (qty || 1));
+    };
+
+    const deduped = this.dedupeRenderedEvents(rows ?? []);
+    let firstAt = Number.isFinite(battle.startedAt) ? battle.startedAt : Infinity;
+    let lastAt = Number.isFinite(battle.endedAt) ? battle.endedAt : 0;
+
+    for (const row of deduped) {
+      const t = this.eventTime(row);
+      if (Number.isFinite(t)) {
+        if (t < firstAt) firstAt = t;
+        if (t > lastAt) lastAt = t;
+      }
+      const body = row.data?.body;
+      if (body && typeof body === "object") {
+        if (body.type === "playerAttack" || body.type === "skillHit" || body.type === "homunAttack") {
+          attackCount++;
+          if (body.result === "miss") missCount++;
+          if (body.result === "crit" || body.crit === true) critCount++;
+          if (Number.isFinite(body.damage) && body.damage > 0) {
+            damageDealt += body.damage;
+            const srcName = body.type === "skillHit"
+              ? this.skillName(body.skill, labels)
+              : body.type === "homunAttack" ? "生命體" : "普攻";
+            addSource(srcName, body.damage);
+          }
+        } else if (body.type === "monsterAttack" || body.type === "mobSkill" || body.type === "monsterSkill") {
+          if (Number.isFinite(body.damage) && body.damage > 0) {
+            damageTaken += body.damage;
+            if (body.damage > maxHitTaken) maxHitTaken = body.damage;
+          }
+        } else if (body.type === "death") {
+          deaths++;
+        } else if (body.type === "heal" && Number.isFinite(body.amount ?? body.heal)) {
+          heals += body.amount ?? body.heal;
+        } else if (body.type === "mvp" && Number.isFinite(body.exp)) {
+          mvpExp += body.exp;
+        } else if (body.type === "drop" || body.type === "pickup") {
+          const itemName = labels.items?.[body.itemId] || (body.itemId != null ? `道具 #${body.itemId}` : "");
+          addDrop(itemName, body.qty ?? 1);
+        }
+        continue;
+      }
+
+      // Fallback parsing for game display text rows
+      const clean = (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "").trim();
+      const num = s => Number(String(s || "").replace(/,/g, "")) || 0;
+      if (/死亡|倒下/.test(clean) && !/怪物|打倒|擊敗/.test(clean)) deaths++;
+      const takenMatch = clean.match(/(?:對你造成|承受|受到)\s*([\d,]+)\s*點?傷害/);
+      if (takenMatch) {
+        const dmg = num(takenMatch[1]);
+        damageTaken += dmg;
+        if (dmg > maxHitTaken) maxHitTaken = dmg;
+      } else {
+        const dealtMatch = clean.match(/造成\s*([\d,]+)\s*點?傷害/);
+        if (dealtMatch) {
+          const dmg = num(dealtMatch[1]);
+          attackCount++;
+          if (/暴擊|爆擊/.test(clean)) critCount++;
+          damageDealt += dmg;
+          const skillMatch = clean.match(/^(.+?)\s*(?:→|對|命中|·)/);
+          const srcName = skillMatch && !/^攻擊/.test(skillMatch[1])
+            ? this.translateSkillCodes(skillMatch[1].trim(), labels).replace(/\s*Lv\.?\s*\d+$/i, "")
+            : "普攻";
+          addSource(srcName, dmg);
+        } else if (/Miss|未命中/.test(clean) && !/的.+Miss/.test(clean)) {
+          attackCount++;
+          missCount++;
+        }
+      }
+      const dropMatch = clean.match(/(?:撿到|撿取|獲得物品|掉落|MVP 獎勵)[：:\s]*([^×x×\n（(。！!]+?)(?:\s*[×x]\s*(\d+))?(?:[。！!（(]|$)/);
+      if (dropMatch && !/EXP|經驗/.test(dropMatch[1])) {
+        addDrop(dropMatch[1].trim(), dropMatch[2] ? Number(dropMatch[2]) : 1);
+      }
+    }
+
+    const durationMs = firstAt < Infinity && lastAt >= firstAt ? lastAt - firstAt : 0;
+    const durationSec = durationMs / 1000;
+    const dps = durationSec >= 1 && damageDealt > 0 ? Math.round(damageDealt / durationSec) : 0;
+    const topSources = [...sources.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, dmg]) => ({name, damage: dmg, share: damageDealt > 0 ? Math.round((dmg / damageDealt) * 100) : 0}));
+    const dropList = [...drops.entries()].map(([name, qty]) => ({name, qty}));
+    return {
+      totalRows: deduped.length,
+      durationMs,
+      damageDealt,
+      dps,
+      attackCount,
+      critCount,
+      missCount,
+      damageTaken,
+      maxHitTaken,
+      deaths,
+      heals,
+      mvpExp,
+      topSources,
+      drops: dropList,
+    };
+  },
+  summarizeDisplayedRows(rows) {
+    let kills = 0;
+    let baseExp = 0;
+    let jobExp = 0;
+    let lootCount = 0;
+    let cardCount = 0;
+    let deaths = 0;
+    let warnCount = 0;
+    let firstAt = Infinity;
+    let lastAt = 0;
+    const categoryCounts = {all: 0, combat: 0, skill: 0, exp: 0, loot: 0, system: 0, warn: 0};
+
+    for (const row of rows ?? []) {
+      const t = this.eventTime(row);
+      if (Number.isFinite(t)) {
+        if (t < firstAt) firstAt = t;
+        if (t > lastAt) lastAt = t;
+      }
+      const cat = this.category(row);
+      categoryCounts.all++;
+      if (Object.hasOwn(categoryCounts, cat)) categoryCounts[cat]++;
+      if (cat === "warn") warnCount++;
+
+      const body = row.data?.body;
+      if (body && typeof body === "object") {
+        if (body.type === "kill") kills++;
+        if (body.type === "death") deaths++;
+        if (body.type === "exp") {
+          baseExp += Number(body.baseExp ?? body.exp) || 0;
+          jobExp += Number(body.jobExp) || 0;
+        }
+        if (body.type === "pickup" || body.type === "drop") lootCount += body.qty ?? 1;
+        continue;
+      }
+      const text = (row.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "");
+      if (/^(?:成功擊敗|擊倒|打倒了)/.test(text) || /擊敗\s/.test(text)) kills++;
+      if (/角色死亡|倒下/.test(text) && !/怪物|打倒|擊敗/.test(text)) deaths++;
+      const bExp = text.match(/Base\s*EXP\s*\+?([\d,]+)/i);
+      const jExp = text.match(/Job\s*EXP\s*\+?([\d,]+)/i);
+      if (bExp) baseExp += Number(bExp[1].replace(/,/g, "")) || 0;
+      if (jExp) jobExp += Number(jExp[1].replace(/,/g, "")) || 0;
+      if (cat === "loot" && /(?:掉落|撿到|撿取|獲得)/.test(text)) {
+        lootCount++;
+        if (/卡片/.test(text) || row.tone === "card") cardCount++;
+      }
+    }
+
+    const spanMs = firstAt < Infinity && lastAt > firstAt ? lastAt - firstAt : 0;
+    const spanHours = spanMs / 3600000;
+    const baseExpPerHour = spanMs >= 60000 && baseExp > 0 ? Math.round(baseExp / spanHours) : 0;
+    const killsPerHour = spanMs >= 60000 && kills > 0 ? Math.round(kills / spanHours) : 0;
+    return {
+      count: categoryCounts.all,
+      spanMs,
+      firstAt: firstAt < Infinity ? firstAt : 0,
+      lastAt,
+      kills,
+      killsPerHour,
+      baseExp,
+      jobExp,
+      baseExpPerHour,
+      lootCount,
+      cardCount,
+      deaths,
+      warnCount,
+      categoryCounts,
+    };
   },
   directlyRelatedToMvp(row, battle) {
     if (battle.id === "notice:" + row.id) return true;

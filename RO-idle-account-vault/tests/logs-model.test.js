@@ -95,4 +95,88 @@ assert.equal(CombatLogs.translateMonsterIds("怪物 #9999 離開戰鬥。", new 
     "同一則已收到的遊戲文字應優先於分類不同的事件重建文字");
 }
 
+// Live row merging fixes inverted multi-line batch ordering
+{
+  const existing = [{id: "old-2", receivedAt: 2000, seq: 2}, {id: "old-1", receivedAt: 1000, seq: 1}];
+  const incomingOldestFirst = [
+    {id: "new-3", receivedAt: 3000, seq: 3},
+    {id: "new-4", receivedAt: 3000, seq: 4},
+    {id: "new-5", receivedAt: 4000, seq: 5},
+    {id: "old-2", receivedAt: 2000, seq: 2}, // duplicate
+  ];
+  const merged = CombatLogs.mergeLiveRowsDescending(existing, incomingOldestFirst, 200);
+  assert.deepEqual(merged.map(r => r.id), ["new-5", "new-4", "new-3", "old-2", "old-1"],
+    "即時多筆推流合併後應維持由新到舊順序且去重");
+}
+
+// MVP battle index preserves encounter when player dies shortly before party worldMvp
+{
+  const battles = CombatLogs.buildMvpIndex([
+    {characterKey: "id:1", characterId: "1", monsterId: 1086, uid: 9, seq: 10, eventAt: 10000, type: "found", monsterName: "黃金蟲"},
+    {characterKey: "id:1", characterId: "1", monsterId: 1086, uid: 9, seq: 11, eventAt: 15000, type: "playerAttack"},
+    {characterKey: "id:1", characterId: "1", seq: 12, eventAt: 20000, type: "death"},
+    {characterKey: "id:1", characterId: "1", monsterId: 1086, uid: 9, seq: 13, eventAt: 25000, type: "worldMvp", won: true, monsterName: "黃金蟲"},
+  ]);
+  assert.equal(battles.length, 1);
+  assert.equal(battles[0].startedAt, 10000, "陣亡後短時間內隊伍搶王成功，應保留完整開戰時間");
+  assert.equal(battles[0].endedAt, 25000);
+  assert.equal(battles[0].result, "隊伍獲勝");
+}
+
+// MVP battle summary computes DPS, damage taken, deaths, top sources, and drops
+{
+  const labels = {skills: {AS_SONICBLOW: "音速投擲"}, items: {4128: "黃金蟲卡片"}};
+  const battle = {monsterId: 1086, monsterName: "黃金蟲", startedAt: 10000, endedAt: 30000};
+  const rows = [
+    {id: "e1", kind: "事件 JSON", seq: 1, eventAt: 10000, data: {seq: 1, body: {type: "skillHit", skill: "AS_SONICBLOW", damage: 8000, crit: true}}},
+    {id: "e2", kind: "事件 JSON", seq: 2, eventAt: 15000, data: {seq: 2, body: {type: "playerAttack", damage: 2000}}},
+    {id: "e3", kind: "事件 JSON", seq: 3, eventAt: 20000, data: {seq: 3, body: {type: "monsterAttack", damage: 3500}}},
+    {id: "e4", kind: "事件 JSON", seq: 4, eventAt: 25000, data: {seq: 4, body: {type: "death"}}},
+    {id: "e5", kind: "事件 JSON", seq: 5, eventAt: 30000, data: {seq: 5, body: {type: "mvp", exp: 50000}}},
+    {id: "e6", kind: "事件 JSON", seq: 6, eventAt: 30000, data: {seq: 6, body: {type: "drop", itemId: 4128, qty: 1}}},
+  ];
+  const summary = CombatLogs.summarizeMvpBattle(rows, battle, new Map(), labels);
+  assert.equal(summary.durationMs, 20000);
+  assert.equal(summary.damageDealt, 10000);
+  assert.equal(summary.dps, 500);
+  assert.equal(summary.critCount, 1);
+  assert.equal(summary.damageTaken, 3500);
+  assert.equal(summary.maxHitTaken, 3500);
+  assert.equal(summary.deaths, 1);
+  assert.equal(summary.mvpExp, 50000);
+  assert.equal(summary.topSources[0].name, "音速投擲");
+  assert.equal(summary.topSources[0].share, 80);
+  assert.deepEqual(summary.drops, [{name: "黃金蟲卡片", qty: 1}]);
+}
+
+// Session summary computes kills, EXP/hr, loot/cards, warnings, and category counts
+{
+  const rows = [
+    {id: "r1", kind: "遊戲文字", category: "combat", eventAt: 0, text: "成功擊敗 波利！"},
+    {id: "r2", kind: "遊戲文字", category: "exp", eventAt: 60000, text: "獲得 Base EXP 12,000 / Job EXP 6,000"},
+    {id: "r3", kind: "遊戲文字", category: "loot", tone: "card", eventAt: 90000, text: "撿到 波利卡片 × 1"},
+    {id: "r4", kind: "遊戲文字", category: "warn", eventAt: 120000, text: "角色死亡"},
+  ];
+  const s = CombatLogs.summarizeDisplayedRows(rows);
+  assert.equal(s.kills, 1);
+  assert.equal(s.baseExp, 12000);
+  assert.equal(s.jobExp, 6000);
+  assert.equal(s.baseExpPerHour, 360000);
+  assert.equal(s.lootCount, 1);
+  assert.equal(s.cardCount, 1);
+  assert.equal(s.deaths, 1);
+  assert.equal(s.warnCount, 1);
+}
+
+// MVP respawn state & countdown text
+{
+  const now = 1000000;
+  const cd = CombatLogs.mvpRespawn([600, 600], now - 300000, now);
+  assert.equal(cd.state, "cooldown");
+  assert.match(cd.countdownText, /5 分鐘/);
+  const win = CombatLogs.mvpRespawn([600, 600], now - 900000, now);
+  assert.equal(win.state, "window");
+  assert.match(win.countdownText, /5 分鐘/);
+}
+
 console.log("logs-model dedupe tests passed");

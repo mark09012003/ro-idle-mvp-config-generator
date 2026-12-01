@@ -128,3 +128,45 @@ select, input[type="search"] {border: 1px solid #59566f; background: #171721; co
 
 .mvp-detail-rows {height:240px;overflow:auto;}
 @media (max-width:740px) {.mvp-detail-rows {height:150px;}}
+
+/* Enhanced Combat Log Analytics, Filters, Highlights & Respawn States */
+.live-log-header {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.session-summary {display:flex;flex-wrap:wrap;gap:5px;padding:4px 6px;border:1px solid #433e57;border-radius:4px;background:#191824;font-size:12px;}
+.summary-chip {display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:3px;background:#262436;color:var(--ink);font-variant-numeric:tabular-nums;}
+.summary-chip strong {color:#f1d293;font-weight:700;}
+.summary-chip.is-warn {background:#3b1f27;color:#ffb4bc;border:1px solid #7f3d4b;}
+.summary-chip.is-warn strong {color:#ff858f;}
+.summary-chip.is-loot strong {color:#ffd773;}
+.summary-chip.is-clickable {cursor:pointer;border:1px solid #575270;}
+.summary-chip.is-clickable:hover {border-color:#b4a5ff;background:#34304c;}
+
+.mvp-archive-stats {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:6px;padding:4px 6px;border-radius:3px;background:#181622;color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums;}
+.mvp-archive-stats strong {color:#f1d293;}
+.mvp-archive-stats .stat-win {color:#8ee4af;}
+.mvp-archive-stats .stat-loss {color:#ff9ba5;}
+.mvp-archive-filters {display:flex;gap:4px;margin-top:6px;}
+.mvp-archive-filters input[type="search"] {flex:1;min-width:0;font-size:12px;}
+.mvp-archive-filters select {font-size:12px;max-width:48%;}
+#mvp-archive:has(.mvp-detail[open]) .mvp-archive-filters,
+#mvp-archive:has(.mvp-detail[open]) .mvp-archive-stats {display:none;}
+
+.mvp-battle-summary {display:grid;gap:4px;margin:5px 7px 2px;padding:6px 8px;border:1px solid #594b34;border-radius:4px;background:#1c1914;font-size:12px;color:var(--ink);}
+.mvp-summary-grid {display:flex;flex-wrap:wrap;gap:5px 10px;font-variant-numeric:tabular-nums;}
+.mvp-summary-grid span strong {color:#f3ce84;}
+.mvp-summary-grid span.is-danger strong {color:#ff858f;}
+.mvp-summary-extra {font-size:11.5px;color:#c9c5d3;line-height:1.45;}
+.mvp-detail-search {flex:1;min-width:110px;font-size:12px;min-height:24px;}
+
+.log-highlight {background:#6b5218;color:#fff6d6;border-radius:2px;padding:0 1px;}
+
+#live-mvp-list li[data-state="fighting"] {border-left-color:#ff6b7a;background:#341c23;}
+#live-mvp-list li[data-state="fighting"] strong {color:#ff9aa4;}
+#live-mvp-list li[data-state="window"] {border-left-color:#5bd48a;background:#1a2e25;}
+#live-mvp-list li[data-state="window"] strong {color:#8ee4af;}
+#live-mvp-list li[data-state="ready"] {border-left-color:#5bd48a;background:#1a2e25;}
+#live-mvp-list li[data-state="ready"] strong {color:#8ee4af;}
+#live-mvp-list li[data-state="cooldown"] {border-left-color:#6da3f5;background:#1c2536;}
+#live-mvp-list li[data-state="cooldown"] strong {color:#9fc4ff;}
+#live-mvp-list li[data-state="overdue"] {border-left-color:#f0b84c;background:#2f2618;}
+#live-mvp-list li[data-state="overdue"] strong {color:#f6cf79;}
+.mvp-countdown {display:block;font-size:11.5px;color:#d6d2e4;font-variant-numeric:tabular-nums;}
