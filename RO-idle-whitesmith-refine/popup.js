@@ -36,6 +36,7 @@ const refineBuyMaterials = $("refine-buy-materials");
 const refineBuyOptions = $("refine-buy-options");
 const refineMaxInputs = [984, 985, 1010, 1011].map(id => [id, $(`refine-max-${id}`)]);
 const marketAutoStore = $("market-auto-store");
+const marketStoreAfter = $("market-store-after");
 const marketPresetSelect = $("market-preset-select");
 const marketPresetSave = $("market-preset-save");
 const marketPresetDelete = $("market-preset-delete");
@@ -51,6 +52,7 @@ let marketPreview;
 let marketPresets = [];
 let rebindPreview;
 const marketAutoStoreKey = storageKeys.marketAutoStore;
+const marketStoreAfterKey = storageKeys.marketStoreAfter;
 const refineSupplyKey = storageKeys.refineSupply;
 const rebindKey = "equipment-rebind-reference";
 const handoffKey = "archer-equipment-handoff-v1";
@@ -1023,6 +1025,8 @@ function marketRow({seller, item, isEquipment, cardSlots}, qty, town) {
 async function previewMarket() {
   if (busy || !activeRole) return;
   const autoStore = marketAutoStore.checked;
+  const storeAfter = marketStoreAfter.checked;
+  const needsStorage = autoStore || storeAfter;
   const rawHoles = $("market-holes").value;
   const holes = rawHoles === "any" || rawHoles === "non-equip"
     ? rawHoles
@@ -1046,7 +1050,7 @@ async function previewMarket() {
   try {
     const plan = await searchMarket(activeRole, criteria);
     let storeNote = "";
-    if (plan.count && autoStore) {
+    if (plan.count && needsStorage) {
       if (plan.current.running !== false) {
         throw new Error("開啟自動存倉時，請先停止角色掛機（或取消勾選自動存倉）。");
       }
@@ -1059,7 +1063,13 @@ async function previewMarket() {
         throw new Error("目前城鎮沒有卡普拉倉庫服務，請取消勾選自動存倉或改到有倉庫的城鎮。");
       }
       const alreadyHeavy = isOverHalfWeight(plan.current.snapshot);
-      storeNote = ` 負重超過 50% 自動存倉（每次倉庫費 ${fee} Zeny${alreadyHeavy ? "；目前負重已超過 50%，將按攤位批次存倉" : ""}）。`;
+      if (autoStore && storeAfter) {
+        storeNote = ` 負重超過 50% 分批存倉，購買完成後亦會將剩餘買到的物品全部存倉（每次倉庫費 ${fee} Zeny${alreadyHeavy ? "；目前負重已超過 50%，將按攤位批次存倉" : ""}）。`;
+      } else if (storeAfter) {
+        storeNote = ` 購買完成後自動將本次買到的物品全部存倉（每次倉庫費 ${fee} Zeny）。`;
+      } else {
+        storeNote = ` 負重超過 50% 自動存倉（每次倉庫費 ${fee} Zeny${alreadyHeavy ? "；目前負重已超過 50%，將按攤位批次存倉" : ""}）。`;
+      }
     }
     const vendorCount = groupVendorOrders(plan.orders).length;
     const localStatus = plan.count
@@ -1071,7 +1081,7 @@ async function previewMarket() {
       marketRow(line, line.item.qty, marketTowns[line.mapId] ?? line.mapId)));
     $("market-other").hidden = !plan.remote.length;
     if (!plan.count) return;
-    marketPreview = {criteria, plan, autoStore};
+    marketPreview = {criteria, plan, autoStore, storeAfter};
     $("market-preview").replaceChildren(...plan.orders.map(line =>
       marketRow(line, line.qty)));
     $("market-preview").hidden = false;
@@ -1085,7 +1095,10 @@ async function previewMarket() {
 
 async function buyMarket() {
   if (busy || !activeRole || !marketPreview) return;
-  const {criteria, plan, autoStore} = marketPreview;
+  const {criteria, plan} = marketPreview;
+  const autoStore = marketAutoStore.checked;
+  const storeAfter = marketStoreAfter.checked;
+  const needsStorage = autoStore || storeAfter;
   const role = activeRole;
   lockMarket(true);
   let bought = 0;
@@ -1102,7 +1115,7 @@ async function buyMarket() {
     let currentView = fresh.current;
     let storageBox = null;
     const pendingDeposit = new Map();
-    if (autoStore) {
+    if (needsStorage) {
       if (currentView.running !== false) {
         throw new Error("開啟自動存倉時，請先停止角色掛機。");
       }
@@ -1192,7 +1205,7 @@ async function buyMarket() {
           if (result?.paid !== expectedPaid) throw new Error("未能確認這筆購買金額。");
           bought += batchQty;
           paid += result.paid;
-          if (autoStore) {
+          if (needsStorage) {
             const nextView = reply.view?.characterId === role.id && Array.isArray(reply.view?.snapshot?.inventory)
               ? checkView(reply.view, role.id)
               : checkView(await gameRequest(`/api/characters/${role.id}?deferCatchup=1`), role.id);
@@ -1202,7 +1215,7 @@ async function buyMarket() {
             }
             currentView = nextView;
             renderRoleMeta(currentView);
-            if (isOverHalfWeight(currentView.snapshot) && pendingDeposit.size) {
+            if (autoStore && isOverHalfWeight(currentView.snapshot) && pendingDeposit.size) {
               await flushAutoDeposit("負重超過 50%");
             }
           } else if (reply.view?.characterId === role.id && Array.isArray(reply.view?.snapshot?.inventory)) {
@@ -1220,6 +1233,9 @@ async function buyMarket() {
       renderRoleMeta(currentView);
       if (!replan.count) break;
       currentOrders = replan.orders;
+    }
+    if (storeAfter && pendingDeposit.size) {
+      await flushAutoDeposit("購買完成");
     }
     const storedSummary = stored
       ? `；已自動存倉 ${stored} 個（${depositRuns} 次，倉庫費 ${storageFees.toLocaleString()} Zeny）`
@@ -1275,6 +1291,11 @@ function loadMarketPrefs() {
     marketAutoStore.checked = true;
   }
   try {
+    marketStoreAfter.checked = localStorage.getItem(marketStoreAfterKey) === "true";
+  } catch {
+    marketStoreAfter.checked = false;
+  }
+  try {
     const last = sanitizeMarketQuery(JSON.parse(localStorage.getItem(storageKeys.marketLastQuery)));
     $("market-name").value = last.keyword;
     $("market-holes").value = last.holes;
@@ -1293,6 +1314,9 @@ function loadMarketPrefs() {
 loadMarketPrefs();
 marketAutoStore.onchange = () => {
   try { localStorage.setItem(marketAutoStoreKey, String(marketAutoStore.checked)); } catch {}
+};
+marketStoreAfter.onchange = () => {
+  try { localStorage.setItem(marketStoreAfterKey, String(marketStoreAfter.checked)); } catch {}
 };
 marketPresetSelect.onchange = () => {
   const id = marketPresetSelect.value;

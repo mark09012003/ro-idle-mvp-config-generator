@@ -50,6 +50,7 @@ test("exportAllSettings and importAllSettings round-trip all persisted preferenc
     [storageKeys.refineUi]: JSON.stringify({storageMaterials: true, storageWeapons: true, autoEquip: true, location: "storage", optionsOpen: false}),
     [storageKeys.refineSupply]: JSON.stringify({shopMetals: true, buyVending: true, caps: {984: "12000", 985: "25000", 1010: "", 1011: ""}}),
     [storageKeys.marketAutoStore]: "true",
+    [storageKeys.marketStoreAfter]: "true",
     [storageKeys.marketLastQuery]: JSON.stringify({keyword: "鋁", holes: "non-equip", ceiling: "25000", quantity: "300"}),
     [storageKeys.marketPresets]: JSON.stringify([{keyword: "鋁", holes: "non-equip", ceiling: "25000", quantity: "300"}]),
     [storageKeys.handoffOptions]: JSON.stringify({clearNew: true, autoArrows: true, arrowQty: 200, autoZeny: true, targetZeny: 15000000}),
@@ -63,6 +64,7 @@ test("exportAllSettings and importAllSettings round-trip all persisted preferenc
   assert.equal(imported.activeTab, "tab-handoff");
   assert.equal(imported.refineUi.storageWeapons, true);
   assert.equal(imported.refineSupply.caps[985], "25000");
+  assert.equal(imported.marketStoreAfter, true);
   assert.equal(imported.marketLastQuery.keyword, "鋁");
   assert.equal(imported.marketPresets.length, 1);
   assert.equal(imported.handoffOptions.targetZeny, 15000000);

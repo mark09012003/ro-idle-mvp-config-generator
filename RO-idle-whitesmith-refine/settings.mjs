@@ -5,6 +5,7 @@ export const storageKeys = {
   refineUi: "refine-ui-prefs-v1",
   refineSupply: "refine-supply-options-v1",
   marketAutoStore: "market-auto-store-v1",
+  marketStoreAfter: "market-store-after-v1",
   marketLastQuery: "market-last-query-v1",
   marketPresets: "market-presets-v1",
   handoffOptions: "handoff-options-v1",
@@ -103,6 +104,7 @@ export function exportAllSettings(store) {
   const keepAwakeRaw = store.getItem(storageKeys.keepAwake);
   const activeTab = store.getItem(storageKeys.activeTab);
   const autoStoreRaw = store.getItem(storageKeys.marketAutoStore);
+  const storeAfterRaw = store.getItem(storageKeys.marketStoreAfter);
   const presetsRaw = readJson(store, storageKeys.marketPresets);
   return {
     schema: "ro-idle-whitesmith-settings-v1",
@@ -112,6 +114,7 @@ export function exportAllSettings(store) {
     refineUi: sanitizeRefineUi(readJson(store, storageKeys.refineUi)),
     refineSupply: readJson(store, storageKeys.refineSupply) ?? {shopMetals: true, buyVending: false, caps: {}},
     marketAutoStore: autoStoreRaw === null ? true : autoStoreRaw === "true",
+    marketStoreAfter: storeAfterRaw === "true",
     marketLastQuery: sanitizeMarketQuery(readJson(store, storageKeys.marketLastQuery)),
     marketPresets: (Array.isArray(presetsRaw) ? presetsRaw : []).map(sanitizeMarketPreset).filter(Boolean),
     handoffOptions: sanitizeHandoffOptions(readJson(store, storageKeys.handoffOptions)),
@@ -150,6 +153,7 @@ export function importAllSettings(jsonText, store) {
     }));
   }
   store.setItem(storageKeys.marketAutoStore, String(parsed.marketAutoStore !== false));
+  store.setItem(storageKeys.marketStoreAfter, String(parsed.marketStoreAfter === true));
   store.setItem(storageKeys.marketLastQuery, JSON.stringify(sanitizeMarketQuery(parsed.marketLastQuery)));
   const presets = (Array.isArray(parsed.marketPresets) ? parsed.marketPresets : [])
     .map(sanitizeMarketPreset)
