@@ -8,11 +8,12 @@ export const storageKeys = {
   marketStoreAfter: "market-store-after-v1",
   marketLastQuery: "market-last-query-v1",
   marketPresets: "market-presets-v1",
+  mailPrefs: "mail-prefs-v1",
   handoffOptions: "handoff-options-v1",
 };
 
 const validThemes = new Set(["", "light", "dark"]);
-const validTabs = new Set(["tab-refine", "tab-market", "tab-growth", "tab-handoff"]);
+const validTabs = new Set(["tab-refine", "tab-market", "tab-mail", "tab-growth", "tab-handoff"]);
 const validLocations = new Set(["", "bag", "worn", "storage"]);
 const validHoles = new Set(["any", "non-equip", "0", "1", "2", "3", "4"]);
 
@@ -43,6 +44,13 @@ export function sanitizeRefineUi(raw) {
     autoEquip: raw?.autoEquip === true,
     location: validLocations.has(raw?.location) ? raw.location : "",
     optionsOpen: raw?.optionsOpen === true,
+  };
+}
+
+export function sanitizeMailPrefs(raw) {
+  return {
+    to: typeof raw?.to === "string" ? raw.to.slice(0, 40) : "",
+    note: typeof raw?.note === "string" ? raw.note.slice(0, 200) : "",
   };
 }
 
@@ -117,6 +125,7 @@ export function exportAllSettings(store) {
     marketStoreAfter: storeAfterRaw === "true",
     marketLastQuery: sanitizeMarketQuery(readJson(store, storageKeys.marketLastQuery)),
     marketPresets: (Array.isArray(presetsRaw) ? presetsRaw : []).map(sanitizeMarketPreset).filter(Boolean),
+    mailPrefs: sanitizeMailPrefs(readJson(store, storageKeys.mailPrefs)),
     handoffOptions: sanitizeHandoffOptions(readJson(store, storageKeys.handoffOptions)),
   };
 }
@@ -160,6 +169,7 @@ export function importAllSettings(jsonText, store) {
     .filter(Boolean)
     .slice(0, 30);
   store.setItem(storageKeys.marketPresets, JSON.stringify(presets));
+  store.setItem(storageKeys.mailPrefs, JSON.stringify(sanitizeMailPrefs(parsed.mailPrefs)));
   store.setItem(storageKeys.handoffOptions, JSON.stringify(sanitizeHandoffOptions(parsed.handoffOptions)));
   return exportAllSettings(store);
 }

@@ -12,7 +12,7 @@
     <header class="tool-header">
       <div class="brand">
         <h1>RO 放置仙境工具</h1>
-        <span class="version-pill">v1.12.1</span>
+        <span class="version-pill">v1.13.0</span>
       </div>
       <div class="header-actions">
         <button id="keep-awake" class="btn-pill" type="button" hidden title="懸浮視窗開啟時定時模擬滑鼠滑動，避免頁面進入休息">● 防休息</button>
@@ -37,6 +37,7 @@
     <nav id="tool-tabs" class="tool-tabs" role="tablist" aria-label="功能分類">
       <button id="tab-refine" type="button" role="tab" aria-controls="panel-refine" aria-selected="true">裝備精練</button>
       <button id="tab-market" type="button" role="tab" aria-controls="panel-market" aria-selected="false" tabindex="-1">攤位購買</button>
+      <button id="tab-mail" type="button" role="tab" aria-controls="panel-mail" aria-selected="false" tabindex="-1">快速寄信</button>
       <button id="tab-growth" type="button" role="tab" aria-controls="panel-growth" aria-selected="false" tabindex="-1">角色練功</button>
       <button id="tab-handoff" type="button" role="tab" aria-controls="panel-handoff" aria-selected="false" tabindex="-1">角色交接</button>
     </nav>
@@ -158,6 +159,46 @@
             <p class="section-sub">其他城鎮 · 到當地後重新搜尋即可購買</p>
             <ul id="market-remote-list" class="item-list"></ul>
           </div>
+        </div>
+      </section>
+
+      <section id="panel-mail" class="tool-panel" role="tabpanel" aria-labelledby="tab-mail" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>快速批次寄信</h2>
+            <span class="badge-soft">每封最多 5 件</span>
+          </div>
+          <p class="helper-text">自動將背包中所有可交易、未上鎖、未穿戴的物品依每封 5 項分批寄出。僅能寄給互為好友且不同帳號的角色，須在有卡普拉倉庫的城鎮。</p>
+          <div class="field-grid-2">
+            <label class="field">
+              <span class="field-label">收件人（角色名稱）</span>
+              <input id="mail-to" type="text" maxlength="40" placeholder="互為好友的角色名稱" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">留言（選填）</span>
+              <input id="mail-note" type="text" maxlength="200" placeholder="可留空" autocomplete="off">
+            </label>
+          </div>
+        </div>
+
+        <fieldset id="mail-gear" class="card gear-card" disabled>
+          <legend class="sr-only">選擇要寄出的背包物品</legend>
+          <div class="equipment-filters">
+            <input id="mail-query" type="search" placeholder="搜尋背包道具名稱或 ID" aria-label="搜尋可寄物品">
+          </div>
+          <div class="gear-toolbar">
+            <label class="check-inline"><input id="mail-select-all" type="checkbox"><span>全選篩選結果</span></label>
+            <span id="mail-count" class="count-pill" aria-live="polite"></span>
+          </div>
+          <div id="mail-items" class="gear-list"></div>
+        </fieldset>
+
+        <p id="mail-plan" class="callout callout-info"></p>
+        <p id="mail-results" class="callout callout-result" aria-live="polite" hidden></p>
+
+        <div class="actions actions-split">
+          <button id="mail-start" class="btn-primary" type="button" disabled>開始全部寄出</button>
+          <button id="mail-stop" class="btn-danger" type="button" disabled>停止寄信</button>
         </div>
       </section>
 

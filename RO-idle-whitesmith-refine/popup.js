@@ -1,8 +1,9 @@
 import {destinationConfig, handoffItems, matchMoved, planClearNewCharacter, planHandoffArrows, planHandoffZeny, profileName, rebindPlan, sameBindings, sourceHandoffConfig, validateReceiveHandoff} from "./handoff.mjs";
+import {DEFAULT_MAX_MAIL_ITEMS, formatMailItemName, listMailableItems, planMailBatches, verifyMailBatchSent} from "./mail.mjs";
 import {itemFingerprint, remapRules, ruleReferences, suitableItem} from "./rebind.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
 import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLocation, equipmentPlan, groupWaveForRefineTo, guardedCommand, matchesEquipment, nextRefineCommand, nextRefineToCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel} from "./refine.mjs";
-import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeHandoffOptions, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
+import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeHandoffOptions, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
 const host = "https://ro-idle.app";
@@ -40,6 +41,15 @@ const marketStoreAfter = $("market-store-after");
 const marketPresetSelect = $("market-preset-select");
 const marketPresetSave = $("market-preset-save");
 const marketPresetDelete = $("market-preset-delete");
+const mailTo = $("mail-to");
+const mailNote = $("mail-note");
+const mailGear = $("mail-gear");
+const mailQuery = $("mail-query");
+const mailSelectAll = $("mail-select-all");
+const mailItemsEl = $("mail-items");
+const mailStart = $("mail-start");
+const mailStop = $("mail-stop");
+const mailResults = $("mail-results");
 const handoffClearNew = $("handoff-clear-new");
 const handoffAutoArrows = $("handoff-auto-arrows");
 const handoffArrowQty = $("handoff-arrow-qty");
@@ -47,10 +57,16 @@ const handoffAutoZeny = $("handoff-auto-zeny");
 const handoffZenyTarget = $("handoff-zeny-target");
 const results = $("results");
 const status = message => { $("status").textContent = message; };
-let catalog, marketSlots, marketTowns, marketWeights, rebindItems, tabId, view, storage, activeRole;
+let catalog, marketSlots, marketTowns, marketWeights, rebindItems, mailItems, tabId, view, storage, activeRole;
 let marketPreview;
 let marketPresets = [];
 let rebindPreview;
+let mailList = [];
+let mailSkipped = {worn: 0, locked: 0, bound: 0, noTrade: 0};
+let mailMeta = null;
+let mailStorageFees = null;
+let mailMetaRoleId = null;
+let mailCancelled = false;
 const marketAutoStoreKey = storageKeys.marketAutoStore;
 const marketStoreAfterKey = storageKeys.marketStoreAfter;
 const refineSupplyKey = storageKeys.refineSupply;
@@ -500,6 +516,7 @@ async function loadGear(preserve = false) {
   clearRebind();
   $("rebind-capture").disabled = $("rebind-preview").disabled = true;
   $("handoff-send").disabled = $("handoff-receive").disabled = true;
+  mailGear.disabled = mailStart.disabled = true;
   const showStorage = storageMaterials.checked || storageWeapons.checked;
   needsRefresh = true;
   mode.disabled = target.disabled = gear.disabled = start.disabled = true;
@@ -520,7 +537,13 @@ async function loadGear(preserve = false) {
     checkView(current, role.id);
     const sameRole = activeRole?.id === role.id;
     preserve &&= sameRole;
-    if (!sameRole) results.hidden = true;
+    if (!sameRole) {
+      results.hidden = true;
+      mailResults.hidden = true;
+      mailMeta = null;
+      mailMetaRoleId = null;
+    }
+    if (box?.fees) mailStorageFees = box.fees;
     view = current;
     storage = box;
     activeRole = role;
@@ -534,6 +557,8 @@ async function loadGear(preserve = false) {
     updateMode(preserve);
     $("rebind-capture").disabled = $("rebind-preview").disabled = false;
     updateHandoff();
+    renderMailItems(preserve);
+    if (!$("panel-mail").hidden) void ensureMailMeta();
     void archerMonitor("status");
     if (!$("panel-growth").hidden) void renderArcherTiming();
   } catch (error) {
@@ -541,6 +566,7 @@ async function loadGear(preserve = false) {
     view = storage = activeRole = null;
     character.textContent = "尚未辨識目前角色";
     renderEquipment();
+    renderMailItems(false);
     status(error.message);
   }
 }
@@ -1317,6 +1343,326 @@ marketAutoStore.onchange = () => {
 };
 marketStoreAfter.onchange = () => {
   try { localStorage.setItem(marketStoreAfterKey, String(marketStoreAfter.checked)); } catch {}
+};
+
+// =========================================================================
+// Quick Batch Mail (5 items per mail)
+// =========================================================================
+
+function loadMailPrefs() {
+  try {
+    const saved = sanitizeMailPrefs(JSON.parse(localStorage.getItem(storageKeys.mailPrefs)));
+    mailTo.value = saved.to;
+    mailNote.value = saved.note;
+  } catch {}
+}
+
+function saveMailPrefs() {
+  try {
+    localStorage.setItem(storageKeys.mailPrefs, JSON.stringify({
+      to: mailTo.value,
+      note: mailNote.value,
+    }));
+  } catch {}
+}
+
+function selectedMailItems() {
+  return [...mailItemsEl.children]
+    .filter(row => row.firstElementChild.checked)
+    .map(row => mailList[Number(row.dataset.idx)])
+    .filter(Boolean);
+}
+
+async function ensureMailMeta(force = false) {
+  if (!activeRole || !view) return;
+  if (!force && mailMeta && mailMetaRoleId === activeRole.id && mailStorageFees) {
+    updateMailPlan();
+    return;
+  }
+  const roleId = activeRole.id;
+  try {
+    const [meta, box] = await Promise.all([
+      gameRequest(`/api/characters/${roleId}/mail`),
+      storage?.fees ? Promise.resolve(storage) : getStorage(),
+    ]);
+    if (activeRole?.id !== roleId) return;
+    mailMeta = meta;
+    mailMetaRoleId = roleId;
+    if (box?.fees) mailStorageFees = box.fees;
+    if (Number.isInteger(meta?.maxNote) && meta.maxNote > 0) {
+      mailNote.maxLength = meta.maxNote;
+    }
+    updateMailPlan();
+  } catch {
+    updateMailPlan();
+  }
+}
+
+function formatMailSkippedSummary(skipped) {
+  const parts = [];
+  if (skipped.worn) parts.push(`穿戴中 ${skipped.worn}`);
+  if (skipped.locked) parts.push(`上鎖 ${skipped.locked}`);
+  if (skipped.bound) parts.push(`綁定 ${skipped.bound}`);
+  if (skipped.noTrade) parts.push(`不可交易 ${skipped.noTrade}`);
+  return parts.length ? `已自動略過：${parts.join("、")}。` : "";
+}
+
+function updateMailPlan() {
+  const chosen = selectedMailItems();
+  const visible = [...mailItemsEl.children].filter(row => !row.hidden);
+  const visibleSelected = visible.filter(row => row.firstElementChild.checked).length;
+  const hiddenSelected = chosen.length - visibleSelected;
+  const maxItems = mailMeta?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS;
+  const mailCount = chosen.length ? Math.ceil(chosen.length / maxItems) : 0;
+
+  mailSelectAll.disabled = visible.length === 0;
+  mailSelectAll.checked = visible.length > 0 && visibleSelected === visible.length;
+  mailSelectAll.indeterminate = visibleSelected > 0 && !mailSelectAll.checked;
+  $("mail-count").textContent = `顯示 ${visible.length} ／ ${mailList.length} 項 · 已選 ${chosen.length} 項` +
+    (mailCount ? `（分 ${mailCount} 封）` : "") +
+    (hiddenSelected ? `（含篩選隱藏 ${hiddenSelected} 項）` : "");
+
+  mailStart.disabled = true;
+  const summaryEl = $("mail-plan");
+  const skippedText = formatMailSkippedSummary(mailSkipped);
+  if (!view || !activeRole) {
+    summaryEl.textContent = "尚未讀取角色背包。";
+    return;
+  }
+  if (!mailList.length) {
+    summaryEl.textContent = ["背包中沒有可寄出的物品。", skippedText].filter(Boolean).join("\n");
+    return;
+  }
+  if (!chosen.length) {
+    summaryEl.textContent = ["請勾選要寄出的物品。", skippedText].filter(Boolean).join("\n");
+    return;
+  }
+  if (busy || needsRefresh) return;
+
+  const recipient = mailTo.value.trim();
+  const totalQty = chosen.reduce((sum, item) => sum + item.qty, 0);
+  const lines = [`已選 ${chosen.length} 項（合計 ${totalQty.toLocaleString()} 個），每封最多 ${maxItems} 項，將分 ${mailCount} 封寄出。`];
+  if (mailMeta && mailStorageFees) {
+    const storageFee = mailStorageFees[view.snapshot.mapId];
+    if (!Number.isFinite(storageFee)) {
+      lines.push("目前城鎮沒有卡普拉倉庫服務，無法寄信。");
+      if (skippedText) lines.push(skippedText);
+      summaryEl.textContent = lines.join("\n");
+      return;
+    }
+    const feePerMail = mailMeta.fee + storageFee;
+    const totalFee = feePerMail * mailCount;
+    lines.push(`郵資合計 ${totalFee.toLocaleString()} Zeny（每封寄送費 ${mailMeta.fee.toLocaleString()} + 倉庫費 ${storageFee.toLocaleString()} Zeny）。`);
+    if (view.snapshot.character.zeny < totalFee) {
+      lines.push(`Zeny 不足（目前持有 ${view.snapshot.character.zeny.toLocaleString()} Zeny）。`);
+      if (skippedText) lines.push(skippedText);
+      summaryEl.textContent = lines.join("\n");
+      return;
+    }
+  } else {
+    lines.push("寄出前會自動確認郵資與當地倉庫費。");
+  }
+  if (!recipient) {
+    lines.push("請先填入收件人角色名稱。");
+    if (skippedText) lines.push(skippedText);
+    summaryEl.textContent = lines.join("\n");
+    return;
+  }
+  if (view.snapshot.activity === "dead") {
+    lines.push("角色目前處於死亡狀態，無法寄信。");
+    if (skippedText) lines.push(skippedText);
+    summaryEl.textContent = lines.join("\n");
+    return;
+  }
+  if (skippedText) lines.push(skippedText);
+  summaryEl.textContent = lines.join("\n");
+  mailStart.disabled = false;
+}
+
+function applyMailFilter() {
+  const term = mailQuery.value.trim().normalize("NFKC").toLowerCase();
+  const names = mailItems?.names ?? {};
+  for (const row of mailItemsEl.children) {
+    const item = mailList[Number(row.dataset.idx)];
+    const label = formatMailItemName(item, names).normalize("NFKC").toLowerCase();
+    row.hidden = Boolean(term && !label.includes(term) && String(item.itemId) !== term);
+  }
+  updateMailPlan();
+}
+
+function renderMailItems(preserve = false) {
+  const prevUnchecked = new Set();
+  if (preserve) {
+    for (const row of mailItemsEl.children) {
+      if (!row.firstElementChild.checked) {
+        const item = mailList[Number(row.dataset.idx)];
+        if (item) prevUnchecked.add(item.uid);
+      }
+    }
+  }
+  if (!view?.snapshot) {
+    mailList = [];
+    mailSkipped = {worn: 0, locked: 0, bound: 0, noTrade: 0};
+    mailItemsEl.replaceChildren();
+    mailGear.disabled = true;
+    updateMailPlan();
+    return;
+  }
+  const res = listMailableItems(view.snapshot, mailItems?.noTradeIds ?? []);
+  mailList = res.items;
+  mailSkipped = res.skipped;
+  const names = mailItems?.names ?? {};
+  mailItemsEl.replaceChildren(...mailList.map((item, idx) => {
+    const label = document.createElement("label");
+    label.dataset.idx = String(idx);
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = preserve ? !prevUnchecked.has(item.uid) : true;
+    const nameText = formatMailItemName(item, names);
+    label.append(input, `${nameText} ×${item.qty.toLocaleString()}（#${item.uid}）`);
+    return label;
+  }));
+  mailGear.disabled = busy || needsRefresh || !mailList.length;
+  applyMailFilter();
+}
+
+async function runMailBatch() {
+  if (busy || needsRefresh || !activeRole || !view) return;
+  const chosenUids = new Set(selectedMailItems().map(item => item.uid));
+  if (!chosenUids.size) return;
+
+  const role = activeRole;
+  busy = $("market-fields").disabled = true;
+  mailCancelled = false;
+  refresh.disabled = mailGear.disabled = mailStart.disabled = mailTo.disabled = mailNote.disabled = true;
+  let sentMails = 0;
+  let sentItemsCount = 0;
+  let totalPaidFee = 0;
+  let started = false;
+  let submitted = false;
+  let totalMails = 0;
+
+  const renderMailProgress = (running, currentAction = "") => {
+    mailResults.hidden = false;
+    mailResults.classList.toggle("callout-running", running);
+    const line1 = running
+      ? `寄信中（第 ${Math.min(sentMails + 1, totalMails)}／${totalMails} 封）· 已寄出 ${sentMails} 封（${sentItemsCount} 項）· 郵資 ${totalPaidFee.toLocaleString()} Zeny`
+      : `已完成寄出 ${sentMails}／${totalMails} 封（${sentItemsCount} 項）· 郵資合計 ${totalPaidFee.toLocaleString()} Zeny`;
+    mailResults.textContent = [line1, ...(currentAction ? [currentAction] : [])].join("\n");
+  };
+
+  try {
+    status("正在確認最新背包、郵資與倉庫費…");
+    const [freshView, freshMail, freshStorage] = await Promise.all([
+      gameRequest(`/api/characters/${role.id}?deferCatchup=1`),
+      gameRequest(`/api/characters/${role.id}/mail`),
+      getStorage(),
+    ]);
+    let currentView = checkView(freshView, role.id);
+    view = currentView;
+    renderRoleMeta(currentView);
+    mailMeta = freshMail;
+    mailMetaRoleId = role.id;
+    mailStorageFees = freshStorage.fees;
+
+    const {items: freshMailable} = listMailableItems(currentView.snapshot, mailItems?.noTradeIds ?? []);
+    const freshChosen = freshMailable.filter(item => chosenUids.has(item.uid));
+    if (freshChosen.length !== chosenUids.size) {
+      throw new Error("部分選取的背包物品已變動或無法寄出，請確認列表後重試。");
+    }
+
+    const plan = planMailBatches(currentView.snapshot, freshChosen, {
+      recipient: mailTo.value,
+      note: mailNote.value,
+      mailFee: freshMail.fee,
+      storageFee: freshStorage.fees?.[currentView.snapshot.mapId],
+      maxItems: freshMail.maxItems ?? DEFAULT_MAX_MAIL_ITEMS,
+      maxNote: freshMail.maxNote ?? 200,
+    });
+    totalMails = plan.mailCount;
+
+    const ttlNote = freshMail.ttlDays ? `對方 ${freshMail.ttlDays} 天內未領或退回才可取回。` : "";
+    if (!window.confirm(
+      `確定由 ${role.name} 寄給「${plan.recipient}」？\n` +
+      `共 ${plan.itemCount} 項（合計 ${plan.totalQty.toLocaleString()} 個），分 ${plan.mailCount} 封寄出（每封最多 ${freshMail.maxItems ?? DEFAULT_MAX_MAIL_ITEMS} 項）。\n` +
+      `郵資合計 ${plan.totalFee.toLocaleString()} Zeny（每封 ${plan.feePerMail.toLocaleString()} Zeny）。\n` +
+      `寄出後不能收回。${ttlNote}`
+    )) return;
+
+    started = true;
+    mailStop.disabled = false;
+    renderMailProgress(true, `準備分 ${plan.mailCount} 封寄給「${plan.recipient}」…`);
+
+    for (let i = 0; i < plan.batches.length; i++) {
+      if (mailCancelled) break;
+      const batch = plan.batches[i];
+      const names = mailItems?.names ?? {};
+      const previewNames = batch.map(entry => `${formatMailItemName(entry.item, names)} ×${entry.qty}`).join("、");
+      const msg = `正在寄出第 ${i + 1}／${plan.mailCount} 封（${previewNames}）…`;
+      status(msg);
+      renderMailProgress(true, msg);
+
+      const beforeInventory = currentView.snapshot.inventory;
+      const itemsPayload = batch.map(({uid, qty}) => ({uid, qty}));
+      submitted = true;
+      const reply = await gameRequest(
+        `/api/characters/${role.id}/commands`,
+        guardedCommand(currentView, {
+          type: "mailSend",
+          to: plan.recipient,
+          note: plan.note,
+          items: itemsPayload,
+        }),
+      );
+      const next = checkView(reply.view, role.id);
+      verifyMailBatchSent(beforeInventory, next.snapshot.inventory, itemsPayload);
+      currentView = next;
+      view = next;
+      renderRoleMeta(currentView);
+      if (reply.mail) mailMeta = reply.mail;
+      sentMails++;
+      sentItemsCount += batch.length;
+      totalPaidFee += plan.feePerMail;
+      renderMailProgress(true, `第 ${i + 1}／${plan.mailCount} 封已寄出。`);
+      if (!mailCancelled && i + 1 < plan.batches.length) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+      }
+    }
+
+    const doneMsg = mailCancelled
+      ? `寄信已停止，已寄出 ${sentMails}／${plan.mailCount} 封（${sentItemsCount} 項）。`
+      : `已全部寄出！共 ${sentMails} 封（${sentItemsCount} 項）給「${plan.recipient}」。`;
+    status(doneMsg);
+    renderMailProgress(false, doneMsg);
+  } catch (error) {
+    const errMsg = `寄信停止。${error.message}`;
+    status(errMsg);
+    if (started) renderMailProgress(false, errMsg);
+  } finally {
+    busy = $("market-fields").disabled = false;
+    refresh.disabled = mailTo.disabled = mailNote.disabled = false;
+    mailStop.disabled = true;
+    if (submitted) await loadGear(true);
+    else renderMailItems(true);
+  }
+}
+
+loadMailPrefs();
+mailTo.oninput = () => { saveMailPrefs(); updateMailPlan(); };
+mailNote.oninput = saveMailPrefs;
+mailQuery.oninput = applyMailFilter;
+mailSelectAll.onchange = () => {
+  for (const row of mailItemsEl.children) {
+    if (!row.hidden) row.firstElementChild.checked = mailSelectAll.checked;
+  }
+  updateMailPlan();
+};
+mailItemsEl.onchange = updateMailPlan;
+mailStart.onclick = runMailBatch;
+mailStop.onclick = () => {
+  mailCancelled = true;
+  mailStop.disabled = true;
+  status("正在停止寄信，等待目前這封完成…");
 };
 marketPresetSelect.onchange = () => {
   const id = marketPresetSelect.value;
@@ -2147,6 +2493,9 @@ function activateToolTab(active, focus = false) {
   }
   try { localStorage.setItem(storageKeys.activeTab, active.id); } catch {}
   if (focus) active.focus();
+  if (active.id === "tab-mail") {
+    void ensureMailMeta();
+  }
   if (active.id === "tab-growth") {
     void archerMonitor("status");
     void renderArcherTiming();
@@ -2228,6 +2577,7 @@ $("settings-import").onclick = async () => {
     loadRefineSupplyOptions();
     updateRefineSupplyVisibility();
     loadMarketPrefs();
+    loadMailPrefs();
     loadHandoffOptions();
     const savedTab = tabs.find(tab => tab.id === imported.activeTab);
     if (savedTab) activateToolTab(savedTab);
@@ -2267,8 +2617,8 @@ async function initialize() {
     tabId = tab.id;
     renderKeepAwakeButton();
     syncKeepAwakeTimer(true);
-    [catalog, marketSlots, marketTowns, marketWeights, rebindItems] = await Promise.all(
-      ["catalog.json", "market-slots.json", "market-towns.json", "market-weights.json", "rebind-items.json"].map(async path => {
+    [catalog, marketSlots, marketTowns, marketWeights, rebindItems, mailItems] = await Promise.all(
+      ["catalog.json", "market-slots.json", "market-towns.json", "market-weights.json", "rebind-items.json", "mail-items.json"].map(async path => {
         const response = await fetch(path, {signal: AbortSignal.timeout(10000)});
         if (!response.ok) throw new Error(`無法載入擴充資料（${path}），請重新載入擴充。`);
         return response.json();

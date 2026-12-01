@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "RO 放置仙境 · 批次裝備精練",
-  "version": "1.12.1",
-  "description": "自動辨識目前角色，支援神工匠武器精練、城鎮武器與防具精練、裝備篩選及倉庫補貨。",
+  "version": "1.13.0",
+  "description": "自動辨識目前角色，支援神工匠與快速城鎮精練、攤位掃貨自動存倉、批次快速寄信及角色交接。",
   "permissions": [
     "activeTab",
     "scripting",

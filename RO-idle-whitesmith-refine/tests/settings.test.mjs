@@ -53,6 +53,7 @@ test("exportAllSettings and importAllSettings round-trip all persisted preferenc
     [storageKeys.marketStoreAfter]: "true",
     [storageKeys.marketLastQuery]: JSON.stringify({keyword: "鋁", holes: "non-equip", ceiling: "25000", quantity: "300"}),
     [storageKeys.marketPresets]: JSON.stringify([{keyword: "鋁", holes: "non-equip", ceiling: "25000", quantity: "300"}]),
+    [storageKeys.mailPrefs]: JSON.stringify({to: "好友大號", note: "素材"}),
     [storageKeys.handoffOptions]: JSON.stringify({clearNew: true, autoArrows: true, arrowQty: 200, autoZeny: true, targetZeny: 15000000}),
   });
   const exported = JSON.stringify(exportAllSettings(src));
@@ -67,6 +68,7 @@ test("exportAllSettings and importAllSettings round-trip all persisted preferenc
   assert.equal(imported.marketStoreAfter, true);
   assert.equal(imported.marketLastQuery.keyword, "鋁");
   assert.equal(imported.marketPresets.length, 1);
+  assert.deepEqual(imported.mailPrefs, {to: "好友大號", note: "素材"});
   assert.equal(imported.handoffOptions.targetZeny, 15000000);
   assert.equal(imported.handoffOptions.arrowQty, 200);
 
