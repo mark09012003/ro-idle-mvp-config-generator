@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261129-1">
-  <script type="module" src="popup.js?v=20261129-1"></script>
+  <link rel="stylesheet" href="popup.css?v=20261201-1">
+  <script type="module" src="popup.js?v=20261201-1"></script>
 </head>
 <body>
   <div class="shell">
@@ -318,7 +318,7 @@
             <div class="panel-head">
               <div>
                 <h2>裝備／精煉／卡片</h2>
-                <p class="hint">點選任一部位更換裝備、設定精煉（+0～+10）與插卡。已自訂部位不會被掛機自動換裝覆蓋。</p>
+                <p class="hint">點選任一部位更換裝備、設定精煉（+0～+10）與插卡；點擊部位右上角「📌」可釘選到 DPS 試算頁直接換裝比較。</p>
               </div>
               <div class="panel-head-actions">
                 <span id="gear-override-badge" class="badge" hidden></span>
@@ -332,6 +332,7 @@
               <div class="slot-editor-head">
                 <h3 id="slot-editor-title">編輯部位</h3>
                 <div class="slot-editor-actions">
+                  <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">📌 釘選到 DPS 頁</button>
                   <button id="slot-unequip" class="btn btn-outline btn-sm" type="button">卸下裝備</button>
                   <button id="slot-reset" class="btn btn-outline btn-sm" type="button">還原此部位</button>
                 </div>
@@ -417,6 +418,24 @@
 
         <!-- TAB 5: DPS Simulation & Results -->
         <section id="tab-simulate" class="tab-panel" role="tabpanel" hidden>
+          <section id="dps-quick-gear" class="panel quick-gear-panel" aria-label="DPS 頁快速換裝">
+            <div class="panel-head quick-gear-head">
+              <div>
+                <h2>⚡ 快速換裝（已釘選部位）</h2>
+                <p id="quick-gear-hint" class="hint">在「裝備／卡片」頁點擊 📌，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。</p>
+              </div>
+              <div class="panel-head-actions quick-gear-toolbar">
+                <select id="quick-gear-add-slot" class="quick-gear-add-select" aria-label="加入釘選部位">
+                  <option value="">＋ 釘選部位…</option>
+                </select>
+                <button id="quick-gear-sim-now" class="btn btn-primary btn-sm" type="button" hidden>▶ 立即重算 DPS</button>
+                <button id="quick-gear-goto-tab" class="btn btn-ghost btn-sm" type="button">前往裝備頁</button>
+                <button id="quick-gear-clear" class="btn btn-outline btn-sm" type="button" hidden>取消全部釘選</button>
+              </div>
+            </div>
+            <div id="quick-gear-grid" class="quick-gear-grid" hidden></div>
+          </section>
+
           <form id="calculator" class="panel">
             <fieldset id="fields">
               <div class="panel-head">
@@ -544,11 +563,45 @@
             </fieldset>
           </form>
 
+          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
+            <div class="panel-head compare-head">
+              <div>
+                <h2 id="compare-title">📊 裝備 DPS 比較</h2>
+                <p id="compare-subtitle" class="hint">點選任一方案的「設為基準」即可切換比較基準，或點「套用配裝」一鍵切回該組裝備。</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製比較結果</button>
+                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
+              </div>
+            </div>
+            <p id="compare-warn" class="compare-warn" hidden></p>
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">配裝方案與裝備差異</th>
+                    <th scope="col">對王 DPS ／ 差距</th>
+                    <th scope="col">首殺時間</th>
+                    <th scope="col">面板重點</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
           <section id="result" class="panel result-panel" hidden aria-label="試算結果">
             <div class="result-head">
               <div>
                 <h2 id="target"></h2>
                 <p id="monster-stats" class="hint"></p>
+              </div>
+              <div class="compare-record-bar">
+                <input id="compare-label-input" type="text" placeholder="方案名稱（留空自動以裝備命名）" autocomplete="off">
+                <button id="compare-record-btn" class="btn btn-primary btn-sm" type="button">＋ 紀錄加入比較</button>
+                <label class="check inline-check"><input id="compare-auto-record" type="checkbox"> 試算自動紀錄</label>
+                <span id="compare-record-feedback" class="compare-feedback" aria-live="polite"></span>
               </div>
             </div>
 

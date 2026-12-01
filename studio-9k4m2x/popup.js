@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261128-7";
+const ASSET_VER = "20261201-1";
 const MAX_REBIRTHS = 11;
 const EXTRA_STAT_PER_REBIRTH = 20;
 const host = "https://ro-idle.app";
@@ -8,6 +8,7 @@ const isExtension = Boolean(globalThis.chrome?.scripting && gameTab);
 const SAVED_STORAGE_KEY = "ro-idle-dps-saved-characters-v1";
 const THEME_STORAGE_KEY = "ro-idle-dps-theme";
 const SKILL_VIEW_STORAGE_KEY = "ro-idle-dps-skill-view";
+const PINNED_SLOTS_KEY = "ro-idle-studio-pinned-slots-v1";
 const number = new Intl.NumberFormat("zh-TW", {maximumFractionDigits: 2});
 const format = value => Number.isFinite(value) ? number.format(value) : "—";
 const seconds = ms => `${format(ms / 1000)} 秒`;
@@ -51,6 +52,19 @@ let worker, snapshot, originalImportedSnapshot = null;
 let scenario, equipCatalog, builderInfo, targets = [], skills = [], sequence = 0;
 let equipOverrides = {};
 let selectedSlot = null;
+let pinnedSlots = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINNED_SLOTS_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.filter(s => typeof s === "string") : []);
+  } catch {
+    return new Set();
+  }
+})();
+const quickGearUiState = new Map();
+let compareRecords = [];
+let compareBaselineId = null;
+let compareNextId = 1;
+let lastSimContext = null;
 let itemMap = new Map();
 let cardMap = new Map();
 let jobMap = new Map();
@@ -1641,7 +1655,40 @@ function setSlotOverride(slot, patch) {
   }
   renderGearGrid();
   if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
   scheduleStats();
+}
+
+function savePinnedSlots() {
+  try { localStorage.setItem(PINNED_SLOTS_KEY, JSON.stringify([...pinnedSlots])); } catch {}
+}
+
+function togglePinSlot(slot) {
+  if (!slot) return;
+  if (pinnedSlots.has(slot)) pinnedSlots.delete(slot);
+  else pinnedSlots.add(slot);
+  savePinnedSlots();
+  renderGearGrid();
+  if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
+}
+
+function formatCardNamesCompact(cards) {
+  const counts = new Map();
+  for (const cid of (cards ?? []).filter(Boolean)) {
+    const cname = (cardMap.get(cid)?.name ?? `#${cid}`).replace(/卡片$/, "");
+    counts.set(cname, (counts.get(cname) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([name, n]) => n > 1 ? `${name}×${n}` : name).join("、");
+}
+
+function formatGearEntryShort(entry) {
+  if (!entry) return "（無裝備）";
+  const def = itemMap.get(entry.itemId);
+  if (!def) return `#${entry.itemId}`;
+  const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
+  const cardsText = formatCardNamesCompact(entry.cards);
+  return `${refStr}${def.name}${cardsText ? ` [${cardsText}]` : ""}`;
 }
 
 function formatItemStatsBrief(item) {
@@ -1671,26 +1718,41 @@ function renderGearGrid() {
     const entry = effectiveSlotEntry(id);
     const def = entry ? itemMap.get(entry.itemId) : null;
     const isModified = Object.hasOwn(equipOverrides, id);
+    const isPinned = pinnedSlots.has(id);
     const blockedBy = blocked.get(id);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "gear-slot-card";
-    btn.setAttribute("role", "listitem");
-    if (selectedSlot === id) btn.classList.add("is-selected");
-    if (isModified) btn.classList.add("is-modified");
-    if (blockedBy && !def) btn.classList.add("is-blocked");
+    const card = document.createElement("div");
+    card.className = "gear-slot-card";
+    card.setAttribute("role", "listitem");
+    card.tabIndex = 0;
+    if (selectedSlot === id) card.classList.add("is-selected");
+    if (isModified) card.classList.add("is-modified");
+    if (isPinned) card.classList.add("is-pinned");
+    if (blockedBy && !def) card.classList.add("is-blocked");
 
     const top = document.createElement("div");
     top.className = "gear-slot-top";
     const slotLabel = document.createElement("span");
     slotLabel.textContent = name;
-    top.append(slotLabel);
+    const badges = document.createElement("span");
+    badges.className = "gear-slot-badges";
     if (isModified) {
       const tag = document.createElement("span");
       tag.className = "gear-slot-tag";
       tag.textContent = "已改";
-      top.append(tag);
+      badges.append(tag);
     }
+    const pinBtn = document.createElement("button");
+    pinBtn.type = "button";
+    pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
+    pinBtn.textContent = isPinned ? "📌 DPS" : "📌";
+    pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
+    pinBtn.setAttribute("aria-pressed", String(isPinned));
+    pinBtn.onclick = e => {
+      e.stopPropagation();
+      togglePinSlot(id);
+    };
+    badges.append(pinBtn);
+    top.append(slotLabel, badges);
 
     const title = document.createElement("div");
     title.className = "gear-slot-name";
@@ -1715,8 +1777,7 @@ function renderGearGrid() {
       sub.textContent = "點擊選擇裝備";
     }
 
-    btn.append(top, title, sub);
-    btn.onclick = () => {
+    const openSlot = () => {
       selectedSlot = selectedSlot === id ? null : id;
       renderGearGrid();
       if (selectedSlot) {
@@ -1726,7 +1787,15 @@ function renderGearGrid() {
         $("slot-editor").hidden = true;
       }
     };
-    return btn;
+    card.append(top, title, sub);
+    card.onclick = openSlot;
+    card.onkeydown = e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openSlot();
+      }
+    };
+    return card;
   }));
 }
 
@@ -1739,9 +1808,14 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   const entry = effectiveSlotEntry(slot);
   const currentDef = entry ? itemMap.get(entry.itemId) : null;
   const isModified = Object.hasOwn(equipOverrides, slot);
+  const isPinned = pinnedSlots.has(slot);
 
   $("slot-editor").hidden = false;
   $("slot-editor-title").textContent = `編輯部位：${slotInfo?.name ?? slot}`;
+  const pinBtn = $("slot-pin-dps");
+  pinBtn.textContent = isPinned ? "📌 已釘選於 DPS 頁" : "📌 釘選到 DPS 頁";
+  pinBtn.classList.toggle("btn-pinned", isPinned);
+  pinBtn.setAttribute("aria-pressed", String(isPinned));
   $("slot-reset").disabled = !isModified;
   $("slot-unequip").disabled = !entry;
 
@@ -1884,9 +1958,366 @@ function initEquipmentEditor(catalog, keepOverrides = false) {
   }
   itemMap = new Map(catalog.items.map(item => [item.id, item]));
   cardMap = new Map(catalog.cards.map(card => [card.id, card]));
+  const validSlotIds = new Set(catalog.slots.map(s => s.id));
+  let pruned = false;
+  for (const s of [...pinnedSlots]) {
+    if (!validSlotIds.has(s)) {
+      pinnedSlots.delete(s);
+      pruned = true;
+    }
+  }
+  if (pruned) savePinnedSlots();
   renderGearGrid();
   if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
   else $("slot-editor").hidden = true;
+  renderDpsQuickGear();
+}
+
+function getQuickGearSlotState(slot) {
+  let state = quickGearUiState.get(slot);
+  if (!state) {
+    state = {itemSearch: "", equippableOnly: true, cardSearch: ""};
+    quickGearUiState.set(slot, state);
+  }
+  return state;
+}
+
+function renderDpsQuickGear() {
+  const grid = $("quick-gear-grid");
+  const addSelect = $("quick-gear-add-slot");
+  const clearBtn = $("quick-gear-clear");
+  const simNowBtn = $("quick-gear-sim-now");
+  const head = $("dps-quick-gear")?.querySelector(".quick-gear-head");
+  if (!equipCatalog || !grid || !addSelect) return;
+
+  const orderedPinned = equipCatalog.slots.filter(s => pinnedSlots.has(s.id));
+  const unpinned = equipCatalog.slots.filter(s => !pinnedSlots.has(s.id));
+
+  addSelect.replaceChildren(
+    new Option(unpinned.length ? "＋ 釘選部位…" : "已全部釘選", ""),
+    ...unpinned.map(s => new Option(`＋ ${s.name}`, s.id))
+  );
+  addSelect.value = "";
+  addSelect.disabled = unpinned.length === 0;
+
+  const hasPinned = orderedPinned.length > 0;
+  clearBtn.hidden = !hasPinned;
+  simNowBtn.hidden = !hasPinned;
+  grid.hidden = !hasPinned;
+  if (head) head.classList.toggle("has-items", hasPinned);
+  $("quick-gear-hint").textContent = hasPinned
+    ? `已釘選 ${orderedPinned.length} 個部位，可直接在此換裝、精煉與換卡；變更會同步至裝備頁與左側即時能力。`
+    : "在「裝備／卡片」頁點擊 📌，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。";
+
+  if (!hasPinned) {
+    grid.replaceChildren();
+    return;
+  }
+
+  const blocked = computeBlockedSlots();
+  grid.replaceChildren(...orderedPinned.map(({id: slot, name}) => {
+    const entry = effectiveSlotEntry(slot);
+    const def = entry ? itemMap.get(entry.itemId) : null;
+    const isModified = Object.hasOwn(equipOverrides, slot);
+    const blockedBy = blocked.get(slot);
+    const uiState = getQuickGearSlotState(slot);
+
+    const card = document.createElement("div");
+    card.className = `quick-gear-card${isModified ? " is-modified" : ""}`;
+
+    // Header
+    const cardHead = document.createElement("div");
+    cardHead.className = "quick-gear-card-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "quick-gear-slot-title";
+    titleWrap.textContent = name;
+    if (isModified) {
+      const tag = document.createElement("span");
+      tag.className = "gear-slot-tag";
+      tag.textContent = "已改";
+      titleWrap.append(tag);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "quick-gear-card-actions";
+    const unequipBtn = document.createElement("button");
+    unequipBtn.type = "button";
+    unequipBtn.className = "btn btn-outline btn-sm";
+    unequipBtn.textContent = "卸下";
+    unequipBtn.disabled = !entry;
+    unequipBtn.onclick = () => setSlotOverride(slot, {itemId: null});
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "btn btn-outline btn-sm";
+    resetBtn.textContent = "還原";
+    resetBtn.disabled = !isModified;
+    resetBtn.onclick = () => {
+      delete equipOverrides[slot];
+      renderGearGrid();
+      if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+      renderDpsQuickGear();
+      scheduleStats();
+    };
+
+    const unpinBtn = document.createElement("button");
+    unpinBtn.type = "button";
+    unpinBtn.className = "btn btn-ghost btn-sm";
+    unpinBtn.textContent = "✕";
+    unpinBtn.title = "取消釘選此部位";
+    unpinBtn.setAttribute("aria-label", `取消釘選${name}`);
+    unpinBtn.onclick = () => togglePinSlot(slot);
+
+    actions.append(unequipBtn, resetBtn, unpinBtn);
+    cardHead.append(titleWrap, actions);
+
+    // Current summary
+    const curLine = document.createElement("div");
+    curLine.className = `quick-gear-current${def ? "" : " is-empty"}`;
+    if (def) {
+      curLine.textContent = formatGearEntryShort(entry) + (entry.broken ? "（損壞）" : "");
+    } else if (blockedBy) {
+      curLine.textContent = `（${blockedBy}）`;
+    } else {
+      curLine.textContent = "（無裝備）";
+    }
+    card.append(cardHead, curLine);
+
+    // Owned bag quick apply
+    const ownedMatches = equipCatalog.owned.filter(stack => {
+      const sDef = itemMap.get(stack.itemId);
+      return sDef && itemMatchesSlot(sDef, slot, true);
+    });
+    if (ownedMatches.length) {
+      const ownedSel = document.createElement("select");
+      ownedSel.setAttribute("aria-label", `${name}從背包套用`);
+      ownedSel.replaceChildren(
+        new Option("從背包快速套用（含精煉與卡片）…", ""),
+        ...ownedMatches.map(stack => {
+          const sDef = itemMap.get(stack.itemId);
+          const ref = stack.refine ? `+${stack.refine} ` : "";
+          const cNames = formatCardNamesCompact(stack.cards);
+          return new Option(
+            `${ref}${sDef.name}${sDef.cardSlots ? ` [${sDef.cardSlots}]` : ""}${cNames ? ` · ${cNames}` : ""}${stack.broken ? "（損壞）" : ""}`,
+            String(stack.uid)
+          );
+        })
+      );
+      ownedSel.onchange = () => {
+        if (!ownedSel.value) return;
+        const uid = Number(ownedSel.value);
+        const stack = equipCatalog.owned.find(it => it.uid === uid);
+        ownedSel.value = "";
+        if (!stack) return;
+        setSlotOverride(slot, {itemId: stack.itemId, refine: stack.refine ?? 0, cards: [...(stack.cards ?? [])]});
+      };
+      card.append(ownedSel);
+    }
+
+    // Item search + equippable toggle + select
+    const filterRow = document.createElement("div");
+    filterRow.className = "quick-gear-row";
+    const itemSearch = document.createElement("input");
+    itemSearch.type = "search";
+    itemSearch.placeholder = `搜尋${name}裝備名稱或 ID`;
+    itemSearch.autocomplete = "off";
+    itemSearch.value = uiState.itemSearch;
+
+    const eqLabel = document.createElement("label");
+    eqLabel.className = "check inline-check";
+    const eqCheck = document.createElement("input");
+    eqCheck.type = "checkbox";
+    eqCheck.checked = uiState.equippableOnly;
+    eqLabel.append(eqCheck, "可裝備");
+    filterRow.append(itemSearch, eqLabel);
+
+    const itemSelect = document.createElement("select");
+    itemSelect.setAttribute("aria-label", `選擇${name}裝備`);
+
+    const populateItemSelect = () => {
+      const term = uiState.itemSearch.trim().normalize("NFKC").toLowerCase();
+      const equippableOnly = uiState.equippableOnly;
+      const latest = effectiveSlotEntry(slot);
+      const candidates = equipCatalog.items.filter(item => {
+        if (!itemMatchesSlot(item, slot, !equippableOnly)) return false;
+        if (equippableOnly && !item.equippable && item.id !== latest?.itemId) return false;
+        if (!term) return true;
+        return `${item.name} ${item.id} ${item.desc}`.normalize("NFKC").toLowerCase().includes(term);
+      });
+      itemSelect.replaceChildren(
+        new Option(`（無裝備／卸下 · 符合 ${candidates.length} 件）`, ""),
+        ...candidates.map(item => {
+          const brief = formatItemStatsBrief(item);
+          return new Option(`${item.name}${brief ? ` · ${brief}` : ""}`, String(item.id));
+        })
+      );
+      itemSelect.value = latest ? String(latest.itemId) : "";
+    };
+    populateItemSelect();
+
+    itemSearch.oninput = () => {
+      uiState.itemSearch = itemSearch.value;
+      populateItemSelect();
+    };
+    eqCheck.onchange = () => {
+      uiState.equippableOnly = eqCheck.checked;
+      populateItemSelect();
+    };
+    itemSelect.onchange = () => {
+      const val = itemSelect.value;
+      if (!val) {
+        setSlotOverride(slot, {itemId: null});
+        return;
+      }
+      const itemId = Number(val);
+      const nextDef = itemMap.get(itemId);
+      const prev = effectiveSlotEntry(slot);
+      const prevDef = prev ? itemMap.get(prev.itemId) : null;
+      const sameCardType = prevDef && cardSlotTypeFor(slot, prevDef) === cardSlotTypeFor(slot, nextDef);
+      const refine = nextDef?.refineable ? Math.min(10, prev?.refine ?? 0) : 0;
+      const cards = sameCardType ? (prev?.cards ?? []).slice(0, nextDef?.cardSlots ?? 0) : [];
+      setSlotOverride(slot, {itemId, refine, cards});
+    };
+
+    card.append(filterRow, itemSelect);
+
+    // Refine controls
+    if (def && def.refineable) {
+      const refRow = document.createElement("div");
+      refRow.className = "quick-gear-refine";
+      const refLbl = document.createElement("span");
+      refLbl.className = "quick-gear-refine-label";
+      refLbl.textContent = "精煉";
+      const controls = document.createElement("div");
+      controls.className = "refine-controls";
+      const refine = Math.max(0, Math.min(10, entry?.refine ?? 0));
+      const setQuickRefine = nextRef => {
+        const latest = effectiveSlotEntry(slot);
+        if (!latest) return;
+        setSlotOverride(slot, {
+          itemId: latest.itemId,
+          refine: Math.max(0, Math.min(10, nextRef)),
+          cards: [...(latest.cards ?? [])],
+        });
+      };
+      const minusBtn = document.createElement("button");
+      minusBtn.type = "button";
+      minusBtn.className = "btn btn-outline";
+      minusBtn.textContent = "−";
+      minusBtn.disabled = refine <= 0;
+      minusBtn.onclick = () => setQuickRefine(refine - 1);
+
+      const refSel = document.createElement("select");
+      refSel.replaceChildren(...Array.from({length: 11}, (_, i) => new Option(`+${i}`, String(i))));
+      refSel.value = String(refine);
+      refSel.onchange = () => setQuickRefine(Number(refSel.value));
+
+      const plusBtn = document.createElement("button");
+      plusBtn.type = "button";
+      plusBtn.className = "btn btn-outline";
+      plusBtn.textContent = "＋";
+      plusBtn.disabled = refine >= 10;
+      plusBtn.onclick = () => setQuickRefine(refine + 1);
+
+      controls.append(minusBtn, refSel, plusBtn);
+      refRow.append(refLbl, controls);
+      card.append(refRow);
+    }
+
+    // Card pickers
+    const maxSlots = def?.cardSlots ?? 0;
+    if (def && maxSlots > 0) {
+      const cardsWrap = document.createElement("div");
+      cardsWrap.className = "quick-gear-cards";
+      const cardTools = document.createElement("div");
+      cardTools.className = "quick-gear-row";
+      const cardSearch = document.createElement("input");
+      cardSearch.type = "search";
+      cardSearch.placeholder = "篩選卡片（如：海葵、深淵、ATK）";
+      cardSearch.autocomplete = "off";
+      cardSearch.value = uiState.cardSearch;
+      cardTools.append(cardSearch);
+
+      if (maxSlots >= 2) {
+        const fillBtn = document.createElement("button");
+        fillBtn.type = "button";
+        fillBtn.className = "btn btn-outline btn-sm";
+        fillBtn.textContent = "全套槽 1";
+        fillBtn.title = "將插槽 1 的卡片套用到所有插槽";
+        fillBtn.onclick = () => {
+          const latest = effectiveSlotEntry(slot);
+          if (!latest) return;
+          const firstCard = latest.cards?.[0] ?? 0;
+          setSlotOverride(slot, {
+            itemId: latest.itemId,
+            refine: latest.refine,
+            cards: firstCard ? Array(maxSlots).fill(firstCard) : [],
+          });
+        };
+        cardTools.append(fillBtn);
+      }
+
+      const cardsGrid = document.createElement("div");
+      cardsGrid.className = "quick-gear-cards-grid";
+
+      const populateCardSelects = () => {
+        const latest = effectiveSlotEntry(slot);
+        const latestDef = latest ? itemMap.get(latest.itemId) : null;
+        if (!latest || !latestDef || !latestDef.cardSlots) return;
+        const slotType = cardSlotTypeFor(slot, latestDef);
+        const term = uiState.cardSearch.trim().normalize("NFKC").toLowerCase();
+        const currentCards = Array.from({length: latestDef.cardSlots}, (_, idx) => latest.cards?.[idx] ?? 0);
+        const matchingCards = equipCatalog.cards.filter(c => {
+          if (c.slotType !== slotType) return false;
+          if (!term) return true;
+          return `${c.name} ${c.id} ${c.desc}`.normalize("NFKC").toLowerCase().includes(term);
+        });
+
+        cardsGrid.replaceChildren(...currentCards.map((selectedCardId, idx) => {
+          const box = document.createElement("div");
+          box.className = "quick-gear-card-slot";
+          const lbl = document.createElement("label");
+          lbl.textContent = `插槽 ${idx + 1}`;
+          const sel = document.createElement("select");
+          const opts = [new Option("（空插槽）", "")];
+          if (selectedCardId && !matchingCards.some(c => c.id === selectedCardId)) {
+            const curC = cardMap.get(selectedCardId);
+            if (curC) opts.push(new Option(`${curC.name} · #${curC.id}`, String(curC.id)));
+          }
+          for (const c of matchingCards) {
+            const brief = c.desc ? ` — ${c.desc.replace(/\s+/g, " ").slice(0, 28)}` : "";
+            opts.push(new Option(`${c.name}${brief}`, String(c.id)));
+          }
+          sel.replaceChildren(...opts);
+          sel.value = selectedCardId ? String(selectedCardId) : "";
+          sel.onchange = () => {
+            const nextCards = [...currentCards];
+            nextCards[idx] = sel.value ? Number(sel.value) : 0;
+            const cur = effectiveSlotEntry(slot);
+            if (!cur) return;
+            setSlotOverride(slot, {
+              itemId: cur.itemId,
+              refine: cur.refine,
+              cards: nextCards.filter(Boolean),
+            });
+          };
+          box.append(lbl, sel);
+          return box;
+        }));
+      };
+      populateCardSelects();
+
+      cardSearch.oninput = () => {
+        uiState.cardSearch = cardSearch.value;
+        populateCardSelects();
+      };
+
+      cardsWrap.append(cardTools, cardsGrid);
+      card.append(cardsWrap);
+    }
+
+    return card;
+  }));
 }
 
 // =========================================================================
@@ -2567,7 +2998,9 @@ async function applyLoadedSnapshot(nextSnapshot, {
   $("fields").disabled = true;
   if ($("refresh")) $("refresh").disabled = true;
   statsVersion++;
+  lastSimContext = null;
   $("result").hidden = true;
+  if ($("compare-record-feedback")) $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在載入角色與配點資料…";
   try {
     await Promise.all([ensureTargets(), ensureBuilder()]);
@@ -2619,7 +3052,9 @@ async function applyLoadedSnapshot(nextSnapshot, {
 async function loadFromExtension() {
   $("fields").disabled = $("refresh").disabled = true;
   statsVersion++;
+  lastSimContext = null;
   $("result").hidden = true;
+  if ($("compare-record-feedback")) $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在讀取遊戲分頁角色資料…";
   try {
     const [loadedSnap] = await Promise.all([readCharacterFromExtension(), ensureTargets(), ensureBuilder()]);
@@ -2748,6 +3183,393 @@ function show(result) {
   showTimeline(result.timeline, result.timelineCount);
   $("result").hidden = false;
   $("result").scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+
+// =========================================================================
+// Equipment DPS Comparison (Tab 5)
+// =========================================================================
+
+function snapshotAllGearSlots() {
+  const out = {};
+  if (!equipCatalog) return out;
+  for (const {id, name} of equipCatalog.slots) {
+    const entry = effectiveSlotEntry(id);
+    if (!entry) {
+      out[id] = {slotId: id, slotName: name, itemId: null, refine: 0, cards: [], text: "（無裝備）"};
+    } else {
+      out[id] = {
+        slotId: id,
+        slotName: name,
+        itemId: entry.itemId,
+        refine: entry.refine ?? 0,
+        cards: [...(entry.cards ?? [])].filter(Boolean),
+        text: formatGearEntryShort(entry),
+      };
+    }
+  }
+  return out;
+}
+
+function gearSlotSnapEqual(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  if ((a.itemId ?? null) !== (b.itemId ?? null)) return false;
+  if ((a.refine ?? 0) !== (b.refine ?? 0)) return false;
+  const ac = a.cards ?? [];
+  const bc = b.cards ?? [];
+  return ac.length === bc.length && ac.every((v, i) => v === bc[i]);
+}
+
+function describeSimMode(options) {
+  if (options.mode === "normal") return "純普攻";
+  if (options.mode === "skill") {
+    const sk = skills.find(s => s.id === options.skill);
+    return `${sk?.name ?? options.skill} Lv.${options.level}`;
+  }
+  return "依掛機設定";
+}
+
+function captureSimContext(result, options) {
+  const jobDef = jobMap.get(snapshot?.character?.job);
+  const stats = lastPreview?.current ?? lastPreview?.base ?? null;
+  const gearSnapshot = snapshotAllGearSlots();
+  const slotOrder = equipCatalog ? equipCatalog.slots.map(s => s.id) : [];
+  const orderedPinned = slotOrder.filter(id => pinnedSlots.has(id));
+  const def = result.defense;
+  const incomingDps = def && def.engagedMs > 0 ? (def.totalDamage / (def.engagedMs / 1000)) : null;
+  return {
+    characterName: snapshot?.character?.name ?? "角色",
+    jobId: snapshot?.character?.job ?? "",
+    jobName: jobDef?.name ?? snapshot?.character?.job ?? "",
+    characterKey: `${snapshot?.character?.name ?? ""}#${snapshot?.character?.job ?? ""}`,
+    monsterId: options.monsterId,
+    monsterName: result.monster.name,
+    monsterLv: result.monster.lv,
+    mode: options.mode,
+    skill: options.skill,
+    level: options.level,
+    modeLabel: describeSimMode(options),
+    seconds: result.seconds,
+    seed: result.seed,
+    mobDefense: Boolean(result.mobDefense),
+    counterattack: Boolean(options.counterattack),
+    invincible: Boolean(result.invincible),
+    dps: result.dps,
+    summonDps: result.summons?.count ? result.summons.dps : 0,
+    combinedDps: result.summons?.count ? result.summons.totalDps : result.dps,
+    averageKill: result.averageKill,
+    killedTrials: result.killedTrials,
+    trials: result.trials,
+    cardRate: result.panel.cardRate,
+    hit: result.panel.hit,
+    crit: result.panel.crit,
+    aspd: result.panel.aspd,
+    atkFront: stats?.["前 ATK"] ?? null,
+    atkBack: stats?.["後 ATK"] ?? null,
+    matk: stats?.["MATK"] ?? null,
+    incomingDps,
+    gearSnapshot,
+    slotOrder,
+    overrides: structuredClone(equipOverrides),
+    pinnedSlotsAtRecord: orderedPinned,
+  };
+}
+
+function buildAutoCompareLabel(ctx) {
+  const focusSlots = ctx.pinnedSlotsAtRecord.length
+    ? ctx.pinnedSlotsAtRecord
+    : Object.keys(ctx.overrides).length
+      ? ctx.slotOrder.filter(id => Object.hasOwn(ctx.overrides, id))
+      : ["weapon"];
+  const parts = focusSlots.slice(0, 3).map(slotId => {
+    const g = ctx.gearSnapshot[slotId];
+    return g ? `${g.slotName}：${g.text}` : "";
+  }).filter(Boolean);
+  if (focusSlots.length > 3) parts.push(`等 ${focusSlots.length} 部位`);
+  return parts.length ? parts.join(" ／ ") : `配裝方案 #${compareNextId}`;
+}
+
+function recordCurrentComparison({auto = false} = {}) {
+  if (!lastSimContext) {
+    $("compare-record-feedback").textContent = "請先執行一次模擬計算。";
+    return;
+  }
+  const input = $("compare-label-input");
+  const custom = auto ? "" : input.value.trim();
+  const label = custom || buildAutoCompareLabel(lastSimContext);
+  const record = {
+    id: compareNextId++,
+    label,
+    ...structuredClone(lastSimContext),
+  };
+  compareRecords.push(record);
+  if (compareBaselineId == null) compareBaselineId = record.id;
+  if (!auto && custom) input.value = "";
+  $("compare-record-feedback").textContent = `已加入比較（共 ${compareRecords.length} 組）`;
+  renderComparePanel();
+}
+
+function applyCompareRecord(rec) {
+  if (!rec) return;
+  const curKey = `${snapshot?.character?.name ?? ""}#${snapshot?.character?.job ?? ""}`;
+  equipOverrides = structuredClone(rec.overrides ?? {});
+  renderGearGrid();
+  if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
+  scheduleStats();
+  const note = curKey !== rec.characterKey
+    ? `（注意：紀錄原屬「${rec.characterName}」，已套用裝備自訂）`
+    : "";
+  $("status").textContent = `已套用配裝方案「${rec.label}」${note}，可點「開始模擬計算 DPS」驗證。`;
+}
+
+function renderComparePanel() {
+  const panel = $("dps-compare-panel");
+  const tbody = $("compare-tbody");
+  if (!panel || !tbody) return;
+  if (!compareRecords.length) {
+    panel.hidden = true;
+    tbody.replaceChildren();
+    return;
+  }
+  panel.hidden = false;
+
+  let baseline = compareRecords.find(r => r.id === compareBaselineId);
+  if (!baseline) {
+    baseline = compareRecords[0];
+    compareBaselineId = baseline.id;
+  }
+
+  const maxDps = Math.max(...compareRecords.map(r => r.dps), 1);
+  const bestRec = compareRecords.length >= 2
+    ? compareRecords.reduce((best, r) => (r.dps > best.dps ? r : best), compareRecords[0])
+    : null;
+
+  $("compare-title").textContent = `📊 裝備 DPS 比較（共 ${compareRecords.length} 組）`;
+
+  const mismatches = new Set();
+  for (const r of compareRecords) {
+    if (r.id === baseline.id) continue;
+    if (r.monsterId !== baseline.monsterId) mismatches.add("目標怪物");
+    if (r.mode !== baseline.mode || (r.mode === "skill" && (r.skill !== baseline.skill || r.level !== baseline.level))) {
+      mismatches.add("攻擊方式／技能");
+    }
+    if (r.seconds !== baseline.seconds) mismatches.add("模擬時間");
+    if (r.characterKey !== baseline.characterKey) mismatches.add("角色／職業");
+  }
+  const warnEl = $("compare-warn");
+  if (mismatches.size) {
+    warnEl.hidden = false;
+    warnEl.textContent = `⚠ 注意：部分紀錄的「${[...mismatches].join("、")}」與基準方案不同，DPS 差距僅供參考。`;
+  } else {
+    warnEl.hidden = true;
+  }
+
+  tbody.replaceChildren(...compareRecords.map(rec => {
+    const isBase = rec.id === baseline.id;
+    const isBest = Boolean(bestRec && rec.id === bestRec.id && bestRec.dps > 0);
+    const tr = document.createElement("tr");
+    if (isBase) tr.classList.add("is-baseline");
+    if (isBest) tr.classList.add("is-best");
+
+    // Col 1: Name, badges, meta, gear diff chips
+    const tdInfo = document.createElement("td");
+    const nameRow = document.createElement("div");
+    nameRow.className = "compare-name-row";
+    const nameEl = document.createElement("span");
+    nameEl.className = "compare-name";
+    nameEl.textContent = rec.label;
+    nameRow.append(nameEl);
+    if (isBase) {
+      const p = document.createElement("span");
+      p.className = "compare-pill is-base";
+      p.textContent = "基準";
+      nameRow.append(p);
+    }
+    if (isBest) {
+      const p = document.createElement("span");
+      p.className = "compare-pill is-best";
+      p.textContent = "👑 最高";
+      nameRow.append(p);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "compare-meta";
+    meta.textContent = `${rec.monsterName} · ${rec.modeLabel} · ${rec.seconds}秒 · 種子 ${rec.seed}`;
+
+    const diffList = document.createElement("div");
+    diffList.className = "compare-diff-list";
+    const allSlots = rec.slotOrder.length ? rec.slotOrder : Object.keys(rec.gearSnapshot);
+    if (isBase) {
+      const showSlots = rec.pinnedSlotsAtRecord.length
+        ? rec.pinnedSlotsAtRecord
+        : Object.keys(rec.overrides).length
+          ? allSlots.filter(id => Object.hasOwn(rec.overrides, id))
+          : ["weapon", "shield", "armor"].filter(id => rec.gearSnapshot[id]);
+      for (const sId of showSlots) {
+        const g = rec.gearSnapshot[sId];
+        if (!g) continue;
+        const chip = document.createElement("span");
+        chip.className = "compare-diff-chip";
+        chip.textContent = `${g.slotName}：${g.text}`;
+        diffList.append(chip);
+      }
+    } else {
+      const changedSlots = allSlots.filter(sId => !gearSlotSnapEqual(rec.gearSnapshot[sId], baseline.gearSnapshot[sId]));
+      if (changedSlots.length) {
+        for (const sId of changedSlots) {
+          const g = rec.gearSnapshot[sId];
+          if (!g) continue;
+          const chip = document.createElement("span");
+          chip.className = "compare-diff-chip is-changed";
+          chip.textContent = `${g.slotName}：${g.text}`;
+          const baseG = baseline.gearSnapshot[sId];
+          if (baseG) chip.title = `基準為：${baseG.text}`;
+          diffList.append(chip);
+        }
+      } else {
+        const chip = document.createElement("span");
+        chip.className = "compare-diff-chip";
+        chip.textContent = "與基準裝備相同";
+        diffList.append(chip);
+      }
+    }
+    tdInfo.append(nameRow, meta, diffList);
+
+    // Col 2: DPS + delta + bar
+    const tdDps = document.createElement("td");
+    const dpsLine = document.createElement("div");
+    const dpsStrong = document.createElement("span");
+    dpsStrong.className = "compare-dps-val";
+    dpsStrong.textContent = format(rec.dps);
+    dpsLine.append(dpsStrong);
+
+    const deltaSpan = document.createElement("span");
+    if (isBase) {
+      deltaSpan.className = "compare-delta is-flat";
+      deltaSpan.textContent = "基準";
+    } else {
+      const diff = rec.dps - baseline.dps;
+      const pct = baseline.dps > 0 ? (diff / baseline.dps) * 100 : null;
+      const dir = Math.abs(diff) < 0.01 ? "is-flat" : (diff > 0 ? "is-up" : "is-down");
+      deltaSpan.className = `compare-delta ${dir}`;
+      const sign = diff > 0 ? "+" : "";
+      deltaSpan.textContent = pct == null
+        ? `${sign}${format(diff)}`
+        : `${sign}${format(diff)} (${sign}${format(pct)}%)`;
+    }
+    dpsLine.append(deltaSpan);
+
+    const barTrack = document.createElement("div");
+    barTrack.className = "compare-bar-track";
+    const barFill = document.createElement("div");
+    barFill.className = "compare-bar-fill";
+    barFill.style.width = `${Math.max(2, Math.min(100, (rec.dps / maxDps) * 100)).toFixed(1)}%`;
+    barTrack.append(barFill);
+    tdDps.append(dpsLine, barTrack);
+
+    if (rec.summonDps > 0) {
+      const sub = document.createElement("div");
+      sub.className = "compare-sub-metric";
+      sub.textContent = `含召喚總計：${format(rec.combinedDps)}`;
+      tdDps.append(sub);
+    }
+
+    // Col 3: TTK + delta
+    const tdTtk = document.createElement("td");
+    const ttkVal = document.createElement("div");
+    ttkVal.style.fontWeight = "700";
+    ttkVal.style.fontVariantNumeric = "tabular-nums";
+    ttkVal.textContent = rec.averageKill == null ? "未擊殺" : seconds(rec.averageKill);
+    tdTtk.append(ttkVal);
+    if (!isBase && rec.averageKill != null && baseline.averageKill != null) {
+      const tDiff = rec.averageKill - baseline.averageKill;
+      const tSpan = document.createElement("div");
+      const dir = Math.abs(tDiff) < 10 ? "is-flat" : (tDiff < 0 ? "is-up" : "is-down");
+      tSpan.className = `compare-delta ${dir}`;
+      tSpan.style.marginLeft = "0";
+      tSpan.textContent = `${tDiff > 0 ? "+" : ""}${format(tDiff / 1000)} 秒`;
+      tdTtk.append(tSpan);
+    }
+
+    // Col 4: Key panel stats
+    const tdStats = document.createElement("td");
+    tdStats.className = "compare-stats-cell";
+    const statLines = [];
+    if (rec.atkFront != null && rec.atkBack != null) {
+      statLines.push(`ATK ${format(rec.atkFront)}+${format(rec.atkBack)}`);
+    } else if (rec.matk != null) {
+      statLines.push(`MATK ${format(rec.matk)}`);
+    }
+    statLines.push(`卡倍 ×${format(rec.cardRate)}`);
+    statLines.push(`命${format(rec.hit)}% 爆${format(rec.crit)}% 速${format(rec.aspd)}`);
+    if (rec.incomingDps != null) {
+      statLines.push(`承傷 ${format(rec.incomingDps)}/秒`);
+    }
+    tdStats.textContent = statLines.join("\n");
+    tdStats.style.whiteSpace = "pre-line";
+
+    // Col 5: Actions
+    const tdAct = document.createElement("td");
+    const actWrap = document.createElement("div");
+    actWrap.className = "compare-actions";
+
+    const baseBtn = document.createElement("button");
+    baseBtn.type = "button";
+    baseBtn.className = "btn btn-outline btn-sm";
+    baseBtn.textContent = "設為基準";
+    baseBtn.disabled = isBase;
+    baseBtn.onclick = () => {
+      compareBaselineId = rec.id;
+      renderComparePanel();
+    };
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "btn btn-outline btn-sm";
+    applyBtn.textContent = "套用配裝";
+    applyBtn.onclick = () => applyCompareRecord(rec);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-ghost btn-sm";
+    delBtn.textContent = "刪除";
+    delBtn.onclick = () => {
+      compareRecords = compareRecords.filter(r => r.id !== rec.id);
+      if (compareBaselineId === rec.id) compareBaselineId = compareRecords[0]?.id ?? null;
+      renderComparePanel();
+    };
+
+    actWrap.append(baseBtn, applyBtn, delBtn);
+    tdAct.append(actWrap);
+
+    tr.append(tdInfo, tdDps, tdTtk, tdStats, tdAct);
+    return tr;
+  }));
+}
+
+async function copyCompareSummary() {
+  if (!compareRecords.length) return;
+  const baseline = compareRecords.find(r => r.id === compareBaselineId) ?? compareRecords[0];
+  const lines = [
+    `【RO 放置仙境 · 裝備 DPS 比較】（基準：${baseline.label}）`,
+    ...compareRecords.map((rec, i) => {
+      const diff = rec.dps - baseline.dps;
+      const pct = baseline.dps > 0 ? (diff / baseline.dps) * 100 : 0;
+      const deltaStr = rec.id === baseline.id
+        ? "基準"
+        : `${diff >= 0 ? "+" : ""}${format(diff)} (${diff >= 0 ? "+" : ""}${format(pct)}%)`;
+      const ttkStr = rec.averageKill == null ? "未擊殺" : seconds(rec.averageKill);
+      return `${i + 1}. ${rec.label}｜對 ${rec.monsterName} DPS ${format(rec.dps)} [${deltaStr}]｜首殺 ${ttkStr}｜卡倍 ×${format(rec.cardRate)}`;
+    }),
+  ];
+  const text = lines.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    $("status").textContent = "已複製裝備 DPS 比較摘要到剪貼簿。";
+  } catch {
+    prompt("請手動複製比較摘要：", text);
+  }
 }
 
 // =========================================================================
@@ -2938,13 +3760,18 @@ $("gear-reset-all").onclick = () => {
   equipOverrides = {};
   renderGearGrid();
   if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
   scheduleStats();
+};
+$("slot-pin-dps").onclick = () => {
+  if (selectedSlot) togglePinSlot(selectedSlot);
 };
 $("slot-reset").onclick = () => {
   if (!selectedSlot) return;
   delete equipOverrides[selectedSlot];
   renderGearGrid();
   renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
   scheduleStats();
 };
 $("slot-unequip").onclick = () => {
@@ -3147,7 +3974,9 @@ $("calculator").onsubmit = async event => {
   };
   $("fields").disabled = true;
   if ($("refresh")) $("refresh").disabled = true;
+  if ($("quick-gear-sim-now")) $("quick-gear-sim-now").disabled = true;
   $("result").hidden = true;
+  $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在本機模擬 16 場戰鬥…";
   try {
     if (event.submitter?.id === "reroll") {
@@ -3158,13 +3987,55 @@ $("calculator").onsubmit = async event => {
     simulationSeed = result.seed;
     show(result);
     $("summary").append(` · 亂數種子 ${result.seed}`);
+    lastSimContext = captureSimContext(result, options);
+    if ($("compare-auto-record")?.checked) {
+      recordCurrentComparison({auto: true});
+    }
     $("status").textContent = "";
   } catch (error) {
     $("status").textContent = error.message;
   } finally {
     $("fields").disabled = false;
     if ($("refresh")) $("refresh").disabled = false;
+    if ($("quick-gear-sim-now")) $("quick-gear-sim-now").disabled = false;
   }
+};
+
+// Quick gear & DPS comparison events
+$("quick-gear-add-slot").onchange = () => {
+  const slot = $("quick-gear-add-slot").value;
+  if (!slot) return;
+  $("quick-gear-add-slot").value = "";
+  if (!pinnedSlots.has(slot)) togglePinSlot(slot);
+};
+$("quick-gear-sim-now").onclick = () => {
+  if (!$("monster").value) {
+    $("status").textContent = "請先選擇目標怪物。";
+    return;
+  }
+  $("calculator").requestSubmit();
+};
+$("quick-gear-goto-tab").onclick = () => switchTab("gear");
+$("quick-gear-clear").onclick = () => {
+  pinnedSlots.clear();
+  savePinnedSlots();
+  renderGearGrid();
+  if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
+};
+$("compare-record-btn").onclick = () => recordCurrentComparison({auto: false});
+$("compare-label-input").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    recordCurrentComparison({auto: false});
+  }
+});
+$("compare-copy-btn").onclick = () => { void copyCompareSummary(); };
+$("compare-clear-btn").onclick = () => {
+  compareRecords = [];
+  compareBaselineId = null;
+  $("compare-record-feedback").textContent = "";
+  renderComparePanel();
 };
 
 // =========================================================================
