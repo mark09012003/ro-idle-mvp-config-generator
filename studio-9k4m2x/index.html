@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261201-2">
-  <script type="module" src="popup.js?v=20261201-2"></script>
+  <link rel="stylesheet" href="popup.css?v=20261201-3">
+  <script type="module" src="popup.js?v=20261201-3"></script>
 </head>
 <body>
   <div class="shell">
@@ -111,9 +111,10 @@
         <div id="stats-detail-wrap" class="stats-detail-wrap">
           <dl id="character-stats" class="stats-grid"></dl>
           <details id="equipment-details" class="mini-details">
-            <summary>試算裝備與箭矢明細</summary>
+            <summary>試算裝備與套裝明細</summary>
             <p id="ammo-summary" class="hint"></p>
             <ul id="equipment-list" class="equip-summary-list"></ul>
+            <div id="sidebar-active-sets" class="sidebar-active-sets" hidden></div>
           </details>
         </div>
 
@@ -328,6 +329,10 @@
 
             <div id="gear-grid" class="gear-grid" role="list"></div>
 
+            <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
+
+            <div id="job-card-sets-panel" class="job-card-sets-panel" hidden></div>
+
             <div id="slot-editor" class="slot-editor" hidden>
               <div class="slot-editor-head">
                 <h3 id="slot-editor-title">編輯部位</h3>
@@ -349,6 +354,7 @@
                 <label for="slot-item-select">選擇裝備 <span id="slot-item-count" class="muted"></span></label>
                 <select id="slot-item-select"></select>
                 <p id="slot-item-desc" class="item-desc"></p>
+                <div id="slot-item-combos" class="slot-combos-box" hidden></div>
               </div>
               <div id="slot-refine-block" class="slot-block" hidden>
                 <label for="slot-refine-select">精煉等級</label>
@@ -363,6 +369,8 @@
                   <label for="slot-card-search">卡片插槽</label>
                   <button id="slot-cards-fill-all" class="btn btn-outline btn-sm" type="button" hidden>全部插槽套用插槽 1</button>
                 </div>
+                <div id="slot-card-set-filter" class="card-set-filter"></div>
+                <div id="slot-card-set-info" class="slot-combos-box" hidden></div>
                 <input id="slot-card-search" type="search" placeholder="篩選卡片名稱、效果或 ID（例如：海葵、人形、ATK）" autocomplete="off">
                 <div id="slot-cards-list" class="cards-list"></div>
               </div>

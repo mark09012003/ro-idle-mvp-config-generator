@@ -1,6 +1,37 @@
+import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261201-3";
+
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261201-2";
+const ASSET_VER = "20261201-3";
 const MAX_REBIRTHS = 11;
+
+const COMBO_BY_ID = new Map(ITEM_COMBOS.map(c => [c.id, c]));
+const JOB_CARD_SETS = ITEM_COMBOS.filter(c => Boolean(c.jobSetName));
+const ALL_CARD_COMBO_CARD_IDS = new Set(ITEM_COMBOS.filter(c => c.kind === "card").flatMap(c => c.items));
+const COMBOS_BY_ITEM_ID = (() => {
+  const map = new Map();
+  for (const combo of ITEM_COMBOS) {
+    for (const id of new Set(combo.items)) {
+      let arr = map.get(id);
+      if (!arr) {
+        arr = [];
+        map.set(id, arr);
+      }
+      arr.push(combo);
+    }
+  }
+  return map;
+})();
+const CARD_SLOT_TYPE_LABEL = {
+  weapon: "武器",
+  shield: "盾牌",
+  armor: "鎧甲",
+  garment: "披肩",
+  shoes: "鞋子",
+  accessory: "飾品",
+  headgear: "頭飾",
+};
+let slotCardSetFilter = "all";
+let selectedJobCardSetId = "";
 const EXTRA_STAT_PER_REBIRTH = 20;
 const host = "https://ro-idle.app";
 const gameTab = new URL(location.href).searchParams.get("gameTab");
@@ -1820,6 +1851,487 @@ function renderGearGrid() {
     };
     return card;
   }));
+  renderGearSetsPanel();
+  renderJobCardSetsPanel();
+}
+
+// =========================================================================
+// Equipment Sets & Job Card Sets (Descriptions + Quick Filter)
+// =========================================================================
+
+function getComboItemName(id) {
+  return cardMap.get(id)?.name ?? itemMap.get(id)?.name ?? EXTRA_COMBO_ITEM_NAMES[id] ?? `#${id}`;
+}
+
+function getComboTitle(combo) {
+  if (combo.jobSetName) return combo.jobSetName;
+  const seen = new Set();
+  const names = [];
+  for (const id of combo.items) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    names.push(getComboItemName(id));
+  }
+  return names.join(" ＋ ");
+}
+
+function getMatchingJobCardSets(jobId = snapshot?.character?.job) {
+  if (!jobId) return [];
+  return JOB_CARD_SETS.filter(c => c.jobs?.includes(jobId));
+}
+
+function getEquippedItemCounts() {
+  const counts = new Map();
+  if (!equipCatalog) return counts;
+  const inc = id => { if (id) counts.set(id, (counts.get(id) ?? 0) + 1); };
+  for (const {id: slot} of equipCatalog.slots) {
+    const entry = effectiveSlotEntry(slot);
+    if (!entry) continue;
+    inc(entry.itemId);
+    for (const cid of (entry.cards ?? []).filter(Boolean)) inc(cid);
+  }
+  const weapon = effectiveSlotEntry("weapon");
+  const wDef = weapon ? itemMap.get(weapon.itemId) : null;
+  if (wDef?.weaponType === "bow") {
+    const ammoId = Number($("ammo-choice")?.value || lastPreview?.ammo?.id || 0);
+    if (ammoId) inc(ammoId);
+  }
+  return counts;
+}
+
+function evaluateCombo(combo, counts) {
+  const used = new Map();
+  let ownedCount = 0;
+  const pieces = combo.items.map(id => {
+    const prev = used.get(id) ?? 0;
+    const have = (counts.get(id) ?? 0) > prev;
+    used.set(id, prev + 1);
+    if (have) ownedCount++;
+    const cardDef = cardMap.get(id);
+    return {
+      id,
+      name: getComboItemName(id),
+      isCard: Boolean(cardDef),
+      slotType: cardDef?.slotType ?? null,
+      owned: have,
+    };
+  });
+  return {
+    ownedCount,
+    totalCount: combo.items.length,
+    active: ownedCount === combo.items.length,
+    pieces,
+  };
+}
+
+function preferredSlotForCardType(slotType) {
+  const orderByType = {
+    weapon: ["weapon", "shield"],
+    shield: ["shield"],
+    armor: ["armor"],
+    garment: ["garment"],
+    shoes: ["shoes"],
+    headgear: ["headTop", "headMid", "headLow"],
+    accessory: ["accLeft", "accRight"],
+  };
+  const candidates = orderByType[slotType] ?? [];
+  for (const slot of candidates) {
+    const entry = effectiveSlotEntry(slot);
+    const def = entry ? itemMap.get(entry.itemId) : null;
+    if (def && cardSlotTypeFor(slot, def) === slotType && (def.cardSlots ?? 0) > 0) return slot;
+  }
+  return candidates[0] ?? null;
+}
+
+function jumpToCardSlotWithFilter(cardId, comboId) {
+  const cardDef = cardMap.get(cardId);
+  if (!cardDef) return;
+  const targetSlot = preferredSlotForCardType(cardDef.slotType);
+  if (!targetSlot) return;
+  slotCardSetFilter = comboId || "all";
+  selectedSlot = targetSlot;
+  renderGearGrid();
+  renderSlotEditor(targetSlot, {preserveSearch: false});
+  const targetEl = $("slot-cards-block").hidden ? $("slot-editor") : $("slot-cards-block");
+  targetEl.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+
+function applyJobCardSet(combo) {
+  if (!equipCatalog || !combo) return;
+  const slotCandidatesByType = {
+    weapon: ["weapon", "shield"],
+    shield: ["shield"],
+    armor: ["armor"],
+    garment: ["garment"],
+    shoes: ["shoes"],
+    headgear: ["headTop", "headMid", "headLow"],
+    accessory: ["accLeft", "accRight"],
+  };
+  const nextBySlot = new Map();
+  const getWorking = slot => {
+    if (nextBySlot.has(slot)) return nextBySlot.get(slot);
+    const entry = effectiveSlotEntry(slot);
+    if (!entry) return null;
+    const def = itemMap.get(entry.itemId);
+    if (!def || !def.cardSlots) return null;
+    const copy = {
+      slot,
+      itemId: entry.itemId,
+      refine: entry.refine ?? 0,
+      maxSlots: def.cardSlots,
+      slotType: cardSlotTypeFor(slot, def),
+      cards: Array.from({length: def.cardSlots}, (_, i) => entry.cards?.[i] ?? 0),
+    };
+    nextBySlot.set(slot, copy);
+    return copy;
+  };
+
+  const comboCardSet = new Set(combo.items);
+  const usedSlotIndices = new Set();
+  const applied = [];
+  const missing = [];
+
+  for (const cardId of combo.items) {
+    const cardDef = cardMap.get(cardId);
+    if (!cardDef) continue;
+    const slots = (slotCandidatesByType[cardDef.slotType] ?? [])
+      .map(getWorking)
+      .filter(w => w && w.slotType === cardDef.slotType);
+    let placed = false;
+
+    for (const w of slots) {
+      const idx = w.cards.findIndex((cid, i) => cid === cardId && !usedSlotIndices.has(`${w.slot}:${i}`));
+      if (idx >= 0) {
+        usedSlotIndices.add(`${w.slot}:${idx}`);
+        applied.push(cardDef.name);
+        placed = true;
+        break;
+      }
+    }
+    if (placed) continue;
+
+    for (const w of slots) {
+      const idx = w.cards.findIndex((cid, i) => !cid && !usedSlotIndices.has(`${w.slot}:${i}`));
+      if (idx >= 0) {
+        w.cards[idx] = cardId;
+        usedSlotIndices.add(`${w.slot}:${idx}`);
+        applied.push(cardDef.name);
+        placed = true;
+        break;
+      }
+    }
+    if (placed) continue;
+
+    for (const w of slots) {
+      const idx = w.cards.findIndex((cid, i) => !comboCardSet.has(cid) && !usedSlotIndices.has(`${w.slot}:${i}`));
+      if (idx >= 0) {
+        w.cards[idx] = cardId;
+        usedSlotIndices.add(`${w.slot}:${idx}`);
+        applied.push(cardDef.name);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      missing.push(`${CARD_SLOT_TYPE_LABEL[cardDef.slotType] ?? cardDef.slotType}（${cardDef.name}）`);
+    }
+  }
+
+  for (const w of nextBySlot.values()) {
+    const patch = {itemId: w.itemId, refine: w.refine, cards: w.cards.filter(Boolean)};
+    if (isSameAsOriginal(w.slot, patch)) delete equipOverrides[w.slot];
+    else equipOverrides[w.slot] = patch;
+  }
+
+  renderGearGrid();
+  if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
+  scheduleStats();
+
+  const title = getComboTitle(combo);
+  if (!missing.length) {
+    $("status").textContent = `已套用「${title}」全部 ${applied.length} 張卡片。`;
+  } else {
+    $("status").textContent = `已套用「${title}」${applied.length}/${combo.items.length} 張；尚缺開洞裝備：${missing.join("、")}。`;
+  }
+}
+
+function buildComboCardElement(combo, evalInfo, {showApplyButton = false, clickableCards = true} = {}) {
+  const box = document.createElement("div");
+  box.className = `gear-set-card${evalInfo.active ? " is-active" : ""}`;
+
+  const top = document.createElement("div");
+  top.className = "gear-set-top";
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "gear-set-title-wrap";
+  const title = document.createElement("span");
+  title.className = "gear-set-title";
+  title.textContent = getComboTitle(combo);
+
+  const status = document.createElement("span");
+  status.className = `set-status-pill ${evalInfo.active ? "is-active" : evalInfo.ownedCount > 0 ? "is-partial" : ""}`;
+  status.textContent = evalInfo.active
+    ? `已發動 ${evalInfo.ownedCount}/${evalInfo.totalCount}`
+    : `已備 ${evalInfo.ownedCount}/${evalInfo.totalCount}`;
+  titleWrap.append(title, status);
+  top.append(titleWrap);
+
+  if (showApplyButton && combo.kind === "card") {
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "btn btn-outline btn-sm";
+    applyBtn.textContent = "套用至目前裝備";
+    applyBtn.title = "將此套卡自動插入目前身上對應部位的有洞裝備";
+    applyBtn.onclick = () => applyJobCardSet(combo);
+    top.append(applyBtn);
+  }
+
+  const piecesRow = document.createElement("div");
+  piecesRow.className = "gear-set-pieces";
+  for (const piece of evalInfo.pieces) {
+    const el = clickableCards && piece.isCard ? document.createElement("button") : document.createElement("span");
+    if (el.tagName === "BUTTON") {
+      el.type = "button";
+      el.title = `點擊前往編輯「${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? ""}」並篩選此套卡`;
+      el.onclick = () => jumpToCardSlotWithFilter(piece.id, combo.id);
+    }
+    el.className = `set-piece-chip${piece.owned ? " is-owned" : ""}`;
+    const prefix = piece.slotType ? `${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? piece.slotType}：` : "";
+    el.textContent = `${prefix}${piece.name}${piece.owned ? " ✓" : ""}`;
+    piecesRow.append(el);
+  }
+
+  const desc = document.createElement("p");
+  desc.className = "gear-set-desc";
+  desc.textContent = combo.desc;
+
+  box.append(top, piecesRow, desc);
+  return box;
+}
+
+function renderGearSetsPanel() {
+  const panel = $("gear-sets-panel");
+  const sidebarBox = $("sidebar-active-sets");
+  if (!equipCatalog || !panel) return;
+
+  const counts = getEquippedItemCounts();
+  const active = [];
+  const partial = [];
+  for (const combo of ITEM_COMBOS) {
+    const ev = evaluateCombo(combo, counts);
+    if (ev.active) active.push({combo, ev});
+    else if (ev.ownedCount > 0) partial.push({combo, ev});
+  }
+  partial.sort((a, b) => (b.ev.ownedCount / b.ev.totalCount) - (a.ev.ownedCount / a.ev.totalCount));
+
+  if (sidebarBox) {
+    if (active.length) {
+      sidebarBox.hidden = false;
+      const head = document.createElement("div");
+      head.className = "sidebar-active-sets-title";
+      head.textContent = `已發動套裝／套卡（${active.length}）`;
+      const items = active.map(({combo}) => {
+        const div = document.createElement("div");
+        div.className = "sidebar-active-set-item";
+        const st = document.createElement("strong");
+        st.textContent = `${getComboTitle(combo)}：`;
+        div.append(st, combo.desc);
+        return div;
+      });
+      sidebarBox.replaceChildren(head, ...items);
+    } else {
+      sidebarBox.hidden = true;
+      sidebarBox.replaceChildren();
+    }
+  }
+
+  if (!active.length && !partial.length) {
+    panel.hidden = true;
+    panel.replaceChildren();
+    return;
+  }
+
+  panel.hidden = false;
+  const frag = document.createDocumentFragment();
+  const head = document.createElement("div");
+  head.className = "gear-sets-head";
+  const h3 = document.createElement("h3");
+  h3.textContent = active.length
+    ? `目前套裝／套卡效果（已發動 ${active.length} 組）`
+    : "目前裝備關聯套裝／套卡（尚未湊齊）";
+  head.append(h3);
+  frag.append(head);
+
+  if (active.length) {
+    const list = document.createElement("div");
+    list.className = "gear-sets-list";
+    for (const {combo, ev} of active) list.append(buildComboCardElement(combo, ev));
+    frag.append(list);
+  }
+
+  if (partial.length) {
+    const details = document.createElement("details");
+    details.className = "gear-sets-partial-details";
+    if (!active.length) details.open = true;
+    const summary = document.createElement("summary");
+    summary.textContent = `未湊齊套裝／套卡（${partial.length} 組，點擊展開查看套裝說明與缺件）`;
+    const list = document.createElement("div");
+    list.className = "gear-sets-list";
+    for (const {combo, ev} of partial) list.append(buildComboCardElement(combo, ev));
+    details.append(summary, list);
+    frag.append(details);
+  }
+
+  panel.replaceChildren(frag);
+}
+
+function renderJobCardSetsPanel() {
+  const panel = $("job-card-sets-panel");
+  if (!equipCatalog || !panel) return;
+  panel.hidden = false;
+
+  const jobId = snapshot?.character?.job ?? "";
+  const matching = getMatchingJobCardSets(jobId);
+  const counts = getEquippedItemCounts();
+
+  const head = document.createElement("div");
+  head.className = "gear-sets-head";
+  const h3 = document.createElement("h3");
+  h3.textContent = "職業套卡快速檢視與篩選";
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "job-card-sets-toolbar";
+  const sel = document.createElement("select");
+  sel.setAttribute("aria-label", "選擇要檢視的職業套卡");
+  const defaultLabel = matching.length
+    ? `目前職業適用（${matching.map(c => c.jobSetName).join("、")}）`
+    : "選擇職業套卡…";
+  sel.append(new Option(defaultLabel, ""));
+  for (const combo of JOB_CARD_SETS) {
+    const isMatch = matching.some(m => m.id === combo.id);
+    sel.append(new Option(`${combo.jobSetName}${isMatch ? "（目前職業適用）" : ""}`, combo.id));
+  }
+  sel.value = selectedJobCardSetId;
+  sel.onchange = () => {
+    selectedJobCardSetId = sel.value;
+    renderJobCardSetsPanel();
+  };
+  toolbar.append(sel);
+  head.append(h3, toolbar);
+
+  const toDisplay = selectedJobCardSetId
+    ? JOB_CARD_SETS.filter(c => c.id === selectedJobCardSetId)
+    : matching;
+
+  const list = document.createElement("div");
+  list.className = "gear-sets-list";
+  if (toDisplay.length) {
+    for (const combo of toDisplay) {
+      const ev = evaluateCombo(combo, counts);
+      list.append(buildComboCardElement(combo, ev, {showApplyButton: true, clickableCards: true}));
+    }
+  } else {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.style.margin = "0";
+    hint.textContent = "目前職業無專屬職業套卡，可從右側下拉選單檢視其他 12 組職業套卡效果與卡片部位。";
+    list.append(hint);
+  }
+
+  panel.replaceChildren(head, list);
+}
+
+function renderSlotItemCombos(itemId) {
+  const box = $("slot-item-combos");
+  if (!box) return;
+  const combos = itemId ? (COMBOS_BY_ITEM_ID.get(itemId) ?? []) : [];
+  if (!combos.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  const counts = getEquippedItemCounts();
+  box.hidden = false;
+  const head = document.createElement("div");
+  head.className = "slot-combos-head";
+  head.textContent = `套裝效果說明（此裝備共有 ${combos.length} 組搭配）`;
+  box.replaceChildren(head, ...combos.map(c => buildComboCardElement(c, evaluateCombo(c, counts))));
+}
+
+function cardMatchesSetFilter(card, filterVal) {
+  if (!filterVal || filterVal === "all") return true;
+  if (filterVal === "any_card_set") return ALL_CARD_COMBO_CARD_IDS.has(card.id);
+  const combo = COMBO_BY_ID.get(filterVal);
+  if (!combo) return true;
+  return combo.items.includes(card.id);
+}
+
+function renderSlotCardSetFilter(slot, entry, def) {
+  const bar = $("slot-card-set-filter");
+  const infoBox = $("slot-card-set-info");
+  if (!bar || !infoBox) return;
+
+  const slotType = cardSlotTypeFor(slot, def);
+  const matchingJobSets = getMatchingJobCardSets();
+  const matchingIds = new Set(matchingJobSets.map(c => c.id));
+
+  const mkPill = (label, value) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `pill${slotCardSetFilter === value ? " is-active" : ""}`;
+    btn.textContent = label;
+    btn.onclick = () => {
+      slotCardSetFilter = value;
+      renderSlotCardSetFilter(slot, effectiveSlotEntry(slot), def);
+      renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
+    };
+    return btn;
+  };
+
+  const pills = [mkPill("全部卡片", "all")];
+  for (const combo of matchingJobSets) {
+    const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
+    pills.push(mkPill(`${combo.jobSetName}${slotCount ? ` (${slotCount})` : ""}`, combo.id));
+  }
+  pills.push(mkPill("所有套卡", "any_card_set"));
+
+  const otherSelect = document.createElement("select");
+  otherSelect.setAttribute("aria-label", "選擇其他職業套卡篩選");
+  otherSelect.append(new Option("其他職業套卡…", ""));
+  for (const combo of JOB_CARD_SETS) {
+    const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
+    otherSelect.append(new Option(
+      `${combo.jobSetName}${slotCount ? `（此部位 ${slotCount} 張）` : "（此部位無）"}`,
+      combo.id
+    ));
+  }
+  otherSelect.value = (!matchingIds.has(slotCardSetFilter) && COMBO_BY_ID.has(slotCardSetFilter))
+    ? slotCardSetFilter
+    : "";
+  otherSelect.onchange = () => {
+    slotCardSetFilter = otherSelect.value || "all";
+    renderSlotCardSetFilter(slot, effectiveSlotEntry(slot), def);
+    renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
+  };
+
+  bar.replaceChildren(...pills, otherSelect);
+
+  const selectedCombo = COMBO_BY_ID.get(slotCardSetFilter);
+  if (selectedCombo) {
+    const counts = getEquippedItemCounts();
+    const ev = evaluateCombo(selectedCombo, counts);
+    const hasSlotCard = selectedCombo.items.some(cid => cardMap.get(cid)?.slotType === slotType);
+    infoBox.hidden = false;
+    const head = document.createElement("div");
+    head.className = "slot-combos-head";
+    head.textContent = hasSlotCard
+      ? `已篩選「${getComboTitle(selectedCombo)}」此部位卡片（點擊下方卡片標籤可快速跳至其他部位）`
+      : `「${getComboTitle(selectedCombo)}」未包含「${CARD_SLOT_TYPE_LABEL[slotType] ?? slotType}」部位卡片（點擊下方標籤可跳至對應部位）`;
+    infoBox.replaceChildren(head, buildComboCardElement(selectedCombo, ev, {showApplyButton: true, clickableCards: true}));
+  } else {
+    infoBox.hidden = true;
+    infoBox.replaceChildren();
+  }
 }
 
 function renderSlotEditor(slot, {preserveSearch = false} = {}) {
@@ -1878,7 +2390,9 @@ function renderSlotItemOptions(slot, entry) {
     if (!itemMatchesSlot(item, slot, !equippableOnly)) return false;
     if (equippableOnly && !item.equippable && item.id !== entry?.itemId) return false;
     if (!term) return true;
-    return `${item.name} ${item.id} ${item.desc}`.normalize("NFKC").toLowerCase().includes(term);
+    const combos = COMBOS_BY_ITEM_ID.get(item.id);
+    const comboText = combos ? ` 套裝 ${combos.map(c => c.desc).join(" ")}` : "";
+    return `${item.name} ${item.id} ${item.desc}${comboText}`.normalize("NFKC").toLowerCase().includes(term);
   });
   $("slot-item-count").textContent = `（符合 ${candidates.length} 件）`;
   const select = $("slot-item-select");
@@ -1886,7 +2400,8 @@ function renderSlotItemOptions(slot, entry) {
     new Option("（無裝備／卸下）", ""),
     ...candidates.map(item => {
       const brief = formatItemStatsBrief(item);
-      return new Option(`${item.name}${brief ? ` · ${brief}` : ""} · #${item.id}`, String(item.id));
+      const hasCombo = COMBOS_BY_ITEM_ID.has(item.id);
+      return new Option(`${item.name}${brief ? ` · ${brief}` : ""}${hasCombo ? " · 套裝" : ""} · #${item.id}`, String(item.id));
     })
   );
   select.value = entry ? String(entry.itemId) : "";
@@ -1894,6 +2409,7 @@ function renderSlotItemOptions(slot, entry) {
   $("slot-item-desc").textContent = def
     ? [formatItemStatsBrief(def), def.desc].filter(Boolean).join("\n")
     : "目前未裝備任何物品。";
+  renderSlotItemCombos(def?.id ?? null);
 }
 
 function renderSlotRefineAndCards(slot, entry, def) {
@@ -1920,6 +2436,7 @@ function renderSlotRefineAndCards(slot, entry, def) {
   }
   cardsBlock.hidden = false;
   $("slot-cards-fill-all").hidden = maxSlots < 2;
+  renderSlotCardSetFilter(slot, entry, def);
   renderSlotCardPickers(slot, entry, def);
 }
 
@@ -1930,9 +2447,13 @@ function renderSlotCardPickers(slot, entry, def) {
   const currentCards = Array.from({length: maxSlots}, (_, idx) => entry?.cards?.[idx] ?? 0);
   const matchingCards = equipCatalog.cards.filter(card => {
     if (card.slotType !== slotType) return false;
+    if (!cardMatchesSetFilter(card, slotCardSetFilter)) return false;
     if (!term) return true;
-    return `${card.name} ${card.id} ${card.desc}`.normalize("NFKC").toLowerCase().includes(term);
+    const combos = COMBOS_BY_ITEM_ID.get(card.id);
+    const comboText = combos ? ` 套卡 ${combos.map(c => `${c.jobSetName ?? ""} ${c.desc}`).join(" ")}` : "";
+    return `${card.name} ${card.id} ${card.desc}${comboText}`.normalize("NFKC").toLowerCase().includes(term);
   });
+  const counts = getEquippedItemCounts();
 
   $("slot-cards-list").replaceChildren(...currentCards.map((selectedCardId, idx) => {
     const row = document.createElement("div");
@@ -1969,6 +2490,18 @@ function renderSlotCardPickers(slot, entry, def) {
       });
     };
     row.append(label, select, desc);
+
+    const cardCombos = selectedCardId ? (COMBOS_BY_ITEM_ID.get(selectedCardId) ?? []) : [];
+    for (const combo of cardCombos) {
+      const ev = evaluateCombo(combo, counts);
+      const note = document.createElement("div");
+      note.className = `card-combo-note${ev.active ? " is-active" : ""}`;
+      const statusText = ev.active ? "已發動" : `已備 ${ev.ownedCount}/${ev.totalCount}`;
+      const strong = document.createElement("strong");
+      strong.textContent = `套卡【${getComboTitle(combo)} · ${statusText}】：`;
+      note.append(strong, combo.desc);
+      row.append(note);
+    }
     return row;
   }));
 }
@@ -1999,7 +2532,7 @@ function initEquipmentEditor(catalog, keepOverrides = false) {
 function getQuickGearSlotState(slot) {
   let state = quickGearUiState.get(slot);
   if (!state) {
-    state = {itemSearch: "", equippableOnly: true, cardSearch: ""};
+    state = {itemSearch: "", equippableOnly: true, cardSearch: "", cardSetFilter: "all"};
     quickGearUiState.set(slot, state);
   }
   return state;
@@ -2259,7 +2792,28 @@ function renderDpsQuickGear() {
       cardSearch.placeholder = "篩選卡片（如：海葵、深淵、ATK）";
       cardSearch.autocomplete = "off";
       cardSearch.value = uiState.cardSearch;
-      cardTools.append(cardSearch);
+
+      const setSel = document.createElement("select");
+      setSel.className = "quick-gear-set-filter";
+      setSel.setAttribute("aria-label", `${name}職業套卡篩選`);
+      const qSlotType = cardSlotTypeFor(slot, def);
+      const matchingJobSets = getMatchingJobCardSets();
+      setSel.append(new Option("全部卡片", "all"));
+      for (const c of matchingJobSets) {
+        const cnt = c.items.filter(cid => cardMap.get(cid)?.slotType === qSlotType).length;
+        setSel.append(new Option(`適用：${c.jobSetName}${cnt ? ` (${cnt})` : ""}`, c.id));
+      }
+      setSel.append(new Option("所有套卡", "any_card_set"));
+      const grp = document.createElement("optgroup");
+      grp.label = "各職業套卡";
+      for (const c of JOB_CARD_SETS) {
+        const cnt = c.items.filter(cid => cardMap.get(cid)?.slotType === qSlotType).length;
+        grp.append(new Option(`${c.jobSetName}${cnt ? ` (${cnt})` : ""}`, c.id));
+      }
+      setSel.append(grp);
+      setSel.value = uiState.cardSetFilter || "all";
+
+      cardTools.append(cardSearch, setSel);
 
       if (maxSlots >= 2) {
         const fillBtn = document.createElement("button");
@@ -2292,6 +2846,7 @@ function renderDpsQuickGear() {
         const currentCards = Array.from({length: latestDef.cardSlots}, (_, idx) => latest.cards?.[idx] ?? 0);
         const matchingCards = equipCatalog.cards.filter(c => {
           if (c.slotType !== slotType) return false;
+          if (!cardMatchesSetFilter(c, uiState.cardSetFilter)) return false;
           if (!term) return true;
           return `${c.name} ${c.id} ${c.desc}`.normalize("NFKC").toLowerCase().includes(term);
         });
@@ -2334,9 +2889,43 @@ function renderDpsQuickGear() {
         uiState.cardSearch = cardSearch.value;
         populateCardSelects();
       };
+      setSel.onchange = () => {
+        uiState.cardSetFilter = setSel.value || "all";
+        populateCardSelects();
+      };
 
       cardsWrap.append(cardTools, cardsGrid);
       card.append(cardsWrap);
+    }
+
+    // Inline set bonus descriptions for this slot's item & socketed cards
+    const slotItemIds = new Set();
+    if (entry?.itemId) slotItemIds.add(entry.itemId);
+    for (const cid of (entry?.cards ?? []).filter(Boolean)) slotItemIds.add(cid);
+    const relatedCombos = [];
+    const seenComboIds = new Set();
+    for (const id of slotItemIds) {
+      for (const c of (COMBOS_BY_ITEM_ID.get(id) ?? [])) {
+        if (!seenComboIds.has(c.id)) {
+          seenComboIds.add(c.id);
+          relatedCombos.push(c);
+        }
+      }
+    }
+    if (relatedCombos.length) {
+      const counts = getEquippedItemCounts();
+      const hasAnyActive = relatedCombos.some(c => evaluateCombo(c, counts).active);
+      const comboBox = document.createElement("div");
+      comboBox.className = `quick-gear-combo-box${hasAnyActive ? " is-active" : ""}`;
+      for (const c of relatedCombos) {
+        const ev = evaluateCombo(c, counts);
+        const line = document.createElement("div");
+        const st = document.createElement("strong");
+        st.textContent = `${getComboTitle(c)}（${ev.active ? "已發動" : `${ev.ownedCount}/${ev.totalCount}`}）：`;
+        line.append(st, c.desc);
+        comboBox.append(line);
+      }
+      card.append(comboBox);
     }
 
     return card;
@@ -4120,7 +4709,7 @@ $("calculator").addEventListener("input", event => {
 $("calculator").addEventListener("change", event => {
   if (event.target.type !== "search") scheduleSaveDpsSettings();
 });
-$("ammo-choice").onchange = () => { scheduleStats(); scheduleSaveDpsSettings(); };
+$("ammo-choice").onchange = () => { renderGearSetsPanel(); renderDpsQuickGear(); scheduleStats(); scheduleSaveDpsSettings(); };
 $("search").oninput = fillMonsters;
 $("monster").onchange = () => { updateMonsterPreview(); scheduleStats(); scheduleSaveDpsSettings(); };
 $("skill").onchange = () => { fillLevels(); scheduleSaveDpsSettings(); };
