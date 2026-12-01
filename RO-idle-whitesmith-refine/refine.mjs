@@ -16,7 +16,7 @@ export function equipmentPlan(view, catalog, item, targetLevel, source, mode, au
 
   const worn = source === "bag" && Object.values(snapshot.equipment).includes(item.uid);
   if (worn && usesSkill) return null;
-  const [name, level, equipLevel, jobs] = definition;
+  const [name, level, equipLevel = 1, jobs = "all"] = definition;
   const from = item.refine ?? 0;
   const steps = catalog.steps[level];
   const jobLv = snapshot.character.jobLv;
@@ -27,13 +27,12 @@ export function equipmentPlan(view, catalog, item, targetLevel, source, mode, au
   const firstRisk = rates.findIndex(rate => rate < 100);
   const safe = firstRisk < 0 ? rates.length : firstRisk;
   const target = targetLevel || Math.min(cap, safe);
-  const needsEquip = armor && !worn && target !== safe;
-  const canEquip = autoEquip && snapshot.character.baseLv >= equipLevel &&
+  const canWear = snapshot.character.baseLv >= equipLevel &&
     (jobs === "all" || jobs?.includes(snapshot.character.job));
   if (target <= from || target > cap || target > steps.length ||
-      (!usesSkill && !worn && target !== safe && !(needsEquip && canEquip))) return null;
-  const method = usesSkill ? "skill" : worn || needsEquip ? "npc" : "safe";
-  return {source, item, name, from, target, mode, method, needsEquip, worn,
+      (!usesSkill && !worn && target > safe && !canWear)) return null;
+  const method = usesSkill ? "skill" : "refineTo";
+  return {source, item, name, from, target, safe, mode, method, needsEquip: false, worn, canWear,
     steps: steps.slice(from, target), rates: rates.slice(from, target)};
 }
 
@@ -478,6 +477,186 @@ export function refineOutcome(view, plan, level) {
   if (!updated && plan.rates[level - plan.from] < 100) return "failure";
   if (updated?.itemId === plan.item.itemId && updated.refine === (plan.method === "safe" ? plan.target : level + 1) && !updated.broken) return "success";
   throw new Error("伺服器未確認預期精練結果。");
+}
+
+const REFINE_TO_STRIP_KEYS = new Set(["uid", "qty", "locked", "sellOk"]);
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).filter(k => value[k] !== undefined).sort()
+      .map(k => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+// Mirrors game server's same-item fingerprint (ignores uid, qty, locked, sellOk, refine).
+export function refineToGroupKey(item) {
+  const normalized = {...item, refine: 0, cards: item?.cards ?? []};
+  for (const key of REFINE_TO_STRIP_KEYS) delete normalized[key];
+  return canonicalJson(normalized);
+}
+
+export function groupWaveForRefineTo(view, wavePlans, stepCap = null) {
+  const inventory = view?.snapshot?.inventory ?? [];
+  const wornSet = new Set(Object.values(view?.snapshot?.equipment ?? {}).filter(uid => typeof uid === "number"));
+
+  if (stepCap) {
+    return wavePlans.map(plan => {
+      const target = Math.min(plan.target, plan.from + stepCap);
+      return {
+        scope: "one",
+        includeWorn: false,
+        target,
+        overSafe: target > plan.safe,
+        name: plan.name,
+        plans: [plan],
+      };
+    });
+  }
+
+  const buckets = new Map();
+  for (const plan of wavePlans) {
+    const liveItem = inventory.find(inv => inv.uid === plan.uid) ?? plan.item;
+    const key = `${refineToGroupKey(liveItem)}|t:${plan.target}|s:${plan.safe}`;
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(plan);
+  }
+
+  const batches = [];
+  for (const group of buckets.values()) {
+    const target = group[0].target;
+    const safe = group[0].safe;
+    const overSafe = target > safe;
+    const includeWorn = group.some(p => wornSet.has(p.uid));
+
+    let canUseSameScope = group.length >= 2;
+    if (canUseSameScope) {
+      const anchorItem = inventory.find(inv => inv.uid === group[0].uid) ?? group[0].item;
+      const anchorKey = refineToGroupKey(anchorItem);
+      const selectedUids = new Set(group.map(p => p.uid));
+      const matchingBagUids = inventory
+        .filter(inv => {
+          if (inv.unidentified || inv.broken || inv.locked) return false;
+          if (!includeWorn && wornSet.has(inv.uid)) return false;
+          if (refineToGroupKey(inv) !== anchorKey) return false;
+          const isWorn = wornSet.has(inv.uid);
+          const limit = Math.min(target, overSafe && (isWorn || group[0].canWear) ? 10 : safe);
+          return (inv.refine ?? 0) < limit;
+        })
+        .map(inv => inv.uid);
+
+      // Only batch with scope:"same" when EVERY matching unlocked item in bag is in our selected group.
+      canUseSameScope = matchingBagUids.length === selectedUids.size &&
+        matchingBagUids.every(uid => selectedUids.has(uid));
+    }
+
+    if (canUseSameScope) {
+      batches.push({
+        scope: "same",
+        includeWorn,
+        target,
+        overSafe,
+        name: group[0].name,
+        plans: group,
+      });
+    } else {
+      for (const plan of group) {
+        batches.push({
+          scope: "one",
+          includeWorn: false,
+          target: plan.target,
+          overSafe: plan.target > plan.safe,
+          name: plan.name,
+          plans: [plan],
+        });
+      }
+    }
+  }
+  return batches;
+}
+
+export function nextRefineToCommand(view, catalog, batch) {
+  const inventory = view?.snapshot?.inventory ?? [];
+  const activePlans = [];
+  for (const plan of batch.plans) {
+    const item = inventory.find(inv => inv.uid === plan.uid);
+    if (!item) throw new Error(`找不到裝備 ${plan.name}（#${plan.uid}）。`);
+    const current = equipmentPlan(view, catalog, item, batch.target, "bag", plan.mode);
+    if (!current || current.item.itemId !== plan.item.itemId || current.method !== "refineTo") {
+      throw new Error("裝備或角色狀態已變更。");
+    }
+    activePlans.push(current);
+  }
+  if (!activePlans.length) throw new Error("沒有可精練的裝備。");
+
+  const firstStep = activePlans[0].steps[0];
+  const [material, matName, , price = 0] = firstStep;
+  const stack = inventory.find(inv => inv.itemId === material);
+  if (!(stack?.qty >= 1)) throw new Error(`材料不足，缺少 ${matName}。`);
+  if (stack.locked) throw new Error(`${matName} 已上鎖。`);
+  if (view.snapshot.character.zeny < price) throw new Error("Zeny 不足。");
+
+  const command = {
+    type: "refineTo",
+    uid: batch.plans[0].uid,
+    target: batch.target,
+    scope: batch.scope,
+  };
+  if (batch.scope === "same" && batch.includeWorn) command.includeWorn = true;
+  if (batch.overSafe) command.overSafe = true;
+  return guardedCommand(view, command);
+}
+
+export function applyRefineToResult(view, reply, batch) {
+  const summary = reply?.refineTo ?? null;
+  const inventory = view.snapshot.inventory;
+  const reached = [];
+  const broken = [];
+  const pending = [];
+  let fallbackAttempts = 0;
+
+  for (const plan of batch.plans) {
+    const updated = inventory.find(inv => inv.uid === plan.uid);
+    if (!updated) {
+      if (!batch.overSafe) throw new Error("安全精練不應損壞裝備，伺服器結果異常。");
+      broken.push(plan);
+      fallbackAttempts += Math.max(1, (plan.safe - plan.from) + 1);
+      continue;
+    }
+    if (updated.itemId !== plan.item.itemId || updated.broken) {
+      throw new Error("伺服器未確認預期精練結果。");
+    }
+    const nextRefine = updated.refine ?? 0;
+    if (nextRefine < plan.from) throw new Error("伺服器未確認預期精練結果。");
+    fallbackAttempts += nextRefine - plan.from;
+    if (nextRefine >= batch.target) {
+      reached.push({...plan, item: updated, from: nextRefine});
+    } else {
+      const advance = nextRefine - plan.from;
+      pending.push({
+        ...plan,
+        item: updated,
+        from: nextRefine,
+        steps: plan.steps.slice(advance),
+        rates: plan.rates.slice(advance),
+      });
+    }
+  }
+
+  const stop = summary?.stop ?? (pending.length ? "error" : "done");
+  if (stop === "material" || stop === "zeny" || stop === "error") {
+    throw new Error(summary?.reason ?? (stop === "zeny" ? "Zeny 不足。" : stop === "material" ? "材料不足。" : "快速精練未完成。"));
+  }
+  if (stop === "done" && pending.length > 0) {
+    throw new Error("伺服器回報完成但仍有裝備未達目標精練值。");
+  }
+  const attempts = Number.isInteger(summary?.attempts) ? summary.attempts : fallbackAttempts;
+  return {attempts, reached, broken, pending, stop, reason: summary?.reason ?? null};
 }
 
 // Remove the temporary item first so restoring an accessory uses its original slot.

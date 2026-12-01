@@ -1,7 +1,7 @@
 import {destinationConfig, handoffItems, matchMoved, planClearNewCharacter, planHandoffArrows, planHandoffZeny, profileName, rebindPlan, sameBindings, sourceHandoffConfig, validateReceiveHandoff} from "./handoff.mjs";
 import {itemFingerprint, remapRules, ruleReferences, suitableItem} from "./rebind.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
-import {associateWithdrawnEquipment, batchPlan, equipmentLocation, guardedCommand, matchesEquipment, nextRefineCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel, equipmentPlan} from "./refine.mjs";
+import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLocation, equipmentPlan, groupWaveForRefineTo, guardedCommand, matchesEquipment, nextRefineCommand, nextRefineToCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel} from "./refine.mjs";
 import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeHandoffOptions, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
@@ -372,7 +372,6 @@ function updateRefineOptionsSummary() {
       .filter(Boolean);
     parts.push(activeCaps.length ? `攤位（${activeCaps.join("、")}）` : "攤位（未設上限）");
   }
-  if (mode.value === "armor" && autoEquip.checked) parts.push("自動穿戴");
   refineOptionsSummary.textContent = `補給與進階設定：${parts.length ? parts.join("＋") : "無"}`;
 }
 
@@ -415,9 +414,13 @@ function planSummary(chosen, batch) {
   if (batch.vendingBuy.length > 0) {
     buyNotes.push(`攤位購買材料預算上限 ${batch.vendingMaxCost.toLocaleString()} Zeny（實際依目前城鎮最低價購買）。`);
   }
+  const fastRefineNote = mode.value !== "weapon"
+    ? ["將使用伺服器快速精練（refineTo）一次完成，無須逐級點擊與換裝。"]
+    : [];
   return [
     `${chosen.length} 件裝備，最多 ${batch.steps} 次精練，${mode.value === "weapon" ? `${batch.steps * 5} SP` : `精練費 ${batch.zeny.toLocaleString()} Zeny`}`,
     materials.join("、"),
+    ...fastRefineNote,
     ...storageNote,
     ...buyNotes,
     ...(chosen.some(plan => plan.rates.some(rate => rate < 100))
@@ -542,14 +545,14 @@ async function loadGear(preserve = false) {
 
 function updateMode(preserve) {
   const usesSkill = mode.value === "weapon";
-  $("auto-equip-option").hidden = mode.value !== "armor";
+  $("auto-equip-option").hidden = true;
   updateRefineSupplyVisibility();
   const previousLevel = preserve ? Number(target.value) : 0;
   const cap = usesSkill ? skillLevel(view) : 10;
   const hasNpc = catalog.refineTowns.includes(view.snapshot.mapId);
   $("mode-help").textContent = usesSkill
-    ? "使用神工匠的武器精練技能，每級消耗 1 份材料和 5 SP。"
-    : "須在有精練師的城鎮。未穿戴的裝備可直接精練到安全值，其他等級需要穿戴。";
+    ? "使用神工匠的武器精練技能（每級消耗 1 份材料與 5 SP，享 Job Lv 加成，需逐級精練）。"
+    : "須在有精練師的城鎮，使用伺服器快速精練（refineTo）一次到位；超過安全值須角色可穿戴，無須手動換裝。";
   target.replaceChildren(new Option("安全值（100% 成功）", "0"));
   for (let level = 1; level <= cap; level++) target.add(new Option(`+${level}`, level));
   target.value = String(previousLevel <= cap ? previousLevel : 0);
@@ -586,7 +589,7 @@ async function runBatch() {
   let shopSpent = 0;
   let vendingBought = 0;
   let vendingSpent = 0;
-  let awaitingRefine = false;
+  let awaitingRefineCount = 0;
   let started = false;
   const renderRefineProgress = (running, currentAction = "") => {
     results.hidden = false;
@@ -806,79 +809,139 @@ async function runBatch() {
       }
 
       const carryOver = [];
-      for (const plan of wavePlans) {
-        if (cancelled) break;
-        const original = plan.needsEquip ? {...view.snapshot.equipment} : null;
-        let equipConfirmed = false;
-        let level = plan.from;
-        let broken = false;
-        const maxStepsThisWave = wave.partialMaterials && wave.stepCap ? wave.stepCap : Infinity;
-        let stepsThisWave = 0;
-        try {
-          if (original) {
-            status(`正在穿戴 ${plan.name}…`);
-            view = await send(view, {type: "equip", uid: plan.uid});
-            equipConfirmed = Object.values(view.snapshot.equipment).includes(plan.uid);
-            if (!equipConfirmed) throw new Error("未確認穿戴成功，請檢查裝備欄。");
-          }
-          while (!cancelled && level < plan.target && stepsThisWave < maxStepsThisWave) {
-            const nextLevel = plan.method === "safe" ? plan.target : level + 1;
-            const stepText = `目前：${plan.name} +${level} → +${nextLevel}`;
-            status(`精練 ${plan.name} +${level} → +${nextLevel}…`);
-            renderRefineProgress(true, stepText);
-            const payload = nextRefineCommand(view, catalog, plan, plan.uid, level);
-            awaitingRefine = true;
+      const usesFastRefine = wavePlans.length > 0 && wavePlans[0].method === "refineTo";
+      if (usesFastRefine) {
+        const fastBatches = groupWaveForRefineTo(view, wavePlans, wave.partialMaterials && wave.stepCap ? wave.stepCap : null);
+        for (const fastBatch of fastBatches) {
+          if (cancelled) break;
+          let activePlans = fastBatch.plans;
+          while (!cancelled && activePlans.length) {
+            const currentBatch = {...fastBatch, plans: activePlans};
+            const batchDesc = currentBatch.plans.length > 1
+              ? `${currentBatch.name} ×${currentBatch.plans.length} 件 → +${currentBatch.target}`
+              : `${currentBatch.name} +${currentBatch.plans[0].from} → +${currentBatch.target}`;
+            status(`快速精練 ${batchDesc}…`);
+            renderRefineProgress(true, `快速精練：${batchDesc}`);
+            const payload = nextRefineToCommand(view, catalog, currentBatch);
+            awaitingRefineCount = currentBatch.plans.length;
             const reply = await gameRequest(`/api/characters/${id}/commands`, payload);
             const next = checkView(reply.view, id);
             view = next;
             renderRoleMeta(view);
-            const outcome = refineOutcome(next, plan, level);
-            awaitingRefine = false;
-            const stepDelta = plan.method === "safe" ? plan.target - level : 1;
-            refinedSteps += stepDelta;
-            if (outcome === "failure") {
-              failure++;
-              broken = true;
-              renderRefineProgress(true, `失敗：${plan.name}（+${level} → +${nextLevel}）`);
-              break;
-            }
-            stepsThisWave += stepDelta;
-            if (nextLevel === plan.target) {
-              success++;
-              if (plan.originSource === "storage") finishedStorageUids.add(plan.uid);
-            }
-            level = nextLevel;
-            renderRefineProgress(true, nextLevel === plan.target
-              ? `達成目標：${plan.name} +${nextLevel}`
-              : `成功：${plan.name} +${nextLevel}`);
-            await new Promise(resolve => setTimeout(resolve, 450));
-          }
-        } finally {
-          if (original) {
-            status("正在換回原裝備…");
-            try {
-              if (!equipConfirmed || awaitingRefine) {
-                view = checkView(await gameRequest(`/api/characters/${id}?deferCatchup=1`), id);
+            const outcome = applyRefineToResult(next, reply, currentBatch);
+            awaitingRefineCount = 0;
+            refinedSteps += outcome.attempts;
+            failure += outcome.broken.length;
+            for (const donePlan of outcome.reached) {
+              if (donePlan.from >= donePlan.target) {
+                success++;
+                if (donePlan.originSource === "storage") finishedStorageUids.add(donePlan.uid);
+              } else {
+                const origPlan = wavePlans.find(p => p.uid === donePlan.uid) ?? donePlan;
+                const stepAdv = donePlan.from - origPlan.from;
+                carryOver.push({
+                  ...origPlan,
+                  source: "bag",
+                  item: donePlan.item,
+                  from: donePlan.from,
+                  steps: origPlan.steps.slice(stepAdv),
+                  rates: origPlan.rates.slice(stepAdv),
+                });
               }
-              if (view.running) throw new Error("角色已開始掛機。");
-              view = await restoreEquipment(view, original, plan.uid, catalog, send);
-            } catch (error) {
-              throw new Error(`未能確認原裝備已還原，請檢查裝備欄。${error.message}`);
             }
+            const progressMsg = [
+              `完成 ${currentBatch.name}（目標 +${currentBatch.target}）`,
+              outcome.reached.length ? `達標 ${outcome.reached.length} 件` : "",
+              outcome.broken.length ? `損壞 ${outcome.broken.length} 件` : "",
+              outcome.pending.length ? `續做 ${outcome.pending.length} 件` : "",
+            ].filter(Boolean).join(" · ");
+            renderRefineProgress(true, progressMsg);
+            if (outcome.stop === "cap" && outcome.pending.length) {
+              activePlans = outcome.pending;
+              await new Promise(resolve => setTimeout(resolve, 200));
+            } else {
+              activePlans = [];
+            }
+          }
+          if (!cancelled && fastBatches.length > 1) {
+            await new Promise(resolve => setTimeout(resolve, 180));
           }
         }
-        if (!cancelled && !broken && level < plan.target) {
-          const updatedItem = view.snapshot.inventory.find(item => item.uid === plan.uid);
-          if (!updatedItem) throw new Error("無法確認未完成精練裝備的背包位置。");
-          const advance = level - plan.from;
-          carryOver.push({
-            ...plan,
-            source: "bag",
-            item: updatedItem,
-            from: level,
-            steps: plan.steps.slice(advance),
-            rates: plan.rates.slice(advance),
-          });
+      } else {
+        for (const plan of wavePlans) {
+          if (cancelled) break;
+          const original = plan.needsEquip ? {...view.snapshot.equipment} : null;
+          let equipConfirmed = false;
+          let level = plan.from;
+          let broken = false;
+          const maxStepsThisWave = wave.partialMaterials && wave.stepCap ? wave.stepCap : Infinity;
+          let stepsThisWave = 0;
+          try {
+            if (original) {
+              status(`正在穿戴 ${plan.name}…`);
+              view = await send(view, {type: "equip", uid: plan.uid});
+              equipConfirmed = Object.values(view.snapshot.equipment).includes(plan.uid);
+              if (!equipConfirmed) throw new Error("未確認穿戴成功，請檢查裝備欄。");
+            }
+            while (!cancelled && level < plan.target && stepsThisWave < maxStepsThisWave) {
+              const nextLevel = plan.method === "safe" ? plan.target : level + 1;
+              const stepText = `目前：${plan.name} +${level} → +${nextLevel}`;
+              status(`精練 ${plan.name} +${level} → +${nextLevel}…`);
+              renderRefineProgress(true, stepText);
+              const payload = nextRefineCommand(view, catalog, plan, plan.uid, level);
+              awaitingRefineCount = 1;
+              const reply = await gameRequest(`/api/characters/${id}/commands`, payload);
+              const next = checkView(reply.view, id);
+              view = next;
+              renderRoleMeta(view);
+              const outcome = refineOutcome(next, plan, level);
+              awaitingRefineCount = 0;
+              const stepDelta = plan.method === "safe" ? plan.target - level : 1;
+              refinedSteps += stepDelta;
+              if (outcome === "failure") {
+                failure++;
+                broken = true;
+                renderRefineProgress(true, `失敗：${plan.name}（+${level} → +${nextLevel}）`);
+                break;
+              }
+              stepsThisWave += stepDelta;
+              if (nextLevel === plan.target) {
+                success++;
+                if (plan.originSource === "storage") finishedStorageUids.add(plan.uid);
+              }
+              level = nextLevel;
+              renderRefineProgress(true, nextLevel === plan.target
+                ? `達成目標：${plan.name} +${nextLevel}`
+                : `成功：${plan.name} +${nextLevel}`);
+              await new Promise(resolve => setTimeout(resolve, 450));
+            }
+          } finally {
+            if (original) {
+              status("正在換回原裝備…");
+              try {
+                if (!equipConfirmed || awaitingRefineCount > 0) {
+                  view = checkView(await gameRequest(`/api/characters/${id}?deferCatchup=1`), id);
+                }
+                if (view.running) throw new Error("角色已開始掛機。");
+                view = await restoreEquipment(view, original, plan.uid, catalog, send);
+              } catch (error) {
+                throw new Error(`未能確認原裝備已還原，請檢查裝備欄。${error.message}`);
+              }
+            }
+          }
+          if (!cancelled && !broken && level < plan.target) {
+            const updatedItem = view.snapshot.inventory.find(item => item.uid === plan.uid);
+            if (!updatedItem) throw new Error("無法確認未完成精練裝備的背包位置。");
+            const advance = level - plan.from;
+            carryOver.push({
+              ...plan,
+              source: "bag",
+              item: updatedItem,
+              from: level,
+              steps: plan.steps.slice(advance),
+              rates: plan.rates.slice(advance),
+            });
+          }
         }
       }
       remaining = [...carryOver, ...tail];
@@ -893,7 +956,7 @@ async function runBatch() {
     }
     status(cancelled ? "批次已停止。" : "批次已結束。");
   } catch (error) {
-    if (awaitingRefine) uncertain++;
+    if (awaitingRefineCount > 0) uncertain += awaitingRefineCount;
     needsRefresh = true;
     status(`批次停止。${error.message} 請更新物品並確認裝備欄。`);
   } finally {

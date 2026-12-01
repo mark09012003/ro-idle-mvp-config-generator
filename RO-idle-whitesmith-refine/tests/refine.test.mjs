@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {fileURLToPath} from "node:url";
-import {associateWithdrawnEquipment, batchPlan, equipmentPlan, itemWeight, nextRefineCommand, npcMetalPrice, planNextRefineWave, refineOutcome, restoreEquipment} from "../refine.mjs";
+import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentPlan, groupWaveForRefineTo, itemWeight, nextRefineCommand, nextRefineToCommand, npcMetalPrice, planNextRefineWave, refineOutcome, restoreEquipment} from "../refine.mjs";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const catalog = JSON.parse(fs.readFileSync(path.join(dir, "..", "catalog.json"), "utf8"));
@@ -223,43 +223,142 @@ test("batchPlan and planNextRefineWave plan vending material buys with user caps
   );
 });
 
-test("associateWithdrawnEquipment, nextRefineCommand, refineOutcome, and restoreEquipment handle full refine lifecycle", async () => {
+test("equipmentPlan uses server refineTo directly for wearable unworn armor and weapons without equip swapping", () => {
+  const view = makeView({
+    inventory: [
+      {uid: 1, itemId: 2315, qty: 1, refine: 0}, // armor wearable by whitesmith
+      {uid: 2, itemId: 1101, qty: 1, refine: 0}, // Lv1 sword wearable by whitesmith
+      {uid: 3, itemId: 1701, qty: 1, refine: 0}, // Bow NOT wearable by whitesmith
+    ],
+  });
+  const armorOverSafe = equipmentPlan(view, catalog, view.snapshot.inventory[0], 7, "bag", "armor");
+  assert.ok(armorOverSafe);
+  assert.equal(armorOverSafe.method, "refineTo");
+  assert.equal(armorOverSafe.needsEquip, false);
+  assert.equal(armorOverSafe.safe, 4);
+
+  const weaponNpcOverSafe = equipmentPlan(view, catalog, view.snapshot.inventory[1], 9, "bag", "weapon-npc");
+  assert.ok(weaponNpcOverSafe);
+  assert.equal(weaponNpcOverSafe.method, "refineTo");
+  assert.equal(weaponNpcOverSafe.needsEquip, false);
+  assert.equal(weaponNpcOverSafe.safe, 7);
+
+  // Unwearable weapon in NPC mode: safe (+7) allowed, over-safe (+9) blocked
+  const bowSafe = equipmentPlan(view, catalog, view.snapshot.inventory[2], 7, "bag", "weapon-npc");
+  assert.ok(bowSafe);
+  assert.equal(bowSafe.method, "refineTo");
+  assert.equal(equipmentPlan(view, catalog, view.snapshot.inventory[2], 9, "bag", "weapon-npc"), null);
+});
+
+test("groupWaveForRefineTo batches with scope:same only when zero unselected identical items exist in bag", () => {
+  const view = makeView({
+    inventory: [
+      {uid: 10, itemId: 2315, qty: 1, refine: 0},
+      {uid: 11, itemId: 2315, qty: 1, refine: 2},
+      {uid: 12, itemId: 2315, qty: 1, refine: 0, locked: true}, // locked -> server skips
+      {uid: 20, itemId: 985, qty: 30},
+    ],
+  });
+  const p10 = {...equipmentPlan(view, catalog, view.snapshot.inventory[0], 7, "bag", "armor"), uid: 10};
+  const p11 = {...equipmentPlan(view, catalog, view.snapshot.inventory[1], 7, "bag", "armor"), uid: 11};
+
+  // Selecting ALL unlocked identical items -> single scope:"same" batch
+  const allBatches = groupWaveForRefineTo(view, [p10, p11]);
+  assert.equal(allBatches.length, 1);
+  assert.equal(allBatches[0].scope, "same");
+  assert.equal(allBatches[0].overSafe, true);
+  assert.equal(allBatches[0].target, 7);
+
+  const cmdSame = nextRefineToCommand(view, catalog, allBatches[0]);
+  assert.deepEqual(cmdSame.command, {type: "refineTo", uid: 10, target: 7, scope: "same", overSafe: true});
+
+  // Adding an unselected unlocked identical item -> must fall back to scope:"one"
+  view.snapshot.inventory.push({uid: 13, itemId: 2315, qty: 1, refine: 0});
+  const subsetBatches = groupWaveForRefineTo(view, [p10, p11]);
+  assert.equal(subsetBatches.length, 2);
+  assert.ok(subsetBatches.every(b => b.scope === "one"));
+  const cmdOne = nextRefineToCommand(view, catalog, subsetBatches[0]);
+  assert.deepEqual(cmdOne.command, {type: "refineTo", uid: 10, target: 7, scope: "one", overSafe: true});
+
+  // Step-capped partial wave caps target per item
+  const capped = groupWaveForRefineTo(view, [p10], 3);
+  assert.equal(capped[0].scope, "one");
+  assert.equal(capped[0].target, 3);
+  assert.equal(capped[0].overSafe, false);
+});
+
+test("applyRefineToResult handles reached, broken, and 500-attempt cap continuations", () => {
   const before = makeView({
     inventory: [
-      {uid: 1, itemId: 2315, qty: 1, refine: 4}, // originally worn armor (Whitesmith-equippable)
-      {uid: 2, itemId: 985, qty: 10},
+      {uid: 10, itemId: 2315, qty: 1, refine: 0},
+      {uid: 11, itemId: 2315, qty: 1, refine: 0},
+      {uid: 12, itemId: 2315, qty: 1, refine: 0},
+      {uid: 20, itemId: 985, qty: 50},
+    ],
+  });
+  const plans = [10, 11, 12].map((uid, i) => ({
+    ...equipmentPlan(before, catalog, before.snapshot.inventory[i], 7, "bag", "armor"),
+    uid,
+  }));
+  const [batch] = groupWaveForRefineTo(before, plans);
+
+  // Server finishes uid 10 (+7), breaks uid 11, and stops at 500 cap with uid 12 at +3
+  const afterCap = structuredClone(before);
+  afterCap.commandRevision = 11;
+  afterCap.snapshot.inventory = [
+    {uid: 10, itemId: 2315, qty: 1, refine: 7},
+    {uid: 12, itemId: 2315, qty: 1, refine: 3},
+    {uid: 20, itemId: 985, qty: 35},
+  ];
+  const res = applyRefineToResult(afterCap, {refineTo: {attempts: 15, stop: "cap"}}, batch);
+  assert.equal(res.attempts, 15);
+  assert.equal(res.reached.length, 1);
+  assert.equal(res.reached[0].uid, 10);
+  assert.equal(res.broken.length, 1);
+  assert.equal(res.broken[0].uid, 11);
+  assert.equal(res.pending.length, 1);
+  assert.equal(res.pending[0].uid, 12);
+  assert.equal(res.pending[0].from, 3);
+  assert.equal(res.stop, "cap");
+});
+
+test("associateWithdrawnEquipment, skill nextRefineCommand, refineOutcome, and restoreEquipment handle full lifecycle", async () => {
+  const before = makeView({
+    inventory: [
+      {uid: 1, itemId: 2315, qty: 1, refine: 4},
+      {uid: 2, itemId: 1010, qty: 10},
     ],
   });
   before.snapshot.equipment = {armor: 1};
 
-  const storageArmor = {sid: 55, itemId: 2315, qty: 1, refine: 4};
-  const plan = equipmentPlan(before, catalog, storageArmor, 5, "storage", "armor", true);
-  assert.equal(plan.needsEquip, true);
+  const storageWeapon = {sid: 55, itemId: 1101, qty: 1, refine: 7};
+  const plan = equipmentPlan(before, catalog, storageWeapon, 8, "storage", "weapon");
+  assert.equal(plan.method, "skill");
 
   const afterWithdraw = structuredClone(before);
   afterWithdraw.commandRevision = 11;
-  afterWithdraw.snapshot.inventory.push({uid: 77, itemId: 2315, qty: 1, refine: 4});
+  afterWithdraw.snapshot.inventory.push({uid: 77, itemId: 1101, qty: 1, refine: 7});
   const [linked] = associateWithdrawnEquipment(before, afterWithdraw, [plan]);
   assert.equal(linked.uid, 77);
 
-  // Equip temporary armor, generate refine command, verify success and restore original armor
-  const equippedView = structuredClone(afterWithdraw);
-  equippedView.commandRevision = 12;
-  equippedView.snapshot.equipment = {armor: 77};
-  const cmd = nextRefineCommand(equippedView, catalog, linked, 77, 4);
-  assert.deepEqual(cmd.command, {type: "refine", uid: 77});
+  const cmd = nextRefineCommand(afterWithdraw, catalog, linked, 77, 7);
+  assert.deepEqual(cmd.command, {type: "refine", uid: 77, skill: true});
 
-  const refinedView = structuredClone(equippedView);
-  refinedView.commandRevision = 13;
-  refinedView.snapshot.inventory.find(i => i.uid === 77).refine = 5;
-  assert.equal(refineOutcome(refinedView, linked, 4), "success");
+  const refinedView = structuredClone(afterWithdraw);
+  refinedView.commandRevision = 12;
+  refinedView.snapshot.inventory.find(i => i.uid === 77).refine = 8;
+  assert.equal(refineOutcome(refinedView, linked, 7), "success");
 
-  const brokenView = structuredClone(equippedView);
+  const brokenView = structuredClone(afterWithdraw);
   brokenView.snapshot.inventory = brokenView.snapshot.inventory.filter(i => i.uid !== 77);
-  assert.equal(refineOutcome(brokenView, linked, 4), "failure");
+  assert.equal(refineOutcome(brokenView, linked, 7), "failure");
 
+  // Also verify restoreEquipment helper remains intact
+  const tempEquipped = structuredClone(afterWithdraw);
+  tempEquipped.snapshot.inventory.push({uid: 88, itemId: 2315, qty: 1, refine: 5});
+  tempEquipped.snapshot.equipment = {armor: 88};
   const sent = [];
-  const restored = await restoreEquipment(refinedView, {armor: 1}, 77, catalog, async (cur, command) => {
+  const restored = await restoreEquipment(tempEquipped, {armor: 1}, 88, catalog, async (cur, command) => {
     sent.push(command);
     const next = structuredClone(cur);
     next.commandRevision++;
