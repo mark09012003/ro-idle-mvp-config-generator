@@ -1461,7 +1461,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .cmp-miss { color: var(--dim); opacity: 0.7; }
 
 /* Integrated inline monster editor inside visual route cards */
-.rv-card-actions .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+.rv-card-actions .btn[aria-pressed="true"], .route-buttons button[aria-pressed="true"] { border-color: var(--accent); background: var(--using); color: var(--title); font-weight: 700; }
+.rv-split-gate.is-manual { border-color: var(--gold); color: var(--title); }
 .rv-boss-name-wrap .route-priority-select { height: 22px; font-size: 11px; padding: 0 5px; }
 .rv-monster-drawer { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--face); display: grid; gap: 7px; }
 .rv-monster-drawer-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
@@ -1993,19 +1994,22 @@ SOFTWARE.
         return prior && (prior.action !== rule.action || prior.escape !== rule.escape ||
           (options.onlyMvp && targetStatus.get(id) !== selected));
       });
+      const manualSplit = Boolean(row.splitBefore) && group.length > 0;
       const duplicateInGroup = groupMapIds.has(row.map.id);
       const hitsCapacity = group.length === capacity;
       const hitsMonsterLimit = new Set([...monsters, ...rowIds]).size > 200;
-      if (hitsCapacity || hitsMonsterLimit || conflicts || duplicateInGroup) {
+      if (manualSplit || hitsCapacity || hitsMonsterLimit || conflicts || duplicateInGroup) {
         const prevName = profileLabel(groups.length);
         groups.push({name: prevName, segment: group, rulesById, splitReason: pendingSplitReason});
-        pendingSplitReason = duplicateInGroup
-          ? `因「${row.map.name}」已在配置 ${prevName} 出現，自動切分以區分順序`
-          : conflicts
-            ? "因怪物規則與前段不同而自動切分"
-            : hitsMonsterLimit
-              ? "達單配置 200 筆怪物規則上限"
-              : `達每份配置上限（${capacity} 站）`;
+        pendingSplitReason = manualSplit
+          ? "手動設定從本站切分新配置"
+          : duplicateInGroup
+            ? `因「${row.map.name}」已在配置 ${prevName} 出現，自動切分以區分順序`
+            : conflicts
+              ? "因怪物規則與前段不同而自動切分"
+              : hitsMonsterLimit
+                ? "達單配置 200 筆怪物規則上限"
+                : `達每份配置上限（${capacity} 站）`;
         group = [];
         groupMapIds = new Set();
         monsters = new Set();
@@ -2332,7 +2336,12 @@ SOFTWARE.
           if (mon && ["high", "normal", "low"].includes(pVal)) monsterPriorities[mon.id] = pVal;
         }
       }
-      return {map, targets, smallRules, priority, ...(Object.keys(monsterPriorities).length ? {monsterPriorities} : {})};
+      const splitBefore = Boolean(obj.splitBefore);
+      return {
+        map, targets, smallRules, priority,
+        ...(Object.keys(monsterPriorities).length ? {monsterPriorities} : {}),
+        ...(splitBefore ? {splitBefore: true} : {}),
+      };
     });
 
     if (rows.length > 1) {
@@ -4158,7 +4167,7 @@ function moveRow(index, destination) {
   [route[index], route[destination]] = [route[destination], route[index]];
 }
 
-function cloneRouteRow(row) {
+function cloneRouteRow(row, {keepSplit = true} = {}) {
   const mp = row.monsterPriorities && typeof row.monsterPriorities === "object" ? {...row.monsterPriorities} : undefined;
   return {
     map: row.map,
@@ -4166,6 +4175,7 @@ function cloneRouteRow(row) {
     smallRules: structuredClone(row.smallRules ?? {}),
     priority: ["high", "normal", "low"].includes(row.priority) ? row.priority : "normal",
     ...(mp && Object.keys(mp).length ? {monsterPriorities: mp} : {}),
+    ...(keepSplit && row.splitBefore ? {splitBefore: true} : {}),
   };
 }
 
@@ -4565,8 +4575,9 @@ function renderRouteVisualBoard() {
         if (isAdjDupWithPrev) {
           conn.append(element("span", "⚠ 與上一站為相同地圖，請拖曳隔開"));
         } else if (multiProfile && meta?.isGroupStart) {
-          const gate = element("span", `⇄ 切換至 配置 ${meta.profileName}${meta.splitReason ? ` · ${meta.splitReason}` : ""}`);
-          gate.className = "rv-split-gate";
+          const isManual = Boolean(row.splitBefore);
+          const gate = element("span", `${isManual ? "✂" : "⇄"} 切換至 配置 ${meta.profileName}${meta.splitReason ? ` · ${meta.splitReason}` : ""}`);
+          gate.className = `rv-split-gate${isManual ? " is-manual" : ""}`;
           conn.append(gate);
         } else {
           const arriveClock = formatClockFrom(startBaseMs, index * timing.estStopSec);
@@ -4691,8 +4702,26 @@ function renderRouteVisualBoard() {
           }, `已將「${row.map.name}」設為第 01 站總起點。`)),
         mkBtn("＋重複", `在路線尾端再加入一次 ${row.map.name}`, false, () =>
           commitVisualReorder(() => {
-            route.push(cloneRouteRow(row));
+            route.push(cloneRouteRow(row, {keepSplit: false}));
           }, `已在尾端再加入一次「${row.map.name}」。`)),
+        ...(index > 0 ? [(() => {
+          const active = Boolean(row.splitBefore);
+          const b = mkBtn(
+            active ? "✂ 已切分" : "✂ 切新配置",
+            active
+              ? `取消從「${row.map.name}」手動切分新配置（改由系統自動分配）`
+              : `強制從第 ${String(index + 1).padStart(2, "0")} 站「${row.map.name}」另開一份新配置檔`,
+            false,
+            () => commitVisualReorder(() => {
+              if (row.splitBefore) delete row.splitBefore;
+              else row.splitBefore = true;
+            }, row.splitBefore
+              ? `已取消第 ${String(index + 1).padStart(2, "0")} 站「${row.map.name}」的手動切分。`
+              : `已設定從第 ${String(index + 1).padStart(2, "0")} 站「${row.map.name}」強制另開新配置檔。`),
+          );
+          b.setAttribute("aria-pressed", String(active));
+          return b;
+        })()] : []),
         (() => {
           const b = mkBtn(
             `⚙ 怪物 (${row.targets.length}/${row.map.monsters.length})`,
@@ -5022,7 +5051,7 @@ function renderRoute() {
       const splitHead = element("div", "");
       splitHead.className = "route-split-header";
       splitHead.append(
-        element("strong", `⇄ 自動切分至 配置 ${meta.profileName}（起點）`),
+        element("strong", `${row.splitBefore ? "✂ 手動切分至" : "⇄ 自動切分至"} 配置 ${meta.profileName}（起點）`),
         element("span", meta.splitReason ? `· ${meta.splitReason}` : ""),
       );
       item.append(splitHead);
@@ -5105,7 +5134,21 @@ function renderRoute() {
       }),
       routeButton("上移", () => moveRow(index, index - 1), index === 0, `上移 ${row.map.name}`),
       routeButton("下移", () => moveRow(index, index + 1), index === route.length - 1, `下移 ${row.map.name}`),
-      routeButton("再次加入", () => route.push(cloneRouteRow(row)), false, `再次加入 ${row.map.name} 到巡迴尾端`),
+      routeButton("再次加入", () => route.push(cloneRouteRow(row, {keepSplit: false})), false, `再次加入 ${row.map.name} 到巡迴尾端`),
+      ...(index > 0 ? [(() => {
+        const active = Boolean(row.splitBefore);
+        const btn = routeButton(
+          active ? "✂ 已切分" : "✂ 切新配置",
+          () => {
+            if (row.splitBefore) delete row.splitBefore;
+            else row.splitBefore = true;
+          },
+          false,
+          active ? `取消從 ${row.map.name} 手動切分新配置` : `從 ${row.map.name} 強制另開一份新配置檔`,
+        );
+        btn.setAttribute("aria-pressed", String(active));
+        return btn;
+      })()] : []),
       routeButton("移除", () => route.splice(index, 1), false, `移除 ${row.map.name}`),
     );
     item.append(controls);
@@ -5138,7 +5181,7 @@ function buildRoutePlanObject() {
   return {
     format: "ro-idle-route-plan",
     version: 1,
-    route: route.map(({map, targets, smallRules, priority, monsterPriorities}) => {
+    route: route.map(({map, targets, smallRules, priority, monsterPriorities, splitBefore}) => {
       const targetNames = map.monsters.filter(m => targets.includes(m.id)).map(m => m.name);
       const cleanRules = Object.fromEntries(
         Object.entries(smallRules ?? {}).filter(([, r]) => r && (r.action || r.escape !== undefined)),
@@ -5154,6 +5197,7 @@ function buildRoutePlanObject() {
         ...(priority && priority !== "normal" ? {priority} : {}),
         ...(Object.keys(cleanMonPrio).length ? {monsterPriorities: cleanMonPrio} : {}),
         ...(Object.keys(cleanRules).length ? {smallRules: cleanRules} : {}),
+        ...(splitBefore ? {splitBefore: true} : {}),
       };
     }),
   };
@@ -5186,6 +5230,7 @@ function buildAiRoutePrompt(includeAllMaps) {
     "2. 每一站物件：`{ \"mapId\": \"地圖代碼\", \"mapName\": \"地圖中文名\", \"targets\": [怪物ID或中文名] }`。",
     "   - `targets` 可填怪物 ID／中文名陣列，或簡寫 `\"mvp\"`（預設全 MVP）、`\"boss\"`（全 MVP+Boss）、`\"all\"`、`\"none\"`。",
     "   - 若要個別覆蓋怪物規則，可選填 `smallRules`: `{ \"怪物ID或中文名\": { \"action\": \"priority|attack|defend|lure\", \"escape\": \"sight|attacked|afterTarget|\" } }`。",
+    "   - 若要強制從某一站另開一份新配置檔（例如第 38 站獨立成第 6 份配置），可在該站加上 `\"splitBefore\": true`。",
     "3. 同一張地圖可以重複出現（例如 1→2→3→4→3→2→1→5，工具會自動切分為不同配置檔），但**相鄰兩站（含末站回到第 1 站）不可為同一張地圖**。",
     "4. 只能使用下方清單內存在的 `mapId` 與怪物。",
     "",
@@ -5210,7 +5255,7 @@ function buildCompactRouteSharePayload() {
   return {
     format: "ro-idle-route-plan",
     version: 1,
-    route: route.map(({map, targets, smallRules, priority, monsterPriorities}) => {
+    route: route.map(({map, targets, smallRules, priority, monsterPriorities, splitBefore}) => {
       const cleanRules = Object.fromEntries(
         Object.entries(smallRules ?? {}).filter(([, r]) => r && (r.action || r.escape !== undefined)),
       );
@@ -5223,6 +5268,7 @@ function buildCompactRouteSharePayload() {
         ...(priority && priority !== "normal" ? {priority} : {}),
         ...(Object.keys(cleanMonPrio).length ? {monsterPriorities: cleanMonPrio} : {}),
         ...(Object.keys(cleanRules).length ? {smallRules: cleanRules} : {}),
+        ...(splitBefore ? {splitBefore: true} : {}),
       };
     }),
   };
@@ -7437,7 +7483,7 @@ function buildFullConfigObject(includeSelected = false) {
     format: "ro-idle-generator-config",
     version: 1,
     exportedAt: Date.now(),
-    route: route.map(({map, targets, smallRules, priority, monsterPriorities}) => {
+    route: route.map(({map, targets, smallRules, priority, monsterPriorities, splitBefore}) => {
       const cleanRules = Object.fromEntries(
         Object.entries(smallRules ?? {}).filter(([, r]) => r && (r.action || r.escape !== undefined)),
       );
@@ -7450,6 +7496,7 @@ function buildFullConfigObject(includeSelected = false) {
         ...(priority && priority !== "normal" ? {priority} : {}),
         ...(Object.keys(cleanMonPrio).length ? {monsterPriorities: cleanMonPrio} : {}),
         ...(Object.keys(cleanRules).length ? {smallRules: cleanRules} : {}),
+        ...(splitBefore ? {splitBefore: true} : {}),
       };
     }),
     ...(includeSelected ? {selectedMaps: [...selectedMaps]} : {}),
@@ -7565,7 +7612,11 @@ function applyFullConfigObject(draft, {resetFirst = false} = {}) {
         if (validMonIds.has(monId) && ["high", "normal", "low"].includes(pVal)) safeMonPrio[monId] = pVal;
       }
     }
-    route.push({map, targets: safeTargets, smallRules: safeRules, priority: safePriority, ...(Object.keys(safeMonPrio).length ? {monsterPriorities: safeMonPrio} : {})});
+    route.push({
+      map, targets: safeTargets, smallRules: safeRules, priority: safePriority,
+      ...(Object.keys(safeMonPrio).length ? {monsterPriorities: safeMonPrio} : {}),
+      ...(row.splitBefore ? {splitBefore: true} : {}),
+    });
   }
   for (const id of draft.selectedMaps ?? []) if (mapsById.has(id)) selectedMaps.add(id);
   if (fields) {
@@ -7868,6 +7919,7 @@ function resolveSnapshotRouteRows(configObj) {
       smallRules: row.smallRules ?? {},
       priority,
       ...(Object.keys(monsterPriorities).length ? {monsterPriorities} : {}),
+      ...(row.splitBefore ? {splitBefore: true} : {}),
     });
   }
   return rows;
