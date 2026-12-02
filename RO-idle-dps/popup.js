@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261202-1";
+const ASSET_VER = "20261202-2";
 const host = "https://ro-idle.app";
 const gameTab = new URL(location.href).searchParams.get("gameTab");
 const isExtension = Boolean(globalThis.chrome?.scripting && gameTab);
@@ -1093,7 +1093,7 @@ function show(result) {
   $("combined-dps").textContent = format(result.summons.totalDps);
   $("summon-summary").hidden = result.summons.count === 0;
   $("summon-summary").textContent = `${result.trials} 次合計召喚 ${format(result.summons.count)} 隻、擊倒 ${format(result.summons.kills)} 隻`;
-  $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.invincible ? " · 角色不死" : ""}`;
+  $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}`;
   $("combat-stats").textContent = `起始普攻：${element[panel.element] ?? panel.element}屬性 ×${format(panel.modifier / 100)} · 攻擊間隔 ${seconds(panel.interval)}`;
   const normalAttacks = result.normalAttacks;
   if (normalAttacks?.doubleProcs) {
@@ -1292,6 +1292,7 @@ $("calculator").onsubmit = async event => {
     seconds: Number($("seconds").value),
     mobDefense: $("mob-defense").checked,
     counterattack: $("counterattack").checked,
+    noSummons: $("no-summons").checked,
     invincible: $("invincible").checked,
     soulChange: $("soul-change").checked ? {
       ...($("soul-change-trigger").value === "threshold"

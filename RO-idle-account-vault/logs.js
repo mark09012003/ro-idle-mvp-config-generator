@@ -1,6 +1,6 @@
 
 const LOG_PREFS_KEY = "ro-vault-log-viewer-prefs-v1";
-const RECORDER_VERSION = "1.12.0";
+const RECORDER_VERSION = "1.12.1";
 const rowsEl = document.querySelector("#rows");
 const statusEl = document.querySelector("#status");
 const moreEl = document.querySelector("#more");
@@ -385,6 +385,7 @@ const mvpBackLiveEl = document.querySelector("#mvp-back-live");
 const mvpPaneEmptyEl = document.querySelector("#mvp-pane-empty");
 const mvpPaneContentEl = document.querySelector("#mvp-pane-content");
 const mvpDetailModeEl = document.querySelector("#mvp-detail-mode");
+const mvpDetailBossOnlyEl = document.querySelector("#mvp-detail-boss-only");
 const mvpDetailSearchEl = document.querySelector("#mvp-detail-search");
 const mvpDetailJumpEl = document.querySelector("#mvp-detail-jump");
 const mvpDetailCopyEl = document.querySelector("#mvp-detail-copy");
@@ -428,7 +429,11 @@ function renderMvpBattleSummary(box, stats) {
   };
   if (stats.durationMs > 0) addMetric("耗時", CombatLogs.formatDuration(stats.durationMs));
   if (stats.damageDealt > 0) {
-    addMetric("總輸出", stats.damageDealt.toLocaleString("zh-TW") + (stats.dps > 0 ? `（約 ${stats.dps.toLocaleString("zh-TW")}/秒）` : ""));
+    const outLabel = stats.bossOnly ? "對王輸出" : "總輸出";
+    addMetric(outLabel, stats.damageDealt.toLocaleString("zh-TW") + (stats.dps > 0 ? `（約 ${stats.dps.toLocaleString("zh-TW")}/秒）` : ""));
+  }
+  if (stats.otherDamageDealt > 0) {
+    addMetric("小怪／其他", stats.otherDamageDealt.toLocaleString("zh-TW"));
   }
   if (stats.attackCount > 0) {
     const hitRate = Math.round(((stats.attackCount - stats.missCount) / stats.attackCount) * 100);
@@ -626,7 +631,9 @@ async function loadActiveMvpDetails() {
     mvpDetailData = data;
     mvpDetailNames = new Map([...names, ...Object.entries(data.monsterNames ?? {}).map(([id, name]) => [Number(id), name])]);
     mvpDetailLabels = labels ?? {};
-    mvpDetailSummary = CombatLogs.summarizeMvpBattle(data.rows, battle, mvpDetailNames, mvpDetailLabels);
+    mvpDetailSummary = CombatLogs.summarizeMvpBattle(data.rows, battle, mvpDetailNames, mvpDetailLabels, {
+      bossOnly: mvpDetailBossOnlyEl.checked,
+    });
     renderMvpBattleSummary(mvpBattleSummaryEl, mvpDetailSummary);
 
     const counts = {all: 0, dealt: 0, boss: 0, support: 0, milestone: 0};
@@ -706,6 +713,13 @@ mvpNextEl.onclick = () => {
   }
 };
 mvpDetailModeEl.onchange = () => {mvpDetailLimit = 500; loadActiveMvpDetails();};
+mvpDetailBossOnlyEl.onchange = () => {
+  if (!mvpDetailData || !activeMvpBattle) return;
+  mvpDetailSummary = CombatLogs.summarizeMvpBattle(mvpDetailData.rows, activeMvpBattle, mvpDetailNames, mvpDetailLabels, {
+    bossOnly: mvpDetailBossOnlyEl.checked,
+  });
+  renderMvpBattleSummary(mvpBattleSummaryEl, mvpDetailSummary);
+};
 let mvpDetailSearchTimer;
 mvpDetailSearchEl.oninput = () => {
   clearTimeout(mvpDetailSearchTimer);

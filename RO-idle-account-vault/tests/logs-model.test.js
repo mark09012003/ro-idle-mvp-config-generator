@@ -229,6 +229,20 @@ assert.equal(CombatLogs.translateMonsterIds("怪物 #9999 離開戰鬥。", new 
   assert.equal(summary.damageDealt, 1500);
   assert.deepEqual(summary.bossSkills, [{name: "火焰吐息", count: 2}]);
   assert.deepEqual(summary.drops, [{name: "無限天地樹果實", qty: 1}]);
+
+  // bossOnly excludes minion hits from boss DPS while reporting otherDamageDealt separately
+  const mixedRows = [
+    {id: "m1", kind: "事件 JSON", seq: 1, eventAt: 1000, data: {seq: 1, body: {type: "playerAttack", monsterId: 1159, damage: 10000}}},
+    {id: "m2", kind: "事件 JSON", seq: 2, eventAt: 2000, data: {seq: 2, body: {type: "playerAttack", monsterId: 1364, damage: 4000}}},
+    {id: "m3", kind: "事件 JSON", seq: 3, eventAt: 3000, data: {seq: 3, body: {type: "mvp", monsterId: 1159, exp: 5000}}},
+  ];
+  const bossOnlySummary = CombatLogs.summarizeMvpBattle(mixedRows, {monsterId: 1159, monsterName: "皮里恩", startedAt: 1000, endedAt: 3000}, names, fullLabels, {bossOnly: true});
+  assert.equal(bossOnlySummary.damageDealt, 10000);
+  assert.equal(bossOnlySummary.otherDamageDealt, 4000);
+  assert.equal(bossOnlySummary.dps, 5000);
+  const includeMinionsSummary = CombatLogs.summarizeMvpBattle(mixedRows, {monsterId: 1159, monsterName: "皮里恩", startedAt: 1000, endedAt: 3000}, names, fullLabels, {bossOnly: false});
+  assert.equal(includeMinionsSummary.damageDealt, 14000);
+  assert.equal(includeMinionsSummary.otherDamageDealt, 0);
 }
 
 console.log("logs-model dedupe tests passed");

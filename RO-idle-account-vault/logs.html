@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>戰鬥紀錄</title><link rel="stylesheet" href="logs.css"></head>
 <body>
 <main class="battle-window">
-<header class="window-title"><h1><span aria-hidden="true">▣</span> 戰鬥訊息</h1><span class="version">紀錄庫 · 1.12.0</span></header>
+<header class="window-title"><h1><span aria-hidden="true">▣</span> 戰鬥訊息</h1><span class="version">紀錄庫 · 1.12.1</span></header>
 <div class="battle-toolbar">
 <div class="character-controls"><label>角色 <select id="log-character" aria-label="紀錄角色"></select></label><label><input id="record-character" type="checkbox">記錄此角色</label><button id="delete-character-logs" class="btn" type="button">刪除此角色紀錄</button><button class="btn" type="button" id="open-recording-manager">管理記錄角色</button></div>
 <div class="toolbar-actions">
@@ -83,6 +83,7 @@
 <div id="mvp-pane-content" class="mvp-pane-content" hidden>
 <div class="mvp-detail-toolbar">
 <select id="mvp-detail-mode" aria-label="MVP 紀錄顯示範圍"><option value="related">收到的戰鬥訊息（含隊友）</option><option value="all">同時間全部資料</option></select>
+<label class="mvp-detail-check"><input id="mvp-detail-boss-only" type="checkbox" checked>DPS 不看小怪</label>
 <input id="mvp-detail-search" type="search" class="mvp-detail-search" placeholder="篩選此場訊息…" aria-label="篩選此場 MVP 訊息">
 <button id="mvp-detail-jump" class="btn" type="button">跳到結算</button>
 <button id="mvp-detail-copy" class="btn" type="button">複製戰報</button>

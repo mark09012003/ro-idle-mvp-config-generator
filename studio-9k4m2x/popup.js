@@ -1,7 +1,7 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261201-3";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261202-1";
+const ASSET_VER = "20261202-2";
 const MAX_REBIRTHS = 11;
 
 const COMBO_BY_ID = new Map(ITEM_COMBOS.map(c => [c.id, c]));
@@ -3765,7 +3765,7 @@ function show(result) {
   $("combined-dps").textContent = format(result.summons.totalDps);
   $("summon-summary").hidden = result.summons.count === 0;
   $("summon-summary").textContent = `${result.trials} 次合計召喚 ${format(result.summons.count)} 隻、擊倒 ${format(result.summons.kills)} 隻`;
-  $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.invincible ? " · 角色不死" : ""}`;
+  $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}`;
   $("combat-stats").textContent = `起始普攻：${element[panel.element] ?? panel.element}屬性 ×${format(panel.modifier / 100)} · 攻擊間隔 ${seconds(panel.interval)}`;
   const normalAttacks = result.normalAttacks;
   if (normalAttacks?.doubleProcs) {
@@ -3890,6 +3890,7 @@ function captureSimContext(result, options) {
     seed: result.seed,
     mobDefense: Boolean(result.mobDefense),
     counterattack: Boolean(options.counterattack),
+    noSummons: Boolean(result.noSummons),
     invincible: Boolean(result.invincible),
     dps: result.dps,
     summonDps: result.summons?.count ? result.summons.dps : 0,
@@ -3983,6 +3984,7 @@ function collectDpsSettings() {
     ammoItemId: $("ammo-choice")?.value ?? "",
     mobDefense: Boolean($("mob-defense")?.checked),
     counterattack: Boolean($("counterattack")?.checked),
+    noSummons: Boolean($("no-summons")?.checked),
     invincible: Boolean($("invincible")?.checked),
     keepActiveBuffs: Boolean($("keep-active-buffs")?.checked),
     autoBuffs: Boolean($("auto-buffs")?.checked),
@@ -4048,6 +4050,7 @@ function restoreDpsSettings(saved) {
 
     if (typeof saved.mobDefense === "boolean") $("mob-defense").checked = saved.mobDefense;
     if (typeof saved.counterattack === "boolean") $("counterattack").checked = saved.counterattack;
+    if (typeof saved.noSummons === "boolean") $("no-summons").checked = saved.noSummons;
     if (typeof saved.invincible === "boolean") {
       $("invincible").checked = saved.invincible;
       if (saved.invincible) $("counterattack").checked = true;
@@ -4168,6 +4171,7 @@ function renderComparePanel() {
       mismatches.add("攻擊方式／技能");
     }
     if (r.seconds !== baseline.seconds) mismatches.add("模擬時間");
+    if (Boolean(r.noSummons) !== Boolean(baseline.noSummons)) mismatches.add("召喚小怪設定");
     if (r.characterKey !== baseline.characterKey) mismatches.add("角色／職業");
   }
   const warnEl = $("compare-warn");
@@ -4795,6 +4799,7 @@ $("calculator").onsubmit = async event => {
     seconds: Number($("seconds").value),
     mobDefense: $("mob-defense").checked,
     counterattack: $("counterattack").checked,
+    noSummons: $("no-summons").checked,
     invincible: $("invincible").checked,
     soulChange: $("soul-change").checked ? {
       ...($("soul-change-trigger").value === "threshold"

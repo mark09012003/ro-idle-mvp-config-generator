@@ -462,7 +462,7 @@ function initialStatuses(effects: Effect[], time: number): MobStatuses {
   return status;
 }
 
-type Options = {monsterId: number; mode: "normal" | "skill" | "auto"; skill?: string; level?: number; seconds: number; seed?: number; counterattack?: boolean; invincible?: boolean; mobDefense?: boolean; soulChange?: ({interval: number; spBelow?: never} | {spBelow: number; interval?: never}) & {casterDex: number; casterMaxHp: number; casterMaxSp: number; casterMinSp: number; healAmount?: number; healInterval?: number}; scenario?: Scenario};
+type Options = {monsterId: number; mode: "normal" | "skill" | "auto"; skill?: string; level?: number; seconds: number; seed?: number; counterattack?: boolean; invincible?: boolean; mobDefense?: boolean; noSummons?: boolean; soulChange?: ({interval: number; spBelow?: never} | {spBelow: number; interval?: never}) & {casterDex: number; casterMaxHp: number; casterMaxSp: number; casterMinSp: number; healAmount?: number; healInterval?: number}; scenario?: Scenario};
 type HitRange = {min: number; max: number; count: number};
 type AttackDetails = {doubleAttack?: true; dualBeforeDefense?: {right: number; left: number}};
 type BreakerDetails = {breaker?: {physical: number; intelligence: number; missed: boolean}};
@@ -974,6 +974,8 @@ function tryCombatMobDefense(
   return false;
 }
 
+const SUMMON_MOB_SKILLS = new Set(["NPC_SUMMONSLAVE", "NPC_CALLSLAVE", "NPC_SUMMONMONSTER", "NPC_METAMORPHOSIS"]);
+
 function replaceTarget(
   state: GameState,
   target: MonsterDef,
@@ -982,12 +984,13 @@ function replaceTarget(
 ): ActiveMonster {
   const counterattack = !!(options.counterattack || options.invincible);
   const mobDefense = options.mobDefense !== false;
+  const noSummons = !!options.noSummons;
   let skillReadyAt: Record<number, number> | undefined;
-  if (!counterattack) {
+  if (!counterattack || noSummons) {
     skillReadyAt = {};
     for (let index = 0; index < (target.skills ?? []).length; index++) {
       const sk = target.skills![index].skill;
-      if (!mobDefense || !PURE_MOB_DEFENSE_SKILLS.has(sk)) {
+      if ((noSummons && SUMMON_MOB_SKILLS.has(sk)) || (!counterattack && (!mobDefense || !PURE_MOB_DEFENSE_SKILLS.has(sk)))) {
         skillReadyAt[index] = NEVER;
       }
     }
@@ -1504,7 +1507,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
   } : null;
   return {monster: {name:monster.name, lv:monster.lv, hp:monster.hp, element:monster.element,
     elementLv:monster.elementLv, race:monster.race, size:monster.size}, panel,
-    defense, songs, timeline, timelineCount, normalAttacks, invincible:!!options.invincible, mobDefense, dps: total / trials / options.seconds,
+    defense, songs, timeline, timelineCount, normalAttacks, invincible:!!options.invincible, mobDefense, noSummons:!!options.noSummons, dps: total / trials / options.seconds,
     summons: {count:summonCount, kills:summonKills, dps:summonDamage / trials / options.seconds,
       totalDps:(total + summonDamage) / trials / options.seconds},
     seed, averageKill: killTimes.length ? killTimes.reduce((sum, t) => sum + t, 0) / killTimes.length : null,

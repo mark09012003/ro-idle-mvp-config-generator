@@ -408,8 +408,9 @@ globalThis.CombatLogs = {
       })
       .slice(0, limit);
   },
-  summarizeMvpBattle(rows, battle = {}, names = new Map(), labels = {}) {
+  summarizeMvpBattle(rows, battle = {}, names = new Map(), labels = {}, {bossOnly = true} = {}) {
     let damageDealt = 0;
+    let otherDamageDealt = 0;
     let attackCount = 0;
     let critCount = 0;
     let missCount = 0;
@@ -421,6 +422,20 @@ globalThis.CombatLogs = {
     const sources = new Map();
     const bossSkills = new Map();
     const drops = new Map();
+    const battleMonsterId = battle.monsterId != null ? Number(battle.monsterId) : null;
+    const battleMonsterName = battle.monsterName || (battleMonsterId != null ? this.monsterName(battleMonsterId, names) : "");
+    const isOtherMonsterEvent = body => {
+      if (body.monsterId != null && battleMonsterId != null) return Number(body.monsterId) !== battleMonsterId;
+      if (typeof body.monsterName === "string" && body.monsterName && battleMonsterName) {
+        return body.monsterName !== battleMonsterName;
+      }
+      return false;
+    };
+    const isOtherMonsterText = clean => {
+      if (!battleMonsterName) return false;
+      const m = clean.match(/(?:→|對|攻擊)\s*([^\s·，,。！!（(]+?)(?:\s*(?:造成|·|—|–|─|，|,|Miss|未命中)|$)/);
+      return Boolean(m && m[1] && m[1] !== battleMonsterName && m[1] !== "你");
+    };
     const addSource = (name, dmg) => {
       if (!(dmg > 0)) return;
       sources.set(name, (sources.get(name) ?? 0) + dmg);
@@ -447,6 +462,11 @@ globalThis.CombatLogs = {
       const body = row.data?.body;
       if (body && typeof body === "object") {
         if (body.type === "playerAttack" || body.type === "skillHit" || body.type === "homunAttack") {
+          const otherTarget = isOtherMonsterEvent(body);
+          if (otherTarget && bossOnly) {
+            if (Number.isFinite(body.damage) && body.damage > 0) otherDamageDealt += body.damage;
+            continue;
+          }
           attackCount++;
           if (body.result === "miss") missCount++;
           if (body.result === "crit" || body.crit === true) critCount++;
@@ -458,13 +478,18 @@ globalThis.CombatLogs = {
             addSource(srcName, body.damage);
           }
         } else if (body.type === "monsterAttack" || body.type === "mobSkill" || body.type === "monsterSkill") {
-          if ((body.type === "mobSkill" || body.type === "monsterSkill") && body.skill) {
+          const otherTarget = isOtherMonsterEvent(body);
+          if (!otherTarget && (body.type === "mobSkill" || body.type === "monsterSkill") && body.skill) {
             addBossSkill(this.skillName(body.skill, labels));
           }
           if (Number.isFinite(body.damage) && body.damage > 0) {
             if (body.toMonster) {
-              damageDealt += body.damage;
-              addSource("反彈傷害", body.damage);
+              if (otherTarget && bossOnly) {
+                otherDamageDealt += body.damage;
+              } else {
+                damageDealt += body.damage;
+                addSource("反彈傷害", body.damage);
+              }
             } else {
               damageTaken += body.damage;
               if (body.damage > maxHitTaken) maxHitTaken = body.damage;
@@ -501,17 +526,23 @@ globalThis.CombatLogs = {
         const dealtMatch = clean.match(/造成\s*([\d,]+)\s*點?傷害/);
         if (dealtMatch) {
           const dmg = num(dealtMatch[1]);
-          attackCount++;
-          if (/暴擊|爆擊/.test(clean)) critCount++;
-          damageDealt += dmg;
-          const skillMatch = clean.match(/^(.+?)\s*(?:→|對|命中|·)/);
-          const srcName = skillMatch && !/^攻擊/.test(skillMatch[1])
-            ? this.translateSkillCodes(skillMatch[1].trim(), labels).replace(/\s*Lv\.?\s*\d+$/i, "")
-            : "普攻";
-          addSource(srcName, dmg);
+          if (bossOnly && isOtherMonsterText(clean)) {
+            otherDamageDealt += dmg;
+          } else {
+            attackCount++;
+            if (/暴擊|爆擊/.test(clean)) critCount++;
+            damageDealt += dmg;
+            const skillMatch = clean.match(/^(.+?)\s*(?:→|對|命中|·)/);
+            const srcName = skillMatch && !/^攻擊/.test(skillMatch[1])
+              ? this.translateSkillCodes(skillMatch[1].trim(), labels).replace(/\s*Lv\.?\s*\d+$/i, "")
+              : "普攻";
+            addSource(srcName, dmg);
+          }
         } else if (/Miss|未命中/.test(clean) && !/的.+Miss/.test(clean)) {
-          attackCount++;
-          missCount++;
+          if (!(bossOnly && isOtherMonsterText(clean))) {
+            attackCount++;
+            missCount++;
+          }
         }
       }
       const dropMatch = clean.match(/(?:撿到|撿取|獲得物品|掉落|MVP 獎勵)[：:\s]*([^×x×\n（(。！!]+?)(?:\s*[×x]\s*(\d+))?(?:[。！!（(]|$)/);
@@ -534,8 +565,10 @@ globalThis.CombatLogs = {
     const dropList = [...drops.entries()].map(([name, qty]) => ({name, qty}));
     return {
       totalRows: deduped.length,
+      bossOnly,
       durationMs,
       damageDealt,
+      otherDamageDealt,
       dps,
       attackCount,
       critCount,
