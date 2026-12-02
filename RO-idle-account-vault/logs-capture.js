@@ -1,6 +1,6 @@
 (() => {
   const previous = globalThis.__roVaultLogCaptureController;
-  if (previous?.version === "1.11.1" && previous.valid()) return;
+  if (previous?.version === "1.12.0" && previous.valid()) return;
   previous?.stop();
   const runtime = chrome.runtime;
   const queue = [];
@@ -55,7 +55,7 @@
       if (result.saved > 0) lastSavedAt = Date.now();
       lastError = "";
       if (lastSavedAt) document.documentElement?.setAttribute("data-ro-log-saved-at", String(lastSavedAt));
-      document.documentElement?.setAttribute("data-ro-log-recorder", "1.11.1");
+      document.documentElement?.setAttribute("data-ro-log-recorder", "1.12.0");
       document.documentElement?.removeAttribute("data-ro-log-error");
     } catch (error) {
       lastError = error.message;
@@ -98,10 +98,10 @@
   }
   function statusListener(message, sender, reply) {
     if (message?.type !== "ro-vault:capture-status") return;
-    reply({pending: queue.length, lastSavedAt, error: lastError, recorderVersion: "1.11.1"});
+    reply({pending: queue.length, lastSavedAt, error: lastError, recorderVersion: "1.12.0"});
   }
   const controller = {
-    version: "1.11.1", valid,
+    version: "1.12.0", valid,
     stop() {
       stopped = true;
       intervals.forEach(clearInterval);clearTimeout(retryTimer);

@@ -1,11 +1,20 @@
+const _dbPool = new Map();
+
 globalThis.VaultLogs = {
   defaultLimit: 10000,
   limits: [10000, 50000, 100000, 200000],
+  _evictPool(name) {
+    _dbPool.delete(name);
+  },
   open(upgradeVersion) {
-    return new Promise((resolve, reject) => {
+    const name = this.databaseName ?? "ro-vault-logs";
+    if (upgradeVersion === undefined && _dbPool.has(name)) {
+      return _dbPool.get(name);
+    }
+    const promise = new Promise((resolve, reject) => {
       const request = upgradeVersion === undefined
-        ? indexedDB.open(this.databaseName ?? "ro-vault-logs")
-        : indexedDB.open(this.databaseName ?? "ro-vault-logs", upgradeVersion);
+        ? indexedDB.open(name)
+        : indexedDB.open(name, upgradeVersion);
       let blocked = false;
       request.onupgradeneeded = () => {
         const db = request.result;
@@ -23,6 +32,7 @@ globalThis.VaultLogs = {
         if (!store.indexNames.contains("eventAt")) store.createIndex("eventAt", "eventAt");
         if (!store.indexNames.contains("characterKey")) store.createIndex("characterKey", "characterKey");
         if (!store.indexNames.contains("characterReceivedAt")) store.createIndex("characterReceivedAt", ["characterKey", "receivedAt"]);
+        if (!store.indexNames.contains("characterKindReceivedAt")) store.createIndex("characterKindReceivedAt", ["characterKey", "kind", "receivedAt"]);
         if (!store.indexNames.contains("characterEventAt")) store.createIndex("characterEventAt", ["characterKey", "eventAt"]);
         if (!store.indexNames.contains("mvpQueued")) store.createIndex("mvpQueued", "mvpQueued");
         if (needsMigration) {
@@ -45,23 +55,31 @@ globalThis.VaultLogs = {
       };
       request.onblocked = () => {
         blocked = true;
+        if (_dbPool.get(name) === promise) _dbPool.delete(name);
         reject(new Error("資料庫正由舊分頁使用，請關閉舊的戰鬥紀錄分頁後重試。"));
       };
       request.onsuccess = () => {
         const db = request.result;
         if (blocked) {db.close();return;}
-        db.onversionchange = () => db.close();
+        const evict = () => {
+          if (_dbPool.get(name) === promise) _dbPool.delete(name);
+        };
+        db.onversionchange = () => {evict(); db.close();};
+        db.onclose = evict;
         const hasStores = db.objectStoreNames.contains("logs") && db.objectStoreNames.contains("settings");
         const store = hasStores ? db.transaction("logs").objectStore("logs") : null;
-        if (!hasStores || !db.objectStoreNames.contains("mvpArchive") || !db.objectStoreNames.contains("mvpArchiveRows") || !db.objectStoreNames.contains("mvpBattles") || !store.indexNames.contains("characterEventAt") || !store.indexNames.contains("mvpQueued") || !store.indexNames.contains("receivedAt") || !store.indexNames.contains("eventAt") || !store.indexNames.contains("characterKey") || !store.indexNames.contains("characterReceivedAt")) {
+        if (!hasStores || !db.objectStoreNames.contains("mvpArchive") || !db.objectStoreNames.contains("mvpArchiveRows") || !db.objectStoreNames.contains("mvpBattles") || !store.indexNames.contains("characterEventAt") || !store.indexNames.contains("mvpQueued") || !store.indexNames.contains("receivedAt") || !store.indexNames.contains("eventAt") || !store.indexNames.contains("characterKey") || !store.indexNames.contains("characterReceivedAt") || !store.indexNames.contains("characterKindReceivedAt")) {
           const nextVersion = db.version + 1;
+          evict();
           db.close();
           this.open(nextVersion).then(resolve, reject);
           return;
         }
+        _dbPool.set(name, promise);
         resolve(db);
       };
       request.onerror = () => {
+        if (_dbPool.get(name) === promise) _dbPool.delete(name);
         if (request.error?.name === "VersionError" && upgradeVersion !== undefined) {
           this.open().then(resolve, reject);
           return;
@@ -69,17 +87,38 @@ globalThis.VaultLogs = {
         reject(request.error);
       };
     });
+    if (upgradeVersion === undefined) _dbPool.set(name, promise);
+    return promise;
   },
   characterKey(row) {
     if (row.characterId != null && String(row.characterId)) return "id:" + row.characterId;
     if (row.character) return "name:" + encodeURIComponent(row.account || "") + ":" + encodeURIComponent(row.character);
     return "unknown";
   },
+  async _runTx(stores, mode, setup) {
+    const name = this.databaseName ?? "ro-vault-logs";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const db = await this.open();
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(stores, mode);
+          let result;
+          tx.oncomplete = () => resolve(result);
+          tx.onabort = tx.onerror = () => reject(tx.error || new Error("戰鬥紀錄交易失敗"));
+          try {setup(tx, value => {result = value;});}
+          catch (error) {tx.abort(); reject(error);}
+        });
+      } catch (error) {
+        if (attempt === 0 && error?.name === "InvalidStateError") {
+          _dbPool.delete(name);
+          continue;
+        }
+        throw error;
+      }
+    }
+  },
   async registerCharacters(characters) {
-    const db = await this.open();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(["logs", "settings", "mvpBattles"], "readwrite");
+    await this._runTx(["logs", "settings", "mvpBattles"], "readwrite", transaction => {
         const settings = transaction.objectStore("settings");
         const catalog = new Map(characters.map(character => [this.characterKey(character), character]));
         const fingerprint = JSON.stringify([...catalog.entries()]);
@@ -114,55 +153,42 @@ globalThis.VaultLogs = {
           };
           settings.put(fingerprint, "catalogFingerprint");
         };
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {db.close();}
+    });
   },
   async characters() {
-    const db = await this.open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(["logs", "settings"]);
+    return this._runTx(["logs", "settings"], "readonly", (transaction, done) => {
         const settings = new Map();
         const counts = new Map();
+        let settingDone = false;
+        let logDone = false;
+        const maybeDone = () => {
+          if (!settingDone || !logDone) return;
+          done([...settings.entries()]
+            .filter(([key]) => key.startsWith("character:"))
+            .map(([key, character]) => ({...character, count: counts.get(character.key) || 0,
+              enabled: settings.get("recording:" + character.key)?.enabled === true})));
+        };
         const settingCursor = transaction.objectStore("settings").openCursor();
         settingCursor.onsuccess = () => {
           const cursor = settingCursor.result;
-          if (!cursor) return;
+          if (!cursor) {settingDone = true; maybeDone(); return;}
           settings.set(cursor.key, cursor.value);cursor.continue();
         };
         const logCursor = transaction.objectStore("logs").index("characterKey").openKeyCursor();
         logCursor.onsuccess = () => {
           const cursor = logCursor.result;
-          if (!cursor) return;
+          if (!cursor) {logDone = true; maybeDone(); return;}
           counts.set(cursor.key, (counts.get(cursor.key) || 0) + 1);cursor.continue();
         };
-        transaction.oncomplete = () => resolve([...settings.entries()]
-          .filter(([key]) => key.startsWith("character:"))
-          .map(([key, character]) => ({...character, count: counts.get(character.key) || 0,
-            enabled: settings.get("recording:" + character.key)?.enabled === true})));
-        transaction.onerror = () => reject(transaction.error);
-      });
-    } finally {db.close();}
+    });
   },
   async setRecording(key, enabled) {
-    const db = await this.open();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction("settings", "readwrite");
-        transaction.objectStore("settings").put({enabled, since: Date.now()}, "recording:" + key);
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-      });
-    } finally {db.close();}
+    await this._runTx("settings", "readwrite", transaction => {
+      transaction.objectStore("settings").put({enabled, since: Date.now()}, "recording:" + key);
+    });
   },
   async deleteCharacter(key) {
-    const db = await this.open();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(["logs", "settings", "mvpBattles"], "readwrite");
+    await this._runTx(["logs", "settings", "mvpBattles"], "readwrite", transaction => {
         transaction.objectStore("settings").put({enabled: false, since: Date.now()}, "recording:" + key);
         const summaries = transaction.objectStore("mvpBattles").index("characterKey").openCursor(key);
         summaries.onsuccess = () => {
@@ -184,24 +210,16 @@ globalThis.VaultLogs = {
           if (!cursor) return;
           cursor.delete();cursor.continue();
         };
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {db.close();}
+    });
   },
 
   async mvpIndexBatch() {
-    const db = await this.open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(["logs", "settings", "mvpBattles"], "readwrite");
+    return this._runTx(["logs", "settings", "mvpBattles"], "readwrite", (tx, done) => {
         const logs = tx.objectStore("logs");
         const settings = tx.objectStore("settings");
         const summaries = tx.objectStore("mvpBattles");
         let more = false;
-        tx.oncomplete = () => resolve(more);
-        tx.onabort = tx.onerror = () => reject(tx.error || new Error("MVP 索引更新失敗"));
+        done(false);
         const stateRequest = settings.get("mvpIndexState");
         stateRequest.onsuccess = () => {
           const prior = stateRequest.result;
@@ -225,12 +243,13 @@ globalThis.VaultLogs = {
               }
             }
             settings.put(state, "mvpIndexState");
+            done(more);
           }
           request.onsuccess = () => {
             const cursor = request.result;
             if (!cursor) {
               if (!state.complete) {state.complete = true; more = true;}
-              else if (!scanned) return;
+              else if (!scanned) {done(false); return;}
               finish();
               return;
             }
@@ -263,31 +282,30 @@ globalThis.VaultLogs = {
               }
             }
             if (!state.complete) state.checkpoint = {time: cursor.key, id: cursor.primaryKey};
-            if (++scanned >= 400) {more = true;finish();return;}
+            if (++scanned >= 1000) {more = true;finish();return;}
             cursor.continue();
           };
         };
-      });
-    } finally {db.close();}
+    });
   },
 
   async refreshMvpIndex() {
     if (!this.mvpIndexWork) {
       this.mvpIndexWork = (async () => {
-        while (await this.mvpIndexBatch()) await new Promise(resolve => setTimeout(resolve, 20));
+        while (await this.mvpIndexBatch()) await new Promise(resolve => setTimeout(resolve, 10));
       })().finally(() => {this.mvpIndexWork = null;});
     }
     return this.mvpIndexWork;
   },
 
   async indexedMvpBattles(characterKey, monsterNames = new Map()) {
-    const db = await this.open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(["mvpBattles", "logs"]);
+    return this._runTx(["mvpBattles", "logs"], "readonly", (tx, done) => {
         const query = tx.objectStore("mvpBattles").index("characterKey").getAll(characterKey);
         const oldest = tx.objectStore("logs").index("eventAt").openKeyCursor();
-        tx.oncomplete = () => {
+        let queryDone = false;
+        let oldestDone = false;
+        const maybeResolve = () => {
+          if (!queryDone || !oldestDone) return;
           const minimum = oldest.result?.key;
           const retained = query.result.filter(item => minimum !== undefined &&
             (item.endedAt ?? item.startedAt) >= minimum);
@@ -309,18 +327,15 @@ globalThis.VaultLogs = {
             }
             return false;
           });
-          resolve([...battles, ...notices]);
+          done([...battles, ...notices]);
         };
-        tx.onabort = tx.onerror = () => reject(tx.error);
-      });
-    } finally {db.close();}
+        query.onsuccess = () => {queryDone = true; maybeResolve();};
+        oldest.onsuccess = () => {oldestDone = true; maybeResolve();};
+    });
   },
 
   async stats(characterKey) {
-    const db = await this.open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(["logs", "settings"]);
+    return this._runTx(["logs", "settings"], "readonly", (transaction, done) => {
         const limit = transaction.objectStore("settings").get("limit");
         const store = transaction.objectStore("logs");
         const count = characterKey ? store.index("characterKey").count(characterKey) : store.count();
@@ -328,15 +343,21 @@ globalThis.VaultLogs = {
           ? store.index("characterReceivedAt").openCursor(IDBKeyRange.bound([characterKey, 0], [characterKey, Number.MAX_SAFE_INTEGER]), "prev")
           : store.index("receivedAt").openCursor(null, "prev");
         let latest = null;
-        newest.onsuccess = () => {
-          const cursor = newest.result;
-          latest = count.result > 0 ? cursor?.value || null : null;
+        let countDone = false;
+        let limitDone = false;
+        let newestDone = false;
+        const maybeDone = () => {
+          if (!countDone || !limitDone || !newestDone) return;
+          done({count: count.result, lastSavedAt: count.result > 0 ? (latest?.receivedAt || 0) : 0, limit: limit.result ?? this.defaultLimit});
         };
-        transaction.oncomplete = () => resolve({count: count.result, lastSavedAt: latest?.receivedAt || 0, limit: limit.result ?? this.defaultLimit});
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {db.close();}
+        limit.onsuccess = () => {limitDone = true; maybeDone();};
+        count.onsuccess = () => {countDone = true; maybeDone();};
+        newest.onsuccess = () => {
+          latest = newest.result?.value || null;
+          newestDone = true;
+          maybeDone();
+        };
+    });
   },
   prune(transaction) {
     const store = transaction.objectStore("logs");
@@ -363,43 +384,31 @@ globalThis.VaultLogs = {
     return this.stats();
   },
   async save(rows, nextLimit, accepted = false) {
-    const db = await this.open();
     let saved = 0;
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(["logs", "settings"], "readwrite");
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error || new Error("保存交易已取消"));
-        try {
-          if (nextLimit !== undefined) transaction.objectStore("settings").put(nextLimit, "limit");
-          for (const row of rows) {
-            if (row.kind !== "遊戲文字" && !(row.kind === "事件 JSON" && row.event === "events")) continue;
-            const key = this.characterKey(row);
-            const settings = transaction.objectStore("settings");
-            settings.put({key, characterId:row.characterId || "", character:row.character || "", account:row.account || ""}, "character:" + key);
-            const write = () => {
-              transaction.objectStore("logs").put({...row, characterKey:key, eventAt:row.eventAt ?? row.data?.wallMs ?? row.wallMs ?? row.receivedAt,
-                ...(CombatLogs.mvpIndexRelevant(row) ? {mvpQueued: row.receivedAt} : {})});
-              saved++;
-            };
-            if (accepted) write();
-            else {
-              const recording = settings.get("recording:" + key);
-              recording.onsuccess = () => {
-                if (recording.result?.enabled && row.receivedAt >= recording.result.since) write();
-              };
-            }
-          }
-          if (!accepted) this.prune(transaction);
-        } catch (error) {
-          transaction.abort();
-          reject(error);
+    await this._runTx(["logs", "settings"], "readwrite", transaction => {
+      if (nextLimit !== undefined) transaction.objectStore("settings").put(nextLimit, "limit");
+      for (const row of rows) {
+        if (row.kind !== "遊戲文字" && !(row.kind === "事件 JSON" && row.event === "events")) continue;
+        const key = this.characterKey(row);
+        const settings = transaction.objectStore("settings");
+        settings.put({key, characterId:row.characterId || "", character:row.character || "", account:row.account || ""}, "character:" + key);
+        const write = () => {
+          transaction.objectStore("logs").put({...row, characterKey:key, eventAt:row.eventAt ?? row.data?.wallMs ?? row.wallMs ?? row.receivedAt,
+            ...(CombatLogs.mvpIndexRelevant(row) ? {mvpQueued: row.receivedAt} : {})});
+          saved++;
+        };
+        if (accepted) write();
+        else {
+          const recording = settings.get("recording:" + key);
+          recording.onsuccess = () => {
+            if (recording.result?.enabled && row.receivedAt >= recording.result.since) write();
+          };
         }
-      });
-      if (saved && !accepted) this.refreshMvpIndex().catch(() => {});
-      return saved;
-    } finally {db.close();}
+      }
+      if (!accepted) this.prune(transaction);
+    });
+    if (saved && !accepted) this.refreshMvpIndex().catch(() => {});
+    return saved;
   }
 };
 
@@ -425,18 +434,8 @@ globalThis.VaultLogs = {
     return shards.get(key);
   }
 
-  async function transaction(storage, stores, mode, setup) {
-    const db = await storage.open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(stores, mode);
-        let result;
-        tx.oncomplete = () => resolve(result);
-        tx.onabort = tx.onerror = () => reject(tx.error || new Error("戰鬥紀錄交易失敗"));
-        try {setup(tx, value => {result = value;});}
-        catch (error) {tx.abort();reject(error);}
-      });
-    } finally {db.close();}
+  function transaction(storage, stores, mode, setup) {
+    return storage._runTx(stores, mode, setup);
   }
 
   function setting(storage, key) {
@@ -469,11 +468,26 @@ globalThis.VaultLogs = {
     });
   }
 
+  const migrationFirstChecked = new Set();
+  const migrationCompleted = new Set();
+
   async function migrateBatch(key, firstOnly = false) {
+    if (migrationCompleted.has(key)) return false;
+    if (firstOnly && migrationFirstChecked.has(key)) return true;
     return locked(key, async () => {
+      if (migrationCompleted.has(key)) return false;
+      if (firstOnly && migrationFirstChecked.has(key)) return true;
       const storage = shard(key);
       const checkpoint = await setting(storage, "legacyMigration");
-      if (checkpoint?.complete || (firstOnly && checkpoint)) return Boolean(checkpoint && !checkpoint.complete);
+      if (checkpoint?.complete) {
+        migrationFirstChecked.add(key);
+        migrationCompleted.add(key);
+        return false;
+      }
+      if (firstOnly && checkpoint) {
+        migrationFirstChecked.add(key);
+        return true;
+      }
       const page = await legacyPage(key, checkpoint);
       const inheritedLimit = checkpoint ? undefined : await setting(legacy, "limit");
       await transaction(storage, ["logs", "settings"], "readwrite", tx => {
@@ -496,6 +510,8 @@ globalThis.VaultLogs = {
         }
         settings.put({complete: page.complete, time: page.time, id: page.id}, "legacyMigration");
       });
+      migrationFirstChecked.add(key);
+      if (page.complete) migrationCompleted.add(key);
       return !page.complete;
     });
   }
@@ -676,6 +692,11 @@ globalThis.VaultLogs = {
       else await migrateBatch(key, true);
       return shard(key).open();
     },
+    async withCharacterTx(key, stores, mode, setup, complete = false) {
+      if (complete) await finishMigration(key);
+      else await migrateBatch(key, true);
+      return transaction(shard(key), stores, mode, setup);
+    },
     registerCharacters(characters) {
       return remember(characters.map(row => [legacy.characterKey(row), row]));
     },
@@ -748,6 +769,8 @@ globalThis.VaultLogs = {
           tx.objectStore("mvpArchive").clear();
           tx.objectStore("mvpArchiveRows").clear();
         });
+        migrationFirstChecked.add(key);
+        migrationCompleted.add(key);
         await transaction(legacy, ["settings"], "readwrite", tx => tx.objectStore("settings").delete("mvp-archive-meta:" + key));
         await setLogPresence(key, false);
       });
