@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261202-3">
-  <script type="module" src="popup.js?v=20261202-3"></script>
+  <link rel="stylesheet" href="popup.css?v=20261202-4">
+  <script type="module" src="popup.js?v=20261202-4"></script>
 </head>
 <body>
   <div class="shell">
@@ -573,6 +573,34 @@
                 <label class="check"><input id="counterattack" type="checkbox"> 模擬怪物反擊並計算承傷</label>
                 <label class="check"><input id="no-summons" type="checkbox"> 不模擬召喚小怪（純單挑主目標，避免打小怪導致 DPS 飄動）</label>
                 <label class="check"><input id="invincible" type="checkbox"> 角色不死（HP 最低為 1，照常計算承傷）</label>
+                <label class="check"><input id="infinite-sp" type="checkbox"> 永遠滿 SP（SP 不消耗、全程滿值）</label>
+                <label class="check"><input id="keep-all-buffs" type="checkbox"> Buff 不掉（所有 Buff 常駐、不被驅散與不扣次數）</label>
+              </div>
+
+              <div class="monster-subpanel sim-overrides-box">
+                <div class="sim-overrides-head">
+                  <strong>自訂模擬數值覆寫</strong>
+                  <span class="hint">留空＝依角色實際面板計算；可強制指定爆擊率、攻速或命中率測試</span>
+                  <button id="clear-sim-overrides" class="btn btn-outline btn-sm" type="button">重設</button>
+                </div>
+                <div class="sim-overrides-grid">
+                  <label class="field"><span>自訂爆擊率 (%)</span><input id="override-crit" type="number" min="0" max="100" step="0.1" placeholder="依面板 (0–100)"></label>
+                  <label class="field"><span>自訂攻速 ASPD</span><input id="override-aspd" type="number" min="100" max="190" step="0.1" placeholder="依面板 (100–190)"></label>
+                  <label class="field"><span>自訂命中率 (%)</span><input id="override-hit" type="number" min="0" max="100" step="0.1" placeholder="依面板 (0–100)"></label>
+                </div>
+              </div>
+
+              <div class="monster-subpanel single-hit-box">
+                <div class="single-hit-head">
+                  <strong>技能／普攻單下傷害模擬</strong>
+                  <span class="hint">依目前裝備、Buff、目標怪物／木樁與上方覆寫設定，抽樣 200 次計算單發傷害區間</span>
+                </div>
+                <div class="single-hit-controls">
+                  <label class="field"><span>測試招式</span><select id="single-hit-skill"><option value="__normal__">角色普攻</option></select></label>
+                  <label class="field"><span>技能等級</span><select id="single-hit-level" disabled></select></label>
+                  <button id="single-hit-run" class="btn btn-outline" type="button">測單下傷害（200 次）</button>
+                </div>
+                <div id="single-hit-result" class="single-hit-result" hidden></div>
               </div>
 
               <div id="soul-change-options" class="form-grid-2" hidden>

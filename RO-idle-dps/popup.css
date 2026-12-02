@@ -821,6 +821,25 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 .dummy-status-pill:hover { border-color: var(--accent, #6366f1); }
 .dummy-status-pill.is-active { background: var(--accent, #4f46e5); border-color: var(--accent, #4f46e5); color: #ffffff; font-weight: 600; }
 @media (max-width: 720px) { .dummy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sim-overrides-box, .single-hit-box { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sim-overrides-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.sim-overrides-head .hint { flex: 1; margin: 0; }
+.sim-overrides-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sim-overrides-grid input { min-height: 30px; padding: 4px 6px; font-size: 12.5px; }
+.single-hit-head { display: flex; flex-direction: column; gap: 2px; }
+.single-hit-controls { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(90px, .6fr) auto; align-items: end; gap: 8px; }
+.single-hit-controls select { min-height: 34px; }
+.single-hit-result { padding: 10px 12px; border: 1px solid var(--border, rgba(148,163,184,.28)); border-radius: 8px; background: rgba(15,23,42,.04); display: flex; flex-direction: column; gap: 8px; }
+.single-hit-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.single-hit-metric { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; background: rgba(148,163,184,.08); }
+.single-hit-metric span { font-size: 11px; color: var(--muted); }
+.single-hit-metric strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.single-hit-meta { font-size: 12px; color: var(--muted); line-height: 1.5; }
+@media (max-width: 720px) {
+  .sim-overrides-grid { grid-template-columns: 1fr; }
+  .single-hit-controls { grid-template-columns: 1fr; }
+  .single-hit-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .filter-count { font-size: 12px; color: var(--muted); margin: 6px 0 8px; }
 
 /* Simulate Tab & Results */

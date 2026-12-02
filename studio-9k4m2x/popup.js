@@ -1,7 +1,7 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261201-3";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261202-3";
+const ASSET_VER = "20261202-4";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -172,6 +172,7 @@ async function runDirectEngine(action, options) {
     character: () => eng.previewCharacter(snapshot, options.scenario, options.mode, options.monsterId),
     mobSkills: () => eng.monsterSkills(options.monsterId),
     testMobSkill: () => eng.testMonsterSkill(snapshot, options),
+    testSkill: () => eng.testPlayerSkill(snapshot, options),
     simulate: () => eng.simulate(snapshot, options),
   }[action]();
 }
@@ -3218,10 +3219,26 @@ function cleanEquipOverrides() {
   return keys.length ? structuredClone(equipOverrides) : undefined;
 }
 
+function readSimOverrides() {
+  const parseVal = (id, min, max) => {
+    const raw = $(id)?.value?.trim() ?? "";
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : null;
+  };
+  const critRate = parseVal("override-crit", 0, 100);
+  const aspd = parseVal("override-aspd", 100, 190);
+  const hitRate = parseVal("override-hit", 0, 100);
+  return critRate === null && aspd === null && hitRate === null ? undefined : {critRate, aspd, hitRate};
+}
+
 function readScenario() {
   return {
     includeActive: [...$("active-buffs").querySelectorAll("input:checked")].map(input => Number(input.value)),
     keepActiveBuffs: $("keep-active-buffs").checked,
+    keepAllBuffs: Boolean($("keep-all-buffs")?.checked),
+    infiniteSp: Boolean($("infinite-sp")?.checked),
+    simOverrides: readSimOverrides(),
     buffs: readEffects("extra-buffs"),
     statuses: readEffects("monster-statuses"),
     autoBuffs: $("auto-buffs").checked,
@@ -3559,6 +3576,22 @@ function fillLevels() {
   updateSkillPrereqHint();
 }
 
+function fillSingleHitLevels() {
+  const skillId = $("single-hit-skill")?.value;
+  const lvEl = $("single-hit-level");
+  if (!lvEl) return;
+  if (!skillId || skillId === "__normal__") {
+    lvEl.replaceChildren(new Option("—", "1"));
+    lvEl.disabled = true;
+    return;
+  }
+  const skill = skills.find(s => s.id === skillId);
+  const maxLv = skill?.lv ?? 1;
+  lvEl.replaceChildren(...Array.from({length: maxLv}, (_, i) => new Option(`Lv ${i + 1}`, i + 1)));
+  lvEl.value = String(maxLv);
+  lvEl.disabled = false;
+}
+
 function renderAttackSkillSelector() {
   const prevSkill = $("skill").value;
   const prevLevel = $("skill-level").value;
@@ -3573,6 +3606,111 @@ function renderAttackSkillSelector() {
     $("skill-level").value = prevLevel;
     updateSkillPrereqHint();
   }
+  const shEl = $("single-hit-skill");
+  if (shEl) {
+    const prevSh = shEl.value;
+    shEl.replaceChildren(
+      new Option("角色普攻", "__normal__"),
+      ...skills.map(({id, name, lv}) => new Option(`${name}（最高 Lv ${lv}）`, id))
+    );
+    if (prevSh && (prevSh === "__normal__" || skills.some(s => s.id === prevSh))) shEl.value = prevSh;
+    fillSingleHitLevels();
+  }
+}
+
+let singleHitTestVersion = 0;
+async function runSingleHitTest() {
+  if (!snapshot) return;
+  const monsterId = Number($("monster").value);
+  const resultBox = $("single-hit-result");
+  if (!monsterId) {
+    resultBox.hidden = false;
+    resultBox.textContent = "請先選擇目標怪物。";
+    return;
+  }
+  const skillId = $("single-hit-skill")?.value || "__normal__";
+  const level = Number($("single-hit-level")?.value || 1);
+  const ver = ++singleHitTestVersion;
+  const runBtn = $("single-hit-run");
+  if (runBtn) runBtn.disabled = true;
+  resultBox.hidden = false;
+  resultBox.textContent = "單下傷害抽樣計算中…";
+  try {
+    const res = await engine("testSkill", {
+      monsterId,
+      skill: skillId,
+      level,
+      samples: 200,
+      scenario: readScenario(),
+    });
+    if (ver !== singleHitTestVersion) return;
+    if (!res.attempts) {
+      resultBox.textContent = `「${res.skillName}」無法施放：請確認武器類型、箭矢／消耗品，或勾選「永遠滿 SP」。`;
+      return;
+    }
+    const fmtRange = r => r ? (r.min === r.max ? format(r.min) : `${format(r.min)} ～ ${format(r.max)}`) : "—";
+    const hitPct = format((res.hits / res.attempts) * 100);
+    const critPct = res.critical ? format((res.critical.count / res.attempts) * 100) : "0";
+    const metrics = document.createElement("div");
+    metrics.className = "single-hit-metrics";
+    const mk = (lbl, val) => {
+      const box = document.createElement("div");
+      box.className = "single-hit-metric";
+      const s = document.createElement("span");
+      s.textContent = lbl;
+      const st = document.createElement("strong");
+      st.textContent = val;
+      box.append(s, st);
+      return box;
+    };
+    metrics.append(
+      mk("命中均傷（含 Miss 期望）", `${format(res.avgHitDamage)}（${format(res.avgDamage)}）`),
+      mk("一般命中區間", res.normal ? `${fmtRange(res.normal)}（${res.normal.count} 次）` : "—"),
+      mk(`爆擊傷害區間（${critPct}%）`, res.critical ? `${fmtRange(res.critical)}（${res.critical.count} 次）` : "—"),
+      mk(
+        res.skill === "__normal__" ? "命中率／二刀率" : "命中率／詠唱延遲",
+        res.skill === "__normal__"
+          ? `${hitPct}% ／ ${format((res.doubleProcs / res.attempts) * 100)}%`
+          : `${hitPct}% ／ ${seconds(res.castMs)}・${seconds(res.delayMs)}`
+      )
+    );
+    const meta = document.createElement("div");
+    meta.className = "single-hit-meta";
+    const p = res.panel;
+    const headInfo = `${res.skill === "__normal__" ? res.skillName : `${res.skillName} Lv.${res.level}`} → ${res.monsterName}` +
+      (p ? `（DEF ${format(p.def)}／MDEF ${format(p.mdef)} · 屬性 ×${format(p.modifier / 100)} · 卡片 ×${format(p.cardRate)}）` : "") +
+      ` · 抽樣 ${res.attempts} 次（命中 ${res.hits}／未命中 ${res.misses}${res.blocked ? `／格擋 ${res.blocked}` : ""}）`;
+    const rollsText = res.sampleRolls?.length
+      ? `前 ${res.sampleRolls.length} 次實測：` + res.sampleRolls.map(r => {
+          if (r.miss) return "Miss";
+          return `${r.crit ? "[爆]" : r.doubleAttack ? "[二刀]" : ""}${format(r.damage)}`;
+        }).join("、")
+      : "";
+    meta.textContent = [headInfo, rollsText].filter(Boolean).join(" ｜ ");
+    resultBox.replaceChildren(metrics, meta);
+  } catch (error) {
+    if (ver === singleHitTestVersion) resultBox.textContent = `單下傷害測試失敗：${error.message}`;
+  } finally {
+    if (runBtn) runBtn.disabled = false;
+  }
+}
+
+if ($("single-hit-skill")) $("single-hit-skill").onchange = fillSingleHitLevels;
+if ($("single-hit-run")) $("single-hit-run").onclick = () => { void runSingleHitTest(); };
+for (const id of ["infinite-sp", "keep-all-buffs", "override-crit", "override-aspd", "override-hit"]) {
+  const el = $(id);
+  if (!el) continue;
+  el.addEventListener("input", () => { scheduleStats(); scheduleSaveDpsSettings(); });
+  el.addEventListener("change", () => { scheduleStats(); scheduleSaveDpsSettings(); });
+}
+if ($("clear-sim-overrides")) {
+  $("clear-sim-overrides").onclick = () => {
+    for (const id of ["override-crit", "override-aspd", "override-hit"]) {
+      if ($(id)) $(id).value = "";
+    }
+    scheduleStats();
+    scheduleSaveDpsSettings();
+  };
 }
 
 let statsVersion = 0;
@@ -3882,7 +4020,7 @@ function show(result) {
   $("combined-dps").textContent = format(result.summons.totalDps);
   $("summon-summary").hidden = result.summons.count === 0;
   $("summon-summary").textContent = `${result.trials} 次合計召喚 ${format(result.summons.count)} 隻、擊倒 ${format(result.summons.kills)} 隻`;
-  $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}`;
+  $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}${result.infiniteSp ? " · 永遠滿 SP" : ""}${result.keepAllBuffs ? " · Buff 不掉" : ""}`;
   $("combat-stats").textContent = `起始普攻：${element[panel.element] ?? panel.element}屬性 ×${format(panel.modifier / 100)} · 攻擊間隔 ${seconds(panel.interval)}`;
   const normalAttacks = result.normalAttacks;
   if (normalAttacks?.doubleProcs) {
@@ -4009,6 +4147,9 @@ function captureSimContext(result, options) {
     counterattack: Boolean(options.counterattack),
     noSummons: Boolean(result.noSummons),
     invincible: Boolean(result.invincible),
+    infiniteSp: Boolean(result.infiniteSp),
+    keepAllBuffs: Boolean(result.keepAllBuffs),
+    simOverridesSig: JSON.stringify(options.scenario?.simOverrides ?? null),
     dummySig: options.monsterId === DUMMY_MONSTER_ID ? JSON.stringify(options.scenario?.dummy ?? null) : "",
     dps: result.dps,
     summonDps: result.summons?.count ? result.summons.dps : 0,
@@ -4104,6 +4245,11 @@ function collectDpsSettings() {
     counterattack: Boolean($("counterattack")?.checked),
     noSummons: Boolean($("no-summons")?.checked),
     invincible: Boolean($("invincible")?.checked),
+    infiniteSp: Boolean($("infinite-sp")?.checked),
+    keepAllBuffs: Boolean($("keep-all-buffs")?.checked),
+    overrideCrit: $("override-crit")?.value ?? "",
+    overrideAspd: $("override-aspd")?.value ?? "",
+    overrideHit: $("override-hit")?.value ?? "",
     keepActiveBuffs: Boolean($("keep-active-buffs")?.checked),
     autoBuffs: Boolean($("auto-buffs")?.checked),
     quickActiveBuffs: Boolean($("quick-active-buffs")?.checked),
@@ -4173,6 +4319,11 @@ function restoreDpsSettings(saved) {
     if (typeof saved.mobDefense === "boolean") $("mob-defense").checked = saved.mobDefense;
     if (typeof saved.counterattack === "boolean") $("counterattack").checked = saved.counterattack;
     if (typeof saved.noSummons === "boolean") $("no-summons").checked = saved.noSummons;
+    if (typeof saved.infiniteSp === "boolean" && $("infinite-sp")) $("infinite-sp").checked = saved.infiniteSp;
+    if (typeof saved.keepAllBuffs === "boolean" && $("keep-all-buffs")) $("keep-all-buffs").checked = saved.keepAllBuffs;
+    if (saved.overrideCrit !== undefined && $("override-crit")) $("override-crit").value = String(saved.overrideCrit);
+    if (saved.overrideAspd !== undefined && $("override-aspd")) $("override-aspd").value = String(saved.overrideAspd);
+    if (saved.overrideHit !== undefined && $("override-hit")) $("override-hit").value = String(saved.overrideHit);
     if (typeof saved.invincible === "boolean") {
       $("invincible").checked = saved.invincible;
       if (saved.invincible) $("counterattack").checked = true;
@@ -4295,6 +4446,7 @@ function renderComparePanel() {
     }
     if (r.seconds !== baseline.seconds) mismatches.add("模擬時間");
     if (Boolean(r.noSummons) !== Boolean(baseline.noSummons)) mismatches.add("召喚小怪設定");
+    if (Boolean(r.infiniteSp) !== Boolean(baseline.infiniteSp) || Boolean(r.keepAllBuffs) !== Boolean(baseline.keepAllBuffs) || (r.simOverridesSig ?? "null") !== (baseline.simOverridesSig ?? "null")) mismatches.add("模擬覆寫／滿SP／Buff不掉");
     if (r.characterKey !== baseline.characterKey) mismatches.add("角色／職業");
   }
   const warnEl = $("compare-warn");

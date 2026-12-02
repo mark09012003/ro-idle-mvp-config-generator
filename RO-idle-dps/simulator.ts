@@ -423,8 +423,22 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
   };
 }
 
+type SimOverrides = {critRate?: number | null; aspd?: number | null; hitRate?: number | null};
 type Effect = {id: string; level: number; seconds: number; casterCount?: number; performer?: Partial<PerformerCtx["stats"]> & {lesson?: number}};
-type Scenario = {includeActive?: number[]; keepActiveBuffs?: boolean; buffs?: Effect[]; statuses?: Effect[]; autoBuffs?: boolean; ammoItemId?: number; equipOverrides?: EquipOverrides; dummy?: DummyConfig};
+type Scenario = {includeActive?: number[]; keepActiveBuffs?: boolean; keepAllBuffs?: boolean; infiniteSp?: boolean; simOverrides?: SimOverrides; buffs?: Effect[]; statuses?: Effect[]; autoBuffs?: boolean; ammoItemId?: number; equipOverrides?: EquipOverrides; dummy?: DummyConfig};
+
+function normalizeSimOverrides(raw?: SimOverrides): SimOverrides | null {
+  if (!raw || typeof raw !== "object") return null;
+  const parse = (v: unknown, min: number, max: number) => {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : null;
+  };
+  const critRate = parse(raw.critRate, 0, 100);
+  const aspd = parse(raw.aspd, 100, 190);
+  const hitRate = parse(raw.hitRate, 0, 100);
+  return critRate === null && aspd === null && hitRate === null ? null : {critRate, aspd, hitRate};
+}
 
 function effectTime(effect: Effect, max: number) {
   if (!Number.isInteger(effect.level) || effect.level < 1 || effect.level > max ||
@@ -481,11 +495,12 @@ function initialBuffs(snapshot: GameSnapshot, scenario?: Scenario): ActiveBuff[]
     }
     buffs.push(buff);
   }
+  const keepAll = Boolean(scenario?.keepAllBuffs);
   for (const [index, buff] of previewBuffs(snapshot).entries()) {
     if (!scenario?.includeActive?.includes(index) || !isKnownBuff(buff.id)) continue;
     const remaining = "remainingMs" in buff ? Number(buff.remainingMs) : NEVER;
     if (Number.isFinite(remaining) && remaining > 0) {
-      const copy = {...structuredClone(buff), until: scenario.keepActiveBuffs ? NEVER : remaining};
+      const copy = {...structuredClone(buff), until: (keepAll || scenario.keepActiveBuffs) ? NEVER : remaining};
       if (copy.id === "CG_MARIONETTE" || copy.id === "CG_MARIONETTE2") delete copy.nextTick;
       add(copy);
     }
@@ -500,12 +515,12 @@ function initialBuffs(snapshot: GameSnapshot, scenario?: Scenario): ActiveBuff[]
       continue;
     }
     if (Object.hasOwn(GOSPEL_FIXED_BUFFS, effect.id)) {
-      const until = effectTime(effect, 1) || NEVER;
+      const until = keepAll ? NEVER : (effectTime(effect, 1) || NEVER);
       add({id: effect.id, lv: 10, until, bonuses: structuredClone(GOSPEL_FIXED_BUFFS[effect.id].bonuses) as ActiveBuff["bonuses"]});
       continue;
     }
     if (!manualIds.has(effect.id) && !songIds.includes(effect.id)) throw new Error("所選 Buff 不適用於目前職業或不支援手動加入。");
-    const until = effectTime(effect, maximumBuffLevel(effect.id)) || NEVER;
+    const until = keepAll ? NEVER : (effectTime(effect, maximumBuffLevel(effect.id)) || NEVER);
     const song = songIds.includes(effect.id) ? songParameters(effect) : null;
     const id = effect.id;
     const lv = effect.level;
@@ -617,6 +632,8 @@ function applyEquipOverrides(state: GameState, snapshot: GameSnapshot, overrides
 
 function setup(snapshot: GameSnapshot, options: Options, seed: number) {
   const state = createGameState(snapshot.character.name, seed, {exp:0, drop:0});
+  const simOverrides = normalizeSimOverrides(options.scenario?.simOverrides);
+  if (simOverrides) (state as Record<string, unknown>).__simOverrides = simOverrides;
   state.character = structuredClone(snapshot.character);
   state.inventory = {items: structuredClone(snapshot.inventory),
     nextUid: Math.max(0, ...snapshot.inventory.map(item => item.uid)) + 1};
@@ -649,7 +666,7 @@ function setup(snapshot: GameSnapshot, options: Options, seed: number) {
       stat,
       Math.max(0, Math.min(Math.floor(casterStats[stat] / 2), 99 - totalBefore[stat])),
     ]));
-    state.buffs.push({id: MARIONETTE_BUFF_ID, lv: 1, until, bonuses: {stats: bonusStats}});
+    state.buffs.push({id: MARIONETTE_BUFF_ID, lv: 1, until: options.scenario?.keepAllBuffs ? NEVER : until, bonuses: {stats: bonusStats}});
   }
   const shield = state.buffs.find(buff => buff.id === "PR_KYRIE" && buff.shield === undefined);
   if (shield) {
@@ -727,7 +744,7 @@ function setup(snapshot: GameSnapshot, options: Options, seed: number) {
   }
   const stats = derived(state);
   state.character.hp = Math.min(state.character.hp, stats.maxHp);
-  state.character.sp = Math.min(state.character.sp, stats.maxSp);
+  state.character.sp = options.scenario?.infiniteSp ? stats.maxSp : Math.min(state.character.sp, stats.maxSp);
   return state;
 }
 
@@ -944,6 +961,7 @@ export function previewCharacter(snapshot: GameSnapshot, scenario?: Scenario, mo
     };
   }
   const hasEquipOverrides = !!scenario?.equipOverrides && Object.keys(scenario.equipOverrides).length > 0;
+  const hasSimOverrides = !!normalizeSimOverrides(scenario?.simOverrides);
   const current = setup(snapshot, {...options, scenario}, 1);
   const baseline = setup(snapshot, {...options, scenario:{ammoItemId:scenario?.ammoItemId}}, 1);
   const modifier = prepareEncounter(current, {...options, scenario});
@@ -971,7 +989,7 @@ export function previewCharacter(snapshot: GameSnapshot, scenario?: Scenario, mo
     loyalText: [...petDef.loyalText],
   } : null;
   return {
-    base, current:current.buffs.length || hasEquipOverrides ? panel(current) : null, hasEquipOverrides,
+    base, current:current.buffs.length || hasEquipOverrides || hasSimOverrides ? panel(current) : null, hasEquipOverrides,
     pet: activePet,
     atkDetail: {
       statusAtk: stats.statusAtk,
@@ -1114,6 +1132,163 @@ function prepareEncounter(
   return null;
 }
 
+function restoreLockedBuffs(state: GameState, locked: ActiveBuff[]) {
+  for (const b of state.buffs) {
+    if (b.until !== NEVER) b.until = NEVER;
+  }
+  for (const snap of locked) {
+    const existing = state.buffs.find(b => b.id === snap.id);
+    if (!existing) {
+      state.buffs.push(structuredClone(snap));
+    } else {
+      if (snap.count !== undefined && (existing.count ?? 0) < snap.count) existing.count = snap.count;
+      if (snap.shield !== undefined && (existing.shield ?? 0) < snap.shield) existing.shield = snap.shield;
+      if (snap.sphereUntil && (!existing.sphereUntil || existing.sphereUntil.length < snap.sphereUntil.length)) {
+        existing.sphereUntil = [...snap.sphereUntil];
+      }
+      existing.until = NEVER;
+    }
+  }
+}
+
+export function testPlayerSkill(
+  snapshot: GameSnapshot,
+  options: {monsterId: number; skill: string; level?: number; scenario?: Scenario; samples?: number; seed?: number}
+) {
+  if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
+  const monster = MONSTERS.get(options.monsterId);
+  if (!monster) throw new Error("請先選擇有效目標怪物。");
+  registerItemDefs(snapshot.heldItems ?? []);
+  const isNormal = !options.skill || options.skill === "__normal__";
+  const skillDef = isNormal ? null : SKILLS.get(options.skill);
+  const selectedSkill = isNormal ? null : attackSkills(snapshot).find(s => s.id === options.skill);
+  const lv = isNormal ? 1 : Math.max(1, Math.min(selectedSkill?.lv ?? skillDef?.maxLv ?? 10, Math.trunc(options.level ?? selectedSkill?.lv ?? 1)));
+  if (!isNormal && !selectedSkill) throw new Error("請選擇角色已學會的攻擊技能。");
+
+  const samples = Math.max(20, Math.min(400, options.samples ?? 200));
+  const baseSeed = (options.seed ?? 91237) >>> 0;
+  const keepAllBuffs = Boolean(options.scenario?.keepAllBuffs);
+  const infiniteSp = Boolean(options.scenario?.infiniteSp);
+
+  let normalRange: HitRange | undefined;
+  let critRange: HitRange | undefined;
+  let totalDamage = 0;
+  let hits = 0, misses = 0, blocked = 0, doubleProcs = 0;
+  let castMs = 0, delayMs = 0, cooldownMs = 0, castSamples = 0;
+  const sampleRolls: {damage: number; crit: boolean; miss: boolean; doubleAttack: boolean}[] = [];
+  let panelInfo: {element: string; modifier: number; cardRate: number; hit: number; crit: number; aspd: number; def: number; mdef: number} | null = null;
+
+  for (let i = 0; i < samples; i++) {
+    const simOpts: Options = {
+      monsterId: options.monsterId,
+      mode: isNormal ? "normal" : "skill",
+      ...(isNormal ? {} : {skill: options.skill, level: lv}),
+      seconds: 30,
+      counterattack: false,
+      mobDefense: false,
+      noSummons: true,
+      scenario: options.scenario,
+    };
+    const state = setup(snapshot, simOpts, (baseSeed + 3571 * i) >>> 0);
+    const lockedBuffs = keepAllBuffs ? structuredClone(state.buffs) : null;
+    prepareEncounter(state, simOpts);
+    const mob = state.monsters[0];
+    mob.hp = Math.max(mob.hp, 99999999);
+    if (!panelInfo) {
+      const st = derived(state);
+      const eff = effectiveMonster(monster, mob.status);
+      const def = monsterDefender(eff);
+      panelInfo = {
+        element: st.attackElement,
+        modifier: elementModifier(st.attackElement, eff.element, eff.elementLv),
+        cardRate: cardfixPermille(st, eff) / 1000,
+        hit: playerHitRate(st, eff),
+        crit: playerCritRate(st, eff),
+        aspd: st.aspd,
+        def: eff.def,
+        mdef: def.mdef,
+      };
+    }
+
+    let resolved = false;
+    for (let step = 0; step < 30 && !resolved; step++) {
+      if (infiniteSp) state.character.sp = derived(state).maxSp;
+      if (lockedBuffs) restoreLockedBuffs(state, lockedBuffs);
+      const next = nextEventTime(state);
+      if (!Number.isFinite(next) || next > 30000 || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
+      moveTime(state, Math.max(state.time, next));
+      processAt(state, event => {
+        if (resolved) return;
+        if (!isNormal && event.type === "skillCast" && event.skill === options.skill) {
+          castMs += event.castMs ?? 0;
+          delayMs += event.delayMs ?? 0;
+          cooldownMs += atLv(skillDef?.cooldownMs ?? [], event.lv) ?? 0;
+          castSamples++;
+        }
+        if (isNormal && event.type === "playerAttack" && event.uid === mob.uid && !event.splash) {
+          const atk = event as typeof event & AttackDetails;
+          const isCrit = event.result === "crit" || ("crit" in event && event.crit === true);
+          const isDA = Boolean(atk.doubleAttack);
+          if (isDA) doubleProcs++;
+          if (event.damage > 0) {
+            hits++;
+            totalDamage += event.damage;
+            if (isCrit) critRange = {min: critRange ? Math.min(critRange.min, event.damage) : event.damage, max: critRange ? Math.max(critRange.max, event.damage) : event.damage, count: (critRange?.count ?? 0) + 1};
+            else normalRange = {min: normalRange ? Math.min(normalRange.min, event.damage) : event.damage, max: normalRange ? Math.max(normalRange.max, event.damage) : event.damage, count: (normalRange?.count ?? 0) + 1};
+            if (sampleRolls.length < 10) sampleRolls.push({damage: event.damage, crit: isCrit, miss: false, doubleAttack: isDA});
+          } else if (event.result === "guard") {
+            blocked++;
+            if (sampleRolls.length < 10) sampleRolls.push({damage: 0, crit: false, miss: true, doubleAttack: isDA});
+          } else {
+            misses++;
+            if (sampleRolls.length < 10) sampleRolls.push({damage: 0, crit: false, miss: true, doubleAttack: isDA});
+          }
+          resolved = true;
+        } else if (!isNormal && event.type === "skillHit" && event.skill === options.skill && event.uid === mob.uid) {
+          const isCrit = event.result === "crit" || ("crit" in event && event.crit === true);
+          if (event.damage > 0) {
+            hits++;
+            totalDamage += event.damage;
+            if (isCrit) critRange = {min: critRange ? Math.min(critRange.min, event.damage) : event.damage, max: critRange ? Math.max(critRange.max, event.damage) : event.damage, count: (critRange?.count ?? 0) + 1};
+            else normalRange = {min: normalRange ? Math.min(normalRange.min, event.damage) : event.damage, max: normalRange ? Math.max(normalRange.max, event.damage) : event.damage, count: (normalRange?.count ?? 0) + 1};
+            if (sampleRolls.length < 10) sampleRolls.push({damage: event.damage, crit: isCrit, miss: false, doubleAttack: false});
+          } else if (event.result === "guard") {
+            blocked++;
+            if (sampleRolls.length < 10) sampleRolls.push({damage: 0, crit: false, miss: true, doubleAttack: false});
+          } else {
+            misses++;
+            if (sampleRolls.length < 10) sampleRolls.push({damage: 0, crit: false, miss: true, doubleAttack: false});
+          }
+          resolved = true;
+        }
+      });
+    }
+  }
+
+  const attempts = hits + misses + blocked;
+  return {
+    skill: isNormal ? "__normal__" : options.skill,
+    skillName: isNormal ? "角色普攻" : skillDisplayName(options.skill),
+    level: lv,
+    monsterName: monster.name,
+    samples,
+    attempts,
+    hits,
+    misses,
+    blocked,
+    doubleProcs,
+    avgDamage: attempts ? totalDamage / attempts : 0,
+    avgHitDamage: hits ? totalDamage / hits : 0,
+    normal: normalRange ?? null,
+    critical: critRange ?? null,
+    castMs: castSamples ? castMs / castSamples : 0,
+    delayMs: castSamples ? delayMs / castSamples : 0,
+    cooldownMs: castSamples ? cooldownMs / castSamples : 0,
+    panel: panelInfo,
+    sampleRolls,
+  };
+}
+
 export function simulate(snapshot: GameSnapshot, options: Options) {
   if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
   const monster = MONSTERS.get(options.monsterId);
@@ -1173,6 +1348,9 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
   let panel;
   for (let run = 0; run < trials; run++) {
     const state = setup(snapshot, options, (seed + 7919 * run) >>> 0);
+    const keepAllBuffs = Boolean(options.scenario?.keepAllBuffs);
+    const infiniteSp = Boolean(options.scenario?.infiniteSp);
+    const lockedBuffs = keepAllBuffs ? structuredClone(state.buffs) : null;
     if (options.invincible) setDamageImmunity(state);
     function record(text: string, kind = "system") {
       if (run !== 0) return;
@@ -1334,6 +1512,8 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
       };
     }
     for (let steps = 0; steps < 15000; steps++) {
+      if (infiniteSp) state.character.sp = derived(state).maxSp;
+      if (lockedBuffs) restoreLockedBuffs(state, lockedBuffs);
       const pulse = pulses.find(entry => entry.buff && state.buffs.includes(entry.buff) && entry.at < entry.buff.until);
       const engineTime = nextEventTime(state);
       let casterActionAt = NEVER;
@@ -1592,7 +1772,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
   } : null;
   return {monster: {name:monster.name, lv:monster.lv, hp:monster.hp, element:monster.element,
     elementLv:monster.elementLv, race:monster.race, size:monster.size}, panel,
-    defense, songs, timeline, timelineCount, normalAttacks, invincible:!!options.invincible, mobDefense, noSummons:!!options.noSummons, dps: total / trials / options.seconds,
+    defense, songs, timeline, timelineCount, normalAttacks, invincible:!!options.invincible, mobDefense, noSummons:!!options.noSummons, infiniteSp:Boolean(options.scenario?.infiniteSp), keepAllBuffs:Boolean(options.scenario?.keepAllBuffs), dps: total / trials / options.seconds,
     summons: {count:summonCount, kills:summonKills, dps:summonDamage / trials / options.seconds,
       totalDps:(total + summonDamage) / trials / options.seconds},
     seed, averageKill: killTimes.length ? killTimes.reduce((sum, t) => sum + t, 0) / killTimes.length : null,
