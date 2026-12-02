@@ -192,6 +192,8 @@ const songStats: Record<string, readonly (keyof PerformerCtx["stats"])[]> = {
   BD_SIEGFRIED:[],
 };
 const songIds = Object.keys(songStats).filter(id => SONGS[id]?.party && SKILLS.has(id));
+const MARIONETTE_BUFF_ID = "CG_MARIONETTE2";
+const MARIONETTE_STATS = ["str", "agi", "vit", "int", "dex", "luk"] as const;
 const manualStatuses: Partial<Record<MobStatusId, number>> = {
   aeterna:1, provoke:10, quagmire:5, crucis:10, decagi:10, mindBreaker:5,
   freeze:1, stone:1, stun:1, sleep:1, silence:1, blind:1, poison:1, deadlyPoison:1, bleeding:1,
@@ -200,7 +202,7 @@ const manualStatuses: Partial<Record<MobStatusId, number>> = {
   armorChange:5, keeping:1, safetywall:10, pneuma:1, magicMirror:5, barrier:1,
   agiup:1, incagi:10, autoguard:10, defender:5, assumptio:5, reflectShield:10, powerup:1,
 };
-const maximumBuffLevel = (id: string) => id === GOSPEL_PULSE_ID ? 10 : Object.hasOwn(GOSPEL_FIXED_BUFFS, id) ? 1 : (SKILLS.get(id)?.maxLv ?? 1);
+const maximumBuffLevel = (id: string) => id === GOSPEL_PULSE_ID ? 10 : id === MARIONETTE_BUFF_ID || Object.hasOwn(GOSPEL_FIXED_BUFFS, id) ? 1 : (SKILLS.get(id)?.maxLv ?? 1);
 const manualBuffLabel = (id: string) => id === GOSPEL_PULSE_ID
   ? "聖音（隊友每 10 秒隨機祝福／減益）"
   : GOSPEL_FIXED_BUFFS[id]?.name ?? buffDisplayName(id);
@@ -234,11 +236,19 @@ export function scenarioCatalog(snapshot: GameSnapshot) {
       remainingMs: "remainingMs" in buff ? Number(buff.remainingMs) : undefined,
       group: buffGroup({...buff, until: NEVER} as ActiveBuff),
     })),
-    buffs: [...manualBuffIdsFor(snapshot.character.job), ...songIds, ...gospelBuffIds].map(id => ({
+    buffs: [...manualBuffIdsFor(snapshot.character.job), ...songIds, MARIONETTE_BUFF_ID, ...gospelBuffIds].map(id => ({
       id, name: manualBuffLabel(id), max: maximumBuffLevel(id),
-      group: id === GOSPEL_PULSE_ID || Object.hasOwn(GOSPEL_FIXED_BUFFS, id) ? undefined : buffGroup({id, lv: maximumBuffLevel(id), until: NEVER} as ActiveBuff),
+      group: id === GOSPEL_PULSE_ID || id === MARIONETTE_BUFF_ID || Object.hasOwn(GOSPEL_FIXED_BUFFS, id) ? undefined : buffGroup({id, lv: maximumBuffLevel(id), until: NEVER} as ActiveBuff),
       ...(id === GOSPEL_PULSE_ID && {maxCasters: MAX_GOSPEL_CASTERS}),
       ...(songIds.includes(id) && {stats:songStats[id], lessonName:id.startsWith("DC_") ? "練習舞蹈等級" : "操控樂器等級"}),
+      ...(id === MARIONETTE_BUFF_ID && {
+        stats: MARIONETTE_STATS,
+        statLabelPrefix: "詩舞配點",
+        statDefault: 1,
+        statMin: 1,
+        statMax: 99,
+        hint: "轉移 floor(詩舞基礎配點 / 2)，目標各項總素質上限補至 99",
+      }),
     })),
     statuses: Object.entries(manualStatuses).map(([id, max]) => ({
       id,
@@ -358,6 +368,19 @@ function songParameters(effect: Effect) {
   return {bonuses:entry.party!(effect.level, ctx), heal:entry.heal?.(effect.level, ctx) ?? 0, interval:entry.drainSec * 1000};
 }
 
+function marionetteParameters(effect: Effect) {
+  const until = effectTime(effect, 1) || NEVER;
+  const stats = {str: 1, agi: 1, vit: 1, int: 1, dex: 1, luk: 1};
+  for (const key of MARIONETTE_STATS) {
+    const value = effect.performer?.[key] ?? 1;
+    if (!Number.isInteger(value) || value < 0 || value > 99) {
+      throw new Error(`詩舞配點 ${key.toUpperCase()} 須為 0～99。`);
+    }
+    stats[key] = value;
+  }
+  return {until, stats};
+}
+
 function buffGroup(active: ActiveBuff) {
   if (active.id === "BS_OVERTHRUST" || active.id === "WS_OVERTHRUSTMAX") return "overthrust";
   if (active.id === "PR_KYRIE" || active.id === "HP_ASSUMPTIO") return "kyrie-assumptio";
@@ -382,12 +405,18 @@ function initialBuffs(snapshot: GameSnapshot, scenario?: Scenario): ActiveBuff[]
     if (!scenario?.includeActive?.includes(index) || !isKnownBuff(buff.id)) continue;
     const remaining = "remainingMs" in buff ? Number(buff.remainingMs) : NEVER;
     if (Number.isFinite(remaining) && remaining > 0) {
-      add({...structuredClone(buff), until: scenario.keepActiveBuffs ? NEVER : remaining});
+      const copy = {...structuredClone(buff), until: scenario.keepActiveBuffs ? NEVER : remaining};
+      if (copy.id === "CG_MARIONETTE" || copy.id === "CG_MARIONETTE2") delete copy.nextTick;
+      add(copy);
     }
   }
   for (const effect of scenario?.buffs ?? []) {
     if (effect.id === GOSPEL_PULSE_ID) {
       effectTime(effect, 10);
+      continue;
+    }
+    if (effect.id === MARIONETTE_BUFF_ID) {
+      marionetteParameters(effect);
       continue;
     }
     if (Object.hasOwn(GOSPEL_FIXED_BUFFS, effect.id)) {
@@ -516,12 +545,6 @@ function setup(snapshot: GameSnapshot, options: Options, seed: number) {
   state.buffs = initialBuffs(snapshot, options.scenario);
   state.ailments = Object.fromEntries((snapshot.ailments ?? []).map(ailment =>
     [ailment.id, {until: ailment.remainingMs, lv: ailment.lv ?? 1}]));
-  const shield = state.buffs.find(buff => buff.id === "PR_KYRIE" && buff.shield === undefined);
-  if (shield) {
-    const barrier = kyrieShield(shield.lv ?? 1, derived(state).maxHp);
-    shield.shield = barrier.hp;
-    shield.count = barrier.hits;
-  }
   if (snapshot.cart) state.cart = {items: [], nextUid: 1};
   if (snapshot.pet?.mob) {
     const petDef = petOf(snapshot.pet.mob);
@@ -536,6 +559,23 @@ function setup(snapshot: GameSnapshot, options: Options, seed: number) {
         ...(snapshot.pet.equip ? {equip: snapshot.pet.equip} : {}),
       };
     }
+  }
+  const marionetteSpec = (options.scenario?.buffs ?? []).find(effect => effect.id === MARIONETTE_BUFF_ID);
+  if (marionetteSpec) {
+    const {until, stats: casterStats} = marionetteParameters(marionetteSpec);
+    state.buffs = state.buffs.filter(buff => buff.id !== "CG_MARIONETTE" && buff.id !== MARIONETTE_BUFF_ID);
+    const totalBefore = derived(state).total;
+    const bonusStats = Object.fromEntries(MARIONETTE_STATS.map(stat => [
+      stat,
+      Math.max(0, Math.min(Math.floor(casterStats[stat] / 2), 99 - totalBefore[stat])),
+    ]));
+    state.buffs.push({id: MARIONETTE_BUFF_ID, lv: 1, until, bonuses: {stats: bonusStats}});
+  }
+  const shield = state.buffs.find(buff => buff.id === "PR_KYRIE" && buff.shield === undefined);
+  if (shield) {
+    const barrier = kyrieShield(shield.lv ?? 1, derived(state).maxHp);
+    shield.shield = barrier.hp;
+    shield.count = barrier.hits;
   }
   const config = defaultAutoConfig();
   const loaded = snapshot.config;

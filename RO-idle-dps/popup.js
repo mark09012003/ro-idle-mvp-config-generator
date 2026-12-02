@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261128-7";
+const ASSET_VER = "20261202-1";
 const host = "https://ro-idle.app";
 const gameTab = new URL(location.href).searchParams.get("gameTab");
 const isExtension = Boolean(globalThis.chrome?.scripting && gameTab);
@@ -386,8 +386,22 @@ function effectRow(definition, isBuff = false) {
     settings.append(numberField("施法者人數", "casterCount", 1, 1, definition.maxCasters));
   }
   if (definition.stats?.length) {
-    for (const stat of definition.stats) settings.append(numberField(`演奏者 ${stat.toUpperCase()}`, stat, 90, 0, 999));
-    settings.append(numberField(definition.lessonName, "lesson", 10, 0, 10));
+    const prefix = definition.statLabelPrefix ?? "演奏者";
+    const initial = definition.statDefault ?? 90;
+    const minStat = definition.statMin ?? 0;
+    const maxStat = definition.statMax ?? 999;
+    for (const stat of definition.stats) {
+      settings.append(numberField(`${prefix} ${stat.toUpperCase()}`, stat, initial, minStat, maxStat));
+    }
+    if (definition.lessonName) {
+      settings.append(numberField(definition.lessonName, "lesson", 10, 0, 10));
+    }
+  }
+  if (definition.hint) {
+    const hint = document.createElement("p");
+    hint.className = "effect-hint";
+    hint.textContent = definition.hint;
+    settings.append(hint);
   }
   select.onchange = () => {
     settings.hidden = settings.disabled = !select.checked;
@@ -401,7 +415,7 @@ function effectRow(definition, isBuff = false) {
 const effectLists = {buff: "extra-buffs", status: "monster-statuses"};
 
 function filterEffects(type) {
-  const term = $(`${type}-filter`).value.trim().normalize("NFKC").toLowerCase();
+  const term = $(`${type}-filter`).value.trim().normalize("NFKC").toLowerCase().replace(/魁儡/g, "傀儡");
   const rows = [...$(effectLists[type]).children];
   let visible = 0, selected = 0, hiddenSelected = 0;
   for (const row of rows) {
