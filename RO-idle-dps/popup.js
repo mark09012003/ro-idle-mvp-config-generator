@@ -1,5 +1,12 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261202-2";
+const ASSET_VER = "20261202-3";
+const DUMMY_MONSTER_ID = 999999;
+const DUMMY_PRESETS = {
+  zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
+  midboss: {def: 40, vit: 60, mdef: 25, int: 50, lv: 99, agi: 60, luk: 30, element: "neutral", elementLv: 1, race: "demon", size: "large", boss: true},
+  highboss: {def: 60, vit: 80, mdef: 35, int: 70, lv: 99, agi: 80, luk: 40, element: "neutral", elementLv: 1, race: "demon", size: "large", boss: true},
+  mdef: {def: 20, vit: 40, mdef: 60, int: 120, lv: 99, agi: 50, luk: 20, element: "neutral", elementLv: 1, race: "demihuman", size: "medium", boss: true},
+};
 const host = "https://ro-idle.app";
 const gameTab = new URL(location.href).searchParams.get("gameTab");
 const isExtension = Boolean(globalThis.chrome?.scripting && gameTab);
@@ -444,16 +451,70 @@ function readEffects(container) {
     });
 }
 
+function isDummySelected() {
+  return Number($("monster")?.value) === DUMMY_MONSTER_ID;
+}
+
+function readDummyConfig() {
+  return {
+    def: Number($("dummy-def")?.value ?? 0),
+    vit: Number($("dummy-vit")?.value ?? 0),
+    mdef: Number($("dummy-mdef")?.value ?? 0),
+    int: Number($("dummy-int")?.value ?? 0),
+    lv: Number($("dummy-lv")?.value ?? 99),
+    agi: Number($("dummy-agi")?.value ?? 1),
+    luk: Number($("dummy-luk")?.value ?? 0),
+    boss: $("dummy-boss")?.value === "1",
+    element: $("dummy-element")?.value || "neutral",
+    elementLv: Number($("dummy-element-lv")?.value ?? 1),
+    race: $("dummy-race")?.value || "formless",
+    size: $("dummy-size")?.value || "medium",
+  };
+}
+
+function applyDummyForm(cfg) {
+  if (!cfg || typeof cfg !== "object") return;
+  if (cfg.def !== undefined) $("dummy-def").value = String(cfg.def);
+  if (cfg.vit !== undefined) $("dummy-vit").value = String(cfg.vit);
+  if (cfg.mdef !== undefined) $("dummy-mdef").value = String(cfg.mdef);
+  if (cfg.int !== undefined) $("dummy-int").value = String(cfg.int);
+  if (cfg.lv !== undefined) $("dummy-lv").value = String(cfg.lv);
+  if (cfg.agi !== undefined) $("dummy-agi").value = String(cfg.agi);
+  if (cfg.luk !== undefined) $("dummy-luk").value = String(cfg.luk);
+  if (cfg.boss !== undefined) $("dummy-boss").value = cfg.boss ? "1" : "0";
+  if (cfg.element) $("dummy-element").value = cfg.element;
+  if (cfg.elementLv !== undefined) $("dummy-element-lv").value = String(cfg.elementLv);
+  if (cfg.race) $("dummy-race").value = cfg.race;
+  if (cfg.size) $("dummy-size").value = cfg.size;
+}
+
+function syncDummyQuickStatuses() {
+  const wrap = $("dummy-quick-statuses");
+  if (!wrap) return;
+  const checkedIds = new Set(
+    [...($("monster-statuses")?.children ?? [])]
+      .filter(row => row.querySelector(".effect-toggle")?.checked)
+      .map(row => row.dataset.effect)
+  );
+  for (const btn of wrap.querySelectorAll("[data-dummy-status]")) {
+    const active = checkedIds.has(btn.dataset.dummyStatus);
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+}
+
 function updateMonsterStatusSummary() {
   const summary = $("monster-status-summary");
   if (!summary) return;
   const checkedRows = [...$("monster-statuses").children].filter(row => row.querySelector(".effect-toggle").checked);
+  const label = isDummySelected() ? "木樁身上 Buff／狀態" : "怪物起始狀態";
   if (!checkedRows.length) {
-    summary.textContent = "怪物起始狀態（未設定）";
-    return;
+    summary.textContent = `${label}（未設定）`;
+  } else {
+    const names = checkedRows.map(row => row.dataset.name);
+    summary.textContent = `${label}（已套用 ${checkedRows.length} 項：${names.slice(0, 3).join("、")}${names.length > 3 ? "…" : ""}）`;
   }
-  const names = checkedRows.map(row => row.dataset.name);
-  summary.textContent = `怪物起始狀態（已套用 ${checkedRows.length} 項：${names.slice(0, 3).join("、")}${names.length > 3 ? "…" : ""}）`;
+  syncDummyQuickStatuses();
 }
 
 function updateBuffTabBadge() {
@@ -559,6 +620,7 @@ function readScenario() {
     statuses: readEffects("monster-statuses"),
     autoBuffs: $("auto-buffs").checked,
     ammoItemId: $("ammo-choice").value ? Number($("ammo-choice").value) : undefined,
+    dummy: isDummySelected() ? readDummyConfig() : undefined,
   };
 }
 
@@ -693,17 +755,30 @@ function updateMonsterPreview() {
   const id = Number($("monster").value);
   const mob = targets.find(m => m.id === id);
   const box = $("selected-monster-preview");
+  const dummyPanel = $("dummy-config");
+  const isDummy = id === DUMMY_MONSTER_ID;
+  if (dummyPanel) dummyPanel.hidden = !isDummy;
   if (!mob) {
     box.hidden = true;
     $("mob-skill-tester").hidden = true;
+    updateMonsterStatusSummary();
     return;
   }
   box.hidden = false;
   box.replaceChildren();
   const title = document.createElement("strong");
-  title.textContent = `${mob.name}（Lv ${mob.lv} · #${mob.id}）${mob.boss ? " 👑 BOSS" : ""}`;
   const detail = document.createElement("span");
   detail.className = "muted";
+  if (isDummy) {
+    const d = readDummyConfig();
+    title.textContent = `${mob.name}（Lv ${d.lv} · #${mob.id}）${d.boss ? " [BOSS]" : ""} · 不會攻擊`;
+    detail.textContent = `硬防 DEF ${d.def}／軟防 VIT ${d.vit} · 硬魔防 MDEF ${d.mdef}／軟魔防 INT ${d.int} · AGI ${d.agi}／LUK ${d.luk} · ${element[d.element] ?? d.element} ${d.elementLv} · ${race[d.race] ?? d.race} · ${size[d.size] ?? d.size}`;
+    box.append(title, detail);
+    $("mob-skill-tester").hidden = true;
+    updateMonsterStatusSummary();
+    return;
+  }
+  title.textContent = `${mob.name}（Lv ${mob.lv} · #${mob.id}）${mob.boss ? " [BOSS]" : ""}`;
   detail.textContent = `HP ${format(mob.hp)} · ${element[mob.element] ?? mob.element} ${mob.elementLv} · ${race[mob.race] ?? mob.race} · ${size[mob.size] ?? mob.size} · DEF ${mob.def}／MDEF ${mob.mdef}`;
   box.append(title, detail);
   if (mob.defenseSkills?.length) {
@@ -720,25 +795,65 @@ function updateMonsterPreview() {
     }
     box.append(defRow);
   }
+  updateMonsterStatusSummary();
   void loadMobSkills(mob.id);
 }
 
 function fillMonsters() {
   const term = $("search").value.trim().normalize("NFKC").toLowerCase();
   const current = $("monster").value;
-  const found = targets.filter(({id, name}) => String(id).includes(term) || name.toLowerCase().includes(term));
+  const found = targets.filter(({id, name, dummy}) => String(id).includes(term) || name.toLowerCase().includes(term) || (dummy && "dummy".includes(term)));
   $("monster").replaceChildren(
     new Option(found.length ? "請選擇怪物" : "沒有符合的怪物", ""),
-    ...found.map(({name, lv, id, boss}) => new Option(`${name}${boss ? " [BOSS]" : ""} · Lv ${lv} · #${id}`, id))
+    ...found.map(({name, lv, id, boss, dummy}) => new Option(
+      dummy ? `${name}（預設・自訂防禦／不攻擊）` : `${name}${boss ? " [BOSS]" : ""} · Lv ${lv} · #${id}`,
+      id
+    ))
   );
   if (found.some(({id}) => String(id) === current)) $("monster").value = current;
   else if (term && found.length === 1) $("monster").value = String(found[0].id);
   else if (!current && found.length) {
-    const defaultMob = found.find(m => m.id === 1023) ?? found[0];
+    const defaultMob = found.find(m => m.id === DUMMY_MONSTER_ID) ?? found[0];
     if (defaultMob) $("monster").value = String(defaultMob.id);
   }
   updateMonsterPreview();
   scheduleStats();
+}
+
+for (const id of ["dummy-def", "dummy-vit", "dummy-mdef", "dummy-int", "dummy-lv", "dummy-agi", "dummy-luk", "dummy-boss", "dummy-element", "dummy-element-lv", "dummy-race", "dummy-size"]) {
+  const el = $(id);
+  if (!el) continue;
+  el.addEventListener("input", () => { updateMonsterPreview(); scheduleStats(); });
+  el.addEventListener("change", () => { updateMonsterPreview(); scheduleStats(); });
+}
+for (const btn of document.querySelectorAll("[data-dummy-preset]")) {
+  btn.onclick = () => {
+    const preset = DUMMY_PRESETS[btn.dataset.dummyPreset];
+    if (!preset) return;
+    applyDummyForm(preset);
+    updateMonsterPreview();
+    scheduleStats();
+  };
+}
+for (const btn of document.querySelectorAll("[data-dummy-status]")) {
+  btn.onclick = () => {
+    const row = [...($("monster-statuses")?.children ?? [])].find(r => r.dataset.effect === btn.dataset.dummyStatus);
+    if (!row) return;
+    const toggle = row.querySelector(".effect-toggle");
+    if (!toggle) return;
+    toggle.checked = !toggle.checked;
+    toggle.onchange?.();
+    scheduleStats();
+  };
+}
+if ($("dummy-open-statuses")) {
+  $("dummy-open-statuses").onclick = () => {
+    const details = $("monster-status-details");
+    if (details) {
+      details.open = true;
+      details.scrollIntoView({behavior: "smooth", block: "nearest"});
+    }
+  };
 }
 
 const MONK_COMBO_CHAIN = ["MO_CHAINCOMBO", "MO_COMBOFINISH", "CH_TIGERFIST", "CH_CHAINCRUSH"];

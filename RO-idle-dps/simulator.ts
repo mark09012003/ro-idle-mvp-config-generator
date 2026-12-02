@@ -58,13 +58,93 @@ function summarizeMobDefense(mob: MonsterDef) {
   return out;
 }
 
-export const targets = [...MONSTERS.values()].filter(monster => monster.hp > 0)
-  .map(monster => ({
-    id: monster.id, name: monster.name, lv: monster.lv, hp: monster.hp,
-    element: monster.element, elementLv: monster.elementLv, race: monster.race,
-    size: monster.size, def: monster.def, mdef: monster.mdef, boss: !!monster.boss,
-    defenseSkills: summarizeMobDefense(monster),
-  }));
+const DUMMY_MONSTER_ID = 999999;
+const DUMMY_VALID_ELEMENTS = new Set(["neutral", "water", "earth", "fire", "wind", "poison", "holy", "dark", "ghost", "undead"]);
+const DUMMY_VALID_RACES = new Set(["formless", "undead", "brute", "plant", "insect", "fish", "demon", "demihuman", "angel", "dragon"]);
+const DUMMY_VALID_SIZES = new Set(["small", "medium", "large"]);
+
+type DummyConfig = {
+  lv?: number;
+  def?: number;
+  vit?: number;
+  mdef?: number;
+  int?: number;
+  agi?: number;
+  luk?: number;
+  element?: string;
+  elementLv?: number;
+  race?: string;
+  size?: "small" | "medium" | "large";
+  boss?: boolean;
+};
+
+function buildDummyMonster(cfg?: DummyConfig): MonsterDef {
+  const clamp = (v: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.trunc(n))) : fallback;
+  };
+  const lv = clamp(cfg?.lv, 99, 1, 200);
+  const def = clamp(cfg?.def, 0, 0, 99);
+  const mdef = clamp(cfg?.mdef, 0, 0, 99);
+  const vit = clamp(cfg?.vit, 0, 0, 999);
+  const intel = clamp(cfg?.int, 0, 0, 999);
+  const agi = clamp(cfg?.agi, 1, 0, 999);
+  const luk = clamp(cfg?.luk, 0, 0, 999);
+  const element = typeof cfg?.element === "string" && DUMMY_VALID_ELEMENTS.has(cfg.element) ? cfg.element : "neutral";
+  const elementLv = clamp(cfg?.elementLv, 1, 1, 4);
+  const race = typeof cfg?.race === "string" && DUMMY_VALID_RACES.has(cfg.race) ? cfg.race : "formless";
+  const size = typeof cfg?.size === "string" && DUMMY_VALID_SIZES.has(cfg.size) ? cfg.size : "medium";
+  const boss = Boolean(cfg?.boss);
+  return {
+    id: DUMMY_MONSTER_ID,
+    key: "TEST_DUMMY",
+    name: "測試用木樁",
+    lv,
+    hp: 99999999,
+    atk: [0, 0],
+    def,
+    mdef,
+    stats: {str: 1, agi, vit, int: intel, dex: 1, luk},
+    range: 1,
+    size,
+    race,
+    element,
+    elementLv,
+    boss,
+    behavior: "passive",
+    looter: false,
+    walkSpeed: 400,
+    attackDelay: 999999999,
+    attackMotion: 500,
+    damageMotion: 0,
+    baseExp: 0,
+    jobExp: 0,
+    skills: [],
+    drops: [],
+  } as unknown as MonsterDef;
+}
+
+function applyDummyConfig(cfg?: DummyConfig) {
+  (MONSTERS as Map<number, MonsterDef>).set(DUMMY_MONSTER_ID, buildDummyMonster(cfg));
+}
+
+applyDummyConfig();
+
+export const targets = [
+  {
+    id: DUMMY_MONSTER_ID, name: "測試用木樁", lv: 99, hp: 99999999,
+    element: "neutral", elementLv: 1, race: "formless",
+    size: "medium", def: 0, mdef: 0, boss: false, dummy: true,
+    defenseSkills: [],
+  },
+  ...[...MONSTERS.values()].filter(monster => monster.hp > 0 && monster.id !== DUMMY_MONSTER_ID)
+    .map(monster => ({
+      id: monster.id, name: monster.name, lv: monster.lv, hp: monster.hp,
+      element: monster.element, elementLv: monster.elementLv, race: monster.race,
+      size: monster.size, def: monster.def, mdef: monster.mdef, boss: !!monster.boss,
+      defenseSkills: summarizeMobDefense(monster),
+    })),
+];
 
 const MONSTER_SKILL_NAMES = new Map<string, string>();
 for (const mob of MONSTERS.values()) {
@@ -344,7 +424,7 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
 }
 
 type Effect = {id: string; level: number; seconds: number; casterCount?: number; performer?: Partial<PerformerCtx["stats"]> & {lesson?: number}};
-type Scenario = {includeActive?: number[]; keepActiveBuffs?: boolean; buffs?: Effect[]; statuses?: Effect[]; autoBuffs?: boolean; ammoItemId?: number; equipOverrides?: EquipOverrides};
+type Scenario = {includeActive?: number[]; keepActiveBuffs?: boolean; buffs?: Effect[]; statuses?: Effect[]; autoBuffs?: boolean; ammoItemId?: number; equipOverrides?: EquipOverrides; dummy?: DummyConfig};
 
 function effectTime(effect: Effect, max: number) {
   if (!Number.isInteger(effect.level) || effect.level < 1 || effect.level > max ||
@@ -725,6 +805,7 @@ const NON_OFFENSIVE_MOB_SKILLS = new Set([
 ]);
 
 export function monsterSkills(monsterId: number) {
+  if (monsterId === DUMMY_MONSTER_ID) return [];
   const mob = MONSTERS.get(monsterId);
   if (!mob) return [];
   const result: {key: string; skill: string; name: string; lv: number; element?: string}[] = [
@@ -848,6 +929,7 @@ export function testMonsterSkill(
 export function previewCharacter(snapshot: GameSnapshot, scenario?: Scenario, mode: Options["mode"] = "normal", monsterId = 0) {
   registerItemDefs(snapshot.heldItems ?? []);
   const options: Options = {monsterId, mode:mode === "auto" ? "auto" : "normal", seconds:30};
+  if (monsterId === DUMMY_MONSTER_ID) applyDummyConfig(scenario?.dummy);
   function panel(state: GameState) {
     const stats = derived(state);
     return {
@@ -982,9 +1064,10 @@ function replaceTarget(
   options: Options,
   emit: (event: Record<string, unknown>) => void = () => {}
 ): ActiveMonster {
-  const counterattack = !!(options.counterattack || options.invincible);
-  const mobDefense = options.mobDefense !== false;
-  const noSummons = !!options.noSummons;
+  const isDummy = target.id === DUMMY_MONSTER_ID;
+  const counterattack = !isDummy && !!(options.counterattack || options.invincible);
+  const mobDefense = !isDummy && options.mobDefense !== false;
+  const noSummons = isDummy || !!options.noSummons;
   let skillReadyAt: Record<number, number> | undefined;
   if (!counterattack || noSummons) {
     skillReadyAt = {};
@@ -1032,6 +1115,7 @@ function prepareEncounter(
 }
 
 export function simulate(snapshot: GameSnapshot, options: Options) {
+  if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
   const monster = MONSTERS.get(options.monsterId);
   if (!monster || ![30, 60, 120].includes(options.seconds)) throw new Error("請選擇有效怪物與試算時間。");
   registerItemDefs(snapshot.heldItems ?? []);
@@ -1065,8 +1149,9 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
   };
   let total = 0, kills = 0, casts = 0, endingSp = 0;
   let summonCount = 0, summonKills = 0, summonDamage = 0;
-  const counterattack = !!(options.counterattack || options.invincible);
-  const mobDefense = options.mobDefense !== false;
+  const isDummy = monster.id === DUMMY_MONSTER_ID;
+  const counterattack = !isDummy && !!(options.counterattack || options.invincible);
+  const mobDefense = !isDummy && options.mobDefense !== false;
   const killTimes: number[] = [];
   const deathTimes: number[] = [];
   const timeline: {at: number; text: string; hp: number; sp: number; kind: string}[] = [];

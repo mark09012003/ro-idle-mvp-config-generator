@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261202-2">
-  <script type="module" src="popup.js?v=20261202-2"></script>
+  <link rel="stylesheet" href="popup.css?v=20261202-3">
+  <script type="module" src="popup.js?v=20261202-3"></script>
 </head>
 <body>
   <div class="shell">
@@ -126,6 +126,49 @@
               </div>
 
               <div id="selected-monster-preview" class="monster-preview" hidden></div>
+
+              <div id="dummy-config" class="monster-subpanel dummy-config" hidden>
+                <div class="dummy-head">
+                  <div>
+                    <strong>測試用木樁參數設定</strong>
+                    <span class="hint">不會攻擊、不放招、不會死亡；可自訂防禦／屬性／種族／體型並套用下方狀態 Buff</span>
+                  </div>
+                  <div class="dummy-presets">
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="zero">零防標準</button>
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="midboss">中防王 (DEF 40)</button>
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="highboss">高防王 (DEF 60)</button>
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="mdef">高魔防 (MDEF 60)</button>
+                  </div>
+                </div>
+                <div class="dummy-grid">
+                  <label class="field"><span>硬防 DEF</span><input id="dummy-def" type="number" min="0" max="99" value="0"></label>
+                  <label class="field"><span>軟防 VIT</span><input id="dummy-vit" type="number" min="0" max="999" value="0"></label>
+                  <label class="field"><span>硬魔防 MDEF</span><input id="dummy-mdef" type="number" min="0" max="99" value="0"></label>
+                  <label class="field"><span>軟魔防 INT</span><input id="dummy-int" type="number" min="0" max="999" value="0"></label>
+                  <label class="field"><span>等級 Lv</span><input id="dummy-lv" type="number" min="1" max="200" value="99"></label>
+                  <label class="field"><span>迴避 AGI</span><input id="dummy-agi" type="number" min="0" max="999" value="1"></label>
+                  <label class="field"><span>防爆 LUK</span><input id="dummy-luk" type="number" min="0" max="999" value="0"></label>
+                  <label class="field"><span>階級</span><select id="dummy-boss"><option value="0" selected>一般</option><option value="1">Boss・MVP</option></select></label>
+                  <label class="field"><span>屬性</span><select id="dummy-element"><option value="neutral" selected>無</option><option value="water">水</option><option value="earth">地</option><option value="fire">火</option><option value="wind">風</option><option value="poison">毒</option><option value="holy">聖</option><option value="dark">暗</option><option value="ghost">念</option><option value="undead">不死</option></select></label>
+                  <label class="field"><span>屬性等級</span><select id="dummy-element-lv"><option value="1" selected>Lv 1</option><option value="2">Lv 2</option><option value="3">Lv 3</option><option value="4">Lv 4</option></select></label>
+                  <label class="field"><span>種族</span><select id="dummy-race"><option value="formless" selected>無形</option><option value="undead">不死</option><option value="brute">動物</option><option value="plant">植物</option><option value="insect">昆蟲</option><option value="fish">魚貝</option><option value="demon">惡魔</option><option value="demihuman">人形</option><option value="angel">天使</option><option value="dragon">龍族</option></select></label>
+                  <label class="field"><span>體型</span><select id="dummy-size"><option value="small">小</option><option value="medium" selected>中</option><option value="large">大</option></select></label>
+                </div>
+                <div class="dummy-buff-bar">
+                  <span class="dummy-buff-label">木樁快捷 Buff／狀態：</span>
+                  <div id="dummy-quick-statuses" class="dummy-quick-statuses">
+                    <button class="dummy-status-pill" type="button" data-dummy-status="armorChange">石膚（鋼筋鐵骨）</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="assumptio">聖母之祈福</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="autoguard">自動防禦</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="pneuma">光壁</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="safetywall">暗壁</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="aeterna">天使之怒</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="provoke">挑釁</button>
+                    <button class="dummy-status-pill" type="button" data-dummy-status="gospelDef">聖音降防</button>
+                  </div>
+                  <button id="dummy-open-statuses" class="btn btn-outline btn-sm" type="button">展開完整狀態清單</button>
+                </div>
+              </div>
 
               <details id="monster-status-details" class="monster-subpanel">
                 <summary id="monster-status-summary">怪物起始狀態（未設定）</summary>
