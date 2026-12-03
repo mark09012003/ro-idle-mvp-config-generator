@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261203-1">
-  <script type="module" src="popup.js?v=20261203-1"></script>
+  <link rel="stylesheet" href="popup.css?v=20261203-2">
+  <script type="module" src="popup.js?v=20261203-2"></script>
 </head>
 <body>
   <div class="shell">
@@ -135,6 +135,7 @@
 
         <!-- TAB 1: Character Identity, Rebirth, Levels & Stats -->
         <section id="tab-build" class="tab-panel" role="tabpanel">
+          <div class="build-workspace-grid">
           <div class="panel">
             <div class="panel-head">
               <div>
@@ -248,6 +249,7 @@
               <div id="stat-allocator" class="stat-allocator"></div>
             </div>
           </div>
+          </div>
         </section>
 
         <!-- TAB 2: Skill Tree Allocator -->
@@ -333,13 +335,16 @@
               <button id="save-loadout-gear" class="btn btn-outline btn-sm" type="button">＋ 記住目前整套</button>
             </div>
 
-            <div id="gear-grid" class="gear-grid" role="list"></div>
+            <div class="gear-workspace-grid">
+              <div class="gear-workspace-main">
+                <div id="gear-grid" class="gear-grid" role="list"></div>
 
-            <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
+                <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
 
-            <div id="job-card-sets-panel" class="job-card-sets-panel" hidden></div>
+                <div id="job-card-sets-panel" class="job-card-sets-panel" hidden></div>
+              </div>
 
-            <div id="slot-editor" class="slot-editor" hidden>
+              <div id="slot-editor" class="slot-editor" hidden>
               <div class="slot-editor-head">
                 <h3 id="slot-editor-title">編輯部位</h3>
                 <div class="slot-editor-actions">
@@ -388,6 +393,7 @@
                 <input id="slot-card-search" type="search" placeholder="篩選卡片名稱、效果或 ID（例如：海葵、人形、ATK）" autocomplete="off">
                 <div id="slot-cards-list" class="cards-list"></div>
               </div>
+            </div>
             </div>
           </div>
         </section>
@@ -461,6 +467,8 @@
             </div>
           </section>
 
+          <div class="sim-workspace-grid">
+          <div class="sim-col-left">
           <section id="dps-quick-gear" class="panel quick-gear-panel" aria-label="DPS 頁快速換裝">
             <div class="panel-head quick-gear-head">
               <div>
@@ -483,35 +491,6 @@
               <button id="batch-compare-loadouts" class="btn btn-primary btn-sm" type="button" hidden>一鍵批次比較全部</button>
             </div>
             <div id="quick-gear-grid" class="quick-gear-grid" hidden></div>
-          </section>
-
-          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
-            <div class="panel-head compare-head">
-              <div>
-                <h2 id="compare-title">裝備 DPS 比較</h2>
-                <p id="compare-subtitle" class="hint">點「套用並重算」會直接換裝並立即更新 DPS；改完目標怪物或條件可按「重算全部方案」同步更新比較表。</p>
-              </div>
-              <div class="panel-head-actions">
-                <button id="compare-rerun-all" class="btn btn-primary btn-sm" type="button">用目前條件重算全部</button>
-                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製結果</button>
-                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
-              </div>
-            </div>
-            <p id="compare-warn" class="compare-warn" hidden></p>
-            <div class="compare-table-wrap">
-              <table class="compare-table">
-                <thead>
-                  <tr>
-                    <th scope="col">配裝方案與裝備差異</th>
-                    <th scope="col">對王 DPS ／ 差距</th>
-                    <th scope="col">首殺時間</th>
-                    <th scope="col">面板重點</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody id="compare-tbody"></tbody>
-              </table>
-            </div>
           </section>
 
           <form id="calculator" class="panel">
@@ -737,6 +716,37 @@
               </div>
             </fieldset>
           </form>
+          </div>
+
+          <div class="sim-col-right">
+          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
+            <div class="panel-head compare-head">
+              <div>
+                <h2 id="compare-title">裝備 DPS 比較</h2>
+                <p id="compare-subtitle" class="hint">點「套用並重算」會直接換裝並立即更新 DPS；改完目標怪物或條件可按「重算全部方案」同步更新比較表。</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="compare-rerun-all" class="btn btn-primary btn-sm" type="button">用目前條件重算全部</button>
+                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製結果</button>
+                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
+              </div>
+            </div>
+            <p id="compare-warn" class="compare-warn" hidden></p>
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">配裝方案與裝備差異</th>
+                    <th scope="col">對王 DPS ／ 差距</th>
+                    <th scope="col">首殺時間</th>
+                    <th scope="col">面板重點</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-tbody"></tbody>
+              </table>
+            </div>
+          </section>
 
           <section id="result" class="panel result-panel" hidden aria-label="試算結果">
             <div class="result-head">
@@ -820,6 +830,8 @@
               <p class="hint">以角色目前配點／快照的 HP、SP、裝備、卡片與 Buff 開始，連續模擬 16 次取平均。目標倒下後立即換上同種滿血怪物並計入有效傷害。指定技能模式會自動搭配該技能所需的蓄氣／爆氣或武僧連技前置。勾選「角色不死」時 HP 最低維持 1 點不倒下，並照常完整計算每次實際承傷與傷害來源。</p>
             </details>
           </section>
+          </div>
+          </div>
         </section>
       </main>
     </div>

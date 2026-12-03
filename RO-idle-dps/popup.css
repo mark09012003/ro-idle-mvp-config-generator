@@ -81,12 +81,14 @@ body {
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 .shell {
-  max-width: 1280px;
+  width: 100%;
+  max-width: none;
   margin: 0 auto;
-  padding: 12px 14px 28px;
+  padding: clamp(8px, 1.2vw, 18px) clamp(8px, 1.6vw, 28px) 32px;
 }
 
 h1, h2, h3, p { margin: 0; }
@@ -1145,7 +1147,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .compare-panel { margin-bottom: 12px; }
 .compare-head { margin-bottom: 8px; }
 .compare-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.compare-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 12px; }
+.compare-table { width: 100%; min-width: 500px; border-collapse: collapse; font-size: 12px; }
 .compare-table th { white-space: nowrap; }
 .compare-table tbody tr.is-baseline { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
 .compare-table tbody tr.is-best { box-shadow: inset 3px 0 0 var(--green); }
@@ -1229,7 +1231,78 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
 
 .mobile-only { display: none; }
 
-/* Responsive Breakpoints */
+/* Below 1360px: single-column with optimal order (Compare -> Form -> Result) */
+.sim-workspace-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sim-col-left, .sim-col-right { display: contents; }
+#dps-compare-panel { order: 1; margin-top: 0; margin-bottom: 0; }
+#calculator { order: 2; margin-top: 0; }
+#result { order: 3; margin-top: 0; }
+
+/* Wide Desktop Responsive Breakpoints */
+@media (min-width: 1180px) {
+  #extra-buffs.effect-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 460px;
+  }
+  #extra-buffs.effect-list .effect-row {
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+}
+
+@media (min-width: 1360px) {
+  .studio-layout {
+    grid-template-columns: 310px minmax(0, 1fr);
+    gap: 16px;
+  }
+  .sim-workspace-grid {
+    display: grid;
+    grid-template-columns: minmax(420px, 0.92fr) minmax(500px, 1.08fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .sim-workspace-grid:not(:has(.sim-col-right > :not([hidden]))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sim-workspace-grid:not(:has(.sim-col-right > :not([hidden]))) .sim-col-right {
+    display: none;
+  }
+  .sim-col-left, .sim-col-right {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .sim-col-right {
+    position: sticky;
+    top: 82px;
+  }
+  .sim-col-left > .panel + .panel,
+  .sim-col-right > .panel + .panel { margin-top: 0; }
+  #dps-compare-panel, #calculator, #result { order: unset; }
+}
+
+@media (min-width: 1760px) {
+  .studio-layout {
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 18px;
+  }
+  .sim-workspace-grid {
+    grid-template-columns: minmax(500px, 0.92fr) minmax(660px, 1.08fr);
+    gap: 18px;
+  }
+  #extra-buffs.effect-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Tablet & Mobile Responsive Breakpoints */
 @media (max-width: 959px) {
   .studio-layout { grid-template-columns: minmax(0, 1fr); }
   .stats-builder-layout { grid-template-columns: minmax(0, 1fr); }
@@ -1246,6 +1319,9 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
 @media (max-width: 640px) {
   .shell { padding: 8px 8px 24px; }
   .topbar { padding: 8px 10px; }
+  .live-dps-bar { position: static; padding: 9px 10px; }
+  .live-dps-val { font-size: 19px; }
+  .live-dps-meta { white-space: normal; }
   .form-grid-2, .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .pet-picker-controls { grid-template-columns: minmax(0, 1fr); }
   .skill-tree-list { grid-template-columns: minmax(0, 1fr); }
@@ -1253,5 +1329,6 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   .mob-skill-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .slot-filter-row { flex-direction: column; align-items: stretch; }
+  .compare-record-bar input[type="text"] { width: 100%; }
   .rebirth-row { flex-wrap: wrap; }
 }

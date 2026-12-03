@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261203-1">
-  <script type="module" src="popup.js?v=20261203-1"></script>
+  <link rel="stylesheet" href="popup.css?v=20261203-2">
+  <script type="module" src="popup.js?v=20261203-2"></script>
 </head>
 <body>
   <div class="shell">
@@ -126,33 +126,8 @@
             </div>
           </section>
 
-          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="試算方案 DPS 比較">
-            <div class="panel-head compare-head">
-              <div>
-                <h2 id="compare-title">試算方案 DPS 比較</h2>
-                <p id="compare-subtitle" class="hint">可比較不同技能、箭矢、Buff、木樁防禦或角色之間的 DPS；點「套用並重算」直接恢復該組條件並重跑。</p>
-              </div>
-              <div class="panel-head-actions">
-                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製結果</button>
-                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
-              </div>
-            </div>
-            <div class="compare-table-wrap">
-              <table class="compare-table">
-                <thead>
-                  <tr>
-                    <th scope="col">試算方案與條件摘要</th>
-                    <th scope="col">對王 DPS ／ 差距</th>
-                    <th scope="col">首殺時間</th>
-                    <th scope="col">面板重點</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody id="compare-tbody"></tbody>
-              </table>
-            </div>
-          </section>
-
+          <div class="sim-workspace-grid">
+          <div class="sim-col-left">
           <form id="calculator" class="panel">
             <fieldset id="fields" disabled>
               <div class="panel-head">
@@ -376,6 +351,35 @@
               </div>
             </fieldset>
           </form>
+          </div>
+
+          <div class="sim-col-right">
+          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="試算方案 DPS 比較">
+            <div class="panel-head compare-head">
+              <div>
+                <h2 id="compare-title">試算方案 DPS 比較</h2>
+                <p id="compare-subtitle" class="hint">可比較不同技能、箭矢、Buff、木樁防禦或角色之間的 DPS；點「套用並重算」直接恢復該組條件並重跑。</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製結果</button>
+                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
+              </div>
+            </div>
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">試算方案與條件摘要</th>
+                    <th scope="col">對王 DPS ／ 差距</th>
+                    <th scope="col">首殺時間</th>
+                    <th scope="col">面板重點</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-tbody"></tbody>
+              </table>
+            </div>
+          </section>
 
           <section id="result" class="panel result-panel" hidden aria-label="試算結果">
             <div class="result-head">
@@ -459,6 +463,8 @@
               <p class="hint">以匯入角色快照的 HP、SP、素質、技能、裝備、卡片、寵物與 Buff 開始，連續模擬 16 次取平均。目標倒下後立即換上同種滿血怪物並計入有效傷害。指定技能模式會自動搭配該技能所需的蓄氣／爆氣或武僧連技前置。勾選「角色不死」時 HP 最低維持 1 點不倒下，並照常完整計算每次實際承傷與傷害來源。</p>
             </details>
           </section>
+          </div>
+          </div>
         </section>
 
         <!-- TAB 2: Character Buffs -->
