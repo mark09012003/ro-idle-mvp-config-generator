@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261203-3">
-  <script type="module" src="popup.js?v=20261203-3"></script>
+  <link rel="stylesheet" href="popup.css?v=20261203-4">
+  <script type="module" src="popup.js?v=20261203-4"></script>
 </head>
 <body>
   <div class="shell">
@@ -92,7 +92,9 @@
           <div class="btn-row">
             <button id="paste-clipboard-import" class="btn btn-primary" type="button">從剪貼簿一鍵貼上並載入</button>
             <a class="btn btn-outline" href="https://ro-idle.app/api/characters" target="_blank" rel="noopener">1. 開啟角色清單</a>
+            <button id="copy-char-list-url" class="btn btn-ghost" type="button" title="複製角色清單網址，直接貼到已登入遊戲的分頁網址列避免跨站未登入">複製清單網址</button>
           </div>
+          <p class="hint">Safari 若點開顯示「請先登入」，請在該分頁<strong>按一次重新整理</strong>，或按「複製清單網址」貼到已登入遊戲的分頁網址列開啟。</p>
           <div id="api-char-picker" class="api-char-picker" hidden></div>
           <div class="api-helper">
             <div class="api-id-row">
