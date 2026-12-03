@@ -1,4 +1,4 @@
-// Auto-extracted from RO-idle-dps/engine.js itemCombos (96 equipment & card combos)
+// Auto-extracted from RO-idle-dps/engine.js itemCombos (99 equipment & card combos)
 export const EXTRA_COMBO_ITEM_NAMES = {
   "1752": "火箭矢",
   "1753": "鋼鐵箭矢",
@@ -1014,5 +1014,32 @@ export const ITEM_COMBOS = [
     ],
     "kind": "card",
     "desc": "VIT +4；INT +4；HP 自然回復 +30%；SP 自然回復 +30%"
+  },
+  {
+    "id": "2374+2729",
+    "items": [
+      2374,
+      2729
+    ],
+    "kind": "equip",
+    "desc": "MATK +3%；對所有怪物的物理傷害 +3%"
+  },
+  {
+    "id": "2375+2729",
+    "items": [
+      2375,
+      2729
+    ],
+    "kind": "equip",
+    "desc": "MATK +3%；對所有怪物的物理傷害 +3%"
+  },
+  {
+    "id": "2433+2537",
+    "items": [
+      2433,
+      2537
+    ],
+    "kind": "equip",
+    "desc": "MaxHP +6%"
   }
 ];
