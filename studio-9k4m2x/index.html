@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261202-4">
-  <script type="module" src="popup.js?v=20261202-4"></script>
+  <link rel="stylesheet" href="popup.css?v=20261203-1">
+  <script type="module" src="popup.js?v=20261203-1"></script>
 </head>
 <body>
   <div class="shell">
@@ -327,6 +327,12 @@
               </div>
             </div>
 
+            <div class="loadouts-bar" id="gear-loadouts-bar" aria-label="整套配裝記憶">
+              <span class="loadouts-bar-label">配裝記憶</span>
+              <div id="gear-loadouts-list" class="loadouts-list"></div>
+              <button id="save-loadout-gear" class="btn btn-outline btn-sm" type="button">＋ 記住目前整套</button>
+            </div>
+
             <div id="gear-grid" class="gear-grid" role="list"></div>
 
             <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
@@ -337,10 +343,18 @@
               <div class="slot-editor-head">
                 <h3 id="slot-editor-title">編輯部位</h3>
                 <div class="slot-editor-actions">
+                  <button id="slot-memory-pin" class="btn btn-outline btn-sm" type="button" title="將目前此部位裝備（含精煉與插卡）收藏至常用清單">★ 收藏此配置</button>
                   <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">釘選到 DPS 頁</button>
                   <button id="slot-unequip" class="btn btn-outline btn-sm" type="button">卸下裝備</button>
                   <button id="slot-reset" class="btn btn-outline btn-sm" type="button">還原此部位</button>
                 </div>
+              </div>
+              <div id="slot-memory-row" class="slot-block slot-memory-block" hidden>
+                <div class="slot-memory-head">
+                  <span class="slot-memory-title">此部位曾用／收藏裝備（點選秒換）</span>
+                  <button id="slot-memory-clear" class="btn btn-ghost btn-sm" type="button">清除未收藏</button>
+                </div>
+                <div id="slot-memory-list" class="slot-memory-list"></div>
               </div>
               <div id="slot-owned-row" class="slot-block" hidden>
                 <label for="slot-owned-select">從角色背包快速套用（含原精煉與卡片）</label>
@@ -426,22 +440,78 @@
 
         <!-- TAB 5: DPS Simulation & Results -->
         <section id="tab-simulate" class="tab-panel" role="tabpanel" hidden>
+          <!-- Sticky Live DPS & Quick Compare Bar -->
+          <section id="live-dps-bar" class="live-dps-bar" aria-label="即時試算與快捷操作">
+            <div class="live-dps-readout">
+              <div class="live-dps-main">
+                <span class="live-dps-label">對王 DPS</span>
+                <strong id="live-dps-val" class="live-dps-val">—</strong>
+                <span id="live-dps-delta" class="compare-delta" hidden></span>
+                <span id="live-dps-busy" class="live-busy-pill" hidden>計算中…</span>
+              </div>
+              <p id="live-dps-meta" class="live-dps-meta">切換裝備或條件將自動試算，或點右側「立即試算」</p>
+            </div>
+            <div class="live-dps-actions">
+              <label class="check inline-check live-auto-toggle" title="換裝、調整木樁、Buff 或模擬條件時自動重算 DPS">
+                <input id="auto-sim-toggle" type="checkbox" checked> 自動重算
+              </label>
+              <button id="live-sim-run" class="btn btn-primary btn-sm" type="button" title="快捷鍵 Ctrl/Cmd + Enter">立即試算</button>
+              <button id="live-sim-reroll" class="btn btn-outline btn-sm" type="button" title="換一組亂數重跑">重骰</button>
+              <button id="live-compare-record" class="btn btn-outline btn-sm" type="button">＋ 加入比較</button>
+            </div>
+          </section>
+
           <section id="dps-quick-gear" class="panel quick-gear-panel" aria-label="DPS 頁快速換裝">
             <div class="panel-head quick-gear-head">
               <div>
-                <h2>快速換裝（已釘選部位）</h2>
-                <p id="quick-gear-hint" class="hint">在「裝備／卡片」頁點擊「釘選」，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。</p>
+                <h2>快速換裝與記憶切換</h2>
+                <p id="quick-gear-hint" class="hint">已釘選部位可直接點選曾用裝備秒換並自動重算；按「細調」可展開搜尋、精煉與換卡。</p>
               </div>
               <div class="panel-head-actions quick-gear-toolbar">
                 <select id="quick-gear-add-slot" class="quick-gear-add-select" aria-label="加入釘選部位">
                   <option value="">＋ 釘選部位…</option>
                 </select>
-                <button id="quick-gear-sim-now" class="btn btn-primary btn-sm" type="button" hidden>立即重算 DPS</button>
+                <button id="quick-gear-sim-now" class="btn btn-primary btn-sm" type="button" hidden>立即重算</button>
                 <button id="quick-gear-goto-tab" class="btn btn-ghost btn-sm" type="button">前往裝備頁</button>
                 <button id="quick-gear-clear" class="btn btn-outline btn-sm" type="button" hidden>取消全部釘選</button>
               </div>
             </div>
+            <div class="loadouts-bar" id="dps-loadouts-bar" aria-label="整套配裝快切">
+              <span class="loadouts-bar-label">整套配裝</span>
+              <div id="dps-loadouts-list" class="loadouts-list"></div>
+              <button id="save-loadout-dps" class="btn btn-outline btn-sm" type="button">＋ 記住目前整套</button>
+              <button id="batch-compare-loadouts" class="btn btn-primary btn-sm" type="button" hidden>一鍵批次比較全部</button>
+            </div>
             <div id="quick-gear-grid" class="quick-gear-grid" hidden></div>
+          </section>
+
+          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
+            <div class="panel-head compare-head">
+              <div>
+                <h2 id="compare-title">裝備 DPS 比較</h2>
+                <p id="compare-subtitle" class="hint">點「套用並重算」會直接換裝並立即更新 DPS；改完目標怪物或條件可按「重算全部方案」同步更新比較表。</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="compare-rerun-all" class="btn btn-primary btn-sm" type="button">用目前條件重算全部</button>
+                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製結果</button>
+                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
+              </div>
+            </div>
+            <p id="compare-warn" class="compare-warn" hidden></p>
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">配裝方案與裝備差異</th>
+                    <th scope="col">對王 DPS ／ 差距</th>
+                    <th scope="col">首殺時間</th>
+                    <th scope="col">面板重點</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-tbody"></tbody>
+              </table>
+            </div>
           </section>
 
           <form id="calculator" class="panel">
@@ -449,7 +519,7 @@
               <div class="panel-head">
                 <div>
                   <h2>戰鬥目標與模擬條件</h2>
-                  <p class="hint">在本機使用 RO 放置仙境原始戰鬥引擎連續模擬 16 場求平均。所有 DPS 試算條件、Buff 與比較紀錄會自動暫存於瀏覽器。</p>
+                  <p class="hint">本機使用原始戰鬥引擎模擬 16 場求平均；進階選項與測試工具可按需展開。</p>
                 </div>
               </div>
 
@@ -466,70 +536,50 @@
 
               <div id="selected-monster-preview" class="monster-preview" hidden></div>
 
-              <div id="dummy-config" class="monster-subpanel dummy-config" hidden>
-                <div class="dummy-head">
-                  <div>
+              <details id="dummy-config" class="monster-subpanel dummy-config" hidden>
+                <summary class="drawer-summary">
+                  <span class="drawer-title-group">
                     <strong>測試用木樁參數設定</strong>
-                    <span class="hint">不會攻擊、不放招、不會死亡；可自訂防禦／屬性／種族／體型並套用下方狀態 Buff</span>
+                    <span id="dummy-summary-pill" class="drawer-badge">DEF 0 · VIT 0 · 無形 · 中型</span>
+                  </span>
+                  <span class="dummy-presets">
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="zero">零防</button>
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="midboss">DEF 40</button>
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="highboss">DEF 60</button>
+                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="mdef">MDEF 60</button>
+                  </span>
+                </summary>
+                <div class="monster-subpanel-body dummy-body">
+                  <div class="dummy-grid">
+                    <label class="field"><span>硬防 DEF</span><input id="dummy-def" type="number" min="0" max="99" value="0"></label>
+                    <label class="field"><span>軟防 VIT</span><input id="dummy-vit" type="number" min="0" max="999" value="0"></label>
+                    <label class="field"><span>硬魔防 MDEF</span><input id="dummy-mdef" type="number" min="0" max="99" value="0"></label>
+                    <label class="field"><span>軟魔防 INT</span><input id="dummy-int" type="number" min="0" max="999" value="0"></label>
+                    <label class="field"><span>等級 Lv</span><input id="dummy-lv" type="number" min="1" max="200" value="99"></label>
+                    <label class="field"><span>迴避 AGI</span><input id="dummy-agi" type="number" min="0" max="999" value="1"></label>
+                    <label class="field"><span>防爆 LUK</span><input id="dummy-luk" type="number" min="0" max="999" value="0"></label>
+                    <label class="field"><span>階級</span><select id="dummy-boss"><option value="0" selected>一般</option><option value="1">Boss・MVP</option></select></label>
+                    <label class="field"><span>屬性</span><select id="dummy-element"><option value="neutral" selected>無</option><option value="water">水</option><option value="earth">地</option><option value="fire">火</option><option value="wind">風</option><option value="poison">毒</option><option value="holy">聖</option><option value="dark">暗</option><option value="ghost">念</option><option value="undead">不死</option></select></label>
+                    <label class="field"><span>屬性等級</span><select id="dummy-element-lv"><option value="1" selected>Lv 1</option><option value="2">Lv 2</option><option value="3">Lv 3</option><option value="4">Lv 4</option></select></label>
+                    <label class="field"><span>種族</span><select id="dummy-race"><option value="formless" selected>無形</option><option value="undead">不死</option><option value="brute">動物</option><option value="plant">植物</option><option value="insect">昆蟲</option><option value="fish">魚貝</option><option value="demon">惡魔</option><option value="demihuman">人形</option><option value="angel">天使</option><option value="dragon">龍族</option></select></label>
+                    <label class="field"><span>體型</span><select id="dummy-size"><option value="small">小</option><option value="medium" selected>中</option><option value="large">大</option></select></label>
                   </div>
-                  <div class="dummy-presets">
-                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="zero">零防標準</button>
-                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="midboss">中防王 (DEF 40)</button>
-                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="highboss">高防王 (DEF 60)</button>
-                    <button class="btn btn-outline btn-sm" type="button" data-dummy-preset="mdef">高魔防 (MDEF 60)</button>
+                  <div class="dummy-buff-bar">
+                    <span class="dummy-buff-label">木樁快捷狀態：</span>
+                    <div id="dummy-quick-statuses" class="dummy-quick-statuses">
+                      <button class="dummy-status-pill" type="button" data-dummy-status="armorChange">石膚</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="assumptio">聖母之祈福</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="autoguard">自動防禦</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="pneuma">光壁</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="safetywall">暗壁</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="aeterna">天使之怒</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="provoke">挑釁</button>
+                      <button class="dummy-status-pill" type="button" data-dummy-status="gospelDef">聖音降防</button>
+                    </div>
+                    <button id="dummy-open-statuses" class="btn btn-outline btn-sm" type="button">完整狀態清單</button>
                   </div>
-                </div>
-                <div class="dummy-grid">
-                  <label class="field"><span>硬防 DEF</span><input id="dummy-def" type="number" min="0" max="99" value="0"></label>
-                  <label class="field"><span>軟防 VIT</span><input id="dummy-vit" type="number" min="0" max="999" value="0"></label>
-                  <label class="field"><span>硬魔防 MDEF</span><input id="dummy-mdef" type="number" min="0" max="99" value="0"></label>
-                  <label class="field"><span>軟魔防 INT</span><input id="dummy-int" type="number" min="0" max="999" value="0"></label>
-                  <label class="field"><span>等級 Lv</span><input id="dummy-lv" type="number" min="1" max="200" value="99"></label>
-                  <label class="field"><span>迴避 AGI</span><input id="dummy-agi" type="number" min="0" max="999" value="1"></label>
-                  <label class="field"><span>防爆 LUK</span><input id="dummy-luk" type="number" min="0" max="999" value="0"></label>
-                  <label class="field"><span>階級</span><select id="dummy-boss"><option value="0" selected>一般</option><option value="1">Boss・MVP</option></select></label>
-                  <label class="field"><span>屬性</span><select id="dummy-element"><option value="neutral" selected>無</option><option value="water">水</option><option value="earth">地</option><option value="fire">火</option><option value="wind">風</option><option value="poison">毒</option><option value="holy">聖</option><option value="dark">暗</option><option value="ghost">念</option><option value="undead">不死</option></select></label>
-                  <label class="field"><span>屬性等級</span><select id="dummy-element-lv"><option value="1" selected>Lv 1</option><option value="2">Lv 2</option><option value="3">Lv 3</option><option value="4">Lv 4</option></select></label>
-                  <label class="field"><span>種族</span><select id="dummy-race"><option value="formless" selected>無形</option><option value="undead">不死</option><option value="brute">動物</option><option value="plant">植物</option><option value="insect">昆蟲</option><option value="fish">魚貝</option><option value="demon">惡魔</option><option value="demihuman">人形</option><option value="angel">天使</option><option value="dragon">龍族</option></select></label>
-                  <label class="field"><span>體型</span><select id="dummy-size"><option value="small">小</option><option value="medium" selected>中</option><option value="large">大</option></select></label>
-                </div>
-                <div class="dummy-buff-bar">
-                  <span class="dummy-buff-label">木樁快捷 Buff／狀態：</span>
-                  <div id="dummy-quick-statuses" class="dummy-quick-statuses">
-                    <button class="dummy-status-pill" type="button" data-dummy-status="armorChange">石膚（鋼筋鐵骨）</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="assumptio">聖母之祈福</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="autoguard">自動防禦</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="pneuma">光壁</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="safetywall">暗壁</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="aeterna">天使之怒</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="provoke">挑釁</button>
-                    <button class="dummy-status-pill" type="button" data-dummy-status="gospelDef">聖音降防</button>
-                  </div>
-                  <button id="dummy-open-statuses" class="btn btn-outline btn-sm" type="button">展開完整狀態清單</button>
-                </div>
-              </div>
-
-              <details id="monster-status-details" class="monster-subpanel">
-                <summary id="monster-status-summary">怪物起始狀態（未設定）</summary>
-                <div class="monster-subpanel-body">
-                  <div class="monster-subpanel-head">
-                    <p class="hint">設為 0 秒不自然到期（像天使之怒、冰凍仍會依遊戲規則被攻擊消耗或解除）；每次換新目標都會套用。</p>
-                    <button id="clear-monster-statuses" class="btn btn-outline btn-sm" type="button">清除勾選</button>
-                  </div>
-                  <input id="status-filter" type="search" aria-label="篩選怪物狀態" placeholder="篩選怪物狀態名稱或代碼">
-                  <div id="monster-statuses" class="effect-list effect-list-compact" aria-label="怪物狀態"></div>
-                  <p class="filter-count" id="status-count" aria-live="polite"></p>
                 </div>
               </details>
-
-              <div id="mob-skill-tester" class="monster-subpanel mob-skill-tester" hidden>
-                <div class="mob-skill-head">
-                  <strong>測試怪物技能打我有多痛</strong>
-                  <span class="hint">點擊下方技能即可手動讓此怪物施放一次（抽樣 200 次計算承傷與致死率）</span>
-                </div>
-                <div id="mob-skill-buttons" class="mob-skill-buttons"></div>
-                <div id="mob-skill-result" class="mob-skill-result" hidden></div>
-              </div>
 
               <div class="form-grid-3">
                 <label class="field">
@@ -563,78 +613,123 @@
               <p id="skill-prereq-hint" class="skill-prereq-hint" hidden></p>
               <p id="skill-description" class="hint" style="white-space: pre-line" hidden></p>
 
-              <div class="sim-checks">
+              <div class="sim-quick-bar">
                 <label class="check" id="quick-active-buffs-wrap" hidden>
                   <input id="quick-active-buffs" type="checkbox">
-                  <span id="quick-active-buffs-label">套用角色目前身上的 Buff</span>
+                  <span id="quick-active-buffs-label">套用角色身上 Buff</span>
                 </label>
-                <label class="check"><input id="soul-change" type="checkbox"> 智者施放心神互換</label>
-                <label class="check"><input id="mob-defense" type="checkbox" checked> 模擬怪物防禦／自體技能（如鋼筋鐵骨、自動防禦、聖母、光壁）</label>
-                <label class="check"><input id="counterattack" type="checkbox"> 模擬怪物反擊並計算承傷</label>
-                <label class="check"><input id="no-summons" type="checkbox"> 不模擬召喚小怪（純單挑主目標，避免打小怪導致 DPS 飄動）</label>
-                <label class="check"><input id="invincible" type="checkbox"> 角色不死（HP 最低為 1，照常計算承傷）</label>
-                <label class="check"><input id="infinite-sp" type="checkbox"> 永遠滿 SP（SP 不消耗、全程滿值）</label>
-                <label class="check"><input id="keep-all-buffs" type="checkbox"> Buff 不掉（所有 Buff 常駐、不被驅散與不扣次數）</label>
+                <label class="check"><input id="infinite-sp" type="checkbox"> 永遠滿 SP</label>
+                <label class="check"><input id="keep-all-buffs" type="checkbox"> Buff 不掉</label>
+                <label class="check"><input id="no-summons" type="checkbox"> 不模擬小怪</label>
               </div>
 
-              <div class="monster-subpanel sim-overrides-box">
-                <div class="sim-overrides-head">
-                  <strong>自訂模擬數值覆寫</strong>
-                  <span class="hint">留空＝依角色實際面板計算；可強制指定爆擊率、攻速或命中率測試</span>
-                  <button id="clear-sim-overrides" class="btn btn-outline btn-sm" type="button">重設</button>
-                </div>
-                <div class="sim-overrides-grid">
-                  <label class="field"><span>自訂爆擊率 (%)</span><input id="override-crit" type="number" min="0" max="100" step="0.1" placeholder="依面板 (0–100)"></label>
-                  <label class="field"><span>自訂攻速 ASPD</span><input id="override-aspd" type="number" min="100" max="190" step="0.1" placeholder="依面板 (100–190)"></label>
-                  <label class="field"><span>自訂命中率 (%)</span><input id="override-hit" type="number" min="0" max="100" step="0.1" placeholder="依面板 (0–100)"></label>
-                </div>
-              </div>
+              <details id="advanced-sim-details" class="monster-subpanel">
+                <summary class="drawer-summary">
+                  <span class="drawer-title-group">
+                    <strong>進階模擬條件與數值覆寫</strong>
+                    <span id="advanced-sim-badge" class="drawer-badge">預設</span>
+                  </span>
+                </summary>
+                <div class="monster-subpanel-body">
+                  <div class="sim-checks">
+                    <label class="check"><input id="mob-defense" type="checkbox" checked> 模擬怪物防禦／自體技能（鋼筋鐵骨、自動防禦、聖母、光壁）</label>
+                    <label class="check"><input id="counterattack" type="checkbox"> 模擬怪物反擊並計算承傷</label>
+                    <label class="check"><input id="invincible" type="checkbox"> 角色不死（HP 最低為 1，照常計算承傷）</label>
+                    <label class="check"><input id="soul-change" type="checkbox"> 智者施放心神互換</label>
+                  </div>
 
-              <div class="monster-subpanel single-hit-box">
-                <div class="single-hit-head">
-                  <strong>技能／普攻單下傷害模擬</strong>
-                  <span class="hint">依目前裝備、Buff、目標怪物／木樁與上方覆寫設定，抽樣 200 次計算單發傷害區間</span>
-                </div>
-                <div class="single-hit-controls">
-                  <label class="field"><span>測試招式</span><select id="single-hit-skill"><option value="__normal__">角色普攻</option></select></label>
-                  <label class="field"><span>技能等級</span><select id="single-hit-level" disabled></select></label>
-                  <button id="single-hit-run" class="btn btn-outline" type="button">測單下傷害（200 次）</button>
-                </div>
-                <div id="single-hit-result" class="single-hit-result" hidden></div>
-              </div>
+                  <div class="sim-overrides-box">
+                    <div class="sim-overrides-head">
+                      <strong>自訂模擬數值覆寫</strong>
+                      <span class="hint">留空＝依角色實際面板計算；可強制指定爆擊率、攻速或命中率</span>
+                      <button id="clear-sim-overrides" class="btn btn-outline btn-sm" type="button">重設</button>
+                    </div>
+                    <div class="sim-overrides-grid">
+                      <label class="field"><span>自訂爆擊率 (%)</span><input id="override-crit" type="number" min="0" max="100" step="0.1" placeholder="依面板 (0–100)"></label>
+                      <label class="field"><span>自訂攻速 ASPD</span><input id="override-aspd" type="number" min="100" max="190" step="0.1" placeholder="依面板 (100–190)"></label>
+                      <label class="field"><span>自訂命中率 (%)</span><input id="override-hit" type="number" min="0" max="100" step="0.1" placeholder="依面板 (0–100)"></label>
+                    </div>
+                  </div>
 
-              <div id="soul-change-options" class="form-grid-2" hidden>
-                <label>觸發條件
-                  <select id="soul-change-trigger" disabled>
-                    <option value="interval">固定間隔</option>
-                    <option value="threshold">角色 SP 低於指定比例</option>
-                  </select>
-                </label>
-                <label>互換間隔（秒）
-                  <input id="soul-change-interval" type="number" min="1" max="120" value="10" required disabled>
-                </label>
-                <label hidden>角色 SP 低於（%）
-                  <input id="soul-change-threshold" type="number" min="1" max="100" value="30" required disabled>
-                </label>
-                <label>智者 DEX
-                  <input id="soul-change-dex" type="number" min="0" max="999" value="80" required disabled>
-                </label>
-                <label>智者最大 HP
-                  <input id="soul-change-hp" type="number" min="1" value="5000" required disabled>
-                </label>
-                <label>智者最大 SP
-                  <input id="soul-change-sp" type="number" min="5" value="1000" required disabled>
-                </label>
-                <label>智者 SP 達到多少才互換（點）
-                  <input id="soul-change-min-sp" type="number" min="5" value="500" required disabled>
-                </label>
-                <label>隊友每次替智者補血量（0 為停用）
-                  <input id="soul-change-heal-amount" type="number" min="0" value="1000" required disabled>
-                </label>
-                <label>補血間隔（秒）
-                  <input id="soul-change-heal-interval" type="number" min="1" value="5" required disabled>
-                </label>
-              </div>
+                  <div id="soul-change-options" class="form-grid-2" hidden>
+                    <label>觸發條件
+                      <select id="soul-change-trigger" disabled>
+                        <option value="interval">固定間隔</option>
+                        <option value="threshold">角色 SP 低於指定比例</option>
+                      </select>
+                    </label>
+                    <label>互換間隔（秒）
+                      <input id="soul-change-interval" type="number" min="1" max="120" value="10" required disabled>
+                    </label>
+                    <label hidden>角色 SP 低於（%）
+                      <input id="soul-change-threshold" type="number" min="1" max="100" value="30" required disabled>
+                    </label>
+                    <label>智者 DEX
+                      <input id="soul-change-dex" type="number" min="0" max="999" value="80" required disabled>
+                    </label>
+                    <label>智者最大 HP
+                      <input id="soul-change-hp" type="number" min="1" value="5000" required disabled>
+                    </label>
+                    <label>智者最大 SP
+                      <input id="soul-change-sp" type="number" min="5" value="1000" required disabled>
+                    </label>
+                    <label>智者 SP 達到多少才互換（點）
+                      <input id="soul-change-min-sp" type="number" min="5" value="500" required disabled>
+                    </label>
+                    <label>隊友每次替智者補血量（0 為停用）
+                      <input id="soul-change-heal-amount" type="number" min="0" value="1000" required disabled>
+                    </label>
+                    <label>補血間隔（秒）
+                      <input id="soul-change-heal-interval" type="number" min="1" value="5" required disabled>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <details id="monster-status-details" class="monster-subpanel">
+                <summary id="monster-status-summary">怪物起始狀態（未設定）</summary>
+                <div class="monster-subpanel-body">
+                  <div class="monster-subpanel-head">
+                    <p class="hint">設為 0 秒不自然到期（像天使之怒、冰凍仍會依遊戲規則被攻擊消耗或解除）；每次換新目標都會套用。</p>
+                    <button id="clear-monster-statuses" class="btn btn-outline btn-sm" type="button">清除勾選</button>
+                  </div>
+                  <input id="status-filter" type="search" aria-label="篩選怪物狀態" placeholder="篩選怪物狀態名稱或代碼">
+                  <div id="monster-statuses" class="effect-list effect-list-compact" aria-label="怪物狀態"></div>
+                  <p class="filter-count" id="status-count" aria-live="polite"></p>
+                </div>
+              </details>
+
+              <details id="single-tools-details" class="monster-subpanel">
+                <summary class="drawer-summary">
+                  <span class="drawer-title-group">
+                    <strong>單發傷害實測工具（技能單下／怪物招式承傷）</strong>
+                    <span id="single-tools-badge" class="drawer-badge">200 次抽樣</span>
+                  </span>
+                </summary>
+                <div class="monster-subpanel-body single-tools-body">
+                  <div class="single-hit-box">
+                    <div class="single-hit-head">
+                      <strong>技能／普攻單下傷害模擬</strong>
+                      <span class="hint">依目前裝備、Buff、目標怪物／木樁與覆寫設定，抽樣 200 次計算單發區間</span>
+                    </div>
+                    <div class="single-hit-controls">
+                      <label class="field"><span>測試招式</span><select id="single-hit-skill"><option value="__normal__">角色普攻</option></select></label>
+                      <label class="field"><span>技能等級</span><select id="single-hit-level" disabled></select></label>
+                      <button id="single-hit-run" class="btn btn-outline" type="button">測單下傷害（200 次）</button>
+                    </div>
+                    <div id="single-hit-result" class="single-hit-result" hidden></div>
+                  </div>
+
+                  <div id="mob-skill-tester" class="mob-skill-tester" hidden>
+                    <div class="mob-skill-head">
+                      <strong>測試怪物技能打我有多痛</strong>
+                      <span class="hint">點擊下方技能即可手動讓此怪物施放一次（抽樣 200 次計算承傷與致死率）</span>
+                    </div>
+                    <div id="mob-skill-buttons" class="mob-skill-buttons"></div>
+                    <div id="mob-skill-result" class="mob-skill-result" hidden></div>
+                  </div>
+                </div>
+              </details>
 
               <div class="form-grid-2">
                 <button id="calculate" class="btn btn-primary btn-lg btn-full" type="submit">開始模擬計算 DPS</button>
@@ -642,34 +737,6 @@
               </div>
             </fieldset>
           </form>
-
-          <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
-            <div class="panel-head compare-head">
-              <div>
-                <h2 id="compare-title">裝備 DPS 比較</h2>
-                <p id="compare-subtitle" class="hint">點選任一方案的「設為基準」即可切換比較基準，或點「套用配裝」一鍵切回該組裝備。</p>
-              </div>
-              <div class="panel-head-actions">
-                <button id="compare-copy-btn" class="btn btn-outline btn-sm" type="button">複製比較結果</button>
-                <button id="compare-clear-btn" class="btn btn-outline btn-sm" type="button">清除全部</button>
-              </div>
-            </div>
-            <p id="compare-warn" class="compare-warn" hidden></p>
-            <div class="compare-table-wrap">
-              <table class="compare-table">
-                <thead>
-                  <tr>
-                    <th scope="col">配裝方案與裝備差異</th>
-                    <th scope="col">對王 DPS ／ 差距</th>
-                    <th scope="col">首殺時間</th>
-                    <th scope="col">面板重點</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody id="compare-tbody"></tbody>
-              </table>
-            </div>
-          </section>
 
           <section id="result" class="panel result-panel" hidden aria-label="試算結果">
             <div class="result-head">
@@ -688,7 +755,10 @@
             <div class="kpi-grid">
               <div class="kpi-card kpi-primary">
                 <span class="kpi-label">對王／主目標 DPS</span>
-                <strong id="dps" class="kpi-val">—</strong>
+                <div class="kpi-val-row">
+                  <strong id="dps" class="kpi-val">—</strong>
+                  <span id="result-dps-delta" class="compare-delta" hidden></span>
+                </div>
               </div>
               <div class="kpi-card">
                 <span class="kpi-label">單隻首殺時間</span>
@@ -740,7 +810,7 @@
               <p id="incoming-sources" class="result-meta"></p>
             </section>
 
-            <details id="timeline-details" class="mini-details" open>
+            <details id="timeline-details" class="mini-details">
               <summary id="timeline-title">對戰紀錄 · 第 1 次模擬</summary>
               <ol id="timeline"></ol>
             </details>

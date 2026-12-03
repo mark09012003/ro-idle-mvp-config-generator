@@ -84,7 +84,7 @@ body {
 }
 
 .shell {
-  max-width: 1180px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 12px 14px 28px;
 }
@@ -1262,9 +1262,243 @@ fieldset { border: 0; padding: 0; margin: 0; }
   border-color: var(--gold-border);
   color: var(--gold);
 }
-.sim-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 14px; }
+.sim-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 10px; }
+.sim-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
 
-.result-panel { margin-top: 12px; }
+/* Sticky Live DPS Bar */
+.live-dps-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.live-dps-bar.is-updating { border-left-color: var(--gold); }
+.live-dps-readout { min-width: 0; flex: 1 1 260px; }
+.live-dps-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.live-dps-label { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.live-dps-val { font-size: 22px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.live-busy-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  color: var(--gold);
+}
+.live-dps-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-dps-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.live-auto-toggle {
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+/* Collapsible Drawer Summaries */
+.drawer-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.drawer-title-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.drawer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.drawer-badge.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.dummy-body { display: flex; flex-direction: column; gap: 10px; }
+.single-tools-body { display: flex; flex-direction: column; gap: 12px; }
+.single-tools-body .single-hit-box { padding: 0; }
+.single-tools-body .mob-skill-tester { padding-top: 10px; border-top: 1px dashed var(--border); }
+
+/* Gear Loadouts & Per-Slot Memory Chips */
+.loadouts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.loadouts-bar-label { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.loadouts-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; }
+.loadouts-empty { font-size: 11.5px; color: var(--muted); }
+.loadout-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+  max-width: 100%;
+}
+.loadout-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.loadout-chip-apply {
+  border: 0;
+  background: transparent;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loadout-chip.is-active .loadout-chip-apply { color: var(--accent); }
+.loadout-chip-apply:hover { color: var(--accent); }
+.loadout-chip-del {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  padding: 3px 7px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.loadout-chip-del:hover { color: var(--red); background: var(--red-soft); }
+
+.slot-memory-block {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.slot-memory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.slot-memory-title { font-size: 12px; font-weight: 700; color: var(--muted); }
+.slot-memory-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.slot-mem-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+  max-width: 100%;
+}
+.slot-mem-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.slot-mem-chip.is-pinned:not(.is-active) {
+  border-color: var(--gold-border);
+  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
+}
+.slot-mem-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slot-mem-chip.is-active .slot-mem-apply { color: var(--accent); font-weight: 750; }
+.slot-mem-apply:hover { color: var(--accent); }
+.slot-mem-origin {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.slot-mem-icon {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  padding: 3px 5px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 1;
+}
+.slot-mem-icon:hover { color: var(--text); background: var(--surface-2); }
+.slot-mem-icon.is-starred { color: var(--gold); }
+
+.quick-gear-memory { display: flex; flex-direction: column; gap: 4px; }
+.quick-gear-mem-tip { font-size: 11px; color: var(--muted); }
+.quick-gear-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px dashed var(--border);
+}
+
+.result-panel { margin-top: 12px; transition: opacity 0.15s; }
+.result-panel.is-updating { opacity: 0.72; }
+.kpi-val-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
 .result-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 
 /* Quick Gear Panel on DPS Tab */
@@ -1367,7 +1601,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
   font-weight: 700;
   color: var(--green);
 }
-.compare-panel { margin-top: 12px; }
+.compare-panel { margin-bottom: 12px; }
 .compare-head { margin-bottom: 8px; }
 .compare-warn {
   margin: 0 0 8px;
