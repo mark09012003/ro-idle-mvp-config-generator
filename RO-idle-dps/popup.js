@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261203-4";
+const ASSET_VER = "20261203-5";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -45,6 +45,8 @@ let lastSimContext = null;
 let simRequestSeq = 0;
 let autoSimTimer = null;
 let simDirty = true;
+let externalLoadStarted = false;
+let snapshotLoadSeq = 0;
 let compareRecords = [];
 let compareBaselineId = null;
 let compareNextId = 1;
@@ -285,7 +287,7 @@ async function copyTextToClipboard(text) {
 }
 
 function buildBookmarklet(targetUrl) {
-  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="locked",W="ro_idle_dps_locked";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet};const toB64=u8=>{let bin="";for(let i=0;i<u8.length;i+=4096)bin+=String.fromCharCode(...u8.subarray(i,i+4096));return btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const enc=async obj=>{const u8=new TextEncoder().encode(JSON.stringify(obj));if(typeof CompressionStream==="function"&&typeof Blob==="function"){try{const gzP=new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();const b=new Uint8Array(await Promise.race([gzP,new Promise((_,rj)=>setTimeout(()=>rj(new Error("timeout")),2500))]));return "#gz="+toB64(b);}catch{}}return "#b64="+toB64(u8);};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));const cfgStr=JSON.stringify(sp.config||{});return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||cfgStr.includes(String(it.itemId)))};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<10&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){box.remove();return;}say("正在打包「"+t.name+"」快照…");let h=await enc(snap);if(h.length>24000)h=await enc(trim(snap));const dest=U+h;const showJump=msg=>{box.innerHTML="";const d=document.createElement("div");d.textContent=msg;d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=dest;if(!mob){a.target="_blank";a.rel="noopener";}a.textContent="點此立即開啟試算頁";a.style.cssText="display:inline-block;margin:4px;padding:9px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";const cp=document.createElement("button");cp.textContent="複製連結";cp.style.cssText="margin:4px;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";cp.onclick=async()=>{try{await navigator.clipboard.writeText(dest);cp.textContent="已複製";}catch{prompt("請複製連結：",dest);}};const cl=document.createElement("button");cl.textContent="關閉";cl.style.cssText="margin:4px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";cl.onclick=()=>box.remove();box.append(d,a,cp,cl);};if(mob){showJump("已取得「"+t.name+"」（"+(h.length/1024).toFixed(1)+" KB），正在跳轉…");location.href=dest;return;}if(w&&!w.closed&&h.length<60000){w.location.href=dest;box.remove();return;}if(h.length<60000){showJump("已取得「"+t.name+"」，請點下方開啟：");return;}box.remove();alert("角色資料過大，請確認未封鎖彈出視窗後重試。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
+  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="locked",W="ro_idle_dps_locked";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){try{window.focus();}catch{}t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet};const toB64=u8=>{let bin="";for(let i=0;i<u8.length;i+=4096)bin+=String.fromCharCode(...u8.subarray(i,i+4096));return btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const enc=async obj=>{const u8=new TextEncoder().encode(JSON.stringify(obj));if(typeof CompressionStream==="function"&&typeof Blob==="function"){try{const gzP=new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();const b=new Uint8Array(await Promise.race([gzP,new Promise((_,rj)=>setTimeout(()=>rj(new Error("timeout")),2500))]));return "#gz="+toB64(b);}catch{}}return "#b64="+toB64(u8);};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));const cfgStr=JSON.stringify(sp.config||{});return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||cfgStr.includes(String(it.itemId)))};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<25&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){try{w.focus();}catch{}say("已傳送「"+t.name+"」到試算頁！");setTimeout(()=>box.remove(),3000);return;}say("正在打包「"+t.name+"」快照…");let h=await enc(snap);if(h.length>24000)h=await enc(trim(snap));const dest=U+h;const showJump=msg=>{box.innerHTML="";const d=document.createElement("div");d.textContent=msg;d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=dest;if(!mob){a.target=W;a.rel="noopener";}a.textContent="點此立即開啟試算頁";a.style.cssText="display:inline-block;margin:4px;padding:9px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";const cp=document.createElement("button");cp.textContent="複製連結";cp.style.cssText="margin:4px;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";cp.onclick=async()=>{try{await navigator.clipboard.writeText(dest);cp.textContent="已複製";}catch{prompt("請複製連結：",dest);}};const cl=document.createElement("button");cl.textContent="關閉";cl.style.cssText="margin:4px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";cl.onclick=()=>box.remove();box.append(d,a,cp,cl);};if(mob){showJump("已取得「"+t.name+"」（"+(h.length/1024).toFixed(1)+" KB），正在跳轉…");location.href=dest;return;}if(w&&!w.closed&&h.length<60000){w.location.href=dest;try{w.focus();}catch{}showJump("已傳送「"+t.name+"」，若未切換分頁請點下方：");setTimeout(()=>{if(document.body.contains(box))box.remove();},6000);return;}if(h.length<60000){showJump("已取得「"+t.name+"」，請點下方開啟：");return;}box.remove();alert("角色資料過大，請確認未封鎖彈出視窗後重試。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
   return `javascript:${asciiEscape(code)}`;
 }
 
@@ -1363,6 +1365,7 @@ async function showStats() {
 }
 
 async function applyLoadedSnapshot(nextSnapshot, {save = true, sourceLabel = ""} = {}) {
+  const loadId = ++snapshotLoadSeq;
   $("fields").disabled = true;
   if ($("refresh")) $("refresh").disabled = true;
   statsVersion++;
@@ -1370,8 +1373,10 @@ async function applyLoadedSnapshot(nextSnapshot, {save = true, sourceLabel = ""}
   $("status").textContent = "正在載入角色資料…";
   try {
     await Promise.all([ensureTargets(), ensureJobNames()]);
+    if (loadId !== snapshotLoadSeq) return;
     snapshot = normalizeSnapshot(nextSnapshot);
     const [nextSkills, nextScenario] = await Promise.all([engine("skills"), engine("scenario")]);
+    if (loadId !== snapshotLoadSeq) return;
     skills = nextSkills;
     scenario = nextScenario;
     renderScenario();
@@ -1391,13 +1396,14 @@ async function applyLoadedSnapshot(nextSnapshot, {save = true, sourceLabel = ""}
     renderComparePanel();
     $("status").textContent = sourceLabel ? `已載入「${snapshot.character.name}」（${sourceLabel}）。` : "";
     await showStats();
+    if (loadId !== snapshotLoadSeq) return;
     if (activeTab === "simulate" && $("auto-sim-toggle")?.checked) {
       scheduleAutoSim(160);
     }
   } catch (error) {
-    $("status").textContent = error.message;
+    if (loadId === snapshotLoadSeq) $("status").textContent = error.message;
   } finally {
-    if ($("refresh")) $("refresh").disabled = false;
+    if (loadId === snapshotLoadSeq && $("refresh")) $("refresh").disabled = false;
   }
 }
 
@@ -2384,6 +2390,7 @@ function setupWebMode() {
     if (event.origin !== host) return;
     if (event.data?.type !== "ro-dps-snapshot" || !event.data.snapshot) return;
     if (event.data.channel && event.data.channel !== "locked") return;
+    externalLoadStarted = true;
     try { event.source?.postMessage({type: "ro-dps-ack", channel: "locked"}, event.origin); } catch {}
     if (location.hash === "#waiting") history.replaceState(null, "", location.pathname + location.search);
     void applyLoadedSnapshot(event.data.snapshot, {save: true, sourceLabel: "從遊戲分頁傳送"});
@@ -2392,14 +2399,27 @@ function setupWebMode() {
   window.addEventListener("hashchange", async () => {
     try {
       const fromHash = await decodeHashSnapshot();
-      if (fromHash) await applyLoadedSnapshot(fromHash, {save: true, sourceLabel: "從遊戲分頁傳送"});
+      if (fromHash) {
+        externalLoadStarted = true;
+        await applyLoadedSnapshot(fromHash, {save: true, sourceLabel: "從遊戲分頁傳送"});
+      }
     } catch (error) {
       $("status").textContent = error.message;
     }
   });
 
-  if (window.opener) {
-    try { window.opener.postMessage({type: "ro-dps-ready", channel: "locked"}, host); } catch {}
+  const pingOpenerReady = () => {
+    if (window.opener && !externalLoadStarted) {
+      try { window.opener.postMessage({type: "ro-dps-ready", channel: "locked"}, host); } catch {}
+    }
+  };
+  pingOpenerReady();
+  if (location.hash === "#waiting" && window.opener) {
+    let pings = 0;
+    const timer = setInterval(() => {
+      if (externalLoadStarted || !window.opener || ++pings > 16) { clearInterval(timer); return; }
+      pingOpenerReady();
+    }, 350);
   }
 }
 
@@ -2418,10 +2438,12 @@ async function init() {
     $("role").textContent = "正在載入戰鬥引擎…";
 
     await Promise.all([ensureTargets(), ensureJobNames()]);
+    if (externalLoadStarted) return;
 
     try {
       const fromHash = await decodeHashSnapshot();
       if (fromHash) {
+        externalLoadStarted = true;
         await applyLoadedSnapshot(fromHash, {save: true, sourceLabel: "從遊戲分頁傳送"});
         return;
       }
@@ -2429,17 +2451,19 @@ async function init() {
       $("status").textContent = error.message;
     }
 
+    if (externalLoadStarted) return;
+
     if (location.hash === "#waiting") {
       $("role").textContent = "正在等待遊戲分頁傳送角色…";
       $("status").textContent = "正在接收來自 ro-idle.app 的角色快照…";
       setTimeout(() => {
-        if (!snapshot && location.hash === "#waiting") {
+        if (!externalLoadStarted && !snapshot && location.hash === "#waiting") {
           history.replaceState(null, "", location.pathname + location.search);
           $("role").textContent = "傳送逾時（請更新新版書籤）";
           $("import-drawer").hidden = false;
-          $("status").textContent = "等待逾時：iPhone／Safari 會暫停背景遊戲分頁。請重新複製上方最新版書籤（已改為同分頁直接開啟，不再卡住）。";
+          $("status").textContent = "等待逾時：請確認已回到遊戲分頁點選角色，或重新複製最新版書籤程式碼。";
         }
-      }, 4500);
+      }, 8000);
       return;
     }
 
