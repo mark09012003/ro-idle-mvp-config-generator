@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261203-2">
-  <script type="module" src="popup.js?v=20261203-2"></script>
+  <link rel="stylesheet" href="popup.css?v=20261203-3">
+  <script type="module" src="popup.js?v=20261203-3"></script>
 </head>
 <body>
   <div class="shell">
@@ -41,32 +41,60 @@
         <select id="saved-character"></select>
       </div>
       <div class="char-bar-actions">
+        <button id="share-char-link" class="btn btn-outline" type="button" title="產生含目前角色的連結，透過 AirDrop／LINE 傳到手機直接開啟">傳到手機</button>
         <button id="delete-saved" class="btn btn-danger-ghost" type="button">刪除紀錄</button>
       </div>
     </section>
 
-    <!-- Web Import Drawer (Game Bookmarklet Only) -->
+    <!-- Web Import Drawer (Game Bookmarklet & Transfer Link) -->
     <section id="import-drawer" class="panel import-drawer" hidden aria-label="從遊戲分頁匯入角色">
       <div class="panel-head">
         <div>
-          <h2>從 ro-idle.app 遊戲分頁匯入角色</h2>
-          <p class="hint">僅支援直接由 <code>ro-idle.app</code> 遊戲分頁透過書籤小工具傳送目前角色進行模擬試算。</p>
+          <h2>從 ro-idle.app 匯入角色</h2>
+          <p class="hint">支援從遊戲分頁透過新版書籤（已修正 iPhone／Safari 彈窗阻擋與卡住問題）或從電腦傳送連結到手機秒開。</p>
         </div>
         <button id="close-import" class="btn btn-ghost" type="button">收合</button>
       </div>
-      <div class="subcard">
-        <h3>書籤小工具（手機／電腦跨分頁傳送）</h3>
-        <p class="hint" id="bookmarklet-origin-hint">建立一次書籤後，在 <code>ro-idle.app</code> 遊戲分頁點選該書籤，就會自動讀取目前角色並傳送到本頁。</p>
-        <ol class="steps-list">
-          <li>點「複製書籤程式碼」（電腦可直接拖曳按鈕到書籤列）。</li>
-          <li>在瀏覽器新增書籤並將網址改為剛複製的程式碼。</li>
-          <li>切回 <code>ro-idle.app</code> 進入角色畫面後，點選該書籤即可傳送角色。</li>
-        </ol>
-        <div class="btn-row">
-          <button id="copy-bookmarklet" class="btn btn-primary" type="button">複製書籤程式碼</button>
-          <a id="bookmarklet-link" class="btn btn-outline" href="#">拖曳到書籤列：RO DPS</a>
+      <div class="import-grid">
+        <div class="subcard">
+          <h3>方式一：書籤小工具（支援 iPhone Safari 原分頁秒開）</h3>
+          <p class="hint" id="bookmarklet-origin-hint">建立一次書籤後，在 <code>ro-idle.app</code> 遊戲分頁點選該書籤，手機／Safari 會直接於原分頁秒開試算頁，不會被彈窗封鎖或卡住。</p>
+          <ol id="bookmarklet-steps" class="steps-list">
+            <li>點下方「複製書籤程式碼」（電腦可直接拖曳按鈕到書籤列）。</li>
+            <li>在瀏覽器新增書籤，將書籤「網址」改為剛複製的程式碼。</li>
+            <li>切回 <code>ro-idle.app</code> 進入角色畫面後點選該書籤即可。</li>
+          </ol>
+          <div id="safari-guide-box" class="safari-guide-box" hidden>
+            <strong>iPhone／iPad Safari 設定一次即可：</strong>
+            <ol class="steps-list">
+              <li>點下方「複製書籤程式碼」。</li>
+              <li>點 Safari 底部「分享」按鈕 →「加入書籤」先存下任一網頁。</li>
+              <li>打開 Safari「書籤」→ 點「編輯」→ 選剛存的書籤 → <strong>清空網址欄並貼上</strong> → 點「完成」。</li>
+              <li>切回 <code>ro-idle.app</code> 點選該書籤，就會在同分頁直接跳轉並載入角色（按上一頁即可回遊戲）。</li>
+            </ol>
+          </div>
+          <div class="btn-row">
+            <button id="copy-bookmarklet" class="btn btn-primary" type="button">複製書籤程式碼</button>
+            <a id="bookmarklet-link" class="btn btn-outline" href="#">拖曳到書籤列：RO DPS</a>
+          </div>
+          <div id="bookmarklet-fallback-wrap" class="code-fallback-wrap" hidden>
+            <label class="hint" for="bookmarklet-code-input">若系統未自動複製，點一下下方欄位即可全選複製：</label>
+            <input id="bookmarklet-code-input" type="text" readonly autocomplete="off">
+          </div>
+          <p id="copy-status" class="copy-status" aria-live="polite"></p>
         </div>
-        <p id="copy-status" class="copy-status" aria-live="polite"></p>
+        <div class="subcard">
+          <h3>方式二：電腦傳手機（免設 Safari 書籤）</h3>
+          <p class="hint">若已在電腦匯入角色，點上方「<strong>傳到手機</strong>」即可透過 AirDrop／LINE 傳送專屬連結；在手機點連結就會直接載入，或於下方貼上該連結。</p>
+          <div class="btn-row">
+            <button id="paste-share-link" class="btn btn-primary" type="button">從剪貼簿一鍵貼上並載入</button>
+          </div>
+          <div class="share-link-row">
+            <input id="share-link-input" type="text" placeholder="貼上「傳到手機」複製的連結或 #gz=... 傳送碼" autocomplete="off">
+            <button id="load-share-link" class="btn btn-outline" type="button">載入</button>
+          </div>
+          <p id="share-link-status" class="hint" aria-live="polite"></p>
+        </div>
       </div>
     </section>
 

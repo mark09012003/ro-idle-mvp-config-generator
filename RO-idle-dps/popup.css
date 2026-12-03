@@ -213,6 +213,20 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 .api-helper { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 .api-id-row { display: flex; gap: 6px; flex: 1; min-width: 170px; }
 .api-id-row input { min-height: 34px; }
+.safari-guide-box {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+.safari-guide-box strong { color: var(--accent); }
+.safari-guide-box .steps-list { color: var(--text); margin: 4px 0 0; }
+.code-fallback-wrap { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.code-fallback-wrap input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; min-height: 32px; }
+.share-link-row { display: flex; gap: 6px; margin-top: 8px; }
+.share-link-row input { flex: 1; min-width: 0; min-height: 34px; font-size: 12px; }
 
 /* Status Banner */
 .status-banner {

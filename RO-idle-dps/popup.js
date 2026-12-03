@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261203-1";
+const ASSET_VER = "20261203-3";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -252,32 +252,105 @@ function asciiEscape(str) {
   return str.replace(/[^\x20-\x7e]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+function isIosOrSafariBrowser() {
+  const ua = navigator.userAgent || "";
+  const isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|CriOS|FxiOS/i.test(ua);
+  const isMobile = isIos || /Android|Mobile/i.test(ua);
+  return {isIos, isSafari, isMobile};
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0";
+    document.body.append(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function buildBookmarklet(targetUrl) {
-  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="locked";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const w=window.open(U+"#waiting","ro_idle_dps_locked");try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){const pick=prompt("請輸入要載入的角色編號：\\n"+characters.map((x,i)=>(i+1)+". "+x.name+" (Lv."+(x.baseLv??"?")+")").join("\\n"),"1");if(pick===null){w?.close();return;}t=characters[Number(pick)-1];if(!t)throw new Error("角色編號無效。");}const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet};const o=new URL(U).origin;let ok=false;const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);if(w&&!w.closed){w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<16&&!ok;i++){await new Promise(r=>setTimeout(r,250));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}}removeEventListener("message",onM);if(ok)return;let h="";if(typeof CompressionStream==="function"){const cs=new CompressionStream("gzip");const wr=cs.writable.getWriter();wr.write(new TextEncoder().encode(JSON.stringify(snap)));wr.close();const b=new Uint8Array(await new Response(cs.readable).arrayBuffer());let bin="";for(let i=0;i<b.length;i+=32768)bin+=String.fromCharCode(...b.subarray(i,i+32768));h="#gz="+btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");}if(w&&!w.closed&&h&&h.length<60000){w.location.href=U+h;return;}if(h&&h.length<60000){location.href=U+h;return;}alert("跨分頁傳送失敗，請確認瀏覽器未封鎖彈出視窗後再重試。");}catch(e){alert("讀取角色失敗："+(e?.message||e));}})();`;
+  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="locked",W="ro_idle_dps_locked";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet};const enc=async obj=>{const j=JSON.stringify(obj),u8=new TextEncoder().encode(j);if(typeof CompressionStream==="function"){const cs=new CompressionStream("gzip"),wr=cs.writable.getWriter();wr.write(u8);wr.close();const b=new Uint8Array(await new Response(cs.readable).arrayBuffer());let bin="";for(let i=0;i<b.length;i+=32768)bin+=String.fromCharCode(...b.subarray(i,i+32768));return "#gz="+btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");}let bin="";for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode(...u8.subarray(i,i+32768));return "#b64="+btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||it.type==="ammo"||it.type==="usable"||it.itemId===sp.equipment?.ammo)};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<10&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){box.remove();return;}let h=await enc(snap);if(h.length>42000)h=await enc(trim(snap));if(mob){say("已讀取「"+t.name+"」，正在前往試算頁…");location.href=U+h;return;}if(w&&!w.closed&&h.length<60000){w.location.href=U+h;box.remove();return;}if(h.length<60000){box.innerHTML="";const d=document.createElement("div");d.textContent="已讀取「"+t.name+"」，請點下方開啟：";d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=U+h;a.target="_blank";a.rel="noopener";a.textContent="開新分頁前往試算頁";a.style.cssText="display:inline-block;margin:4px;padding:8px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";a.onclick=()=>setTimeout(()=>box.remove(),300);const b=document.createElement("button");b.textContent="原分頁前往";b.style.cssText="margin:4px;padding:8px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>{location.href=U+h;};box.append(d,a,b);return;}box.remove();alert("角色資料過大，請確認未封鎖彈出視窗後重試。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
   return `javascript:${asciiEscape(code)}`;
+}
+
+async function encodeSnapshotHash(payload) {
+  const encodeRaw = async obj => {
+    const u8 = new TextEncoder().encode(JSON.stringify(obj));
+    if (typeof CompressionStream === "function") {
+      const cs = new CompressionStream("gzip");
+      const wr = cs.writable.getWriter();
+      wr.write(u8);
+      wr.close();
+      const b = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode(...b.subarray(i, i + 32768));
+      return "#gz=" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+    let bin = "";
+    for (let i = 0; i < u8.length; i += 32768) bin += String.fromCharCode(...u8.subarray(i, i + 32768));
+    return "#b64=" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  let h = await encodeRaw(payload);
+  if (h.length > 36000 && Array.isArray(payload?.inventory)) {
+    const eq = new Set(Object.values(payload.equipment || {}).filter(Boolean));
+    const trimmed = {
+      ...payload,
+      inventory: payload.inventory.filter(it => eq.has(it.uid) || it.refine || it.cards?.length || it.type === "ammo" || it.type === "usable"),
+    };
+    h = await encodeRaw(trimmed);
+  }
+  return h;
+}
+
+async function decodeHashPayload(rawInput) {
+  const str = String(rawInput ?? "").trim();
+  const idx = str.search(/#(gz|b64)=/);
+  if (idx < 0) return null;
+  const hash = str.slice(idx);
+  const isGz = hash.startsWith("#gz=");
+  const b64 = hash.slice(isGz ? 4 : 5).replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  let text;
+  if (isGz) {
+    if (typeof DecompressionStream !== "function") {
+      throw new Error("此瀏覽器不支援解壓縮書籤資料，請更新至較新版本（iOS 16.4+）。");
+    }
+    const ds = new DecompressionStream("gzip");
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    text = await new Response(ds.readable).text();
+  } else {
+    text = new TextDecoder().decode(bytes);
+  }
+  return normalizeSnapshot(JSON.parse(text));
 }
 
 async function decodeHashSnapshot() {
   const hash = location.hash;
   if (!hash || hash === "#waiting") return null;
-  if (hash.startsWith("#gz=")) {
-    if (typeof DecompressionStream !== "function") {
-      throw new Error("此瀏覽器不支援解壓縮書籤資料，請使用較新版本的瀏覽器。");
-    }
-    const b64 = hash.slice(4).replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
-    const bin = atob(padded);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const ds = new DecompressionStream("gzip");
-    const writer = ds.writable.getWriter();
-    writer.write(bytes);
-    writer.close();
-    const text = await new Response(ds.readable).text();
-    history.replaceState(null, "", location.pathname + location.search);
-    return normalizeSnapshot(JSON.parse(text));
-  }
-  return null;
+  const snap = await decodeHashPayload(hash);
+  if (snap) history.replaceState(null, "", location.pathname + location.search);
+  return snap;
 }
 
 async function readCharacterFromExtension() {
@@ -2172,23 +2245,113 @@ function setupWebMode() {
   const isHttp = location.protocol === "http:" || location.protocol === "https:";
   const pageUrl = `${location.origin}${location.pathname}`;
   const bookmarkletHref = buildBookmarklet(pageUrl);
+  const {isIos, isSafari, isMobile} = isIosOrSafariBrowser();
+
   $("bookmarklet-link").href = bookmarkletHref;
+  $("bookmarklet-link").hidden = isMobile;
   $("bookmarklet-link").onclick = event => {
     event.preventDefault();
     $("copy-status").textContent = "請把此按鈕拖曳到書籤列，或點左邊「複製書籤程式碼」。";
   };
+  if (isIos || (isSafari && isMobile)) {
+    if ($("safari-guide-box")) $("safari-guide-box").hidden = false;
+    if ($("bookmarklet-steps")) $("bookmarklet-steps").hidden = true;
+  }
+  if ($("bookmarklet-code-input")) {
+    $("bookmarklet-code-input").value = bookmarkletHref;
+    $("bookmarklet-code-input").onclick = () => {
+      $("bookmarklet-code-input").select();
+      $("bookmarklet-code-input").setSelectionRange(0, bookmarkletHref.length);
+    };
+  }
   if (!isHttp) {
     $("bookmarklet-origin-hint").textContent = "目前是以本機檔案開啟，書籤跨分頁傳送需要透過 https://（如 GitHub Pages）或 localhost 網址開啟。";
   }
 
   $("copy-bookmarklet").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(bookmarkletHref);
-      $("copy-status").textContent = "已複製書籤程式碼！請貼到新書籤的網址欄。";
-    } catch {
-      prompt("請手動複製下方書籤程式碼：", bookmarkletHref);
+    const ok = await copyTextToClipboard(bookmarkletHref);
+    if (ok) {
+      $("copy-status").textContent = isIos
+        ? "已複製！請點 Safari 底部「分享」→「加入書籤」，再到書籤點「編輯」清空網址貼上。"
+        : "已複製書籤程式碼！請貼到新書籤的網址欄。";
+    } else {
+      if ($("bookmarklet-fallback-wrap")) $("bookmarklet-fallback-wrap").hidden = false;
+      $("bookmarklet-code-input")?.focus();
+      $("bookmarklet-code-input")?.select();
+      $("copy-status").textContent = "系統阻擋自動複製，請直接長按下方欄位複製。";
     }
   };
+
+  const loadShareLinkString = async raw => {
+    const statusEl = $("share-link-status");
+    const text = String(raw ?? "").trim();
+    if (!text) {
+      if (statusEl) statusEl.textContent = "請先貼上由電腦「傳到手機」產生的連結。";
+      return;
+    }
+    try {
+      const snap = await decodeHashPayload(text);
+      if (!snap) {
+        if (statusEl) statusEl.textContent = "找不到有效的傳送碼（需含 #gz= 或 #b64= 連結）。";
+        return;
+      }
+      if ($("share-link-input")) $("share-link-input").value = "";
+      if (statusEl) statusEl.textContent = "";
+      await applyLoadedSnapshot(snap, {save: true, sourceLabel: "從傳送連結載入"});
+    } catch (error) {
+      if (statusEl) statusEl.textContent = `載入失敗：${error.message}`;
+    }
+  };
+
+  if ($("paste-share-link")) {
+    $("paste-share-link").onclick = async () => {
+      const statusEl = $("share-link-status");
+      if (!navigator.clipboard?.readText) {
+        if (statusEl) statusEl.textContent = "Safari 請直接點下方輸入框長按「貼上」，貼上後將自動載入。";
+        $("share-link-input")?.focus();
+        return;
+      }
+      try {
+        const text = await navigator.clipboard.readText();
+        await loadShareLinkString(text);
+      } catch {
+        if (statusEl) statusEl.textContent = "請直接點下方輸入框長按「貼上」，貼上後將自動載入。";
+        $("share-link-input")?.focus();
+      }
+    };
+  }
+  if ($("load-share-link")) {
+    $("load-share-link").onclick = () => { void loadShareLinkString($("share-link-input")?.value); };
+  }
+  if ($("share-link-input")) {
+    $("share-link-input").addEventListener("paste", () => {
+      setTimeout(() => { void loadShareLinkString($("share-link-input")?.value); }, 30);
+    });
+  }
+
+  if ($("share-char-link")) {
+    $("share-char-link").onclick = async () => {
+      if (!snapshot) return;
+      try {
+        $("status").textContent = "正在產生手機傳送連結…";
+        const hash = await encodeSnapshotHash(snapshot);
+        const shareUrl = `${pageUrl}${hash}`;
+        if (navigator.share && isMobile) {
+          try {
+            await navigator.share({title: `RO DPS · ${snapshot.character.name}`, url: shareUrl});
+            $("status").textContent = `已開啟系統分享「${snapshot.character.name}」傳送連結。`;
+            return;
+          } catch {}
+        }
+        const ok = await copyTextToClipboard(shareUrl);
+        $("status").textContent = ok
+          ? `已複製「${snapshot.character.name}」傳送連結！透過 LINE／AirDrop 傳到手機點擊即可免書籤秒開。`
+          : "無法自動複製，請確認瀏覽器剪貼簿權限。";
+      } catch (error) {
+        $("status").textContent = `產生連結失敗：${error.message}`;
+      }
+    };
+  }
 
   $("saved-character").onchange = async () => {
     const key = $("saved-character").value;
@@ -2273,6 +2436,14 @@ async function init() {
     if (location.hash === "#waiting") {
       $("role").textContent = "正在等待遊戲分頁傳送角色…";
       $("status").textContent = "正在接收來自 ro-idle.app 的角色快照…";
+      setTimeout(() => {
+        if (!snapshot && location.hash === "#waiting") {
+          history.replaceState(null, "", location.pathname + location.search);
+          $("role").textContent = "傳送逾時（請更新新版書籤）";
+          $("import-drawer").hidden = false;
+          $("status").textContent = "等待逾時：iPhone／Safari 會暫停背景遊戲分頁。請重新複製上方最新版書籤（已改為同分頁直接開啟，不再卡住）。";
+        }
+      }, 4500);
       return;
     }
 

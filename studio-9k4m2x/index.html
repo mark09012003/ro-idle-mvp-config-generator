@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261203-2">
-  <script type="module" src="popup.js?v=20261203-2"></script>
+  <link rel="stylesheet" href="popup.css?v=20261203-3">
+  <script type="module" src="popup.js?v=20261203-3"></script>
 </head>
 <body>
   <div class="shell">
@@ -43,6 +43,7 @@
       <div class="char-bar-actions">
         <button id="new-custom-char" class="btn btn-primary" type="button">＋ 新建自訂</button>
         <button id="save-current-char" class="btn btn-outline" type="button">儲存配點</button>
+        <button id="share-char-link" class="btn btn-outline" type="button" title="產生含目前角色與配裝的連結，透過 AirDrop／LINE 傳到手機秒開">傳到手機</button>
         <button id="export-json" class="btn btn-ghost" type="button">匯出</button>
         <button id="delete-saved" class="btn btn-danger-ghost" type="button">刪除</button>
       </div>
@@ -53,37 +54,55 @@
       <div class="panel-head">
         <div>
           <h2>從 ro-idle.app 匯入遊戲角色</h2>
-          <p class="hint">可從遊戲分頁直接傳送角色，或直接使用下方「角色配點」分頁自訂角色。</p>
+          <p class="hint">已針對 iPhone／Safari 優化：新版書籤改為同分頁秒開不再卡住，亦支援剪貼簿一鍵貼上、自動解析角色清單與電腦傳手機連結。</p>
         </div>
         <button id="close-import" class="btn btn-ghost" type="button">收合</button>
       </div>
       <div class="import-grid">
         <div class="subcard">
-          <h3>方式一：書籤小工具（手機／電腦跨分頁傳送）</h3>
-          <p class="hint" id="bookmarklet-origin-hint">建立一次書籤後，在 <code>ro-idle.app</code> 遊戲分頁點選該書籤，就會自動讀取目前角色並傳送到本頁。</p>
-          <ol class="steps-list">
-            <li>點「複製書籤程式碼」（電腦可直接拖曳按鈕到書籤列）。</li>
+          <h3>方式一：書籤小工具（支援 iPhone Safari 原分頁秒開）</h3>
+          <p class="hint" id="bookmarklet-origin-hint">建立一次書籤後，在 <code>ro-idle.app</code> 遊戲分頁點選該書籤，手機／Safari 會直接於原分頁秒開並載入角色，不會被彈窗封鎖或卡住。</p>
+          <ol id="bookmarklet-steps" class="steps-list">
+            <li>點下方「複製書籤程式碼」（電腦可直接拖曳按鈕到書籤列）。</li>
             <li>在瀏覽器新增書籤並將網址改為剛複製的程式碼。</li>
             <li>切回 <code>ro-idle.app</code> 點選該書籤即可傳送角色。</li>
           </ol>
+          <div id="safari-guide-box" class="safari-guide-box" hidden>
+            <strong>iPhone／iPad Safari 設定一次即可：</strong>
+            <ol class="steps-list">
+              <li>點下方「複製書籤程式碼」。</li>
+              <li>點 Safari 底部「分享」按鈕 →「加入書籤」先存下任一網頁。</li>
+              <li>打開 Safari「書籤」→ 點「編輯」→ 選剛存的書籤 → <strong>清空網址欄並貼上</strong> → 點「完成」。</li>
+              <li>切回 <code>ro-idle.app</code> 點選該書籤，就會在同分頁直接載入角色（按上一頁即可回遊戲）。</li>
+            </ol>
+          </div>
           <div class="btn-row">
             <button id="copy-bookmarklet" class="btn btn-primary" type="button">複製書籤程式碼</button>
             <a id="bookmarklet-link" class="btn btn-outline" href="#">拖曳到書籤列：RO DPS 工作室</a>
           </div>
+          <div id="bookmarklet-fallback-wrap" class="code-fallback-wrap" hidden>
+            <label class="hint" for="bookmarklet-code-input">若系統未自動複製，點一下下方欄位即可全選複製：</label>
+            <input id="bookmarklet-code-input" type="text" readonly autocomplete="off">
+          </div>
           <p id="copy-status" class="copy-status" aria-live="polite"></p>
         </div>
         <div class="subcard">
-          <h3>方式二：手動貼上遊戲 API JSON 或匯入檔案</h3>
+          <h3>方式二：免書籤貼上（剪貼簿／分享連結／API JSON）</h3>
+          <p class="hint">可貼上電腦「傳到手機」的連結、角色清單（會自動列出角色按鈕免找 ID）或快照 JSON，<strong>貼上即自動載入</strong>。</p>
+          <div class="btn-row">
+            <button id="paste-clipboard-import" class="btn btn-primary" type="button">從剪貼簿一鍵貼上並載入</button>
+            <a class="btn btn-outline" href="https://ro-idle.app/api/characters" target="_blank" rel="noopener">1. 開啟角色清單</a>
+          </div>
+          <div id="api-char-picker" class="api-char-picker" hidden></div>
           <div class="api-helper">
-            <a class="btn btn-outline" href="https://ro-idle.app/api/characters" target="_blank" rel="noopener">1. 開啟角色清單（查 ID）</a>
             <div class="api-id-row">
-              <input id="char-id-input" type="number" min="1" placeholder="角色 ID">
+              <input id="char-id-input" type="number" min="1" placeholder="或手動輸入角色 ID">
               <button id="open-char-api" class="btn btn-outline" type="button">2. 開啟快照</button>
             </div>
           </div>
-          <textarea id="json-input" rows="3" placeholder="全選複製 /api/characters/ID?deferCatchup=1 的 JSON 貼上到這裡，或貼上先前匯出的配點 JSON"></textarea>
+          <textarea id="json-input" rows="3" placeholder="直接貼上：分享連結 (#gz=...)、角色清單 JSON、/api/characters/ID 快照 JSON，或先前匯出的配點"></textarea>
           <div class="btn-row">
-            <button id="import-json" class="btn btn-primary" type="button">載入貼上的 JSON</button>
+            <button id="import-json" class="btn btn-outline" type="button">載入貼上的內容</button>
             <label class="btn btn-outline file-label">匯入 JSON 檔<input id="import-file" type="file" accept=".json,application/json" hidden></label>
           </div>
         </div>
