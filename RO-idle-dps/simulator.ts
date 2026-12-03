@@ -4,6 +4,7 @@ import { autoEquipFor, derived, equipBagAmmo, monsterAttack, moveTime, nextEvent
 import { SONGS, type PerformerCtx } from "./src/game/combat/songs";
 import { defaultAutoConfig } from "./src/game/ai/config";
 import { MONSTERS, type MonsterDef } from "./src/game/data/monsters";
+import { INSTANCE_MONSTER_LIST } from "./src/game/data/instance";
 import { MAPS } from "./src/game/data/maps";
 import { JOBS } from "./src/game/data/jobs";
 import { baseJobOf, isUpper } from "./src/game/data/jobFamily";
@@ -129,6 +130,9 @@ function applyDummyConfig(cfg?: DummyConfig) {
 }
 
 applyDummyConfig();
+for (const mob of INSTANCE_MONSTER_LIST) {
+  if (!MONSTERS.has(mob.id)) (MONSTERS as Map<number, MonsterDef>).set(mob.id, mob);
+}
 
 export const targets = [
   {

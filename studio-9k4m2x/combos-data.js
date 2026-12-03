@@ -1,4 +1,4 @@
-// Auto-extracted from RO-idle-dps/engine.js itemCombos (90 equipment & card combos)
+// Auto-extracted from RO-idle-dps/engine.js itemCombos (96 equipment & card combos)
 export const EXTRA_COMBO_ITEM_NAMES = {
   "1752": "火箭矢",
   "1753": "鋼鐵箭矢",
@@ -957,5 +957,62 @@ export const ITEM_COMBOS = [
     ],
     "kind": "equip",
     "desc": "MaxHP +5%；MaxSP +20；命中 +10；對大型怪物的物理傷害 +30%；物理攻擊命中時 0.1% 機率，7 秒內：攻擊速度 +100%"
+  },
+  {
+    "id": "1636+18539",
+    "items": [
+      1636,
+      18539
+    ],
+    "kind": "equip",
+    "desc": "詠唱時間 -10%；MATK +（10 × 武器的精煉值）"
+  },
+  {
+    "id": "1631+2129",
+    "items": [
+      1631,
+      2129
+    ],
+    "kind": "equip",
+    "desc": "十字驅魔攻擊的傷害 +20%；被物理攻擊打中時 2% 機率自動施放轉生術 Lv 1（遠距離物理攻擊機率減半）"
+  },
+  {
+    "id": "2353+2418+2517",
+    "items": [
+      2353,
+      2418,
+      2517
+    ],
+    "kind": "equip",
+    "desc": "VIT +5；HP 自然回復 +10%；SP 自然回復 +10%"
+  },
+  {
+    "id": "2354+2419+2520+5128",
+    "items": [
+      2354,
+      2419,
+      2520,
+      5128
+    ],
+    "kind": "equip",
+    "desc": "VIT +5；MaxHP +15%；MaxSP +5%；DEF +5；MDEF +15%；受到水屬性的傷害 −10%；受到地屬性的傷害 −10%；受到火屬性的傷害 −10%；受到風屬性的傷害 −10%"
+  },
+  {
+    "id": "2726+2727",
+    "items": [
+      2726,
+      2727
+    ],
+    "kind": "equip",
+    "desc": "技能的 SP 消耗 -25%"
+  },
+  {
+    "id": "4218+4269",
+    "items": [
+      4218,
+      4269
+    ],
+    "kind": "card",
+    "desc": "VIT +4；INT +4；HP 自然回復 +30%；SP 自然回復 +30%"
   }
 ];
