@@ -1580,17 +1580,17 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 </section>
 <section id="monster-section" class="section-monsters">
 <div class="switch-heading"><h2>戰鬥與巡迴設定</h2></div>
-<div class="engine-switch-wrap">
+<div class="engine-switch-wrap" hidden>
   <select id="rotationEngine" class="sr-select" tabindex="-1" aria-hidden="true">
-    <option value="official" selected>官方地圖輪替（推薦 · 單份設定檔）</option>
-    <option value="macro">傳統巨集巡迴（進階 · 多配置檔）</option>
+    <option value="official">官方地圖輪替（推薦 · 單份／自動串接）</option>
+    <option value="macro" selected>傳統巨集巡迴（進階 · Buff 換圖）</option>
   </select>
   <div id="rotation-engine-choices" class="engine-choices" role="group" aria-label="巡迴換圖方式">
-    <button class="btn engine-choice" type="button" data-engine-choice="official" aria-pressed="true">
+    <button class="btn engine-choice" type="button" data-engine-choice="official" aria-pressed="false">
       <span class="engine-choice-top"><strong>官方地圖輪替</strong><span class="engine-badge">推薦 · 單份／自動串接</span></span>
       <small>遊戲原生輪替（免換圖 Buff、支援打倒 MVP 提前換圖）；12 張內單份設定檔，超過 12 張或重複穿插自動串接多配置（最多 10 份／110 站）。</small>
     </button>
-    <button class="btn engine-choice" type="button" data-engine-choice="macro" aria-pressed="false">
+    <button class="btn engine-choice" type="button" data-engine-choice="macro" aria-pressed="true">
       <span class="engine-choice-top"><strong>傳統巨集巡迴</strong><span class="engine-badge">進階 · Buff 換圖</span></span>
       <small>想自訂 Buff 條件換圖、換圖前自補／飛翅或自訂 OR 換圖條件時使用。</small>
     </button>
@@ -1815,9 +1815,9 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   <summary>多配置自動切分與遊戲匯入提醒</summary>
   <div class="route-notice-body">
     <ul>
-      <li>路線超過單配置上限（官方輪替 12 張／傳統巨集依設定）或重複經過同一張地圖時，系統會自動切分為多份配置檔（<code>01</code>、<code>02</code>…）串接循環。</li>
-      <li>官方地圖輪替串接時，每份配置尾站會自動帶入下一份配置的起點作為交接點，並附上 1 條交接事件巨集；遊戲內健檢跳出「切換配置檔」提醒為正常現象，可忽略。</li>
-      <li>匯入遊戲時請<strong>嚴格依檔名（<code>01</code>、<code>02</code>…）儲存</strong>，不要自行改名；全員統一先套用 <strong><code>01</code></strong> 再開始掛機。</li>
+      <li>重複經過同一張地圖時，系統會自動切分到不同配置檔（<code>01</code>、<code>02</code>…），靠切換配置記住順序，不受打王時間長短影響、組隊也不會拆散。</li>
+      <li>匯入遊戲時請<strong>嚴格依檔名（<code>01</code>、<code>02</code>…）儲存</strong>，不要自行改名，否則巨集的「切換配置」會找不到目標。</li>
+      <li>帶隊／輔助／協助須各自匯入對應資料夾的 <code>01</code>～末份配置，全員統一先套用 <strong><code>01</code></strong> 再開始掛機。</li>
     </ul>
   </div>
 </details>
@@ -1908,7 +1908,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
     <input id="config-share-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
   </div>
   <label class="check route-io-check"><input id="route-io-include-all" type="checkbox"> AI 填寫模板附全部 254 張地圖對照（預設附 MVP／Boss 地圖）</label>
-  <textarea id="config-share-text" rows="4" spellcheck="false" placeholder="貼上完整配置 JSON、路線 JSON、遊戲匯出的官方地圖輪替設定檔（ro-idle-autoconfig）、AI 回覆的 ```json ... ```，或分享連結（#config=...／#route=...），再按「套用匯入」。"></textarea>
+  <textarea id="config-share-text" rows="4" spellcheck="false" placeholder="貼上完整配置 JSON、路線 JSON、AI 回覆的 ```json ... ```，或分享連結（#config=...／#route=...），再按「套用匯入」。"></textarea>
   <div class="actions">
     <button class="btn primary" id="config-share-import" type="button">套用匯入</button>
     <button class="btn" id="config-share-clear" type="button">清空</button>
@@ -2528,7 +2528,6 @@ SOFTWARE.
         config.partyAssistSkipEscape = true;
       }
       config.lockMap = segment[0].map.id;
-      config.mapRotation = {enabled: false, maps: []};
       const mapIds = segment.map(row => row.map.id);
       const targets = new Set(segment.flatMap(row => row.targets));
       if (segment.some(selectsCursedFly)) targets.add(1874);
@@ -3736,7 +3735,7 @@ SOFTWARE.
       combatMode, groupSize, macros = [], roleActions = {}, customCombat = false,
       onlyMvp = true, itemSettings = null, hasUnsavedLootEdits = false, buffJobs = [],
       rotationEngine = "macro", rotationDefaultMinutes = 10, rotationBossWait = true,
-      rotationBossWaitMin = 10,
+      rotationBossWaitMin = 10, enableOfficialRotation = false,
     } = state;
 
     const isOfficial = rotationEngine === "official";
@@ -3857,7 +3856,7 @@ SOFTWARE.
       }
 
       // Friendly suggestion to upgrade to official mapRotation if eligible
-      if (route.length >= 2) {
+      if (enableOfficialRotation && route.length >= 2) {
         try {
           const offPlan = planOfficialSegments(route, {
             macros,
@@ -4732,8 +4731,10 @@ function moveRow(index, destination) {
   [route[index], route[destination]] = [route[destination], route[index]];
 }
 
+const ENABLE_OFFICIAL_MAP_ROTATION = false;
+
 function currentRotationEngine() {
-  return byId("rotationEngine")?.value === "official" ? "official" : "macro";
+  return ENABLE_OFFICIAL_MAP_ROTATION && byId("rotationEngine")?.value === "official" ? "official" : "macro";
 }
 
 function isOfficialRotation() {
@@ -7361,6 +7362,7 @@ function renderHealthCheck() {
     hasUnsavedLootEdits: hasUnsavedLootEdits(),
     buffJobs,
     rotationEngine: currentRotationEngine(),
+    enableOfficialRotation: ENABLE_OFFICIAL_MAP_ROTATION,
     rotationDefaultMinutes: value("rotationDefaultMinutes"),
     rotationBossWait: checked("rotationBossWait"),
     rotationBossWaitMin: value("rotationBossWaitMin"),
@@ -8617,7 +8619,7 @@ function applyFullConfigObject(draft, {resetFirst = false} = {}) {
   }
   for (const id of draft.selectedMaps ?? []) if (mapsById.has(id)) selectedMaps.add(id);
   if (fields) {
-    if (!Object.hasOwn(fields, "rotationEngine")) {
+    if (!ENABLE_OFFICIAL_MAP_ROTATION || !Object.hasOwn(fields, "rotationEngine")) {
       fields.rotationEngine = "macro";
     }
     for (const field of draftFields()) {
@@ -8825,7 +8827,7 @@ function importAnySharedPayload(rawInput) {
     const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
     data = JSON.parse(fenced ? fenced[1].trim() : trimmed);
   }
-  if (data && typeof data === "object" && !Array.isArray(data) &&
+  if (ENABLE_OFFICIAL_MAP_ROTATION && data && typeof data === "object" && !Array.isArray(data) &&
       data.format === "ro-idle-autoconfig" && data.config && typeof data.config === "object") {
     const mr = data.config.mapRotation;
     const rawMaps = Array.isArray(mr?.maps) && mr.maps.length
@@ -8972,7 +8974,7 @@ function evaluateConfigSnapshot(configObj, {isCurrent = false} = {}) {
   const fields = configObj?.fields ?? {};
   const rotationEngine = isCurrent
     ? currentRotationEngine()
-    : (fields.rotationEngine === "official" ? "official" : "macro");
+    : (ENABLE_OFFICIAL_MAP_ROTATION && fields.rotationEngine === "official" ? "official" : "macro");
   const isOfficial = rotationEngine === "official";
   const rotDefaultMin = isCurrent
     ? defaultRotationMinutes()
