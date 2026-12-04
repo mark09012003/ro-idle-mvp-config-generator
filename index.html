@@ -2490,13 +2490,14 @@ SOFTWARE.
           }
           if (!handoffCondMaps.length) handoffCondMaps = [handoffRow.map.id];
         }
+        const handoffCond = {maps: handoffCondMaps};
+        if (options.mode === "leader" && partySize > 1) {
+          handoffCond.partyAtLeast = partySize - 1;
+        }
         const handoffMacros = chained && handoffRow && nextName ? [{
           name: `輪替交接_${nextName}_${handoffRow.map.name}`.slice(0, 40),
           cooldownSec: 5,
-          cond: {
-            maps: handoffCondMaps,
-            engaged: false,
-          },
+          cond: handoffCond,
           steps: [{do: "profile", name: nextName}],
         }] : [];
         config.macros = [
@@ -3862,7 +3863,10 @@ SOFTWARE.
             add("error", `目前將串接為 ${groups.length} 份官方輪替配置檔，超過遊戲單角色 10 份上限（最多 110 站），請精簡路線。`, {type: "focus", target: "route-section", label: "前往巡迴清單"});
           } else if (groups.length > 1) {
             const names = groups.map(g => g.name).join("、");
-            add("info", `路線將自動串接為 ${groups.length} 份官方輪替配置（${names}），每份尾站附 1 條交接巨集自動切至下一份；請依編號儲存並全員從 01 啟動（遊戲內健檢的「切換配置檔」提示為正常現象，可忽略）。`);
+            const partyWaitNote = Number.isInteger(pSize) && pSize >= 2
+              ? `隊長在尾站交接地圖會等隊友到齊（同圖隊友至少 ${pSize - 1} 人）才切至下一份配置，請確認「隊伍總人數」與實際上線跟隨人數一致；`
+              : "每份尾站附 1 條交接巨集自動切至下一份；";
+            add("info", `路線將自動串接為 ${groups.length} 份官方輪替配置（${names}），${partyWaitNote}請依編號儲存並全員從 01 啟動（遊戲內健檢的「切換配置檔」提示為正常現象，可忽略）。`);
           }
         } catch (error) {
           add("error", error.message, {type: "focus", target: "route-section", label: "前往調整"});
