@@ -2084,30 +2084,9 @@ SOFTWARE.
       }
     }
 
-    const isFollower = options.mode === "follower";
     const hasManualSplit = route.some((r, i) => i > 0 && Boolean(r.splitBefore));
     const allUnique = new Set(route.map(r => r.map.id)).size === route.length;
-    if (isFollower) {
-      try {
-        const {rulesById, targets} = buildOfficialRulesAndTargets(route, options);
-        return {
-          capacity: Math.max(OFFICIAL_MAX_MAPS, route.length),
-          chained: false,
-          followerMerged: true,
-          groups: [{
-            name: profileLabel(0),
-            segment: [...route],
-            rulesById,
-            targets,
-            splitReason: null,
-            handoffRow: null,
-          }],
-        };
-      } catch {
-        // Fall through to multi-profile chaining when monster rules exceed 200 or conflict across maps
-      }
-    }
-    if (!isFollower && !hasManualSplit && allUnique && route.length <= OFFICIAL_MAX_MAPS) {
+    if (!hasManualSplit && allUnique && route.length <= OFFICIAL_MAX_MAPS) {
       try {
         const {rulesById, targets} = buildOfficialRulesAndTargets(route, options);
         return {
@@ -3856,9 +3835,6 @@ SOFTWARE.
           } else if (groups.length > 1) {
             const names = groups.map(g => g.name).join("、");
             add("info", `路線將自動串接為 ${groups.length} 份官方輪替配置（${names}），每份尾站附 1 條交接巨集自動切至下一份；請依編號儲存並全員從 01 啟動（遊戲內健檢的「切換配置檔」提示為正常現象，可忽略）。`);
-          } else if (planned.followerMerged && (route.length > OFFICIAL_MAX_MAPS || new Set(route.map(r => r.map.id)).size < route.length)) {
-            const ruleCount = groups[0]?.rulesById?.size ?? 0;
-            add("info", `輔助／協助角色不需開啟地圖輪替，系統已將全路線 ${ruleCount}／200 筆怪物控制完整合併為 1 份配置（01）；隊長跨檔輪替時會自動一路跟隨（僅超過 200 筆怪物規則或跨圖規則衝突時才會自動拆檔）。`);
           }
         } catch (error) {
           add("error", error.message, {type: "focus", target: "route-section", label: "前往調整"});
@@ -5682,18 +5658,13 @@ function renderRouteVisualBoard() {
 function renderRoute() {
   if (lootDetails.open && lootEdit && checked("loot-route-only")) resetLootResults();
   const isOfficial = isOfficialRotation();
-  const roleId = byId("combatMode")?.value || "output";
-  const isFollowerRole = roleId !== "output";
   const uniqueMapCount = new Set(route.map(row => row.map.id)).size;
   const {groups, error: splitError} = computeRouteSplitPreview();
   const multiProfile = groups.length > 1;
-  const singleRuleCount = groups[0]?.rulesById?.size ?? 0;
   byId("route-count").textContent = isOfficial
     ? (multiProfile
       ? `${route.length} 站（官方輪替 · 串接 ${groups.length} 份配置）`
-      : isFollowerRole
-        ? `${route.length} 站（跟隨隊長 · 合併 1 份配置，${singleRuleCount}／200 筆怪物規則）`
-        : `${route.length}／${RoConfigBuilder.OFFICIAL_MAX_MAPS} 張地圖（官方輪替）`)
+      : `${route.length}／${RoConfigBuilder.OFFICIAL_MAX_MAPS} 張地圖（官方輪替）`)
     : uniqueMapCount < route.length
       ? `${route.length} 站（${uniqueMapCount} 張不同地圖 · ${groups.length || "?"} 份配置）`
       : multiProfile
@@ -5732,13 +5703,15 @@ function renderRoute() {
     banner.dataset.warn = "false";
     const totalMin = route.reduce((sum, r) => sum + effectiveStopMinutes(r), 0);
     const leaveMvp = checked("rotationLeaveAfterMvp");
-    const roleName = roleId === "support" ? "輔助" : "協助";
     banner.textContent = route.length === 1
       ? `目前為 1 張地圖，將匯出為單圖定點掛機配置（官方地圖輪替至少需 2 張地圖）。`
-      : isFollowerRole
-        ? `官方地圖輪替（${roleName}角色）· 合併為單份配置（01），已完整保留全路線 ${singleRuleCount}／200 筆怪物控制，隊長換圖與串接切檔時會自動一路跟隨。`
-        : `官方地圖輪替 · 單份設定檔（01，共 ${route.length} 張地圖 · 總上限 ${totalMin} 分／輪${leaveMvp ? "，打倒 MVP 最快 1 分換圖" : ""}）`;
+      : `官方地圖輪替 · 單份設定檔（01，共 ${route.length} 張地圖 · 總上限 ${totalMin} 分／輪${leaveMvp ? "，打倒 MVP 最快 1 分換圖" : ""}）`;
     notice.hidden = true;
+  } else if (multiProfile) {
+    banner.hidden = false;
+    banner.dataset.warn = "true";
+    banner.textContent = `⚠ 目前將自動切分為 ${groups.length} 份配置檔，已超過遊戲單一角色 10 份配置檔上限！請減少重複切段、調高「每份配置最多幾張地圖」或精簡路線。`;
+    notice.hidden = false;
   } else if (multiProfile) {
     const chain = groups.map(g => `${g.name}（${g.segment.length}站）`).join(" → ");
     banner.hidden = false;
