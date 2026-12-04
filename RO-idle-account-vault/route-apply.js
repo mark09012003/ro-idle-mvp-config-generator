@@ -330,6 +330,11 @@
     const batchId = await computeBatchId(canonical);
 
     const sampleList = roles[activeRoleKeys[0]] || [];
+    const rotationEntries = [
+      ...(Array.isArray(roles.output) ? roles.output : []),
+      ...(Array.isArray(roles.single) ? roles.single : []),
+    ];
+    const isOfficialRotation = rotationEntries.some((entry) => entry?.profile?.config?.mapRotation?.enabled === true);
     const sampleMaps = [...new Set(sampleList.flatMap((entry) => {
       const cfg = entry.profile.config || {};
       const rotMaps = cfg.mapRotation?.enabled && Array.isArray(cfg.mapRotation.maps)
@@ -337,6 +342,7 @@
         : [];
       return [cfg.lockMap, ...rotMaps];
     }).filter(Boolean))];
+    const rotationMapCount = isOfficialRotation ? sampleMaps.length : 0;
 
     return {
       batchId,
@@ -348,6 +354,8 @@
       summary: {
         roleCounts,
         sampleMaps,
+        isOfficialRotation,
+        rotationMapCount,
       },
     };
   }
@@ -469,15 +477,23 @@
 
   function describePackSummary(pack) {
     if (!pack || !pack.roles) return "";
+    const isOfficial = Boolean(
+      pack.summary?.isOfficialRotation
+      || (Array.isArray(pack.roles.output) && pack.roles.output.some((e) => e?.profile?.config?.mapRotation?.enabled === true))
+      || (Array.isArray(pack.roles.single) && pack.roles.single.some((e) => e?.profile?.config?.mapRotation?.enabled === true))
+    );
+    const rotCount = Number(pack.summary?.rotationMapCount)
+      || (isOfficial && Array.isArray(pack.summary?.sampleMaps) ? pack.summary.sampleMaps.length : 0);
+    const prefix = isOfficial ? (rotCount > 0 ? `官方輪替（${rotCount} 張圖）· ` : "官方輪替 · ") : "";
     if (pack.kind === "multi") {
       const parts = ROLES
         .filter((role) => Array.isArray(pack.roles[role.id]) && pack.roles[role.id].length > 0)
         .map((role) => `${role.short} ${pack.roles[role.id].length} 份`);
-      return parts.join(" · ");
+      return `${prefix}${parts.join(" · ")}`;
     }
     const count = pack.roles.single?.length || 0;
     const hint = pack.detectedSingleRole ? `（偵測為${roleLabel(pack.detectedSingleRole)}）` : "";
-    return `單一模式 ${count} 份${hint}`;
+    return `${prefix}單一模式 ${count} 份${hint}`;
   }
 
   const RouteApply = {

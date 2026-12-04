@@ -1644,6 +1644,12 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 <p id="guide-route-summary" class="section-help"></p>
 <div class="switch-basics">
   <label id="party-size-field">隊伍總人數（含自己）<select id="partySize" required><option value="">請選擇人數</option></select></label>
+  <div id="party-size-quick" class="official-min-quick" role="group" aria-label="常用隊伍人數">
+    <button class="btn tiny" type="button" data-party-quick="1" aria-pressed="false">單人</button>
+    <button class="btn tiny" type="button" data-party-quick="2" aria-pressed="false">2 人</button>
+    <button class="btn tiny" type="button" data-party-quick="4" aria-pressed="false">4 人</button>
+    <button class="btn tiny" type="button" data-party-quick="6" aria-pressed="false">6 人</button>
+  </div>
   <span id="party-mode-pill" class="party-mode-pill" role="status">請選擇人數（2 人以上自動啟用等待隊友）</span>
 </div>
 <div id="official-rotation-card" class="leader-card official-rotation-card official-only">
@@ -1927,7 +1933,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 </select></label>
 </div>
 <div id="health-check" class="health-check" aria-live="polite"></div>
-<div class="actions"><button class="btn primary" type="submit">產生預覽</button><button class="btn" id="download" type="button" disabled>下載 ZIP</button><button class="btn" id="download-all-modes" type="submit">匯出三種模式 ZIP</button></div>
+<div class="actions"><button class="btn" type="submit">產生預覽</button><button class="btn primary" id="download" type="submit">下載 JSON</button><button class="btn" id="download-all-modes" type="submit">匯出三種模式 ZIP</button></div>
 <p id="status" role="status"></p>
 <div id="preview"></div>
 </section>
@@ -2395,10 +2401,14 @@ SOFTWARE.
         if (options.mode === "leader" && rotationRows.length >= 2) {
           const mapRotation = {
             enabled: true,
-            maps: rotationRows.map(row => ({
-              mapId: row.map.id,
-              minutes: normalizeRotationMinutes(row.minutes, defaultMinutes),
-            })),
+            maps: rotationRows.map((row, pos) => {
+              const baseMin = normalizeRotationMinutes(row.minutes, defaultMinutes);
+              const isHandoffSlot = Boolean(handoffRow && pos === rotationRows.length - 1);
+              return {
+                mapId: row.map.id,
+                minutes: isHandoffSlot ? Math.max(5, baseMin) : baseMin,
+              };
+            }),
           };
           if (!bossWait) {
             mapRotation.bossWait = false;
@@ -2431,11 +2441,26 @@ SOFTWARE.
             dangerMonsters: (config.escape.dangerMonsters ?? []).filter(id => !targets.has(id)),
           };
         }
+        let handoffCondMaps = [];
+        if (chained && handoffRow && nextName) {
+          if (options.mode === "follower") {
+            const curSegIds = new Set(segment.map(r => r.map.id));
+            const nextSeg = groups[nextIndex].segment;
+            const seenCatchup = new Set();
+            for (const r of [handoffRow, ...nextSeg]) {
+              if (!curSegIds.has(r.map.id) && !seenCatchup.has(r.map.id)) {
+                seenCatchup.add(r.map.id);
+                handoffCondMaps.push(r.map.id);
+              }
+            }
+          }
+          if (!handoffCondMaps.length) handoffCondMaps = [handoffRow.map.id];
+        }
         const handoffMacros = chained && handoffRow && nextName ? [{
           name: `輪替交接_${nextName}_${handoffRow.map.name}`.slice(0, 40),
           cooldownSec: 5,
           cond: {
-            maps: [handoffRow.map.id],
+            maps: handoffCondMaps,
             engaged: false,
           },
           steps: [{do: "profile", name: nextName}],
@@ -3994,7 +4019,6 @@ function clearPreview() {
   queueMicrotask(saveRouteDraft);
   results = [];
   byId("preview").replaceChildren();
-  byId("download").disabled = true;
   status("");
   renderHealthCheck();
 }
@@ -5414,7 +5438,16 @@ function renderRouteVisualBoard() {
       const stopCapSec = timing.stopCapSec?.[index] ?? stopEstSec;
       const arriveClock = formatClockFrom(startBaseMs, arriveOffset);
       const revisitStops = nextRevisitStopsFor(route, index);
-      const revisitSec = route.length <= 1 ? 0 : (isOfficial && totalByMap.get(row.map.id) === 1 ? timing.estLoopSec : revisitStops * timing.estStopSec);
+      let revisitSec = 0;
+      if (route.length > 1) {
+        if (isOfficial && Array.isArray(timing.stopDurationsSec) && timing.stopDurationsSec.length === route.length) {
+          for (let k = 0; k < revisitStops; k++) {
+            revisitSec += timing.stopDurationsSec[(index + k) % route.length];
+          }
+        } else {
+          revisitSec = revisitStops * timing.estStopSec;
+        }
+      }
       const nextVisitClock = route.length <= 1 ? "定點持續" : formatClockFrom(startBaseMs, arriveOffset + revisitSec);
       const mInfo = mapMetrics.get(row.map.id);
       const findPct = mInfo && route.length > 1 ? Math.round(mInfo.findProb * 100) : 100;
@@ -5545,9 +5578,11 @@ function renderRouteVisualBoard() {
       const nextMap = route[nextIdx];
       const rightInfo = route.length <= 1
         ? "定點留守本站"
-        : nextIdx === 0
-          ? `↻ 下一站回到 01 ${nextMap.map.name}`
-          : `→ 下一站 ${String(nextIdx + 1).padStart(2, "0")} ${nextMap.map.name}`;
+        : (isOfficial && multiProfile && meta?.isGroupEnd && meta.nextProfileName)
+          ? `⇄ 尾站交接：前往 ${nextMap.map.name} 自動切至配置 ${meta.nextProfileName}`
+          : nextIdx === 0
+            ? `↻ 下一站回到 01 ${nextMap.map.name}`
+            : `→ 下一站 ${String(nextIdx + 1).padStart(2, "0")} ${nextMap.map.name}`;
       foot.append(element("span", leftInfo), element("span", rightInfo));
 
       const cardChildren = [cHead, timeGrid, bossList];
@@ -6890,6 +6925,9 @@ function updatePartyModePill(partySizeRaw, isSolo) {
       pill.dataset.mode = "party";
     }
   }
+  for (const btn of byId("party-size-quick")?.querySelectorAll("[data-party-quick]") ?? []) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.partyQuick === String(partySizeRaw)));
+  }
   const tipParty = byId("leader-tip-party");
   if (tipParty) tipParty.hidden = isSolo;
   const waitSecField = byId("party-wait-seconds-field");
@@ -7086,9 +7124,22 @@ function updateOptions() {
       : "";
   }
   const downloadBtn = byId("download");
-  if (downloadBtn && !results.length) {
+  if (downloadBtn) {
     const estMulti = isOfficial && route.length > 0 && computeRouteSplitPreview().groups.length > 1;
     downloadBtn.textContent = isOfficial && !estMulti ? "下載 JSON" : "下載 ZIP";
+  }
+  if (typeof roleAdvancedNodes !== "undefined") {
+    for (const {panel, advanced, advancedBody, combat} of roleAdvancedNodes.values()) {
+      if (isOfficial) {
+        combat.classList.add("role-advanced");
+        if (combat.parentElement !== panel) panel.insertBefore(combat, advanced);
+        advanced.hidden = true;
+      } else {
+        combat.classList.remove("role-advanced");
+        if (combat.parentElement !== advancedBody) advancedBody.append(combat);
+        advanced.hidden = false;
+      }
+    }
   }
   if (isSolo && byId("combatMode").value !== "output") {
     byId("combatMode").value = "output";
@@ -7934,6 +7985,7 @@ const routeItemChoices = makeNamedChoices(routeItemNames);
 let activeRoleTab = "output";
 const roleTabButtons = new Map();
 const roleTabPanels = new Map();
+const roleAdvancedNodes = new Map();
 
 function setActiveRoleTab(id) {
   if (!roleTabPanels.has(id)) id = "output";
@@ -8117,6 +8169,7 @@ function renderRoleSettings() {
     }
     advancedBody.append(combat);
     panel.append(advanced);
+    roleAdvancedNodes.set(id, {panel, advanced, advancedBody, combat});
     const advancedPrefix = id === "output" ? "" : `role-${id}-`;
     const departureFields = new Set([`${advancedPrefix}departure`, `${advancedPrefix}routeWait`]);
     advanced.addEventListener("input", event => {
@@ -8140,6 +8193,17 @@ function renderRoleSettings() {
       byId("waitPosition").value = btn.dataset.waitPos;
       updateOptions();
       clearPreview();
+    };
+  }
+  for (const btn of byId("party-size-quick")?.querySelectorAll("[data-party-quick]") ?? []) {
+    btn.onclick = () => {
+      byId("partySize").value = btn.dataset.partyQuick;
+      timingSearchersOverride = null;
+      updateOptions();
+      renderRoute();
+      clearPreview();
+      saveRouteDraft();
+      if (typeof refreshCompareIfOpen === "function") refreshCompareIfOpen();
     };
   }
   for (const btn of byId("rotation-engine-choices")?.querySelectorAll("[data-engine-choice]") ?? []) {
@@ -8233,6 +8297,7 @@ function combatOptionsForRole(id) {
 byId("generator").onsubmit = event => {
   event.preventDefault();
   const exportAll = event.submitter?.id === "download-all-modes";
+  const exportSingle = event.submitter?.id === "download";
   clearPreview();
   try {
     let macros;
@@ -8308,21 +8373,23 @@ byId("generator").onsubmit = event => {
     const downloadBtn = byId("download");
     downloadBtn.disabled = false;
     downloadBtn.textContent = isOfficial && results.length === 1 ? "下載 JSON" : "下載 ZIP";
+    if (exportSingle) triggerCurrentDownload();
+    const verb = exportSingle ? "已產生並下載" : "已產生";
     if (isOfficial) {
       if (results.length > 1) {
         const capWarning = results.length > 10 ? " ⚠ 已超過遊戲單角色 10 份配置檔上限，建議精簡路線。" : "";
-        status(`已產生 ${results.length} 份官方地圖輪替串接配置（01～${String(results.length).padStart(2, "0")}）。請依編號儲存並從 01 啟動；遊戲內健檢的「切換配置檔」提醒可忽略。${capWarning}`, results.length > 10);
+        status(`${verb} ${results.length} 份官方地圖輪替串接配置（01～${String(results.length).padStart(2, "0")}）。請依編號儲存並從 01 啟動；遊戲內健檢的「切換配置檔」提醒可忽略。${capWarning}`, results.length > 10);
       } else {
         const roleNote = options.mode === "leader"
           ? (route.length >= 2 ? "（已啟用官方地圖輪替，無換圖巨集衝突）" : "（單圖定點掛機）")
           : "（隊員跟隨模式，已關閉自身輪替並設好起始地圖）";
-        status(`已產生 1 份官方地圖輪替設定檔${roleNote}。直接匯入遊戲即可使用。`, false);
+        status(`${verb} 1 份官方地圖輪替設定檔${roleNote}。直接匯入遊戲即可使用。`, false);
       }
     } else {
       const instruction = results.length > 1 ? "請在遊戲中以預覽所示的名稱儲存每份配置，再從 01 開始。" : "";
       const capWarning = results.length > 10 ? " ⚠ 已超過遊戲單角色 10 份配置檔上限，建議減少重複切段或縮短路線。" : "";
       const format = "部分設定（掛機地圖與目標、事件巨集）";
-      status(`已產生 ${results.length} 份${format}。${instruction}${capWarning}`, results.length > 10);
+      status(`${verb} ${results.length} 份${format}。${instruction}${capWarning}`, results.length > 10);
     }
   } catch (error) {
     status(error.message, true);
@@ -8335,7 +8402,8 @@ function downloadProfileZip(entries, filename) {
   download(fflate.zipSync(files), filename, "application/zip");
 }
 
-byId("download").onclick = () => {
+function triggerCurrentDownload() {
+  if (!results.length) return;
   if (results.length === 1 && results[0].rotationEngine === "official") {
     download(JSON.stringify(results[0].profile, null, 2) + "\n", results[0].file, "application/json");
     return;
@@ -8345,22 +8413,36 @@ byId("download").onclick = () => {
     : "RO-idle_MVP_route.zip";
   downloadProfileZip(
     results.map(({file, profile}) => [file, profile]), zipName);
-};
+}
 
-const guideSteps = [
+const macroGuideSteps = [
   ["guide-party-section", "選擇含自己的隊伍人數。兩人以上會自動啟用等待隊友。"],
   ["guide-job-section", "選擇帶隊職業和換圖用的 Buff。輔助與協助會用帶隊職業判斷是否等待。"],
   ["monster-section", "設定帶隊角色死亡後的行為，並確認三種角色換圖前的行動。"],
   ["route-section", "按 MVP 或王名篩選，勾選地圖後按「加入巡迴」。可拖曳調整順序或重複加入地圖，系統會即時顯示自動切分的配置檔。"],
   ["loot-section", "需要設定回城出售或存倉時，可展開掉落物篩選。也可以直接下一步。"],
   ["custom-macro-section", "需要額外動作時可新增自訂巨集，也可以直接下一步。"],
-  ["preview-section", "確認每份配置的地圖上限。可預覽單一角色，或一次匯出三種角色的 ZIP。"],
+  ["preview-section", "確認每份配置的地圖上限。可直接下載單一角色，或一次匯出三種角色的 ZIP。"],
 ];
+const officialGuideSteps = [
+  ["guide-party-section", "選擇含自己的隊伍人數。單人直接匯出單檔；2 人以上由隊長開地圖輪替、隊員自動跟隨。"],
+  ["monster-section", "設定每站停留分鐘數、是否「打倒 MVP 就換下一張」及打王延長等待時間。"],
+  ["route-section", "按 MVP 或王名篩選並加入地圖；12 張內單份設定檔，超過 12 張或重複穿插會自動串接多份配置。"],
+  ["loot-section", "需要設定回城出售、存倉或自動補貨時可展開編輯，也可以直接下一步。"],
+  ["custom-macro-section", "需要額外動作（如自動補技能、超重回城）時可新增自訂巨集，也可以直接下一步。"],
+  ["preview-section", "確認即時健檢與預估時間，點「下載 JSON／ZIP」或一次匯出三種角色模式的 ZIP。"],
+];
+function activeGuideSteps() {
+  return isOfficialRotation() ? officialGuideSteps : macroGuideSteps;
+}
 let guideIndex = 0;
 
 function setGuide(active) {
   const form = byId("generator");
-  const [id, instruction] = active ? guideSteps[guideIndex] : [];
+  const steps = activeGuideSteps();
+  if (guideIndex >= steps.length) guideIndex = steps.length - 1;
+  if (guideIndex < 0) guideIndex = 0;
+  const [id, instruction] = active ? steps[guideIndex] : [];
   form.toggleAttribute("data-guided", active);
   byId("guide-controls").hidden = !active;
   byId("start-guide").hidden = active;
@@ -8376,10 +8458,10 @@ function setGuide(active) {
   section.classList.add("guide-current");
   const title = section.querySelector("h2, summary");
   if (id === "custom-macro-section") byId("custom-macro-details").open = true;
-  byId("guide-progress").textContent = `第 ${guideIndex + 1} 步／共 ${guideSteps.length} 步 · ${title.textContent}：${instruction}`;
+  byId("guide-progress").textContent = `第 ${guideIndex + 1} 步／共 ${steps.length} 步 · ${title.textContent}：${instruction}`;
   byId("guide-error").hidden = true;
   byId("guide-back").disabled = guideIndex === 0;
-  byId("guide-next").hidden = guideIndex === guideSteps.length - 1;
+  byId("guide-next").hidden = guideIndex === steps.length - 1;
   title.tabIndex = -1;
   title.focus({preventScroll: true});
   byId("guide-controls").scrollIntoView?.({block: "start"});
@@ -8396,11 +8478,11 @@ byId("exit-guide").onclick = () => {
 };
 byId("guide-back").onclick = () => {
   guideIndex--;
-  if (isOfficialRotation() && guideSteps[guideIndex]?.[0] === "guide-job-section") guideIndex--;
   setGuide(true);
 };
 byId("guide-next").onclick = () => {
-  const [id] = guideSteps[guideIndex];
+  const steps = activeGuideSteps();
+  const [id] = steps[guideIndex];
   const fail = message => {
     byId("guide-error").textContent = message;
     byId("guide-error").hidden = false;
@@ -8432,14 +8514,13 @@ byId("guide-next").onclick = () => {
     }
   }
   guideIndex++;
-  if (isOfficialRotation() && guideSteps[guideIndex]?.[0] === "guide-job-section") guideIndex++;
   setGuide(true);
 };
 
 byId("generator").addEventListener("keydown", event => {
   if (event.isComposing || event.defaultPrevented || event.key !== "Enter" ||
       !event.target.matches("input") || !byId("generator").hasAttribute("data-guided")) return;
-  if (guideSteps[guideIndex][0] === "preview-section") return;
+  if (activeGuideSteps()[guideIndex]?.[0] === "preview-section") return;
   event.preventDefault();
 });
 
@@ -8450,7 +8531,7 @@ byId("generator").addEventListener("invalid", event => {
   }
   if (!byId("generator").hasAttribute("data-guided")) return;
   const section = event.target.closest("section");
-  const step = guideSteps.findIndex(([id]) => id === section?.id);
+  const step = activeGuideSteps().findIndex(([id]) => id === section?.id);
   if (step >= 0 && step !== guideIndex) {
     guideIndex = step;
     setGuide(true);

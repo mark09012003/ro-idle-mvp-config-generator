@@ -254,6 +254,9 @@ test("parseRoutePackage works with real ZIP bytes from index.html fflate if pres
   assert.equal(pack.roles.output.length, 2);
   assert.equal(pack.roles.support.length, 1);
   assert.equal(pack.roles.assist.length, 1);
+  assert.equal(pack.summary.isOfficialRotation, false);
+  assert.equal(pack.summary.rotationMapCount, 0);
+  assert.equal(RouteApply.describePackSummary(pack), "帶隊 2 份 · 輔助 1 份 · 協助 1 份");
 });
 
 test("official mapRotation profiles merge mapRotation, detect leader role, and collect rotation maps", async () => {
@@ -279,6 +282,17 @@ test("official mapRotation profiles merge mapRotation, detect leader role, and c
   assert.equal(pack.kind, "single");
   assert.equal(pack.detectedSingleRole, "output");
   assert.deepEqual(pack.summary.sampleMaps, ["gef_fild10", "moc_fild15"]);
+  assert.equal(pack.summary.isOfficialRotation, true);
+  assert.equal(pack.summary.rotationMapCount, 2);
+  assert.equal(RouteApply.describePackSummary(pack), "官方輪替（2 張圖）· 單一模式 1 份（偵測為帶隊角色）");
+
+  const multiOfficialPack = await RouteApply.parseRoutePackage([
+    { path: "帶隊角色/01.ro-idle.json", text: JSON.stringify(rotationProfile) },
+    { path: "協助角色/01.ro-idle.json", text: JSON.stringify(makeProfile("01", "gef_fild10", { macros: [], extraConfig: { mapRotation: { enabled: false, maps: [] } } })) },
+  ], "RO-idle_mapRotation_三種模式.zip");
+  assert.equal(multiOfficialPack.summary.isOfficialRotation, true);
+  assert.equal(multiOfficialPack.summary.rotationMapCount, 2);
+  assert.equal(RouteApply.describePackSummary(multiOfficialPack), "官方輪替（2 張圖）· 帶隊 1 份 · 協助 1 份");
 
   const baseConfig = {
     lockMap: "prt_fild08",
