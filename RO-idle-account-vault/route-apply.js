@@ -264,6 +264,14 @@
     if (rules.length > 0 && rules.every((rule) => rule && rule.escape === "sight") && first.config?.partyAssist !== true && !sections.includes("party")) {
       return "support";
     }
+    if (
+      first.config?.mapRotation?.enabled === false &&
+      entries.length > 1 &&
+      (first.config?.partyAssist === true || sections.includes("party")) &&
+      macros.some((macro) => Array.isArray(macro?.steps) && macro.steps.some((step) => step?.do === "profile"))
+    ) {
+      return "assist";
+    }
     return "";
   }
 

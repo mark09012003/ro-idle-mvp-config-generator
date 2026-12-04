@@ -290,4 +290,21 @@ test("official mapRotation profiles merge mapRotation, detect leader role, and c
   assert.deepEqual(merged.mapRotation, rotationProfile.config.mapRotation);
   assert.deepEqual(merged.macros, []);
   assert.deepEqual(merged.skills, baseConfig.skills);
+
+  // Chained multi-profile official rotation follower (assist) detection
+  const assistP1 = makeProfile("01", "gef_fild10", {
+    macros: [{ name: "輪替交接_02", cooldownSec: 5, cond: { maps: ["pay_dun04"], engaged: false }, steps: [{ do: "profile", name: "02" }] }],
+    extraConfig: { mapRotation: { enabled: false, maps: [] } },
+  });
+  const assistP2 = makeProfile("02", "pay_dun04", {
+    macros: [{ name: "輪替交接_01", cooldownSec: 5, cond: { maps: ["gef_fild10"], engaged: false }, steps: [{ do: "profile", name: "01" }] }],
+    extraConfig: { mapRotation: { enabled: false, maps: [] } },
+  });
+  const assistPack = await RouteApply.parseRoutePackage([
+    { path: "01.ro-idle.json", text: JSON.stringify(assistP1) },
+    { path: "02.ro-idle.json", text: JSON.stringify(assistP2) },
+  ], "RO-idle_mapRotation.zip");
+  assert.equal(assistPack.kind, "single");
+  assert.equal(assistPack.detectedSingleRole, "assist");
+  assert.equal(assistPack.roles.single.length, 2);
 });

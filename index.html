@@ -1587,12 +1587,12 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   </select>
   <div id="rotation-engine-choices" class="engine-choices" role="group" aria-label="巡迴換圖方式">
     <button class="btn engine-choice" type="button" data-engine-choice="official" aria-pressed="true">
-      <span class="engine-choice-top"><strong>官方地圖輪替</strong><span class="engine-badge">推薦 · 單份設定檔</span></span>
-      <small>遊戲原生功能（免巨集、免切配置、支援離線）；最多 12 張不重複地圖，組隊由隊長帶隊換圖。</small>
+      <span class="engine-choice-top"><strong>官方地圖輪替</strong><span class="engine-badge">推薦 · 單份／自動串接</span></span>
+      <small>遊戲原生輪替（免換圖 Buff、支援打倒 MVP 提前換圖）；12 張內單份設定檔，超過 12 張或重複穿插自動串接多配置（最多 10 份／110 站）。</small>
     </button>
     <button class="btn engine-choice" type="button" data-engine-choice="macro" aria-pressed="false">
-      <span class="engine-choice-top"><strong>傳統巨集巡迴</strong><span class="engine-badge">進階 · 多配置檔</span></span>
-      <small>超過 12 張圖、需同圖重複穿插（如 1→2→1→3），或想依 Buff 條件換圖時使用。</small>
+      <span class="engine-choice-top"><strong>傳統巨集巡迴</strong><span class="engine-badge">進階 · Buff 換圖</span></span>
+      <small>想自訂 Buff 條件換圖、換圖前自補／飛翅或自訂 OR 換圖條件時使用。</small>
     </button>
   </div>
 </div>
@@ -1815,9 +1815,9 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   <summary>多配置自動切分與遊戲匯入提醒</summary>
   <div class="route-notice-body">
     <ul>
-      <li>重複經過同一張地圖時，系統會自動切分到不同配置檔（<code>01</code>、<code>02</code>…），靠切換配置記住順序，不受打王時間長短影響、組隊也不會拆散。</li>
-      <li>匯入遊戲時請<strong>嚴格依檔名（<code>01</code>、<code>02</code>…）儲存</strong>，不要自行改名，否則巨集的「切換配置」會找不到目標。</li>
-      <li>帶隊／輔助／協助須各自匯入對應資料夾的 <code>01</code>～末份配置，全員統一先套用 <strong><code>01</code></strong> 再開始掛機。</li>
+      <li>路線超過單配置上限（官方輪替 12 張／傳統巨集依設定）或重複經過同一張地圖時，系統會自動切分為多份配置檔（<code>01</code>、<code>02</code>…）串接循環。</li>
+      <li>官方地圖輪替串接時，每份配置尾站會自動帶入下一份配置的起點作為交接點，並附上 1 條交接事件巨集；遊戲內健檢跳出「切換配置檔」提醒為正常現象，可忽略。</li>
+      <li>匯入遊戲時請<strong>嚴格依檔名（<code>01</code>、<code>02</code>…）儲存</strong>，不要自行改名；全員統一先套用 <strong><code>01</code></strong> 再開始掛機。</li>
     </ul>
   </div>
 </details>
@@ -1994,61 +1994,222 @@ SOFTWARE.
   const monsterActions = new Set(["attack", "priority", "defend", "lure"]);
   const selectsCursedFly = row => row.map.id === "abbey03" && row.targets.includes(1873);
   const OFFICIAL_MAX_MAPS = 12;
+  const OFFICIAL_CHAIN_CAPACITY = 11;
   function normalizeRotationMinutes(raw, fallback = 10) {
     const n = Math.round(Number(raw));
     if (Number.isFinite(n) && n >= 1 && n <= 600) return n;
     return fallback;
   }
-  function buildOfficialRulesAndTargets(route, options) {
+  function extractRowRulesAndTargets(row, options) {
+    const useTransformedTarget = selectsCursedFly(row);
+    const rowIds = row.map.monsters.map(monster => monster.id);
+    if (useTransformedTarget && !rowIds.includes(1874)) rowIds.push(1874);
+    const rowIdSet = new Set(rowIds);
+    const summonQueue = [...rowIds];
+    while (summonQueue.length) {
+      const curId = summonQueue.shift();
+      for (const summonId of MONSTER_SUMMONS[curId] ?? []) {
+        if (!rowIdSet.has(summonId)) {
+          rowIdSet.add(summonId);
+          rowIds.push(summonId);
+          summonQueue.push(summonId);
+        }
+      }
+    }
+    const rowTargets = [...(row.targets ?? [])];
+    if (useTransformedTarget && !rowTargets.includes(1874)) rowTargets.push(1874);
+    const rowRules = rowIds.map(id => {
+      const sourceId = useTransformedTarget && id === 1874 ? 1873 : id;
+      const selected = (row.targets ?? []).includes(sourceId);
+      const override = options.customCombat ? row.smallRules?.[sourceId] : undefined;
+      const defaultAction = !options.supportOnly && selected ? "priority" : "defend";
+      const schemeAction = selected ? options.targetAction : options.otherAction;
+      const schemeDefault = options.mode === "leader" && selected ? "priority" : "defend";
+      const customAction = monsterActions.has(override?.action) ? override.action
+        : monsterActions.has(schemeAction) ? schemeAction : schemeDefault;
+      const escape = options.customCombat
+        ? override?.escape ?? (selected ? options.targetEscape : options.escape)
+        : options.supportOnly ? "sight" : selected ? "" : "afterTarget";
+      const action = options.customCombat ? customAction : defaultAction;
+      return [id, {monsterId: id, action, ...(escape ? {escape} : {})}, selected];
+    });
+    return {rowIds, rowRules, rowTargets};
+  }
+  function buildOfficialRulesAndTargets(rows, options) {
     const rulesById = new Map();
     const targetStatus = new Map();
     const targets = new Set();
-    for (const row of route) {
-      const useTransformedTarget = selectsCursedFly(row);
-      const rowIds = row.map.monsters.map(monster => monster.id);
-      if (useTransformedTarget && !rowIds.includes(1874)) rowIds.push(1874);
-      const rowIdSet = new Set(rowIds);
-      const summonQueue = [...rowIds];
-      while (summonQueue.length) {
-        const curId = summonQueue.shift();
-        for (const summonId of MONSTER_SUMMONS[curId] ?? []) {
-          if (!rowIdSet.has(summonId)) {
-            rowIdSet.add(summonId);
-            rowIds.push(summonId);
-            summonQueue.push(summonId);
-          }
-        }
-      }
-      for (const tid of row.targets ?? []) targets.add(tid);
-      if (useTransformedTarget) targets.add(1874);
-      for (const id of rowIds) {
-        const sourceId = useTransformedTarget && id === 1874 ? 1873 : id;
-        const selected = (row.targets ?? []).includes(sourceId);
-        const override = options.customCombat ? row.smallRules?.[sourceId] : undefined;
-        const defaultAction = !options.supportOnly && selected ? "priority" : "defend";
-        const schemeAction = selected ? options.targetAction : options.otherAction;
-        const schemeDefault = options.mode === "leader" && selected ? "priority" : "defend";
-        const customAction = monsterActions.has(override?.action) ? override.action
-          : monsterActions.has(schemeAction) ? schemeAction : schemeDefault;
-        const escape = options.customCombat
-          ? override?.escape ?? (selected ? options.targetEscape : options.escape)
-          : options.supportOnly ? "sight" : selected ? "" : "afterTarget";
-        const action = options.customCombat ? customAction : defaultAction;
-        const rule = {monsterId: id, action, ...(escape ? {escape} : {})};
+    for (const row of rows) {
+      const {rowRules, rowTargets} = extractRowRulesAndTargets(row, options);
+      for (const tid of rowTargets) targets.add(tid);
+      for (const [id, rule, selected] of rowRules) {
         const prior = rulesById.get(id);
         if (prior && (prior.action !== rule.action || prior.escape !== rule.escape ||
             (options.onlyMvp && targetStatus.get(id) !== selected))) {
-          const monName = row.map.monsters.find(m => m.id === sourceId)?.name ?? `#${id}`;
-          throw new Error(`單份設定檔內同一怪物「${monName}」在不同地圖的規則衝突，請統一勾選／規則，或改用「傳統巨集巡迴」。`);
+          const monName = row.map.monsters.find(m => m.id === id)?.name ?? `#${id}`;
+          throw new Error(`單份設定檔內同一怪物「${monName}」在不同地圖的規則衝突，請統一勾選／規則或切分配置。`);
         }
         rulesById.set(id, rule);
         targetStatus.set(id, selected);
       }
     }
     if (rulesById.size > 200) {
-      throw new Error(`全部地圖合計 ${rulesById.size} 筆怪物規則，超出遊戲單份設定檔 200 筆上限，請精簡地圖或改用「傳統巨集巡迴」。`);
+      throw new Error(`單份設定檔合計 ${rulesById.size} 筆怪物規則，超出遊戲 200 筆上限。`);
     }
     return {rulesById, targets};
+  }
+  function planOfficialSegments(route, options) {
+    if (!route.length) return {capacity: OFFICIAL_MAX_MAPS, chained: false, groups: []};
+    const retainedCount = (options.macros ?? []).filter(macro =>
+      Array.isArray(macro?.steps) && !macro.steps.some(step => ["map", "profile"].includes(step?.do))).length;
+    if (retainedCount > 10) {
+      throw new Error(`自訂巨集共有 ${retainedCount} 條，超過遊戲單份配置 10 條上限。`);
+    }
+    if (route.length > 1) {
+      for (let i = 0; i < route.length; i++) {
+        const cur = route[i];
+        const nextRow = route[(i + 1) % route.length];
+        if (cur.map.id === nextRow.map.id) {
+          const where = i === route.length - 1
+            ? `末站（${String(i + 1).padStart(2, "0")}）回到起點（01）`
+            : `第 ${String(i + 1).padStart(2, "0")} 站與第 ${String(i + 2).padStart(2, "0")} 站`;
+          throw new Error(`${where}為同一張地圖「${cur.map.name}」，相鄰兩站不可重複，請在中間穿插其他地圖或調整順序。`);
+        }
+      }
+    }
+
+    const hasManualSplit = route.some((r, i) => i > 0 && Boolean(r.splitBefore));
+    const allUnique = new Set(route.map(r => r.map.id)).size === route.length;
+    if (!hasManualSplit && allUnique && route.length <= OFFICIAL_MAX_MAPS) {
+      try {
+        const {rulesById, targets} = buildOfficialRulesAndTargets(route, options);
+        return {
+          capacity: OFFICIAL_MAX_MAPS,
+          chained: false,
+          groups: [{
+            name: profileLabel(0),
+            segment: [...route],
+            rulesById,
+            targets,
+            splitReason: null,
+            handoffRow: null,
+          }],
+        };
+      } catch {
+        // Fall through to multi-profile chaining when monster rules exceed 200 or conflict
+      }
+    }
+
+    if (retainedCount > 9) {
+      throw new Error("自訂巨集已占滿 10 個名額，官方輪替多配置串接須保留 1 格給交接巨集，請先移除至少 1 條自訂巨集。");
+    }
+    const n = route.length;
+    const rowMeta = route.map(row => extractRowRulesAndTargets(row, options));
+    for (let i = 0; i < n; i++) {
+      if (rowMeta[i].rowIds.length > 200) {
+        throw new Error(`單張地圖「${route[i].map.name}」超出遊戲的 200 筆怪物規則上限。`);
+      }
+    }
+
+    const canAppendRules = (rulesById, targetStatus, meta) => {
+      let extraCount = 0;
+      for (const [id, rule, selected] of meta.rowRules) {
+        const prior = rulesById.get(id);
+        if (prior) {
+          if (prior.action !== rule.action || prior.escape !== rule.escape ||
+              (options.onlyMvp && targetStatus.get(id) !== selected)) {
+            return {ok: false, reason: "conflict"};
+          }
+        } else {
+          extraCount++;
+        }
+      }
+      if (rulesById.size + extraCount > 200) return {ok: false, reason: "monster-limit"};
+      return {ok: true, reason: null};
+    };
+
+    const edges = Array.from({length: n}, () => []);
+    for (let s = 0; s < n; s++) {
+      const segMapIds = new Set();
+      const rulesById = new Map();
+      const targetStatus = new Map();
+      const maxEnd = Math.min(n - 1, s + OFFICIAL_CHAIN_CAPACITY - 1);
+      for (let e = s; e <= maxEnd; e++) {
+        if (e > s && route[e].splitBefore) break;
+        const mapId = route[e].map.id;
+        if (segMapIds.has(mapId)) break;
+        const checkSeg = canAppendRules(rulesById, targetStatus, rowMeta[e]);
+        if (!checkSeg.ok) break;
+        segMapIds.add(mapId);
+        for (const [id, rule, selected] of rowMeta[e].rowRules) {
+          rulesById.set(id, rule);
+          targetStatus.set(id, selected);
+        }
+        const h = (e + 1) % n;
+        if (segMapIds.has(route[h].map.id)) continue;
+        const checkHandoff = canAppendRules(rulesById, targetStatus, rowMeta[h]);
+        if (!checkHandoff.ok) continue;
+        edges[s].push(e + 1);
+      }
+      edges[s].reverse(); // Prefer larger segments first among equal minimum profile counts
+    }
+
+    const prev = new Int32Array(n + 1).fill(-1);
+    const visited = new Uint8Array(n + 1);
+    const queue = [0];
+    visited[0] = 1;
+    let qHead = 0;
+    while (qHead < queue.length && !visited[n]) {
+      const cur = queue[qHead++];
+      for (const nextPos of edges[cur]) {
+        if (!visited[nextPos]) {
+          visited[nextPos] = 1;
+          prev[nextPos] = cur;
+          queue.push(nextPos);
+          if (nextPos === n) break;
+        }
+      }
+    }
+    if (!visited[n]) {
+      throw new Error("目前路線無法切分為合法的官方地圖輪替串接（請確認無相鄰重複地圖，且單段加上交接點不超出 200 筆怪物規則／無衝突）。");
+    }
+
+    const bounds = [];
+    for (let cur = n; cur > 0; cur = prev[cur]) {
+      bounds.push([prev[cur], cur]);
+    }
+    bounds.reverse();
+
+    const groups = bounds.map(([start, end], idx) => {
+      const segment = route.slice(start, end);
+      const handoffIdx = end % n;
+      const handoffRow = route[handoffIdx];
+      const {rulesById, targets} = buildOfficialRulesAndTargets([...segment, handoffRow], options);
+      let splitReason = null;
+      if (idx > 0) {
+        const prevStart = bounds[idx - 1][0];
+        const prevLen = start - prevStart;
+        const prevMapIds = new Set(route.slice(prevStart, start).map(r => r.map.id));
+        if (route[start].splitBefore) {
+          splitReason = "手動設定從本站切分新配置";
+        } else if (prevLen >= OFFICIAL_CHAIN_CAPACITY) {
+          splitReason = `達單份官方輪替串接上限（${OFFICIAL_CHAIN_CAPACITY} 站＋1 交接點）`;
+        } else if (prevMapIds.has(route[start].map.id) || (end < n && prevMapIds.has(route[end].map.id))) {
+          splitReason = `因「${route[start].map.name}」或重複地圖須避開單配置重複，自動切分串接`;
+        } else {
+          splitReason = "為避開單配置內重複地圖、怪物上限或規則衝突自動切分";
+        }
+      }
+      return {
+        name: profileLabel(idx),
+        segment,
+        rulesById,
+        targets,
+        splitReason,
+        handoffRow,
+      };
+    });
+    return {capacity: OFFICIAL_CHAIN_CAPACITY, chained: groups.length > 1, groups};
   }
   const MONSTER_SUMMONS = {"1007":[1008],"1008":[1018],"1038":[1029,1522],"1039":[1101,1431],"1046":[1427],"1047":[1049,1050],"1048":[1051],"1059":[1156,1604],"1086":[1054,1608],"1087":[1439],"1088":[1052],"1089":[1012],"1090":[1002,1113],"1091":[1011],"1092":[1013],"1093":[1063],"1096":[1031,1062],"1097":[1095,1105,1160],"1112":[1192,1566],"1115":[1060,1603],"1120":[1186,1599],"1147":[1194,1477],"1150":[1180,1471],"1157":[1458,1464],"1159":[1127,1558],"1190":[1189,1473],"1200":[1257],"1214":[1057],"1219":[1132],"1250":[1743],"1251":[1515,1607],"1252":[1606],"1272":[1605],"1275":[1744],"1283":[1253],"1289":[1194],"1290":[1016,1028],"1294":[1139],"1295":[1320],"1296":[1133,1134,1135,1282],"1299":[1122,1123,1124,1125,1126],"1301":[1110],"1306":[1243],"1307":[1180],"1310":[1149],"1312":[1364,1594,1600,1601,1602],"1315":[1364],"1366":[1367],"1373":[1179,1490,1508,1509],"1388":[1246,1443,1742,1743,1744],"1389":[1419],"1418":[1531,1564],"1492":[1560],"1506":[1508,1509],"1508":[1509],"1509":[1508],"1511":[1477],"1582":[1433,1595],"1583":[1793],"1618":[1625],"1623":[1617,1620,1621,1624],"1630":[1631],"1646":[1641,1642,1643,1644,1645],"1647":[1640,1642,1643,1644,1645],"1648":[1640,1641,1643,1644,1645],"1649":[1640,1641,1642,1644,1645],"1650":[1640,1641,1642,1643,1645],"1651":[1640,1641,1642,1643,1644],"1658":[1659,1660,1661,1662,1663],"1685":[1365,1669,1675],"1686":[1023,1273],"1688":[1691],"1719":[1756],"1720":[1757,1758,1759,1760],"1721":[1715,1718],"1734":[1739,1740],"1751":[1765,1891],"1752":[1762],"1753":[1761],"1754":[1763],"1755":[1764],"1756":[1757,1758,1759,1760],"1768":[1786,1787],"1783":[1794],"1785":[1791],"1832":[1834,1835],"1839":[1829,1830],"1870":[1864],"1871":[1868],"1873":[1011,1872,1874],"1874":[1011,1872],"1885":[1886],"1990":[1997]};
   function getMapSummonIds(map) {
@@ -2190,16 +2351,6 @@ SOFTWARE.
     }
 
     if (isOfficial) {
-      if (route.length > OFFICIAL_MAX_MAPS) {
-        throw new Error(`官方地圖輪替最多支援 ${OFFICIAL_MAX_MAPS} 張地圖（目前 ${route.length} 張），請精簡地圖或切換為「傳統巨集巡迴」。`);
-      }
-      const seenIds = new Set();
-      for (const row of route) {
-        if (seenIds.has(row.map.id)) {
-          throw new Error(`官方地圖輪替每張地圖只能出現一次，偵測到重複地圖「${row.map.name}」；請移除重複站點或切換為「傳統巨集巡迴」。`);
-        }
-        seenIds.add(row.map.id);
-      }
       const defaultMinutes = Number(options.rotationDefaultMinutes ?? 10);
       if (!Number.isInteger(defaultMinutes) || defaultMinutes < 1 || defaultMinutes > 600) {
         throw new Error("預設每站停留分鐘數須為 1～600 的整數。");
@@ -2210,79 +2361,104 @@ SOFTWARE.
         throw new Error("MVP 戰鬥延長等待須為 0～60 分鐘的整數。");
       }
       const leaveAfterMvp = Boolean(options.leaveAfterMvp);
-      const {rulesById, targets} = buildOfficialRulesAndTargets(route, options);
-      if (options.onlyMvp && !targets.size) {
-        throw new Error("目前沒有勾選任何怪物，無法只找指定目標。");
-      }
-      const profile = structuredClone(template);
-      profile.name = "01";
-      profile.exportedAt = Date.now();
-      if (Array.isArray(profile.sections)) {
-        profile.sections = [...new Set([...profile.sections, "map", "macros", ...(!options.supportOnly ? ["party"] : [])])];
-      }
-      if (options.itemSettings) {
-        const {sections, config: itemConfig} = options.itemSettings;
-        Object.assign(profile.config, structuredClone(itemConfig));
-        profile.sections = [...new Set([...(profile.sections ?? []), ...sections])];
-      }
-      const config = profile.config;
-      if (!options.supportOnly) {
-        config.partyAssist = true;
-        config.partyAssistSkipEscape = true;
-      }
-      config.lockMap = route[0].map.id;
-      if (options.mode === "leader" && route.length >= 2) {
-        const mapRotation = {
-          enabled: true,
-          maps: route.map(row => ({
-            mapId: row.map.id,
-            minutes: normalizeRotationMinutes(row.minutes, defaultMinutes),
-          })),
-        };
-        if (!bossWait) {
-          mapRotation.bossWait = false;
+      const {groups, chained} = planOfficialSegments(route, {
+        ...options,
+        macros: baseMacros,
+        partySize,
+      });
+      const label = profileLabel;
+
+      return groups.map(({segment, rulesById, targets, splitReason, handoffRow}, index) => {
+        const nextIndex = (index + 1) % groups.length;
+        const nextName = groups.length > 1 ? label(nextIndex) : null;
+        if (options.onlyMvp && !targets.size) {
+          throw new Error(`配置 ${label(index)} 沒有勾選任何怪物，無法只找指定目標。`);
+        }
+        const profile = structuredClone(template);
+        profile.name = label(index);
+        profile.exportedAt = Date.now();
+        if (Array.isArray(profile.sections)) {
+          profile.sections = [...new Set([...profile.sections, "map", "macros", ...(!options.supportOnly ? ["party"] : [])])];
+        }
+        if (options.itemSettings) {
+          const {sections, config: itemConfig} = options.itemSettings;
+          Object.assign(profile.config, structuredClone(itemConfig));
+          profile.sections = [...new Set([...(profile.sections ?? []), ...sections])];
+        }
+        const config = profile.config;
+        if (!options.supportOnly) {
+          config.partyAssist = true;
+          config.partyAssistSkipEscape = true;
+        }
+        config.lockMap = segment[0].map.id;
+        const rotationRows = handoffRow ? [...segment, handoffRow] : segment;
+        if (options.mode === "leader" && rotationRows.length >= 2) {
+          const mapRotation = {
+            enabled: true,
+            maps: rotationRows.map(row => ({
+              mapId: row.map.id,
+              minutes: normalizeRotationMinutes(row.minutes, defaultMinutes),
+            })),
+          };
+          if (!bossWait) {
+            mapRotation.bossWait = false;
+          } else {
+            mapRotation.bossWaitMin = bossWaitMin;
+          }
+          if (leaveAfterMvp) {
+            mapRotation.leaveAfterMvp = true;
+          }
+          config.mapRotation = mapRotation;
         } else {
-          mapRotation.bossWaitMin = bossWaitMin;
+          config.mapRotation = {enabled: false, maps: []};
         }
-        if (leaveAfterMvp) {
-          mapRotation.leaveAfterMvp = true;
-        }
-        config.mapRotation = mapRotation;
-      } else {
-        config.mapRotation = {enabled: false, maps: []};
-      }
-      config.monsterRules = [...rulesById.values()];
-      const previousTargets = config.targets ?? {};
-      config.targets = {
-        ...previousTargets,
-        priority: options.priority,
-        minLv: Number(options.minLv),
-        maxLv: Number(options.maxLv),
-        avoidAggressive: options.avoidAggressive,
-        whitelist: options.onlyMvp ? [...targets] : [],
-        blacklist: (previousTargets.blacklist ?? []).filter(id => !targets.has(id)),
-      };
-      if (options.mode === "leader" && config.escape &&
-          (!profile.sections || profile.sections.includes("escape"))) {
-        config.escape = {
-          ...config.escape,
-          avoidMvp: false,
-          dangerMonsters: (config.escape.dangerMonsters ?? []).filter(id => !targets.has(id)),
+        config.monsterRules = [...rulesById.values()];
+        const previousTargets = config.targets ?? {};
+        config.targets = {
+          ...previousTargets,
+          priority: options.priority,
+          minLv: Number(options.minLv),
+          maxLv: Number(options.maxLv),
+          avoidAggressive: options.avoidAggressive,
+          whitelist: options.onlyMvp ? [...targets] : [],
+          blacklist: (previousTargets.blacklist ?? []).filter(id => !targets.has(id)),
         };
-      }
-      config.macros = [...structuredClone(firstMacros), ...structuredClone(lastMacros)].map(normalizeMacroActions);
-      if (config.macros.length > 10) {
-        throw new Error(`自訂巨集共有 ${config.macros.length} 條，超過每份配置 10 條的上限。`);
-      }
-      if (config.profileSwitch?.length) delete config.profileSwitch;
-      return [{
-        file: "01.ro-idle.json",
-        profile,
-        segment: [...route],
-        splitReason: null,
-        next: null,
-        rotationEngine: "official",
-      }];
+        if (options.mode === "leader" && config.escape &&
+            (!profile.sections || profile.sections.includes("escape"))) {
+          config.escape = {
+            ...config.escape,
+            avoidMvp: false,
+            dangerMonsters: (config.escape.dangerMonsters ?? []).filter(id => !targets.has(id)),
+          };
+        }
+        const handoffMacros = chained && handoffRow && nextName ? [{
+          name: `輪替交接_${nextName}_${handoffRow.map.name}`.slice(0, 40),
+          cooldownSec: 5,
+          cond: {
+            maps: [handoffRow.map.id],
+            engaged: false,
+          },
+          steps: [{do: "profile", name: nextName}],
+        }] : [];
+        config.macros = [
+          ...handoffMacros,
+          ...structuredClone(firstMacros),
+          ...structuredClone(lastMacros),
+        ].map(normalizeMacroActions);
+        if (config.macros.length > 10) {
+          throw new Error(`配置 ${label(index)} 共有 ${config.macros.length} 條巨集，超過每份配置 10 條的上限。`);
+        }
+        if (config.profileSwitch?.length) delete config.profileSwitch;
+        return {
+          file: `${label(index)}.ro-idle.json`,
+          profile,
+          segment,
+          splitReason,
+          handoffRow,
+          next: nextName,
+          rotationEngine: "official",
+        };
+      });
     }
 
     const routeWait = Number(options.routeWait ?? 0);
@@ -3244,12 +3420,11 @@ SOFTWARE.
 
     const canPlanUnderCap = candidate => {
       if (isOfficial) {
-        if (candidate.length > OFFICIAL_MAX_MAPS) return {ok: false, profileCount: 99};
-        const ids = new Set(candidate.map(r => r.map.id));
-        if (ids.size !== candidate.length) return {ok: false, profileCount: 99};
         try {
-          buildOfficialRulesAndTargets(candidate, {customCombat, onlyMvp, mode, supportOnly});
-          return {ok: true, profileCount: 1};
+          const {groups} = planOfficialSegments(candidate, {
+            macros, partySize, customCombat, onlyMvp, mode, supportOnly,
+          });
+          return {ok: groups.length <= 10, profileCount: groups.length};
         } catch {
           return {ok: false, profileCount: 99};
         }
@@ -3268,8 +3443,8 @@ SOFTWARE.
     const fmtKph2 = n => (Math.round(n * 100) / 100).toFixed(2);
     const hasHighPriority = timing.highPriorityCount > 0;
 
-    // 0. Priority-first multi-visit interleaving (macro mode only; official mapRotation forbids duplicate maps)
-    if (!isOfficial && hasHighPriority && route.length >= 3) {
+    // 0. Priority-first multi-visit interleaving (works in both macro mode and chained official mapRotation)
+    if (hasHighPriority && route.length >= 3) {
       const highTargets = timing.targetRows
         .filter(r =>
           r.priority === "high" && r.respawn && r.efficiency < 0.9 &&
@@ -3359,8 +3534,8 @@ SOFTWARE.
       }
     }
 
-    // 1. Evenly spread repeated maps if gaps are uneven (macro mode only)
-    const repeatedMaps = isOfficial ? [] : [...new Set(route.map(r => r.map.id))].filter(id => {
+    // 1. Evenly spread repeated maps if gaps are uneven
+    const repeatedMaps = [...new Set(route.map(r => r.map.id))].filter(id => {
       const gaps = cyclicGapsForMap(route, id);
       return gaps.length > 1 && (Math.max(...gaps) - Math.min(...gaps)) > 1;
     });
@@ -3387,8 +3562,8 @@ SOFTWARE.
       }
     }
 
-    // 2. Interleave a short-respawn primary (non-順路) boss map a 2nd time (macro mode only)
-    const alreadyInterleaved = isOfficial || suggestions.some(s => s.kind === "priority-interleave");
+    // 2. Interleave a short-respawn primary (non-順路) boss map a 2nd time ONLY if post-interleave gap >= 100% of earliest respawn
+    const alreadyInterleaved = suggestions.some(s => s.kind === "priority-interleave");
     const singleVisitShortTargets = alreadyInterleaved ? [] : timing.targetRows.filter(row =>
       row.visits === 1 && row.respawn && row.priority !== "low" &&
       timing.estLoopSec >= row.respawn.latest * 1.6 &&
@@ -3600,50 +3775,44 @@ SOFTWARE.
     }
 
     if (isOfficial) {
-      if (route.length > OFFICIAL_MAX_MAPS) {
-        add(
-          "error",
-          `官方地圖輪替最多支援 ${OFFICIAL_MAX_MAPS} 張地圖（目前 ${route.length} 張）。請精簡地圖，或改用「傳統巨集巡迴」。`,
-          {type: "fix-switch-macro", label: "改用傳統巨集巡迴"},
-        );
-      }
-      const seenMapIds = new Set();
-      const dupNames = [];
-      for (const row of route) {
-        if (seenMapIds.has(row.map.id)) {
-          if (!dupNames.includes(row.map.name)) dupNames.push(row.map.name);
-        } else {
-          seenMapIds.add(row.map.id);
+      // Adjacent duplicate check
+      if (route.length > 1) {
+        for (let i = 0; i < route.length; i++) {
+          const cur = route[i];
+          const nextRow = route[(i + 1) % route.length];
+          if (cur.map.id === nextRow.map.id) {
+            const where = i === route.length - 1
+              ? `末站（${String(i + 1).padStart(2, "0")}）回到起點（01）`
+              : `第 ${String(i + 1).padStart(2, "0")} 與第 ${String(i + 2).padStart(2, "0")} 站`;
+            add("error", `${where}為同一張地圖「${cur.map.name}」，相鄰不可重複，請穿插其他地圖或調整順序。`, {type: "focus", target: "route-section", label: "前往巡迴清單"});
+            break;
+          }
         }
-      }
-      if (dupNames.length) {
-        const sample = dupNames.slice(0, 3).join("、") + (dupNames.length > 3 ? ` 等 ${dupNames.length} 張` : "");
-        add(
-          "error",
-          `官方地圖輪替每張地圖只能出現一次（重複：${sample}）。若需同圖重複穿插請切回傳統巨集模式。`,
-          {type: "fix-dedupe-route", label: "一鍵去除重複地圖"},
-        );
       }
       const conflictingMacros = (macros ?? []).filter(m =>
         Array.isArray(m?.steps) && m.steps.some(step => ["map", "profile"].includes(step?.do)));
       if (conflictingMacros.length) {
-        add("warn", `自訂巨集中有 ${conflictingMacros.length} 條含「換地圖／切換配置」步驟，匯出官方地圖輪替時會自動濾除，避免與官方輪替衝突。`);
-      }
-      const retainedCount = (macros ?? []).filter(m =>
-        Array.isArray(m?.steps) && !m.steps.some(step => ["map", "profile"].includes(step?.do))).length;
-      if (retainedCount > 10) {
-        add("error", `自訂巨集共有 ${retainedCount} 條，超過遊戲單份配置 10 條上限。`, {type: "focus", target: "custom-macro-section", label: "前往調整"});
+        add("warn", `自訂巨集中有 ${conflictingMacros.length} 條含「換地圖／切換配置」步驟，匯出官方地圖輪替時會自動濾除，改由系統管理交接。`);
       }
       if (route.length) {
         try {
-          buildOfficialRulesAndTargets(route, {
+          const planned = planOfficialSegments(route, {
+            macros,
+            partySize: Number.isInteger(pSize) ? pSize : 1,
             customCombat,
             onlyMvp,
             mode: combatMode === "output" ? "leader" : "follower",
             supportOnly: combatMode === "support",
           });
+          const groups = planned.groups;
+          if (groups.length > 10) {
+            add("error", `目前將串接為 ${groups.length} 份官方輪替配置檔，超過遊戲單角色 10 份上限（最多 110 站），請精簡路線。`, {type: "focus", target: "route-section", label: "前往巡迴清單"});
+          } else if (groups.length > 1) {
+            const names = groups.map(g => g.name).join("、");
+            add("info", `路線將自動串接為 ${groups.length} 份官方輪替配置（${names}），每份尾站附 1 條交接巨集自動切至下一份；請依編號儲存並全員從 01 啟動（遊戲內健檢的「切換配置檔」提示為正常現象，可忽略）。`);
+          }
         } catch (error) {
-          add("error", error.message, {type: "fix-switch-macro", label: "改用傳統巨集巡迴"});
+          add("error", error.message, {type: "focus", target: "route-section", label: "前往調整"});
         }
       }
     } else {
@@ -3688,13 +3857,23 @@ SOFTWARE.
       }
 
       // Friendly suggestion to upgrade to official mapRotation if eligible
-      const uniqueCount = new Set(route.map(r => r.map.id)).size;
-      if (route.length >= 2 && route.length <= OFFICIAL_MAX_MAPS && uniqueCount === route.length) {
-        add(
-          "info",
-          `目前路線為 ${route.length} 張不重複地圖，符合遊戲「官方地圖輪替」條件（單份設定檔、免巨集、支援離線）。`,
-          {type: "fix-switch-official", label: "改用官方地圖輪替"},
-        );
+      if (route.length >= 2) {
+        try {
+          const offPlan = planOfficialSegments(route, {
+            macros,
+            partySize: Number.isInteger(pSize) ? pSize : 1,
+            customCombat,
+            onlyMvp,
+            mode: combatMode === "output" ? "leader" : "follower",
+            supportOnly: combatMode === "support",
+          });
+          if (offPlan.groups.length <= 10) {
+            const note = offPlan.groups.length === 1
+              ? `目前路線為 ${route.length} 張不重複地圖，可改用「官方地圖輪替」（單份設定檔、免巨集、支援離線）。`
+              : `目前路線也可改用「官方地圖輪替多配置串接」（自動切為 ${offPlan.groups.length} 份配置，免設換圖 Buff、支援打完 MVP 提前換圖）。`;
+            add("info", note, {type: "fix-switch-official", label: "改用官方地圖輪替"});
+          }
+        } catch {}
       }
 
       // Buff vs leader job mismatch when buffBeforeMove is enabled
@@ -3784,7 +3963,7 @@ SOFTWARE.
     return items;
   }
 
-  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, getMapSummonIds, resolveMonsterPriority, analyzeRouteTiming, recommendRouteOptimizations, normalizeRotationMinutes, OFFICIAL_MAX_MAPS};
+  globalThis.RoConfigBuilder = {validateBase, generate, planSegments, planOfficialSegments, parseRoutePlan, encodeShareToken, decodeShareToken, runHealthCheck, jobFamilyBuffGroups, safeSelfBuffs, getHazardousBuffReason, buffDurations, getBuffDurationSec, getMapSummonIds, resolveMonsterPriority, analyzeRouteTiming, recommendRouteOptimizations, normalizeRotationMinutes, OFFICIAL_MAX_MAPS, OFFICIAL_CHAIN_CAPACITY};
 })();
 
 </script>
@@ -4665,27 +4844,6 @@ function makePrioritySelect(mapId, current, onChanged, monsterId = null, customT
 
 function computeRouteSplitPreview(targetRoute = route) {
   if (!targetRoute.length) return {groups: [], error: null};
-  if (isOfficialRotation()) {
-    const seen = new Set();
-    let dupName = null;
-    for (const r of targetRoute) {
-      if (seen.has(r.map.id)) { dupName = r.map.name; break; }
-      seen.add(r.map.id);
-    }
-    if (targetRoute.length > RoConfigBuilder.OFFICIAL_MAX_MAPS) {
-      return {
-        groups: [{name: "01", segment: targetRoute, splitReason: null}],
-        error: `官方地圖輪替最多支援 ${RoConfigBuilder.OFFICIAL_MAX_MAPS} 張地圖（目前 ${targetRoute.length} 張），請刪減地圖或切回「傳統巨集巡迴」。`,
-      };
-    }
-    if (dupName) {
-      return {
-        groups: [{name: "01", segment: targetRoute, splitReason: null}],
-        error: `官方地圖輪替每張地圖只能出現一次（重複：「${dupName}」），請移除重複站點或切回「傳統巨集巡迴」。`,
-      };
-    }
-    return {groups: [{name: "01", segment: targetRoute, splitReason: null}], error: null};
-  }
   let macros = [];
   try {
     const parsed = JSON.parse(value("macros"));
@@ -4700,6 +4858,16 @@ function computeRouteSplitPreview(targetRoute = route) {
     ? (() => { try { return combatOptionsForRole(roleId); } catch { return {}; } })()
     : {};
   try {
+    if (isOfficialRotation()) {
+      const {groups} = RoConfigBuilder.planOfficialSegments(targetRoute, {
+        ...roleOpts,
+        macros,
+        mode,
+        supportOnly,
+        partySize: value("partySize") || 1,
+      });
+      return {groups, error: null};
+    }
     const {groups} = RoConfigBuilder.planSegments(targetRoute, {
       ...roleOpts,
       macros,
@@ -4911,7 +5079,7 @@ function renderRouteVisualBoard() {
     const headTitle = element("div", "");
     headTitle.className = "rv-head-title";
     const headModeSuffix = isOfficial
-      ? " · 官方地圖輪替（單份配置）"
+      ? (multiProfile ? ` · 官方地圖輪替（自動串接 ${groups.length} 份配置）` : " · 官方地圖輪替（單份配置）")
       : (multiProfile ? ` · ${groups.length} 份配置` : "");
     headTitle.append(element("strong", `🗺 圖像化巡迴路線講解（共 ${route.length} 站${headModeSuffix}）`));
     const kpis = element("div", "");
@@ -4943,11 +5111,9 @@ function renderRouteVisualBoard() {
     // Plain-language walkthrough narrative
     const narrative = element("div", "");
     narrative.className = "rv-narrative";
-    const hasAdjDup = !isOfficial && route.length > 1 &&
+    const hasAdjDup = route.length > 1 &&
       route.some((r, idx) => r.map.id === route[(idx + 1) % route.length].map.id);
-    const hasAnyDupOfficial = isOfficial && new Set(route.map(r => r.map.id)).size < route.length;
-    const overOfficialCap = isOfficial && route.length > RoConfigBuilder.OFFICIAL_MAX_MAPS;
-    narrative.dataset.warn = String(Boolean(splitError || hasAdjDup || hasAnyDupOfficial || overOfficialCap));
+    narrative.dataset.warn = String(Boolean(splitError || hasAdjDup || groups.length > 10));
     const startClockText = formatClockFrom(startBaseMs, 0);
     const endClockText = formatClockFrom(startBaseMs, timing.estLoopSec);
     if (route.length === 1) {
@@ -4960,15 +5126,18 @@ function renderRouteVisualBoard() {
         `於 `, element("strong", startClockText),
         ` 從 `, element("strong", `01 ${route[0].map.name}`),
         ` 出發，使用遊戲原生 `, element("strong", "官方地圖輪替"),
-        ` 依序巡迴 ${route.length} 張地圖（單輪設定上限 ${formatDuration(timing.maxLoopSec)}${rotLeaveAfterMvp ? `；開啟「打倒 MVP 就換」預估實走約 ${formatDuration(timing.estLoopSec)}` : ""}），預計 `,
+        ` 依序巡迴 ${route.length} 站（單輪設定上限 ${formatDuration(timing.maxLoopSec)}${rotLeaveAfterMvp ? `；開啟「打倒 MVP 就換」預估實走約 ${formatDuration(timing.estLoopSec)}` : ""}），預計 `,
         element("strong", endClockText),
-        ` 回到 01 開始下一輪；僅需匯入單份設定檔（01）。`,
+        ` 回到 01 開始下一輪；`,
+        multiProfile
+          ? `全線自動串接為 ${groups.length} 份配置檔（每份尾站自動附 1 條交接巨集切往下一份）。`
+          : `僅需匯入單份設定檔（01）。`,
       );
-      if (overOfficialCap) {
-        narrative.append(element("br", ""), element("strong", `⚠ 官方地圖輪替最多 12 張地圖（目前 ${route.length} 張），請刪減地圖或切回「傳統巨集巡迴」。`));
+      if (hasAdjDup) {
+        narrative.append(element("br", ""), element("strong", "⚠ 偵測到相鄰兩站為同一張地圖，請拖曳隔開或調整順序才能產生配置。"));
       }
-      if (hasAnyDupOfficial) {
-        narrative.append(element("br", ""), element("strong", "⚠ 官方地圖輪替每張地圖只能出現一次，請移除重複站點或切回「傳統巨集巡迴」。"));
+      if (groups.length > 10) {
+        narrative.append(element("br", ""), element("strong", `⚠ 共串接為 ${groups.length} 份配置檔，已超過遊戲單角色 10 份上限，請精簡路線。`));
       }
     } else {
       narrative.append(
@@ -5002,9 +5171,7 @@ function renderRouteVisualBoard() {
     route.forEach((row, idx) => {
       const meta = stationMeta.get(idx);
       const nextIdx = (idx + 1) % route.length;
-      const isSegWarn = isOfficial
-        ? (totalByMap.get(row.map.id) > 1 || idx >= RoConfigBuilder.OFFICIAL_MAX_MAPS)
-        : (route.length > 1 && route[nextIdx].map.id === row.map.id);
+      const isSegWarn = route.length > 1 && route[nextIdx].map.id === row.map.id;
       const seg = element("button", `${String(idx + 1).padStart(2, "0")} ${row.map.name}`);
       seg.type = "button";
       seg.className = `rv-minimap-seg${isSegWarn ? " is-warn" : ""}`;
@@ -5049,10 +5216,8 @@ function renderRouteVisualBoard() {
       const meta = stationMeta.get(index);
       const prevIdx = (index - 1 + route.length) % route.length;
       const nextIdx = (index + 1) % route.length;
-      const isAdjDupWithNext = !isOfficial && route.length > 1 && route[nextIdx].map.id === row.map.id;
-      const isAdjDupWithPrev = !isOfficial && route.length > 1 && index > 0 && route[prevIdx].map.id === row.map.id;
-      const isOfficialDup = isOfficial && totalByMap.get(row.map.id) > 1;
-      const isOfficialOverCap = isOfficial && index >= RoConfigBuilder.OFFICIAL_MAX_MAPS;
+      const isAdjDupWithNext = route.length > 1 && route[nextIdx].map.id === row.map.id;
+      const isAdjDupWithPrev = route.length > 1 && index > 0 && route[prevIdx].map.id === row.map.id;
 
       if (index > 0) {
         const conn = element("div", "");
@@ -5062,9 +5227,10 @@ function renderRouteVisualBoard() {
         conn.append(line);
         if (isAdjDupWithPrev) {
           conn.append(element("span", "⚠ 與上一站為相同地圖，請拖曳隔開"));
-        } else if (!isOfficial && multiProfile && meta?.isGroupStart) {
+        } else if (multiProfile && meta?.isGroupStart) {
           const isManual = Boolean(row.splitBefore);
-          const gate = element("span", `${isManual ? "✂" : "⇄"} 切換至 配置 ${meta.profileName}${meta.splitReason ? ` · ${meta.splitReason}` : ""}`);
+          const verb = isOfficial ? "交接切至" : "切換至";
+          const gate = element("span", `${isManual ? "✂" : "⇄"} ${verb} 配置 ${meta.profileName}${meta.splitReason ? ` · ${meta.splitReason}` : ""}`);
           gate.className = `rv-split-gate${isManual ? " is-manual" : ""}`;
           conn.append(gate);
         } else {
@@ -5076,7 +5242,7 @@ function renderRouteVisualBoard() {
       }
 
       const card = element("article", "");
-      card.className = `rv-card${index === 0 ? " is-start" : ""}${isAdjDupWithNext || isAdjDupWithPrev || isOfficialDup || isOfficialOverCap ? " is-warn" : ""}`;
+      card.className = `rv-card${index === 0 ? " is-start" : ""}${isAdjDupWithNext || isAdjDupWithPrev ? " is-warn" : ""}`;
       card.dataset.stationIndex = String(index);
       card.draggable = route.length > 1;
 
@@ -5152,14 +5318,9 @@ function renderRouteVisualBoard() {
         titleGrp.append(st);
       }
       if (totalByMap.get(row.map.id) > 1) {
-        const rep = element("span", isOfficial ? `重複第 ${visit} 次（官方輪替不允許）` : `第 ${visit} 次`);
-        rep.className = isOfficial ? "route-dup-badge" : "route-repeat-badge";
+        const rep = element("span", `第 ${visit} 次`);
+        rep.className = "route-repeat-badge";
         titleGrp.append(rep);
-      }
-      if (isOfficialOverCap) {
-        const capTag = element("span", `超過 12 張上限`);
-        capTag.className = "route-dup-badge";
-        titleGrp.append(capTag);
       }
 
       const actions = element("div", "");
@@ -5204,13 +5365,11 @@ function renderRouteVisualBoard() {
             const [m] = route.splice(index, 1);
             route.unshift(m);
           }, `已將「${row.map.name}」設為第 01 站總起點。`)),
-        ...(!isOfficial ? [
-          mkBtn("＋重複", `在路線尾端再加入一次 ${row.map.name}`, false, () =>
-            commitVisualReorder(() => {
-              route.push(cloneRouteRow(row, {keepSplit: false}));
-            }, `已在尾端再加入一次「${row.map.name}」。`)),
-        ] : []),
-        ...(!isOfficial && index > 0 ? [(() => {
+        mkBtn("＋重複", `在路線尾端再加入一次 ${row.map.name}`, false, () =>
+          commitVisualReorder(() => {
+            route.push(cloneRouteRow(row, {keepSplit: false}));
+          }, `已在尾端再加入一次「${row.map.name}」。`)),
+        ...(index > 0 ? [(() => {
           const active = Boolean(row.splitBefore);
           const b = mkBtn(
             active ? "✂ 已切分" : "✂ 切新配置",
@@ -5418,7 +5577,7 @@ function renderRouteVisualBoard() {
       const loopEnd = element("div", "");
       loopEnd.className = "rv-loop-end";
       loopEnd.append(
-        element("span", `↻ 完成 1 輪循環（共 ${route.length} 站 · 總耗時約 ${formatDuration(timing.estLoopSec)}）→ 回到 01 ${route[0].map.name}${!isOfficial && multiProfile ? "（切回配置 01）" : ""}`),
+        element("span", `↻ 完成 1 輪循環（共 ${route.length} 站 · 總耗時約 ${formatDuration(timing.estLoopSec)}）→ 回到 01 ${route[0].map.name}${multiProfile ? "（交接切回配置 01）" : ""}`),
         element("span", `預計下一輪出發：${endClockText}`),
       );
       flow.append(loopEnd);
@@ -5464,9 +5623,11 @@ function renderRoute() {
   const isOfficial = isOfficialRotation();
   const uniqueMapCount = new Set(route.map(row => row.map.id)).size;
   const {groups, error: splitError} = computeRouteSplitPreview();
-  const multiProfile = !isOfficial && groups.length > 1;
+  const multiProfile = groups.length > 1;
   byId("route-count").textContent = isOfficial
-    ? `${route.length}／${RoConfigBuilder.OFFICIAL_MAX_MAPS} 張地圖（官方輪替）`
+    ? (multiProfile
+      ? `${route.length} 站（官方輪替 · 串接 ${groups.length} 份配置）`
+      : `${route.length}／${RoConfigBuilder.OFFICIAL_MAX_MAPS} 張地圖（官方輪替）`)
     : uniqueMapCount < route.length
       ? `${route.length} 站（${uniqueMapCount} 張不同地圖 · ${groups.length || "?"} 份配置）`
       : multiProfile
@@ -5487,6 +5648,19 @@ function renderRoute() {
     banner.dataset.warn = "true";
     banner.textContent = `⚠ ${splitError}`;
     notice.hidden = true;
+  } else if (groups.length > 10) {
+    banner.hidden = false;
+    banner.dataset.warn = "true";
+    banner.textContent = isOfficial
+      ? `⚠ 目前將自動串接為 ${groups.length} 份官方輪替配置檔，已超過遊戲單一角色 10 份配置檔上限（最多 110 站）！請精簡路線。`
+      : `⚠ 目前將自動切分為 ${groups.length} 份配置檔，已超過遊戲單一角色 10 份配置檔上限！請減少重複切段、調高「每份配置最多幾張地圖」或精簡路線。`;
+    notice.hidden = false;
+  } else if (isOfficial && multiProfile) {
+    const chain = groups.map(g => `${g.name}（${g.segment.length}站）`).join(" → ");
+    banner.hidden = false;
+    banner.dataset.warn = "false";
+    banner.textContent = `官方地圖輪替 · 自動串接 ${groups.length} 份配置檔（上限 10 份）：${chain} → 回到 01（每份尾站附 1 條交接巨集自動切配置）`;
+    notice.hidden = false;
   } else if (isOfficial) {
     banner.hidden = false;
     banner.dataset.warn = "false";
@@ -5496,7 +5670,7 @@ function renderRoute() {
       ? `目前為 1 張地圖，將匯出為單圖定點掛機配置（官方地圖輪替至少需 2 張地圖）。`
       : `官方地圖輪替 · 單份設定檔（01，共 ${route.length} 張地圖 · 總上限 ${totalMin} 分／輪${leaveMvp ? "，打倒 MVP 最快 1 分換圖" : ""}）`;
     notice.hidden = true;
-  } else if (groups.length > 10) {
+  } else if (multiProfile) {
     banner.hidden = false;
     banner.dataset.warn = "true";
     banner.textContent = `⚠ 目前將自動切分為 ${groups.length} 份配置檔，已超過遊戲單一角色 10 份配置檔上限！請減少重複切段、調高「每份配置最多幾張地圖」或精簡路線。`;
@@ -5603,8 +5777,8 @@ function renderRoute() {
       title.append(start);
     }
     if (totalByMap.get(row.map.id) > 1) {
-      const repeat = element("span", isOfficial ? `重複第 ${visit} 次（不允許）` : `第 ${visit} 次`);
-      repeat.className = isOfficial ? "route-dup-badge" : "route-repeat-badge";
+      const repeat = element("span", `第 ${visit} 次`);
+      repeat.className = "route-repeat-badge";
       title.append(repeat);
     }
     const details = monsterEditor(row);
@@ -5669,8 +5843,8 @@ function renderRoute() {
       }),
       routeButton("上移", () => moveRow(index, index - 1), index === 0, `上移 ${row.map.name}`),
       routeButton("下移", () => moveRow(index, index + 1), index === route.length - 1, `下移 ${row.map.name}`),
-      ...(!isOfficial ? [routeButton("再次加入", () => route.push(cloneRouteRow(row, {keepSplit: false})), false, `再次加入 ${row.map.name} 到巡迴尾端`)] : []),
-      ...(!isOfficial && index > 0 ? [(() => {
+      routeButton("再次加入", () => route.push(cloneRouteRow(row, {keepSplit: false})), false, `再次加入 ${row.map.name} 到巡迴尾端`),
+      ...(index > 0 ? [(() => {
         const active = Boolean(row.splitBefore);
         const btn = routeButton(
           active ? "✂ 已切分" : "✂ 切新配置",
@@ -5773,7 +5947,7 @@ function buildAiRoutePrompt(includeAllMaps) {
     "   - `targets` 可填怪物 ID／中文名陣列，或簡寫 `\"mvp\"`（預設全 MVP）、`\"boss\"`（全 MVP+Boss）、`\"all\"`、`\"none\"`。",
     "   - 若要個別覆蓋怪物規則，可選填 `smallRules`: `{ \"怪物ID或中文名\": { \"action\": \"priority|attack|defend|lure\", \"escape\": \"sight|attacked|afterTarget|\" } }`。",
     ...(isOfficial
-      ? ["3. 目前為「官方地圖輪替」模式：**最多 12 張地圖，且每張地圖只能出現一次（不可重複）**。"]
+      ? ["3. 目前為「官方地圖輪替」模式：12 張以內不重複會匯出為單份設定檔；超過 12 張或同圖重複穿插會自動串接為多份配置檔（最多 10 份／110 站），但**相鄰兩站（含末站回到第 1 站）不可為同一張地圖**。"]
       : [
           "   - 若要強制從某一站另開一份新配置檔（例如第 38 站獨立成第 6 份配置），可在該站加上 `\"splitBefore\": true`。",
           "3. 同一張地圖可以重複出現（例如 1→2→3→4→3→2→1→5，工具會自動切分為不同配置檔），但**相鄰兩站（含末站回到第 1 站）不可為同一張地圖**。",
@@ -5843,35 +6017,18 @@ byId("clear-maps").onclick = () => {
 };
 byId("add").onclick = () => {
   if (!selectedMaps.size) return;
-  const isOfficial = isOfficialRotation();
-  const existingIds = new Set(route.map(r => r.map.id));
-  const toAdd = [];
-  const skipped = [];
+  pushRouteUndo();
   for (const id of selectedMaps) {
     const map = maps.find(map => map.id === id);
     if (!map) continue;
-    if (isOfficial && existingIds.has(id)) {
-      skipped.push(map.name);
-      continue;
-    }
-    toAdd.push(map);
-    existingIds.add(id);
-  }
-  if (toAdd.length) {
-    pushRouteUndo();
-    for (const map of toAdd) {
-      route.push({map, targets: map.monsters.filter(isMvpTarget).map(monster => monster.id),
-        smallRules: {}});
-    }
+    route.push({map, targets: map.monsters.filter(isMvpTarget).map(monster => monster.id),
+      smallRules: {}});
   }
   selectedMaps.clear();
   updateOptions();
   renderMapChoices();
   renderRoute();
   clearPreview();
-  if (skipped.length) {
-    setRouteActionStatus(`官方地圖輪替不可重複地圖，已略過已在路線中的：${skipped.join("、")}。`);
-  }
 };
 
 
@@ -6771,8 +6928,11 @@ function updateOfficialRotationControls(isSolo, partySizeRaw) {
     const bwMin = Math.max(0, Math.min(60, Math.round(Number(bossWaitMinEl?.value ?? 10)) || 0));
     const totalMin = route.reduce((sum, r) => sum + effectiveStopMinutes(r), 0);
     const hasCustomPerStop = route.some(r => r.minutes != null && r.minutes !== defMin);
+    const splitInfo = route.length ? computeRouteSplitPreview() : {groups: [], error: null};
+    const profCount = splitInfo.groups.length;
+    const profTag = profCount > 1 ? `自動串接 ${profCount} 份配置` : "單份 01 設定檔";
     const stopSummary = route.length
-      ? `已排 ${route.length} 張圖（${hasCustomPerStop ? `各站自訂，單輪上限 ${totalMin} 分` : `每站 ${defMin} 分，單輪上限 ${totalMin} 分`}）`
+      ? `已排 ${route.length} 站（${hasCustomPerStop ? `各站自訂，單輪上限 ${totalMin} 分` : `每站 ${defMin} 分，單輪上限 ${totalMin} 分`}）`
       : `預設每站 ${defMin} 分（尚未加入地圖）`;
     const parts = [
       stopSummary,
@@ -6783,9 +6943,9 @@ function updateOfficialRotationControls(isSolo, partySizeRaw) {
     const partyTail = !Number.isInteger(pSize) || pSize < 1
       ? "尚未選擇隊伍人數"
       : isSolo
-        ? "單人 · 匯出單份 01 設定檔"
-        : `${pSize} 人組隊 · 隊長開輪替、隊員自動跟隨`;
-    const incomplete = !Number.isInteger(pSize) || pSize < 1 || route.length > RoConfigBuilder.OFFICIAL_MAX_MAPS;
+        ? `單人 · ${profTag}`
+        : `${pSize} 人組隊 · ${profTag}（隊長開輪替、隊員自動跟隨）`;
+    const incomplete = !Number.isInteger(pSize) || pSize < 1 || Boolean(splitInfo.error) || profCount > 10;
     previewBox.dataset.incomplete = String(incomplete);
     previewBox.replaceChildren(element("strong", "目前官方輪替"), `${parts.join(" · ")} ｜ ${partyTail}`);
   }
@@ -6925,7 +7085,8 @@ function updateOptions() {
   }
   const downloadBtn = byId("download");
   if (downloadBtn && !results.length) {
-    downloadBtn.textContent = isOfficial ? "下載 JSON" : "下載 ZIP";
+    const estMulti = isOfficial && route.length > 0 && computeRouteSplitPreview().groups.length > 1;
+    downloadBtn.textContent = isOfficial && !estMulti ? "下載 JSON" : "下載 ZIP";
   }
   if (isSolo && byId("combatMode").value !== "output") {
     byId("combatMode").value = "output";
@@ -7007,14 +7168,17 @@ function renderOperations() {
   const monsters = new Map(route.flatMap(row => row.map.monsters.map(monster => [monster.id, monster.name])));
   const fragment = document.createDocumentFragment();
   fragment.append(element("h3", "遊戲內執行順序"));
-  for (const [index, {profile, segment, next, splitReason, rotationEngine}] of results.entries()) {
+  for (const [index, {profile, segment, next, splitReason, handoffRow, rotationEngine}] of results.entries()) {
     const detail = element("details", "");
     detail.className = "operation-profile";
     detail.open = index === 0;
     const isOffRes = rotationEngine === "official";
     const mr = profile.config.mapRotation;
-    detail.append(element("summary", `配置 ${profile.name} · ${segment[0].map.name}（${segment.length} 站${isOffRes ? " · 官方地圖輪替" : ""}）${splitReason ? ` · ${splitReason}` : ""}`));
-    detail.append(element("p", [segment.map(row => row.map.name).join(" → "), next ? `接續配置 ${next}` : ""].filter(Boolean).join("；")));
+    detail.append(element("summary", `配置 ${profile.name} · ${segment[0].map.name}（${segment.length} 站${isOffRes ? (next ? ` · 官方輪替 → 交接 ${next}` : " · 官方地圖輪替") : ""}）${splitReason ? ` · ${splitReason}` : ""}`));
+    detail.append(element("p", [
+      segment.map(row => row.map.name).join(" → "),
+      handoffRow && next ? `交接地圖：${handoffRow.map.name} → 切換配置 ${next}` : next ? `接續配置 ${next}` : "",
+    ].filter(Boolean).join("；")));
     const whitelist = profile.config.targets.whitelist;
     if (whitelist.length) detail.append(element("p", `主動選怪白名單：${whitelist.map(id => monsters.get(id) ?? id).join("、")}`));
     if (isOffRes) {
@@ -7023,16 +7187,20 @@ function renderOperations() {
           mr.leaveAfterMvp ? "打倒 MVP 就換下一張（至少待 1 分）" : "待滿設定分鐘數後換圖",
           mr.bossWait === false ? "時間到立即換圖" : `打 MVP 時最多延長等 ${mr.bossWaitMin ?? 10} 分鐘`,
         ];
-        detail.append(element("p", `官方地圖輪替（已啟用）：${flags.join("；")}。`));
+        detail.append(element("p", `官方地圖輪替（已啟用，共 ${mr.maps.length} 張${handoffRow ? "，含末站交接點" : ""}）：${flags.join("；")}。`));
         const rotList = element("ol", "");
-        for (const entry of mr.maps) {
+        mr.maps.forEach((entry, idx) => {
           const item = element("li", "");
-          item.append(element("strong", `${mapNames.get(entry.mapId) ?? entry.mapId}`), `（${entry.mapId}）· 停留上限 ${entry.minutes} 分鐘`);
+          const isHandoff = Boolean(handoffRow && idx === mr.maps.length - 1 && entry.mapId === handoffRow.map.id);
+          item.append(
+            element("strong", `${mapNames.get(entry.mapId) ?? entry.mapId}`),
+            `（${entry.mapId}）· 停留上限 ${entry.minutes} 分鐘${isHandoff && next ? ` 【交接點 → 自動切至配置 ${next}】` : ""}`,
+          );
           rotList.append(item);
-        }
+        });
         detail.append(rotList);
-      } else if (segment.length >= 2) {
-        detail.append(element("p", `隊員跟隨模式：自身地圖輪替已關閉，掛機地圖設為「${mapNames.get(profile.config.lockMap) ?? profile.config.lockMap}」，組隊時自動跟隨隊長換圖。`));
+      } else if (segment.length >= 2 || (handoffRow && next)) {
+        detail.append(element("p", `隊員跟隨模式：自身地圖輪替已關閉，掛機地圖設為「${mapNames.get(profile.config.lockMap) ?? profile.config.lockMap}」，組隊時自動跟隨隊長換圖${handoffRow && next ? `；抵達「${handoffRow.map.name}」時自動切換至配置 ${next}` : ""}。`));
       } else {
         detail.append(element("p", "單圖定點掛機（未開啟輪替）。"));
       }
@@ -7045,7 +7213,7 @@ function renderOperations() {
       list.append(item);
     }
     if (list.children.length) {
-      if (isOffRes) detail.append(element("p", `保留的自訂事件巨集（共 ${list.children.length} 條，無換圖衝突）：`));
+      if (isOffRes) detail.append(element("p", `事件巨集（共 ${list.children.length} 條${handoffRow && next ? "，含 1 條尾站交接切配置巨集" : "，無換圖衝突"}）：`));
       detail.append(list);
     } else if (!isOffRes) {
       detail.append(element("p", "留在這張地圖掛機。"));
@@ -7591,28 +7759,31 @@ function renderRouteTimingCard() {
 function renderPreview() {
   const nodes = [];
   if (results.length) nodes.push(renderRouteTimingCard());
-  const isOfficialRes = results.length === 1 && results[0].rotationEngine === "official";
+  const isOfficialRes = results.length > 0 && results.every(r => r.rotationEngine === "official");
+  const isOfficialSingle = isOfficialRes && results.length === 1;
   if (results.length > 10) {
-    const warn = element("aside", `⚠ 共切分為 ${results.length} 份配置檔，已超過遊戲單角色 10 份上限，建議精簡路線或提高每份配置張數。`);
+    const warn = element("aside", `⚠ 共切分為 ${results.length} 份配置檔，已超過遊戲單角色 10 份上限，建議精簡路線${isOfficialRes ? "" : "或提高每份配置張數"}。`);
     warn.className = "preview-checklist";
     warn.dataset.warn = "true";
     nodes.push(warn);
   }
   const table = element("table", "");
   const head = table.createTHead().insertRow();
-  const thirdCol = isOfficialRes ? "輪替方式" : "接續配置";
+  const thirdCol = isOfficialSingle ? "輪替方式" : isOfficialRes ? "交接地圖 → 接續配置" : "接續配置";
   for (const label of ["配置", "起始 → 末張地圖", thirdCol, "怪物規則", "下載"]) head.append(element("th", label));
   const body = table.createTBody();
   for (const result of results) {
-    const {segment, profile, next, file, rotationEngine} = result;
+    const {segment, profile, next, file, handoffRow, rotationEngine} = result;
     const row = body.insertRow();
     const spanText = segment.length > 1
       ? `${segment[0].map.name} → ${segment.at(-1).map.name}（${segment.length} 站）`
       : `${segment[0].map.name}（1 站）`;
     const modeText = rotationEngine === "official"
-      ? (profile.config.mapRotation?.enabled
-        ? `官方地圖輪替（${profile.config.mapRotation.maps.length} 張）`
-        : segment.length > 1 ? "隊員自動跟隨" : "單圖定點")
+      ? (next && handoffRow
+        ? `${handoffRow.map.name} → 配置 ${next}`
+        : profile.config.mapRotation?.enabled
+          ? `官方地圖輪替（${profile.config.mapRotation.maps.length} 張）`
+          : segment.length > 1 ? "隊員自動跟隨" : "單圖定點")
       : (next ?? "本配置");
     for (const text of [profile.name, spanText, modeText, profile.config.monsterRules.length]) {
       row.insertCell().textContent = text;
@@ -7626,7 +7797,7 @@ function renderPreview() {
   opsDetails.className = "preview-ops-details";
   opsDetails.append(
     element("summary", isOfficialRes
-      ? "展開官方地圖輪替清單與巨集內容（共 1 份配置）"
+      ? `展開官方地圖輪替清單與交接巨集（共 ${results.length} 份配置）`
       : `展開詳細巨集與切圖步驟（共 ${results.length} 份配置）`),
     renderOperations(),
   );
@@ -8121,7 +8292,9 @@ byId("generator").onsubmit = event => {
       const counts = perRole.map(({label, list}) => `${label} ${list.length} 份`).join("、");
       const maxCount = Math.max(...perRole.map(({list}) => list.length));
       const multiNote = isOfficial
-        ? " 隊長請匯入「帶隊角色/01.ro-idle.json」，隊員匯入「輔助角色」或「協助角色」並自動跟隨隊長換圖。"
+        ? (maxCount > 1
+          ? ` 請依角色資料夾將 01～${String(maxCount).padStart(2, "0")} 原名儲存並全員從 01 啟動（隊長開官方輪替帶隊，交接地圖自動同步切配置）。`
+          : " 隊長請匯入「帶隊角色/01.ro-idle.json」，隊員匯入「輔助角色」或「協助角色」並自動跟隨隊長換圖。")
         : maxCount > 1 ? ` 請依角色資料夾將 01～${String(maxCount).padStart(2, "0")} 原名儲存並全員從 01 啟動。` : " 請依角色用途選擇資料夾。";
       const capWarn = maxCount > 10 ? " ⚠ 部分模式超過遊戲單角色 10 份配置檔上限，建議縮短或減少重複切段。" : "";
       status(`已匯出三種模式（${counts}，共 ${entries.length} 份）。${multiNote}${capWarn}`, maxCount > 10);
@@ -8133,10 +8306,15 @@ byId("generator").onsubmit = event => {
     downloadBtn.disabled = false;
     downloadBtn.textContent = isOfficial && results.length === 1 ? "下載 JSON" : "下載 ZIP";
     if (isOfficial) {
-      const roleNote = options.mode === "leader"
-        ? (route.length >= 2 ? "（已啟用官方地圖輪替，無換圖巨集衝突）" : "（單圖定點掛機）")
-        : "（隊員跟隨模式，已關閉自身輪替並設好起始地圖）";
-      status(`已產生 1 份官方地圖輪替設定檔${roleNote}。直接匯入遊戲即可使用。`, false);
+      if (results.length > 1) {
+        const capWarning = results.length > 10 ? " ⚠ 已超過遊戲單角色 10 份配置檔上限，建議精簡路線。" : "";
+        status(`已產生 ${results.length} 份官方地圖輪替串接配置（01～${String(results.length).padStart(2, "0")}）。請依編號儲存並從 01 啟動；遊戲內健檢的「切換配置檔」提醒可忽略。${capWarning}`, results.length > 10);
+      } else {
+        const roleNote = options.mode === "leader"
+          ? (route.length >= 2 ? "（已啟用官方地圖輪替，無換圖巨集衝突）" : "（單圖定點掛機）")
+          : "（隊員跟隨模式，已關閉自身輪替並設好起始地圖）";
+        status(`已產生 1 份官方地圖輪替設定檔${roleNote}。直接匯入遊戲即可使用。`, false);
+      }
     } else {
       const instruction = results.length > 1 ? "請在遊戲中以預覽所示的名稱儲存每份配置，再從 01 開始。" : "";
       const capWarning = results.length > 10 ? " ⚠ 已超過遊戲單角色 10 份配置檔上限，建議減少重複切段或縮短路線。" : "";
@@ -8159,8 +8337,11 @@ byId("download").onclick = () => {
     download(JSON.stringify(results[0].profile, null, 2) + "\n", results[0].file, "application/json");
     return;
   }
+  const zipName = results.length > 0 && results[0].rotationEngine === "official"
+    ? "RO-idle_mapRotation.zip"
+    : "RO-idle_MVP_route.zip";
   downloadProfileZip(
-    results.map(({file, profile}) => [file, profile]), "RO-idle_MVP_route.zip");
+    results.map(({file, profile}) => [file, profile]), zipName);
 };
 
 const guideSteps = [
@@ -8838,17 +9019,23 @@ function evaluateConfigSnapshot(configObj, {isCurrent = false} = {}) {
   let splitError = null;
   if (rows.length) {
     if (isOfficial) {
-      profiles = 1;
-      const seen = new Set();
-      let hasDup = false;
-      for (const r of rows) {
-        if (seen.has(r.map.id)) { hasDup = true; break; }
-        seen.add(r.map.id);
-      }
-      if (rows.length > RoConfigBuilder.OFFICIAL_MAX_MAPS) {
-        splitError = `超過官方地圖輪替 ${RoConfigBuilder.OFFICIAL_MAX_MAPS} 張上限`;
-      } else if (hasDup) {
-        splitError = "官方地圖輪替不允許重複地圖";
+      const roleId = isCurrent ? (byId("combatMode")?.value || "output") : (fields.combatMode || "output");
+      const supportOnly = roleId === "support";
+      const mode = roleId === "output" ? "leader" : "follower";
+      const customCombat = isCurrent
+        ? checked(roleId === "output" ? "customCombat" : `role-${roleId}-customCombat`)
+        : Boolean(roleId === "output" ? fields.customCombat : fields[`role-${roleId}-customCombat`]);
+      try {
+        const {groups} = RoConfigBuilder.planOfficialSegments(rows, {
+          macros: isCurrent ? customMacros : (Array.isArray(configObj?.customMacros) ? configObj.customMacros : []),
+          mode,
+          supportOnly,
+          customCombat,
+          partySize,
+        });
+        profiles = groups.length;
+      } catch (err) {
+        splitError = err.message;
       }
     } else if (isCurrent) {
       const split = computeRouteSplitPreview(rows);
