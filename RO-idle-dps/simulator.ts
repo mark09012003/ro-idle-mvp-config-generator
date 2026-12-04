@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createGameState, type GameState, type ActiveMonster, type ActiveBuff } from "./src/game/sim/state";
-import { autoEquipFor, derived, equipBagAmmo, monsterAttack, moveTime, nextEventTime, observeDamage, performMobSkill, plagiarizable, processAt, receiveHealing, setDamageImmunity } from "./src/game/sim/engine";
+import { autoEquipFor, derived, monsterAttack, moveTime, nextEventTime, observeDamage, performMobSkill, plagiarizable, processAt, receiveHealing, refillAmmo, setDamageImmunity } from "./src/game/sim/engine";
 import { SONGS, type PerformerCtx } from "./src/game/combat/songs";
 import { defaultAutoConfig } from "./src/game/ai/config";
 import { MONSTERS, type MonsterDef } from "./src/game/data/monsters";
@@ -1131,7 +1131,7 @@ function prepareEncounter(
   if (before !== state.equipment.ammo && getAmmo(state.inventory, state.equipment)) return "rule";
   const weaponType = derived(state).weaponType;
   if (["bow", "instrument", "whip"].includes(weaponType) && !getAmmo(state.inventory, state.equipment)) {
-    equipBagAmmo(state, () => {});
+    refillAmmo(state, () => {}, { equipOnly: true });
   }
   return null;
 }
