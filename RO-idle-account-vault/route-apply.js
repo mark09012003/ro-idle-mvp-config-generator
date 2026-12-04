@@ -393,6 +393,33 @@
       if (key === "targets" && value && typeof value === "object" && !Array.isArray(value)) {
         const baseTargets = next.targets && typeof next.targets === "object" ? next.targets : {};
         next.targets = { ...baseTargets, ...structuredClone(value) };
+      } else if (key === "escape" && value && typeof value === "object" && !Array.isArray(value)) {
+        const baseEscape = next.escape && typeof next.escape === "object" && !Array.isArray(next.escape)
+          ? structuredClone(next.escape)
+          : {};
+        const incoming = structuredClone(value);
+        const mergedEscape = { ...baseEscape, ...incoming };
+        if (incoming.siege && baseEscape.siege && baseEscape.siege !== "none") {
+          mergedEscape.siege = baseEscape.siege;
+        }
+        if (incoming.conds && typeof incoming.conds === "object" && !Array.isArray(incoming.conds)) {
+          const baseConds = baseEscape.conds && typeof baseEscape.conds === "object" && !Array.isArray(baseEscape.conds)
+            ? baseEscape.conds
+            : {};
+          const mergedConds = { ...baseConds };
+          for (const [ck, cv] of Object.entries(incoming.conds)) {
+            if (
+              cv && typeof cv === "object" && !Array.isArray(cv)
+              && baseConds[ck] && typeof baseConds[ck] === "object" && !Array.isArray(baseConds[ck])
+            ) {
+              mergedConds[ck] = { ...baseConds[ck], ...cv };
+            } else {
+              mergedConds[ck] = cv;
+            }
+          }
+          mergedEscape.conds = mergedConds;
+        }
+        next.escape = mergedEscape;
       } else {
         next[key] = structuredClone(value);
       }

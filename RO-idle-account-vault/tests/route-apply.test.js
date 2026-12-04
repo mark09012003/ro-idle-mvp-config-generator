@@ -322,3 +322,49 @@ test("official mapRotation profiles merge mapRotation, detect leader role, and c
   assert.equal(assistPack.detectedSingleRole, "assist");
   assert.equal(assistPack.roles.single.length, 2);
 });
+
+test("mergeAutoconfigOntoBase performs granular escape merge and preserves untouched items when only lootPriority is exported", () => {
+  const baseConfig = {
+    lockMap: "prt_fild08",
+    autoSell: [909, 914],
+    autoStorage: { enabled: true, abovePercent: 70, items: [969] },
+    escape: {
+      lowHp: { action: "fly", belowPercent: 30 },
+      siege: "none",
+      danger: "fly",
+      noTarget: "fly",
+      conds: {
+        lowHp: { hpBelow: 30 },
+        siege: { hpBelow: 80 },
+      },
+    },
+  };
+
+  const incoming = makeProfile("01", "gef_fild10", {
+    sections: ["map", "macros", "party", "escape", "items"],
+    extraConfig: {
+      escape: {
+        siege: "fly",
+        conds: { siege: { notNearMonsters: [1087, 1038] } },
+      },
+      lootPriority: { rare: true, items: [607] },
+    },
+  });
+
+  const merged = RouteApply.mergeAutoconfigOntoBase(baseConfig, incoming);
+  assert.deepEqual(merged.escape.lowHp, { action: "fly", belowPercent: 30 });
+  assert.equal(merged.escape.danger, "fly");
+  assert.equal(merged.escape.noTarget, "fly");
+  assert.equal(merged.escape.siege, "fly");
+  assert.deepEqual(merged.escape.conds.lowHp, { hpBelow: 30 });
+  assert.deepEqual(merged.escape.conds.siege, { hpBelow: 80, notNearMonsters: [1087, 1038] });
+  assert.deepEqual(merged.lootPriority, { rare: true, items: [607] });
+  assert.deepEqual(merged.autoSell, [909, 914]);
+  assert.deepEqual(merged.autoStorage, { enabled: true, abovePercent: 70, items: [969] });
+
+  // Existing butterfly siege preference is preserved
+  const baseButterfly = { ...baseConfig, escape: { ...baseConfig.escape, siege: "butterfly" } };
+  const mergedButterfly = RouteApply.mergeAutoconfigOntoBase(baseButterfly, incoming);
+  assert.equal(mergedButterfly.escape.siege, "butterfly");
+  assert.deepEqual(mergedButterfly.escape.conds.siege.notNearMonsters, [1087, 1038]);
+});

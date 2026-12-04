@@ -1336,6 +1336,10 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 #loot-details button[data-loot-mode="store"][aria-pressed="true"] { border-color: var(--loot-store); background: var(--loot-store-bg); }
 #loot-details .loot-edit-supply { color: var(--loot-supply); }
 #loot-details .loot-edit-supply[data-configured="true"] { border-color: var(--loot-supply); background: var(--loot-supply-bg); }
+#loot-details .loot-priority-toggle { color: var(--loot-rare); }
+#loot-details .loot-priority-toggle[aria-pressed="true"] { border-color: var(--loot-rare-line); background: var(--loot-rare-bg); color: var(--loot-rare); }
+#loot-priority-rare-box { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--loot-rare-line); border-radius: 8px; background: var(--loot-rare-bg); }
+#loot-priority-rare-box .section-help { margin: 4px 0 0; }
 #loot-categories { margin: 6px 0 10px; }
 #loot-batch { margin: 6px 0; align-items: center; }
 #loot-batch-count { flex-basis: 100%; }
@@ -1600,6 +1604,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 <summary>進階設定</summary>
 <label class="check"><input id="customCombat" type="checkbox">啟用自訂攻擊、逃生與選怪規則</label>
 <p class="section-help">啟用後，也可在巡迴地圖內調整個別怪物。組隊協助設定依所選模式匯出。</p>
+<label class="check"><input id="siegeAvoidTargets" type="checkbox">被圍攻就飛時排除目標怪（身邊沒有本配置勾選的怪物才飛）</label>
+<p class="section-help">寫入 <code>escape.conds.siege.notNearMonsters</code>（最多 50 隻目標怪）：打王被召喚怪圍毆不飛走、王倒後若遭殘怪圍毆立刻飛。建議搭配「掉落物篩選 → 優先撿取稀有掉落」避免漏撿；透過帳號櫃套用可保留原低血量逃生設定。</p>
 <fieldset id="custom-combat-fields" disabled>
 <legend>自訂規則</legend>
 <fieldset class="targets">
@@ -1835,7 +1841,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 <section id="loot-section">
 <details id="loot-details">
   <summary>掉落物篩選（選填）<span id="loot-applied" role="status" hidden></span><span id="loot-dirty" role="status" hidden>有未套用修改</span></summary>
-  <p class="section-help">直接選擇每種道具回城時要不處理、出售或存倉。套用後會一起匯出到巡迴配置。</p>
+  <p class="section-help">直接選擇每種道具回城時要不處理、出售或存倉，或設定被圍攻／遇險時優先撿取。套用後會一起匯出到巡迴配置。</p>
+  <div id="loot-priority-rare-box">
+    <label class="check"><input id="loot-priority-rare" type="checkbox"> 優先撿取稀有掉落（卡片等）：遇到危險怪、被圍攻也先撿完再逃</label>
+    <p class="section-help">其他非稀有但必撿的道具（例如特定王裝、箱子、材料）可在下方每一列點「優先撿」（最多 500 項）。</p>
+  </div>
   <details>
     <summary>匯入原有道具設定（選填）</summary>
     <p class="section-help">有遊戲匯出的道具設定 JSON 才需要匯入，也可以直接在下方編輯。</p>
@@ -1843,7 +1853,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   </details>
   <div id="loot-categories" role="group" aria-label="道具種類"></div>
   <div class="fields">
-    <label>處理方式<select id="loot-filter"><option value="">全部</option><option value="configured">已設定</option><option value="sell">回城賣</option><option value="store">存倉</option><option value="supply">已設補貨</option><option value="none">不處理</option><option value="no-sell">不可販售</option></select></label>
+    <label>處理方式<select id="loot-filter"><option value="">全部</option><option value="configured">已設定</option><option value="sell">回城賣</option><option value="store">存倉</option><option value="supply">已設補貨</option><option value="priority">已設優先撿</option><option value="none">不處理</option><option value="no-sell">不可販售</option></select></label>
     <label>道具名稱或 ID<input id="loot-search" type="search" placeholder="例如：懷錶"></label>
   </div>
   <label class="check"><input id="loot-route-only" type="checkbox"> 只顯示巡迴地圖的掉落</label>
@@ -2329,6 +2339,37 @@ SOFTWARE.
     return {capacity, groups};
   }
 
+  function applyEscapeSettings(profile, config, targets, options) {
+    const hasEscapeSection = !profile.sections || profile.sections.includes("escape");
+    if (options.mode === "leader" && config.escape && hasEscapeSection) {
+      config.escape = {
+        ...config.escape,
+        avoidMvp: false,
+        dangerMonsters: (config.escape.dangerMonsters ?? []).filter(id => !targets.has(id)),
+      };
+    }
+    if (options.siegeAvoidTargets && targets.size) {
+      if (Array.isArray(profile.sections) && !profile.sections.includes("escape")) {
+        profile.sections = [...profile.sections, "escape"];
+      }
+      const prevEscape = config.escape && typeof config.escape === "object" ? config.escape : {};
+      const prevConds = prevEscape.conds && typeof prevEscape.conds === "object" ? prevEscape.conds : {};
+      const prevSiegeCond = prevConds.siege && typeof prevConds.siege === "object" ? prevConds.siege : {};
+      const notNearMonsters = [...targets].slice(0, 50);
+      config.escape = {
+        ...prevEscape,
+        siege: prevEscape.siege && prevEscape.siege !== "none" ? prevEscape.siege : "fly",
+        conds: {
+          ...prevConds,
+          siege: {
+            ...prevSiegeCond,
+            notNearMonsters,
+          },
+        },
+      };
+    }
+  }
+
   function generate(base, route, options) {
     if (base) validateBase(base);
     if (!route.length) throw new Error("請先加入至少一張地圖。");
@@ -2433,14 +2474,7 @@ SOFTWARE.
           whitelist: options.onlyMvp ? [...targets] : [],
           blacklist: (previousTargets.blacklist ?? []).filter(id => !targets.has(id)),
         };
-        if (options.mode === "leader" && config.escape &&
-            (!profile.sections || profile.sections.includes("escape"))) {
-          config.escape = {
-            ...config.escape,
-            avoidMvp: false,
-            dangerMonsters: (config.escape.dangerMonsters ?? []).filter(id => !targets.has(id)),
-          };
-        }
+        applyEscapeSettings(profile, config, targets, options);
         let handoffCondMaps = [];
         if (chained && handoffRow && nextName) {
           if (options.mode === "follower") {
@@ -2571,14 +2605,7 @@ SOFTWARE.
         whitelist: options.onlyMvp ? [...targets] : [],
         blacklist: (previousTargets.blacklist ?? []).filter(id => !targets.has(id)),
       };
-      if (options.mode === "leader" && config.escape &&
-          (!profile.sections || profile.sections.includes("escape"))) {
-        config.escape = {
-          ...config.escape,
-          avoidMvp: false,
-          dangerMonsters: (config.escape.dangerMonsters ?? []).filter(id => !targets.has(id)),
-        };
-      }
+      applyEscapeSettings(profile, config, targets, options);
       const departure = options.departure ?? "auto";
       const departureAction = departure === "auto"
         ? (buffBeforeMove ? "teleport" : "none")
@@ -3759,6 +3786,7 @@ SOFTWARE.
     const {
       route = [], partySize, targetJob, buff, buffBeforeMove, waitPosition,
       combatMode, groupSize, macros = [], roleActions = {}, customCombat = false,
+      siegeAvoidTargets = false,
       onlyMvp = true, itemSettings = null, hasUnsavedLootEdits = false, buffJobs = [],
       rotationEngine = "macro", rotationDefaultMinutes = 10, rotationBossWait = true,
       rotationBossWaitMin = 10, enableOfficialRotation = false,
@@ -3966,6 +3994,16 @@ SOFTWARE.
       add("warn", "部分地圖已填寫個別怪物規則，但尚未勾選「啟用自訂攻擊、逃生與選怪規則」，匯出時這些個別規則不會生效。", {type: "fix-enable-custom-combat", label: "立即啟用自訂規則"});
     }
 
+    // Siege notNearMonsters reminders
+    if (siegeAvoidTargets) {
+      const lp = itemSettings?.config?.lootPriority;
+      const hasLootPrio = Boolean(lp?.rare || (Array.isArray(lp?.items) && lp.items.length > 0));
+      if (!hasLootPrio) {
+        add("warn", "已啟用「被圍攻就飛時排除目標怪」，但尚未設定「優先撿取」：王倒下後若被殘留小怪圍攻可能會立刻飛走漏撿，建議展開「掉落物篩選」勾選「優先撿取稀有掉落（卡片等）」。", {type: "focus", target: "loot-section", label: "前往掉落物篩選"});
+      }
+      add("info", "「被圍攻就飛時排除目標怪」會寫入逃生（escape）區塊：透過「帳號櫃」套用只會合併圍攻條件、保留角色原低血量逃生設定；若手動匯入遊戲請於匯入後確認原本的低血量逃生門檻。");
+    }
+
     // Unapplied loot edits
     if (hasUnsavedLootEdits) {
       add("warn", "「掉落物篩選」中有尚未按「套用到巡迴」的修改，目前匯出不會包含這些道具設定。", {type: "fix-apply-loot", label: "立即套用到巡迴"});
@@ -4056,22 +4094,27 @@ function readItemSettings(file) {
   if ((config.autoSell != null && !validIds(config.autoSell)) ||
       (config.autoStorage != null && !validIds(config.autoStorage.items)) ||
       !validSupply(config.restock) || !validSupply(config.townBuy) ||
+      (config.lootPriority != null && (typeof config.lootPriority !== "object" || Array.isArray(config.lootPriority) || (config.lootPriority.items != null && !validIds(config.lootPriority.items)))) ||
       (config.lootFilter != null && (!["only", "except"].includes(config.lootFilter.mode) || !validIds(config.lootFilter.items)))) {
-    throw new Error("道具設定的撿取、出售、存倉或補貨清單格式有誤。");
+    throw new Error("道具設定的撿取、優先撿、出售、存倉或補貨清單格式有誤。");
   }
   return {format: file.format, version: file.version, name: file.name, job: file.job, sections, config};
 }
 
 function editLoot(file, {isApplied = false} = {}) {
   lootDraft = structuredClone(file ?? {format:"ro-idle-autoconfig", version:1, name:"道具設定", job:"", sections:["items"], config:{}});
-  const {autoStorage, autoSell, restock, townBuy} = lootDraft.config;
+  const {autoStorage, autoSell, restock, townBuy, lootPriority} = lootDraft.config;
   lootEdit = {sell: new Set(autoSell), store: new Set(autoStorage?.items), enableStorage: false,
+    priorityRare: Boolean(lootPriority?.rare),
+    priorityItems: new Set(lootPriority?.items ?? []),
     warehouse: new Map((restock ?? []).map(rule => [rule.itemId, rule])),
     shop: new Map((townBuy ?? []).map(rule => [rule.itemId, rule]))};
   if (isApplied) lootAppliedSnap = JSON.stringify(buildItemSettings().config);
   lootUndo = null;
   lootSupplyId = undefined;
   byId("loot-supply-editor").hidden = true;
+  const rareBox = byId("loot-priority-rare");
+  if (rareBox) rareBox.checked = lootEdit.priorityRare;
   byId("loot-filter").value = "";
   selectLootCategory("");
   byId("loot-search").value = "";
@@ -4080,7 +4123,8 @@ function editLoot(file, {isApplied = false} = {}) {
 
 function hasUnsavedLootEdits() {
   if (!lootEdit) return false;
-  const editedCount = lootEdit.sell.size + lootEdit.store.size + lootEdit.warehouse.size + lootEdit.shop.size;
+  const editedCount = lootEdit.sell.size + lootEdit.store.size + lootEdit.warehouse.size + lootEdit.shop.size
+    + (lootEdit.priorityRare ? 1 : 0) + lootEdit.priorityItems.size;
   if (!itemSettings && editedCount === 0 && !lootDraft?.config?.lootFilter && !lootDraft?.config?.autoLoot) return false;
   return JSON.stringify(buildItemSettings().config) !== lootAppliedSnap;
 }
@@ -4093,9 +4137,9 @@ function updateLootDirtyBadge() {
 }
 
 function buildItemSettings() {
-  const {sell, store, enableStorage, warehouse, shop} = lootEdit;
+  const {sell, store, enableStorage, warehouse, shop, priorityRare, priorityItems} = lootEdit;
   const config = structuredClone(lootDraft.config);
-  config.autoSell = [...sell];
+  if (sell.size || Object.hasOwn(lootDraft.config, "autoSell")) config.autoSell = [...sell];
   if (warehouse.size || config.restock) config.restock = [...warehouse.values()];
   if (shop.size || config.townBuy) config.townBuy = [...shop.values()];
   if (store.size || config.autoStorage) {
@@ -4104,6 +4148,15 @@ function buildItemSettings() {
     if (config.autoStorage.keep) {
       config.autoStorage.keep = Object.fromEntries(Object.entries(config.autoStorage.keep).filter(([id]) => store.has(Number(id))));
     }
+  }
+  const prioList = [...priorityItems].slice(0, 500);
+  if (priorityRare || prioList.length) {
+    config.lootPriority = {
+      ...(priorityRare ? {rare: true} : {}),
+      items: prioList,
+    };
+  } else {
+    delete config.lootPriority;
   }
   return {...lootDraft, config};
 }
@@ -4124,23 +4177,23 @@ function routeDropIds() {
 }
 
 function renderLootItems() {
-  const {sell, store, warehouse, shop} = lootEdit;
+  const {sell, store, warehouse, shop, priorityItems} = lootEdit;
   const query = value("loot-search").trim().toLowerCase();
   const filter = value("loot-filter");
   const category = lootCategory;
   const routeDrops = checked("loot-route-only") ? routeDropIds() : null;
   const handling = id => sell.has(id) ? "sell" : store.has(id) ? "store" : "none";
   const supplied = new Set([...warehouse.keys(), ...shop.keys()]);
-  const configured = new Set([...store, ...sell, ...supplied]);
+  const configured = new Set([...store, ...sell, ...supplied, ...priorityItems]);
   const catalog = [...itemCatalog, ...[...new Set([...configured, ...(routeDrops ?? [])])].filter(id => !itemIds.has(id))
     .map(id => [id, "道具", false, "unknown"])];
   const matches = catalog.filter(([id, name, noSell, kind]) =>
     (!routeDrops || routeDrops.has(id)) &&
     (!category || kind === category) &&
     (!filter || (filter === "no-sell" ? noSell : filter === "configured" ? configured.has(id) :
-      filter === "supply" ? supplied.has(id) : handling(id) === filter)) &&
+      filter === "supply" ? supplied.has(id) : filter === "priority" ? priorityItems.has(id) : handling(id) === filter)) &&
     (!query || String(id) === query || name.toLowerCase().includes(query)));
-  matches.sort(([left], [right]) => Number(supplied.has(right)) - Number(supplied.has(left)));
+  matches.sort(([left], [right]) => Number(supplied.has(right) || priorityItems.has(right)) - Number(supplied.has(left) || priorityItems.has(left)));
   const action = (caption, label, callback) => {
     const button = element("button", caption);
     button.type = "button";
@@ -4225,6 +4278,12 @@ function renderLootItems() {
       summary.title = summary.textContent;
       itemName.append(summary);
     }
+    const isPrio = priorityItems.has(id);
+    const togglePrio = action("優先撿", `${name}：優先撿取`, () => toggleLootPriority(id));
+    togglePrio.classList.add("loot-priority-toggle");
+    togglePrio.setAttribute("aria-pressed", String(isPrio));
+    addCompactLabel(togglePrio, "優先撿", "優");
+    choices.append(togglePrio);
     const editSupply = action(supplied.has(id) ? "編輯補貨" : "補貨", `${name}的補貨設定`, () => openLootSupply(id, name));
     editSupply.classList.add("loot-edit-supply");
     editSupply.setAttribute("data-configured", String(supplied.has(id)));
@@ -4275,10 +4334,28 @@ function setLootHandling(items, mode) {
   byId("loot-status").textContent = `已更新 ${changed} 件。${skipped ? ` 略過 ${skipped} 件不可販售或已設定補貨的道具。` : ""}`;
 }
 
+function toggleLootPriority(id) {
+  const {priorityItems} = lootEdit;
+  if (!priorityItems.has(id) && priorityItems.size >= 500) {
+    byId("loot-status").textContent = "優先撿取最多設定 500 種道具。";
+    return;
+  }
+  lootUndo = structuredClone(lootEdit);
+  if (priorityItems.has(id)) priorityItems.delete(id);
+  else priorityItems.add(id);
+  const list = byId("loot-items");
+  const scrollTop = list.scrollTop;
+  renderLootItems();
+  list.scrollTop = scrollTop;
+}
+
 function lootSummary(count) {
-  const {store, sell} = lootEdit;
+  const {store, sell, priorityRare, priorityItems} = lootEdit;
   const supplyCount = new Set([...lootEdit.warehouse.keys(), ...lootEdit.shop.keys()]).size;
-  byId("loot-status").textContent = `符合 ${count} 筆。回城賣 ${sell.size} 種，存倉 ${store.size} 種，補貨 ${supplyCount} 種。`;
+  const prioNote = priorityRare
+    ? `，優先撿：稀有${priorityItems.size ? `＋${priorityItems.size} 種` : ""}`
+    : priorityItems.size ? `，優先撿 ${priorityItems.size} 種` : "";
+  byId("loot-status").textContent = `符合 ${count} 筆。回城賣 ${sell.size} 種，存倉 ${store.size} 種，補貨 ${supplyCount} 種${prioNote}。`;
 }
 
 function openLootSupply(id, name) {
@@ -4346,7 +4423,8 @@ function setItemSettings(settings) {
   lootAppliedSnap = settings ? JSON.stringify(settings.config) : null;
   const applied = byId("loot-applied");
   applied.hidden = !settings;
-  applied.textContent = settings ? "已套用到巡迴" : "";
+  const hasPrio = Boolean(settings?.config?.lootPriority?.rare || settings?.config?.lootPriority?.items?.length);
+  applied.textContent = settings ? (hasPrio ? "已套用到巡迴（含優先撿）" : "已套用到巡迴") : "";
   byId("loot-remove").hidden = !settings;
   updateLootDirtyBadge();
 }
@@ -4375,6 +4453,11 @@ byId("loot-search").onkeydown = event => {
 };
 byId("loot-filter").onchange = resetLootResults;
 byId("loot-route-only").onchange = resetLootResults;
+byId("loot-priority-rare").onchange = () => {
+  if (!lootEdit) editLoot(itemSettings, {isApplied: true});
+  lootEdit.priorityRare = checked("loot-priority-rare");
+  renderLootItems();
+};
 byId("loot-supply-save").onclick = saveLootSupply;
 byId("loot-supply-source").onchange = updateLootSupplyFields;
 byId("loot-supply-editor").onkeydown = event => {
@@ -7024,7 +7107,8 @@ function updateRoleTabBadgesAndAdvanced() {
   for (const {id} of combatRoles) {
     const actionEl = byId(`role-${id}-action`);
     if (!actionEl) continue;
-    const isCustomCombat = checked(id === "output" ? "customCombat" : `role-${id}-customCombat`);
+    const isCustomCombat = checked(id === "output" ? "customCombat" : `role-${id}-customCombat`)
+      || checked(id === "output" ? "siegeAvoidTargets" : `role-${id}-siegeAvoidTargets`);
     const badge = byId(`role-tab-badge-${id}`);
     if (badge) {
       if (isOfficial) {
@@ -7384,6 +7468,7 @@ function renderHealthCheck() {
   if (!host || !byId("role-output-action")) return;
   const roleId = byId("combatMode")?.value || "output";
   const customCombatChecked = checked(roleId === "output" ? "customCombat" : `role-${roleId}-customCombat`);
+  const siegeAvoidTargetsChecked = checked(roleId === "output" ? "siegeAvoidTargets" : `role-${roleId}-siegeAvoidTargets`);
   const onlyMvpChecked = customCombatChecked
     ? checked(roleId === "output" ? "onlyMvp" : `role-${roleId}-onlyMvp`)
     : roleId !== "support";
@@ -7409,6 +7494,7 @@ function renderHealthCheck() {
     macros,
     roleActions,
     customCombat: customCombatChecked,
+    siegeAvoidTargets: siegeAvoidTargetsChecked,
     onlyMvp: onlyMvpChecked,
     itemSettings,
     hasUnsavedLootEdits: hasUnsavedLootEdits(),
@@ -8283,6 +8369,7 @@ function combatOptionsForRole(id) {
     onlyMvp: customCombat ? checked(field("onlyMvp")) : !support,
     priority: customCombat ? value(field("priority")) : "loot",
     avoidAggressive: customCombat && checked(field("avoidAggressive")),
+    siegeAvoidTargets: checked(field("siegeAvoidTargets")),
     targetAction: value(field("targetAction")),
     targetEscape: value(field("targetEscape")),
     otherAction: value(field("otherAction")),
