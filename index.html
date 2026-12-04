@@ -1340,6 +1340,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 #loot-details .loot-priority-toggle[aria-pressed="true"] { border-color: var(--loot-rare-line); background: var(--loot-rare-bg); color: var(--loot-rare); }
 #loot-priority-rare-box { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--loot-rare-line); border-radius: 8px; background: var(--loot-rare-bg); }
 #loot-priority-rare-box .section-help { margin: 4px 0 0; }
+.loot-priority-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 #loot-categories { margin: 6px 0 10px; }
 #loot-batch { margin: 6px 0; align-items: center; }
 #loot-batch-count { flex-basis: 100%; }
@@ -1844,7 +1845,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   <p class="section-help">直接選擇每種道具回城時要不處理、出售或存倉，或設定被圍攻／遇險時優先撿取。套用後會一起匯出到巡迴配置。</p>
   <div id="loot-priority-rare-box">
     <label class="check"><input id="loot-priority-rare" type="checkbox"> 優先撿取稀有掉落（卡片等）：遇到危險怪、被圍攻也先撿完再逃</label>
-    <p class="section-help">其他非稀有但必撿的道具（例如特定王裝、箱子、材料）可在下方每一列點「優先撿」（最多 500 項）。</p>
+    <p class="section-help">其他非稀有但必撿的道具（例如特定王裝、箱子、材料）可在下方每一列點「優先撿」，或直接一鍵加入（最多 500 項）。</p>
+    <div class="loot-priority-quick">
+      <button class="btn tiny loot-priority-toggle" id="loot-priority-route-targets" type="button">★ 一鍵優先撿取（稀有＋本巡迴目標怪掉落）</button>
+      <button class="btn tiny" id="loot-priority-clear" type="button">清空優先撿清單</button>
+    </div>
   </div>
   <details>
     <summary>匯入原有道具設定（選填）</summary>
@@ -4219,16 +4224,27 @@ function renderLootItems() {
   const undo = action("復原", "復原上一次處理方式變更", () => {
     Object.assign(lootEdit, lootUndo);
     lootUndo = null;
+    const rareBox = byId("loot-priority-rare");
+    if (rareBox) rareBox.checked = Boolean(lootEdit.priorityRare);
     renderLootItems();
   });
   undo.disabled = !lootUndo;
+  const batchAddPrio = action(`篩選結果 ${matches.length} 件：設為優先撿`, `將篩選結果 ${matches.length} 件設為優先撿`, () => setLootPriorityBatch(matches, true));
+  batchAddPrio.classList.add("loot-priority-toggle");
+  batchAddPrio.disabled = !matches.some(([id]) => !priorityItems.has(id));
+  const batchRemovePrio = action(`篩選結果 ${matches.length} 件：取消優先撿`, `取消篩選結果 ${matches.length} 件的優先撿`, () => setLootPriorityBatch(matches, false));
+  batchRemovePrio.disabled = !matches.some(([id]) => priorityItems.has(id));
   byId("loot-batch").replaceChildren(count, ...lootChoices.map(([mode, label]) => {
     const caption = `篩選結果 ${matches.length} 件：${label}`;
     const button = action(caption, caption, () => setLootHandling(matches, mode));
     button.setAttribute("data-loot-mode", mode);
     button.disabled = !matches.some(([id, , noSell]) => handling(id) !== mode && (mode !== "sell" || (!noSell && !supplied.has(id))));
     return button;
-  }), undo);
+  }), batchAddPrio, batchRemovePrio, undo);
+  const routeTargetBtn = byId("loot-priority-route-targets");
+  if (routeTargetBtn) routeTargetBtn.disabled = route.length === 0;
+  const clearPrioBtn = byId("loot-priority-clear");
+  if (clearPrioBtn) clearPrioBtn.disabled = !lootEdit.priorityRare && priorityItems.size === 0;
   const supplyEditor = byId("loot-supply-editor");
   const rows = matches.map(([id, name, noSell, kind, sellPrice, slots]) => {
     const row = element("div", "");
@@ -4353,6 +4369,46 @@ function toggleLootPriority(id) {
   list.scrollTop = scrollTop;
 }
 
+function setLootPriorityBatch(items, enabled) {
+  const {priorityItems} = lootEdit;
+  if (enabled) {
+    const toAdd = items.map(([id]) => id).filter(id => !priorityItems.has(id));
+    if (!toAdd.length) return;
+    if (priorityItems.size + toAdd.length > 500) {
+      byId("loot-status").textContent = `優先撿取最多設定 500 種道具（目前 ${priorityItems.size} 種，欲新增 ${toAdd.length} 種）。請先縮小篩選範圍。`;
+      return;
+    }
+    lootUndo = structuredClone(lootEdit);
+    for (const id of toAdd) priorityItems.add(id);
+    const list = byId("loot-items");
+    const scrollTop = list.scrollTop;
+    renderLootItems();
+    list.scrollTop = scrollTop;
+    byId("loot-status").textContent = `已將 ${toAdd.length} 件加入優先撿取（目前共 ${priorityItems.size}／500 種）。`;
+  } else {
+    const toRemove = items.map(([id]) => id).filter(id => priorityItems.has(id));
+    if (!toRemove.length) return;
+    lootUndo = structuredClone(lootEdit);
+    for (const id of toRemove) priorityItems.delete(id);
+    const list = byId("loot-items");
+    const scrollTop = list.scrollTop;
+    renderLootItems();
+    list.scrollTop = scrollTop;
+    byId("loot-status").textContent = `已取消 ${toRemove.length} 件的優先撿取（目前剩 ${priorityItems.size}／500 種）。`;
+  }
+}
+
+function routeTargetDropIds() {
+  const items = new Set();
+  for (const row of route) {
+    const targetIds = row.targets?.length ? row.targets : row.map.monsters.map(m => m.id);
+    for (const monId of targetIds) {
+      for (const item of monsterDrops[monId] ?? []) items.add(item);
+    }
+  }
+  return items;
+}
+
 function lootSummary(count) {
   const {store, sell, priorityRare, priorityItems} = lootEdit;
   const supplyCount = new Set([...lootEdit.warehouse.keys(), ...lootEdit.shop.keys()]).size;
@@ -4459,8 +4515,38 @@ byId("loot-filter").onchange = resetLootResults;
 byId("loot-route-only").onchange = resetLootResults;
 byId("loot-priority-rare").onchange = () => {
   if (!lootEdit) editLoot(itemSettings, {isApplied: true});
+  lootUndo = structuredClone(lootEdit);
   lootEdit.priorityRare = checked("loot-priority-rare");
   renderLootItems();
+};
+byId("loot-priority-route-targets").onclick = () => {
+  if (!lootEdit) editLoot(itemSettings, {isApplied: true});
+  if (!route.length) {
+    byId("loot-status").textContent = "請先將地圖加入巡迴，再使用一鍵優先撿取。";
+    return;
+  }
+  const drops = [...routeTargetDropIds()];
+  const {priorityItems} = lootEdit;
+  const toAdd = drops.filter(id => !priorityItems.has(id));
+  const room = Math.max(0, 500 - priorityItems.size);
+  const adding = toAdd.slice(0, room);
+  lootUndo = structuredClone(lootEdit);
+  lootEdit.priorityRare = true;
+  byId("loot-priority-rare").checked = true;
+  for (const id of adding) priorityItems.add(id);
+  renderLootItems();
+  const capped = toAdd.length > room ? `（達 500 項上限，略過 ${toAdd.length - room} 種）` : "";
+  byId("loot-status").textContent = `已開啟「優先撿取稀有掉落」，並加入本巡迴目標怪掉落 ${adding.length} 種（共 ${priorityItems.size}／500 種）${capped}。請記得按下方「套用到巡迴」。`;
+};
+byId("loot-priority-clear").onclick = () => {
+  if (!lootEdit) editLoot(itemSettings, {isApplied: true});
+  if (!lootEdit.priorityRare && lootEdit.priorityItems.size === 0) return;
+  lootUndo = structuredClone(lootEdit);
+  lootEdit.priorityRare = false;
+  lootEdit.priorityItems.clear();
+  byId("loot-priority-rare").checked = false;
+  renderLootItems();
+  byId("loot-status").textContent = "已清空優先撿取設定（可點「復原」還原）。";
 };
 byId("loot-supply-save").onclick = saveLootSupply;
 byId("loot-supply-source").onchange = updateLootSupplyFields;
@@ -5744,6 +5830,8 @@ function renderRouteVisualBoard() {
 
 function renderRoute() {
   if (lootDetails.open && lootEdit && checked("loot-route-only")) resetLootResults();
+  const lootPrioRouteBtn = byId("loot-priority-route-targets");
+  if (lootPrioRouteBtn) lootPrioRouteBtn.disabled = route.length === 0;
   const isOfficial = isOfficialRotation();
   const uniqueMapCount = new Set(route.map(row => row.map.id)).size;
   const {groups, error: splitError} = computeRouteSplitPreview();
