@@ -255,3 +255,39 @@ test("parseRoutePackage works with real ZIP bytes from index.html fflate if pres
   assert.equal(pack.roles.support.length, 1);
   assert.equal(pack.roles.assist.length, 1);
 });
+
+test("official mapRotation profiles merge mapRotation, detect leader role, and collect rotation maps", async () => {
+  const rotationProfile = makeProfile("01", "gef_fild10", {
+    macros: [],
+    extraConfig: {
+      mapRotation: {
+        enabled: true,
+        maps: [
+          { mapId: "gef_fild10", minutes: 10 },
+          { mapId: "moc_fild15", minutes: 15 },
+        ],
+        bossWaitMin: 10,
+        leaveAfterMvp: true,
+      },
+    },
+  });
+
+  const pack = await RouteApply.parseRoutePackage(
+    [{ path: "01.ro-idle.json", text: JSON.stringify(rotationProfile) }],
+    "01.ro-idle.json"
+  );
+  assert.equal(pack.kind, "single");
+  assert.equal(pack.detectedSingleRole, "output");
+  assert.deepEqual(pack.summary.sampleMaps, ["gef_fild10", "moc_fild15"]);
+
+  const baseConfig = {
+    lockMap: "prt_fild08",
+    skills: [{ skill: "WS_CARTTERMINATION", lv: 10 }],
+    macros: [{ name: "old-move", cond: {}, steps: [{ do: "map", mapId: "prt_fild08" }] }],
+  };
+  const merged = RouteApply.mergeAutoconfigOntoBase(baseConfig, rotationProfile);
+  assert.equal(merged.lockMap, "gef_fild10");
+  assert.deepEqual(merged.mapRotation, rotationProfile.config.mapRotation);
+  assert.deepEqual(merged.macros, []);
+  assert.deepEqual(merged.skills, baseConfig.skills);
+});

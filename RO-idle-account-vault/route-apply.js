@@ -24,7 +24,7 @@
     skills: ["skills", "duel"],
     recovery: ["hpPotion", "spPotion", "buffPotion", "cureItems", "recovery", "sit"],
     escape: ["escape", "siegeThreshold", "autoReturnAfterWing"],
-    map: ["lockMap", "targets", "monsterRules", "lureCount"],
+    map: ["lockMap", "mapRotation", "targets", "monsterRules", "lureCount"],
     equip: ["equipRules"],
     items: [
       "autoLoot",
@@ -238,6 +238,7 @@
   function detectSingleRole(entries) {
     const first = entries[0]?.profile;
     if (!first || typeof first !== "object") return "";
+    if (first.config?.mapRotation?.enabled === true) return "output";
     const macros = Array.isArray(first.config?.macros) ? first.config.macros : [];
     let hasFollowerPartyBelow = false;
     let hasLeaderBuffCheck = false;
@@ -321,7 +322,13 @@
     const batchId = await computeBatchId(canonical);
 
     const sampleList = roles[activeRoleKeys[0]] || [];
-    const sampleMaps = [...new Set(sampleList.map((entry) => entry.profile.config?.lockMap).filter(Boolean))];
+    const sampleMaps = [...new Set(sampleList.flatMap((entry) => {
+      const cfg = entry.profile.config || {};
+      const rotMaps = cfg.mapRotation?.enabled && Array.isArray(cfg.mapRotation.maps)
+        ? cfg.mapRotation.maps.map((m) => m?.mapId)
+        : [];
+      return [cfg.lockMap, ...rotMaps];
+    }).filter(Boolean))];
 
     return {
       batchId,
