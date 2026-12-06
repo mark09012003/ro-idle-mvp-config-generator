@@ -1,5 +1,15 @@
 import {destinationConfig, handoffItems, matchMoved, planClearNewCharacter, planHandoffArrows, planHandoffZeny, profileName, rebindPlan, sameBindings, sourceHandoffConfig, validateReceiveHandoff} from "./handoff.mjs";
-import {DEFAULT_MAX_MAIL_ITEMS, formatMailItemName, listMailableItems, planMailBatches, verifyMailBatchSent} from "./mail.mjs";
+import {
+  DEFAULT_MAX_MAIL_ITEMS,
+  formatMailItemName,
+  isStackableMailItem,
+  listMailableItems,
+  listMailableStorageItems,
+  matchWithdrawnForMail,
+  planNextStorageMailWave,
+  simulateFullMailPlan,
+  verifyMailBatchSent,
+} from "./mail.mjs";
 import {itemFingerprint, remapRules, ruleReferences, suitableItem} from "./rebind.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
 import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLocation, equipmentPlan, groupWaveForRefineTo, guardedCommand, matchesEquipment, nextRefineCommand, nextRefineToCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel} from "./refine.mjs";
@@ -43,8 +53,11 @@ const marketPresetSave = $("market-preset-save");
 const marketPresetDelete = $("market-preset-delete");
 const mailTo = $("mail-to");
 const mailNote = $("mail-note");
+const mailIncludeStorage = $("mail-include-storage");
 const mailGear = $("mail-gear");
 const mailQuery = $("mail-query");
+const mailLocation = $("mail-location");
+const mailCategory = $("mail-category");
 const mailSelectAll = $("mail-select-all");
 const mailItemsEl = $("mail-items");
 const mailStart = $("mail-start");
@@ -517,7 +530,7 @@ async function loadGear(preserve = false) {
   $("rebind-capture").disabled = $("rebind-preview").disabled = true;
   $("handoff-send").disabled = $("handoff-receive").disabled = true;
   mailGear.disabled = mailStart.disabled = true;
-  const showStorage = storageMaterials.checked || storageWeapons.checked;
+  const showStorage = storageMaterials.checked || storageWeapons.checked || mailIncludeStorage.checked;
   needsRefresh = true;
   mode.disabled = target.disabled = gear.disabled = start.disabled = true;
   character.textContent = "讀取目前角色中…";
@@ -1354,6 +1367,9 @@ function loadMailPrefs() {
     const saved = sanitizeMailPrefs(JSON.parse(localStorage.getItem(storageKeys.mailPrefs)));
     mailTo.value = saved.to;
     mailNote.value = saved.note;
+    mailIncludeStorage.checked = saved.includeStorage === true;
+    mailLocation.disabled = !mailIncludeStorage.checked;
+    if (!mailIncludeStorage.checked) mailLocation.value = "";
   } catch {}
 }
 
@@ -1362,20 +1378,42 @@ function saveMailPrefs() {
     localStorage.setItem(storageKeys.mailPrefs, JSON.stringify({
       to: mailTo.value,
       note: mailNote.value,
+      ...(mailIncludeStorage.checked ? {includeStorage: true} : {}),
     }));
   } catch {}
 }
 
+function rowCheckbox(row) {
+  return row.querySelector('input[type="checkbox"]');
+}
+
+function rowQtyInput(row) {
+  return row.querySelector(".mail-qty-input");
+}
+
+function rowSendQty(row, entry) {
+  const input = rowQtyInput(row);
+  if (!input) return entry.item.qty;
+  const raw = Math.floor(Number(input.value));
+  if (!Number.isFinite(raw) || raw < 1) return 1;
+  return Math.min(entry.item.qty, raw);
+}
+
 function selectedMailItems() {
   return [...mailItemsEl.children]
-    .filter(row => row.firstElementChild.checked)
-    .map(row => mailList[Number(row.dataset.idx)])
+    .filter(row => rowCheckbox(row)?.checked)
+    .map(row => {
+      const entry = mailList[Number(row.dataset.idx)];
+      if (!entry) return null;
+      return {...entry, qty: rowSendQty(row, entry)};
+    })
     .filter(Boolean);
 }
 
 async function ensureMailMeta(force = false) {
   if (!activeRole || !view) return;
-  if (!force && mailMeta && mailMetaRoleId === activeRole.id && mailStorageFees) {
+  const needBox = force || !mailStorageFees || (mailIncludeStorage.checked && !storage);
+  if (!force && mailMeta && mailMetaRoleId === activeRole.id && !needBox) {
     updateMailPlan();
     return;
   }
@@ -1383,16 +1421,20 @@ async function ensureMailMeta(force = false) {
   try {
     const [meta, box] = await Promise.all([
       gameRequest(`/api/characters/${roleId}/mail`),
-      storage?.fees ? Promise.resolve(storage) : getStorage(),
+      needBox ? getStorage() : Promise.resolve(storage),
     ]);
     if (activeRole?.id !== roleId) return;
     mailMeta = meta;
     mailMetaRoleId = roleId;
-    if (box?.fees) mailStorageFees = box.fees;
+    if (box) {
+      storage = box;
+      if (box.fees) mailStorageFees = box.fees;
+    }
     if (Number.isInteger(meta?.maxNote) && meta.maxNote > 0) {
       mailNote.maxLength = meta.maxNote;
     }
-    updateMailPlan();
+    if (mailIncludeStorage.checked) renderMailItems(true);
+    else updateMailPlan();
   } catch {
     updateMailPlan();
   }
@@ -1410,58 +1452,91 @@ function formatMailSkippedSummary(skipped) {
 function updateMailPlan() {
   const chosen = selectedMailItems();
   const visible = [...mailItemsEl.children].filter(row => !row.hidden);
-  const visibleSelected = visible.filter(row => row.firstElementChild.checked).length;
+  const visibleSelected = visible.filter(row => rowCheckbox(row)?.checked).length;
   const hiddenSelected = chosen.length - visibleSelected;
   const maxItems = mailMeta?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS;
-  const mailCount = chosen.length ? Math.ceil(chosen.length / maxItems) : 0;
 
   mailSelectAll.disabled = visible.length === 0;
   mailSelectAll.checked = visible.length > 0 && visibleSelected === visible.length;
   mailSelectAll.indeterminate = visibleSelected > 0 && !mailSelectAll.checked;
-  $("mail-count").textContent = `顯示 ${visible.length} ／ ${mailList.length} 項 · 已選 ${chosen.length} 項` +
-    (mailCount ? `（分 ${mailCount} 封）` : "") +
-    (hiddenSelected ? `（含篩選隱藏 ${hiddenSelected} 項）` : "");
 
   mailStart.disabled = true;
   const summaryEl = $("mail-plan");
   const skippedText = formatMailSkippedSummary(mailSkipped);
   if (!view || !activeRole) {
+    $("mail-count").textContent = "顯示 0 ／ 0 項 · 已選 0 項";
     summaryEl.textContent = "尚未讀取角色背包。";
     return;
   }
   if (!mailList.length) {
-    summaryEl.textContent = ["背包中沒有可寄出的物品。", skippedText].filter(Boolean).join("\n");
+    $("mail-count").textContent = "顯示 0 ／ 0 項 · 已選 0 項";
+    const emptyMsg = mailIncludeStorage.checked ? "背包與倉庫中沒有可寄出的物品。" : "背包中沒有可寄出的物品。";
+    summaryEl.textContent = [emptyMsg, skippedText].filter(Boolean).join("\n");
     return;
   }
   if (!chosen.length) {
+    $("mail-count").textContent = `顯示 ${visible.length} ／ ${mailList.length} 項 · 已選 0 項`;
     summaryEl.textContent = ["請勾選要寄出的物品。", skippedText].filter(Boolean).join("\n");
     return;
   }
-  if (busy || needsRefresh) return;
 
   const recipient = mailTo.value.trim();
-  const totalQty = chosen.reduce((sum, item) => sum + item.qty, 0);
-  const lines = [`已選 ${chosen.length} 項（合計 ${totalQty.toLocaleString()} 個），每封最多 ${maxItems} 項，將分 ${mailCount} 封寄出。`];
+  const bagChosenCount = chosen.filter(entry => entry.source === "bag").length;
+  const storageChosenCount = chosen.length - bagChosenCount;
+  const totalQty = chosen.reduce((sum, entry) => sum + entry.qty, 0);
+
+  const storageFee = mailStorageFees?.[view.snapshot.mapId];
+  let simPlan = null;
+  let simError = null;
   if (mailMeta && mailStorageFees) {
-    const storageFee = mailStorageFees[view.snapshot.mapId];
-    if (!Number.isFinite(storageFee)) {
-      lines.push("目前城鎮沒有卡普拉倉庫服務，無法寄信。");
-      if (skippedText) lines.push(skippedText);
-      summaryEl.textContent = lines.join("\n");
-      return;
+    try {
+      simPlan = simulateFullMailPlan(view.snapshot, storage, chosen, {
+        recipient: recipient || "__preview__",
+        note: mailNote.value,
+        mailFee: mailMeta.fee,
+        storageFee,
+        maxItems,
+        maxNote: mailMeta.maxNote ?? 200,
+        weights: marketWeights,
+        nonStackableIds: mailItems?.nonStackableIds ?? [],
+        names: mailItems?.names ?? {},
+      });
+    } catch (error) {
+      simError = error.message;
     }
-    const feePerMail = mailMeta.fee + storageFee;
-    const totalFee = feePerMail * mailCount;
-    lines.push(`郵資合計 ${totalFee.toLocaleString()} Zeny（每封寄送費 ${mailMeta.fee.toLocaleString()} + 倉庫費 ${storageFee.toLocaleString()} Zeny）。`);
-    if (view.snapshot.character.zeny < totalFee) {
-      lines.push(`Zeny 不足（目前持有 ${view.snapshot.character.zeny.toLocaleString()} Zeny）。`);
-      if (skippedText) lines.push(skippedText);
-      summaryEl.textContent = lines.join("\n");
-      return;
-    }
-  } else {
-    lines.push("寄出前會自動確認郵資與當地倉庫費。");
   }
+
+  const estMails = simPlan ? simPlan.mailCount : Math.ceil(chosen.length / maxItems);
+  $("mail-count").textContent = `顯示 ${visible.length} ／ ${mailList.length} 項 · 已選 ${chosen.length} 項` +
+    (estMails ? `（分 ${estMails} 封）` : "") +
+    (hiddenSelected ? `（含篩選隱藏 ${hiddenSelected} 項）` : "");
+
+  if (busy || needsRefresh) return;
+
+  const sourceBreakdown = storageChosenCount
+    ? `（背包 ${bagChosenCount} 項、倉庫 ${storageChosenCount} 項，合計 ${totalQty.toLocaleString()} 個）`
+    : `（合計 ${totalQty.toLocaleString()} 個）`;
+  const lines = [];
+  if (simPlan) {
+    lines.push(
+      simPlan.storageWaveCount
+        ? `已選 ${chosen.length} 項${sourceBreakdown}；倉庫將依負重上限分 ${simPlan.storageWaveCount} 批領出，合計 ${simPlan.mailCount} 封寄出（每封最多 ${maxItems} 項）。`
+        : `已選 ${chosen.length} 項${sourceBreakdown}，每封最多 ${maxItems} 項，將分 ${simPlan.mailCount} 封寄出。`,
+    );
+    const feeDetail = simPlan.withdrawFeeTotal
+      ? `郵資 ${simPlan.mailFeeTotal.toLocaleString()}（每封 ${simPlan.feePerMail.toLocaleString()}）+ 倉庫領出費 ${simPlan.withdrawFeeTotal.toLocaleString()} Zeny`
+      : `每封寄送費 ${mailMeta.fee.toLocaleString()} + 倉庫費 ${storageFee.toLocaleString()} Zeny`;
+    lines.push(`費用合計 ${simPlan.totalFee.toLocaleString()} Zeny（${feeDetail}）。`);
+  } else if (simError) {
+    lines.push(`已選 ${chosen.length} 項${sourceBreakdown}。`);
+    lines.push(simError);
+    if (skippedText) lines.push(skippedText);
+    summaryEl.textContent = lines.join("\n");
+    return;
+  } else {
+    lines.push(`已選 ${chosen.length} 項${sourceBreakdown}，寄出前會自動確認負重、郵資與當地倉庫費。`);
+  }
+
   if (!recipient) {
     lines.push("請先填入收件人角色名稱。");
     if (skippedText) lines.push(skippedText);
@@ -1481,23 +1556,30 @@ function updateMailPlan() {
 
 function applyMailFilter() {
   const term = mailQuery.value.trim().normalize("NFKC").toLowerCase();
+  const loc = mailIncludeStorage.checked ? mailLocation.value : "";
+  const cat = mailCategory.value;
   const names = mailItems?.names ?? {};
   for (const row of mailItemsEl.children) {
-    const item = mailList[Number(row.dataset.idx)];
-    const label = formatMailItemName(item, names).normalize("NFKC").toLowerCase();
-    row.hidden = Boolean(term && !label.includes(term) && String(item.itemId) !== term);
+    const entry = mailList[Number(row.dataset.idx)];
+    const label = formatMailItemName(entry.item, names).normalize("NFKC").toLowerCase();
+    const matchTerm = !term || label.includes(term) || String(entry.item.itemId) === term;
+    const matchLoc = !loc || entry.source === loc;
+    const matchCat = !cat || entry.category === cat;
+    row.hidden = !(matchTerm && matchLoc && matchCat);
   }
   updateMailPlan();
 }
 
 function renderMailItems(preserve = false) {
-  const prevUnchecked = new Set();
+  const prevChecked = new Map();
+  const prevQty = new Map();
   if (preserve) {
     for (const row of mailItemsEl.children) {
-      if (!row.firstElementChild.checked) {
-        const item = mailList[Number(row.dataset.idx)];
-        if (item) prevUnchecked.add(item.uid);
-      }
+      const entry = mailList[Number(row.dataset.idx)];
+      if (!entry) continue;
+      prevChecked.set(entry.key, Boolean(rowCheckbox(row)?.checked));
+      const qtyInput = rowQtyInput(row);
+      if (qtyInput) prevQty.set(entry.key, rowSendQty(row, entry));
     }
   }
   if (!view?.snapshot) {
@@ -1508,19 +1590,92 @@ function renderMailItems(preserve = false) {
     updateMailPlan();
     return;
   }
-  const res = listMailableItems(view.snapshot, mailItems?.noTradeIds ?? []);
-  mailList = res.items;
-  mailSkipped = res.skipped;
+  const noTradeIds = mailItems?.noTradeIds ?? [];
+  const nonStackableIds = new Set(mailItems?.nonStackableIds ?? []);
+  const categories = mailItems?.categories ?? {};
+  const bagRes = listMailableItems(view.snapshot, noTradeIds);
+  const includeStorage = mailIncludeStorage.checked;
+  const storageRes = includeStorage && storage
+    ? listMailableStorageItems(storage, noTradeIds)
+    : {items: [], skipped: {locked: 0, bound: 0, noTrade: 0}};
+
+  const makeEntry = (source, item) => ({
+    source,
+    key: source === "storage" ? `storage:${item.sid}` : `bag:${item.uid}`,
+    item,
+    stackable: isStackableMailItem(item, nonStackableIds),
+    category: categories[String(item.itemId)] ?? "etc",
+  });
+  mailList = [
+    ...bagRes.items.map(item => makeEntry("bag", item)),
+    ...storageRes.items.map(item => makeEntry("storage", item)),
+  ];
+  mailSkipped = {
+    worn: bagRes.skipped.worn,
+    locked: bagRes.skipped.locked + storageRes.skipped.locked,
+    bound: bagRes.skipped.bound + storageRes.skipped.bound,
+    noTrade: bagRes.skipped.noTrade + storageRes.skipped.noTrade,
+  };
+
+  mailLocation.disabled = !includeStorage;
+  if (!includeStorage) mailLocation.value = "";
+
   const names = mailItems?.names ?? {};
-  mailItemsEl.replaceChildren(...mailList.map((item, idx) => {
+  mailItemsEl.replaceChildren(...mailList.map((entry, idx) => {
+    const row = document.createElement("div");
+    row.className = "mail-row";
+    row.dataset.idx = String(idx);
+
     const label = document.createElement("label");
-    label.dataset.idx = String(idx);
+    label.className = "mail-row-main";
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = preserve ? !prevUnchecked.has(item.uid) : true;
-    const nameText = formatMailItemName(item, names);
-    label.append(input, `${nameText} ×${item.qty.toLocaleString()}（#${item.uid}）`);
-    return label;
+    if (preserve && prevChecked.has(entry.key)) {
+      input.checked = prevChecked.get(entry.key);
+    } else {
+      // Bag items default checked in bag-only mode; storage items always start unchecked to prevent accidental mass-mail.
+      input.checked = entry.source === "bag" && !includeStorage;
+    }
+
+    const nameText = formatMailItemName(entry.item, names);
+    const idLabel = entry.source === "storage" ? `倉#${entry.item.sid}` : `#${entry.item.uid}`;
+    const showQtyInput = entry.stackable && entry.item.qty > 1;
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "mail-row-name";
+    nameSpan.textContent = showQtyInput
+      ? `${nameText}（${idLabel}）`
+      : `${nameText} ×${entry.item.qty.toLocaleString()}（${idLabel}）`;
+    nameSpan.title = `${nameText} ×${entry.item.qty.toLocaleString()}（${idLabel}）`;
+
+    if (includeStorage) {
+      const badge = document.createElement("span");
+      badge.className = "mail-source-tag";
+      badge.dataset.src = entry.source;
+      badge.textContent = entry.source === "storage" ? "倉庫" : "背包";
+      label.append(input, badge, nameSpan);
+    } else {
+      label.append(input, nameSpan);
+    }
+    row.append(label);
+
+    if (showQtyInput) {
+      const qtyWrap = document.createElement("span");
+      qtyWrap.className = "mail-qty-wrap";
+      const qtyInput = document.createElement("input");
+      qtyInput.type = "number";
+      qtyInput.className = "mail-qty-input";
+      qtyInput.min = "1";
+      qtyInput.max = String(entry.item.qty);
+      qtyInput.step = "1";
+      const initQty = preserve && prevQty.has(entry.key) ? Math.min(entry.item.qty, prevQty.get(entry.key)) : entry.item.qty;
+      qtyInput.value = String(initQty);
+      qtyInput.setAttribute("aria-label", `${nameText} 寄出數量`);
+      const maxSpan = document.createElement("span");
+      maxSpan.textContent = `/${entry.item.qty.toLocaleString()}`;
+      qtyWrap.append(qtyInput, maxSpan);
+      row.append(qtyWrap);
+    }
+    return row;
   }));
   mailGear.disabled = busy || needsRefresh || !mailList.length;
   applyMailFilter();
@@ -1528,64 +1683,100 @@ function renderMailItems(preserve = false) {
 
 async function runMailBatch() {
   if (busy || needsRefresh || !activeRole || !view) return;
-  const chosenUids = new Set(selectedMailItems().map(item => item.uid));
-  if (!chosenUids.size) return;
+  const chosenEntries = selectedMailItems();
+  if (!chosenEntries.length) return;
+
+  const chosenBagQty = new Map(chosenEntries.filter(e => e.source === "bag").map(e => [e.item.uid, e.qty]));
+  const chosenStorageQty = new Map(chosenEntries.filter(e => e.source === "storage").map(e => [e.item.sid, e.qty]));
 
   const role = activeRole;
   busy = $("market-fields").disabled = true;
   mailCancelled = false;
-  refresh.disabled = mailGear.disabled = mailStart.disabled = mailTo.disabled = mailNote.disabled = true;
+  refresh.disabled = mailGear.disabled = mailStart.disabled = mailTo.disabled = mailNote.disabled = mailIncludeStorage.disabled = true;
   let sentMails = 0;
   let sentItemsCount = 0;
+  let completedWaves = 0;
   let totalPaidFee = 0;
   let started = false;
   let submitted = false;
   let totalMails = 0;
+  let totalWaves = 0;
+  let leftoverInBag = false;
 
   const renderMailProgress = (running, currentAction = "") => {
     mailResults.hidden = false;
     mailResults.classList.toggle("callout-running", running);
+    const waveTag = totalWaves ? ` · 倉庫領出 ${completedWaves}／${totalWaves} 批` : "";
     const line1 = running
-      ? `寄信中（第 ${Math.min(sentMails + 1, totalMails)}／${totalMails} 封）· 已寄出 ${sentMails} 封（${sentItemsCount} 項）· 郵資 ${totalPaidFee.toLocaleString()} Zeny`
-      : `已完成寄出 ${sentMails}／${totalMails} 封（${sentItemsCount} 項）· 郵資合計 ${totalPaidFee.toLocaleString()} Zeny`;
+      ? `寄信中（第 ${Math.min(sentMails + 1, Math.max(1, totalMails))}／${totalMails} 封）· 已寄出 ${sentMails} 封（${sentItemsCount} 項）${waveTag} · 費用 ${totalPaidFee.toLocaleString()} Zeny`
+      : `已完成寄出 ${sentMails}／${totalMails} 封（${sentItemsCount} 項）${waveTag} · 費用合計 ${totalPaidFee.toLocaleString()} Zeny`;
     mailResults.textContent = [line1, ...(currentAction ? [currentAction] : [])].join("\n");
   };
 
   try {
-    status("正在確認最新背包、郵資與倉庫費…");
+    status("正在確認最新背包、倉庫、郵資與倉庫費…");
     const [freshView, freshMail, freshStorage] = await Promise.all([
       gameRequest(`/api/characters/${role.id}?deferCatchup=1`),
       gameRequest(`/api/characters/${role.id}/mail`),
       getStorage(),
     ]);
     let currentView = checkView(freshView, role.id);
+    let currentStorage = freshStorage;
     view = currentView;
+    storage = currentStorage;
     renderRoleMeta(currentView);
     mailMeta = freshMail;
     mailMetaRoleId = role.id;
-    mailStorageFees = freshStorage.fees;
+    mailStorageFees = currentStorage.fees;
 
-    const {items: freshMailable} = listMailableItems(currentView.snapshot, mailItems?.noTradeIds ?? []);
-    const freshChosen = freshMailable.filter(item => chosenUids.has(item.uid));
-    if (freshChosen.length !== chosenUids.size) {
-      throw new Error("部分選取的背包物品已變動或無法寄出，請確認列表後重試。");
+    const noTradeIds = mailItems?.noTradeIds ?? [];
+    const nonStackableIds = new Set(mailItems?.nonStackableIds ?? []);
+    const names = mailItems?.names ?? {};
+    const {items: freshBagMailable} = listMailableItems(currentView.snapshot, noTradeIds);
+    const {items: freshStorageMailable} = listMailableStorageItems(currentStorage, noTradeIds);
+
+    const freshSelected = [];
+    for (const [uid, qty] of chosenBagQty) {
+      const item = freshBagMailable.find(x => x.uid === uid);
+      if (!item || item.qty < qty) {
+        throw new Error("部分選取的背包物品已變動或數量不足，請確認列表後重試。");
+      }
+      freshSelected.push({source: "bag", item, qty});
+    }
+    for (const [sid, qty] of chosenStorageQty) {
+      const item = freshStorageMailable.find(x => x.sid === sid);
+      if (!item || item.qty < qty) {
+        throw new Error("部分選取的倉庫物品已變動或數量不足，請確認列表後重試。");
+      }
+      freshSelected.push({source: "storage", item, qty});
     }
 
-    const plan = planMailBatches(currentView.snapshot, freshChosen, {
+    const perMailCap = freshMail.maxItems ?? DEFAULT_MAX_MAIL_ITEMS;
+    const plan = simulateFullMailPlan(currentView.snapshot, currentStorage, freshSelected, {
       recipient: mailTo.value,
       note: mailNote.value,
       mailFee: freshMail.fee,
-      storageFee: freshStorage.fees?.[currentView.snapshot.mapId],
-      maxItems: freshMail.maxItems ?? DEFAULT_MAX_MAIL_ITEMS,
+      storageFee: currentStorage.fees?.[currentView.snapshot.mapId],
+      maxItems: perMailCap,
       maxNote: freshMail.maxNote ?? 200,
+      weights: marketWeights,
+      nonStackableIds,
+      names,
     });
     totalMails = plan.mailCount;
+    totalWaves = plan.storageWaveCount;
 
     const ttlNote = freshMail.ttlDays ? `對方 ${freshMail.ttlDays} 天內未領或退回才可取回。` : "";
+    const storageConfirm = plan.storageWaveCount
+      ? `（含倉庫 ${plan.storageItemCount} 項，將依剩餘負重分 ${plan.storageWaveCount} 批領出再寄送）`
+      : "";
+    const feeBreakdown = plan.withdrawFeeTotal
+      ? `（郵資 ${plan.mailFeeTotal.toLocaleString()} + 倉庫領出費 ${plan.withdrawFeeTotal.toLocaleString()} Zeny）`
+      : `（每封 ${plan.feePerMail.toLocaleString()} Zeny）`;
     if (!window.confirm(
       `確定由 ${role.name} 寄給「${plan.recipient}」？\n` +
-      `共 ${plan.itemCount} 項（合計 ${plan.totalQty.toLocaleString()} 個），分 ${plan.mailCount} 封寄出（每封最多 ${freshMail.maxItems ?? DEFAULT_MAX_MAIL_ITEMS} 項）。\n` +
-      `郵資合計 ${plan.totalFee.toLocaleString()} Zeny（每封 ${plan.feePerMail.toLocaleString()} Zeny）。\n` +
+      `共 ${plan.itemCount} 項（合計 ${plan.totalQty.toLocaleString()} 個）${storageConfirm}，分 ${plan.mailCount} 封寄出（每封最多 ${perMailCap} 項）。\n` +
+      `費用合計 ${plan.totalFee.toLocaleString()} Zeny${feeBreakdown}。\n` +
       `寄出後不能收回。${ttlNote}`
     )) return;
 
@@ -1593,12 +1784,9 @@ async function runMailBatch() {
     mailStop.disabled = false;
     renderMailProgress(true, `準備分 ${plan.mailCount} 封寄給「${plan.recipient}」…`);
 
-    for (let i = 0; i < plan.batches.length; i++) {
-      if (mailCancelled) break;
-      const batch = plan.batches[i];
-      const names = mailItems?.names ?? {};
+    const sendMailBatch = async (batch, labelSuffix = "") => {
       const previewNames = batch.map(entry => `${formatMailItemName(entry.item, names)} ×${entry.qty}`).join("、");
-      const msg = `正在寄出第 ${i + 1}／${plan.mailCount} 封（${previewNames}）…`;
+      const msg = `正在寄出第 ${sentMails + 1}／${totalMails} 封${labelSuffix}（${previewNames}）…`;
       status(msg);
       renderMailProgress(true, msg);
 
@@ -1623,15 +1811,95 @@ async function runMailBatch() {
       sentMails++;
       sentItemsCount += batch.length;
       totalPaidFee += plan.feePerMail;
-      renderMailProgress(true, `第 ${i + 1}／${plan.mailCount} 封已寄出。`);
-      if (!mailCancelled && i + 1 < plan.batches.length) {
+      renderMailProgress(true, `第 ${sentMails}／${totalMails} 封已寄出。`);
+    };
+
+    // Phase 1: Send selected backpack items first to maximize free carry weight and slots for storage waves.
+    for (let i = 0; i < plan.bagBatches.length; i++) {
+      if (mailCancelled) break;
+      await sendMailBatch(plan.bagBatches[i]);
+      if (!mailCancelled && (i + 1 < plan.bagBatches.length || plan.storageWaveCount > 0)) {
         await new Promise(resolve => setTimeout(resolve, 350));
       }
     }
 
+    // Phase 2: Withdraw selected storage items up to max weight wave by wave, then mail each wave immediately.
+    let remainingTasks = freshSelected
+      .filter(entry => entry.source === "storage")
+      .map(entry => ({
+        sid: entry.item.sid,
+        itemId: entry.item.itemId,
+        qty: entry.qty,
+        item: entry.item,
+        stackable: isStackableMailItem(entry.item, nonStackableIds),
+      }));
+
+    while (remainingTasks.length && !mailCancelled) {
+      const wave = planNextStorageMailWave(currentView.snapshot, currentStorage, remainingTasks, {
+        weights: marketWeights,
+        nonStackableIds,
+        names,
+      });
+      if (!wave.withdraw.length) {
+        throw new Error(wave.blockedReason ?? "目前負重或背包空間不足以領出下一批倉庫物品。");
+      }
+      const withdrawFee = currentStorage.fees?.[currentView.snapshot.mapId];
+      if (!Number.isFinite(withdrawFee)) {
+        throw new Error("目前城鎮沒有卡普拉倉庫服務，無法從倉庫領出物品。");
+      }
+      if (currentView.snapshot.character.zeny < withdrawFee) {
+        throw new Error(`Zeny 不足，無法支付倉庫領出費 ${withdrawFee.toLocaleString()} Zeny。`);
+      }
+
+      const waveNum = completedWaves + 1;
+      const withdrawNames = wave.withdraw.map(w => `${formatMailItemName(w.item, names)} ×${w.qty.toLocaleString()}`).join("、");
+      const withdrawMsg = `正在從倉庫領出第 ${waveNum}／${totalWaves} 批（${withdrawNames}）…`;
+      status(withdrawMsg);
+      renderMailProgress(true, withdrawMsg);
+
+      const beforeInventory = currentView.snapshot.inventory;
+      submitted = true;
+      const withdrawReply = await gameRequest(
+        `/api/characters/${role.id}/commands`,
+        guardedCommand(currentView, {
+          type: "storageWithdraw",
+          items: wave.withdraw.map(({sid, qty}) => ({sid, qty})),
+        }),
+      );
+      const afterWithdrawView = checkView(withdrawReply.view, role.id);
+      const matchedItems = matchWithdrawnForMail(beforeInventory, afterWithdrawView.snapshot.inventory, wave.withdraw);
+      currentView = afterWithdrawView;
+      view = afterWithdrawView;
+      renderRoleMeta(currentView);
+      currentStorage = Array.isArray(withdrawReply.storage?.items) ? withdrawReply.storage : await getStorage();
+      storage = currentStorage;
+      if (currentStorage.fees) mailStorageFees = currentStorage.fees;
+      completedWaves++;
+      totalPaidFee += withdrawFee;
+
+      // Chunk withdrawn items into perMailCap (5) mails and send immediately.
+      for (let idx = 0; idx < matchedItems.length; idx += perMailCap) {
+        if (mailCancelled) {
+          leftoverInBag = true;
+          break;
+        }
+        const batch = matchedItems.slice(idx, idx + perMailCap);
+        await sendMailBatch(batch, `（倉庫第 ${waveNum} 批）`);
+        if (!mailCancelled && (idx + perMailCap < matchedItems.length || wave.remaining.length > 0)) {
+          await new Promise(resolve => setTimeout(resolve, 350));
+        }
+      }
+
+      // Refresh remaining task item references from live storage for subsequent waves.
+      remainingTasks = wave.remaining.map(task => {
+        const live = currentStorage.items.find(it => it.sid === task.sid);
+        return live ? {...task, item: live} : task;
+      });
+    }
+
     const doneMsg = mailCancelled
-      ? `寄信已停止，已寄出 ${sentMails}／${plan.mailCount} 封（${sentItemsCount} 項）。`
-      : `已全部寄出！共 ${sentMails} 封（${sentItemsCount} 項）給「${plan.recipient}」。`;
+      ? `寄信已停止，已寄出 ${sentMails}／${totalMails} 封（${sentItemsCount} 項）${leftoverInBag ? "；本批已領出尚未寄出的物品留在背包中" : ""}。`
+      : `已全部寄出！共 ${sentMails} 封（${sentItemsCount} 項${completedWaves ? `，倉庫領出 ${completedWaves} 批` : ""}）給「${plan.recipient}」。`;
     status(doneMsg);
     renderMailProgress(false, doneMsg);
   } catch (error) {
@@ -1640,7 +1908,7 @@ async function runMailBatch() {
     if (started) renderMailProgress(false, errMsg);
   } finally {
     busy = $("market-fields").disabled = false;
-    refresh.disabled = mailTo.disabled = mailNote.disabled = false;
+    refresh.disabled = mailTo.disabled = mailNote.disabled = mailIncludeStorage.disabled = false;
     mailStop.disabled = true;
     if (submitted) await loadGear(true);
     else renderMailItems(true);
@@ -1650,14 +1918,49 @@ async function runMailBatch() {
 loadMailPrefs();
 mailTo.oninput = () => { saveMailPrefs(); updateMailPlan(); };
 mailNote.oninput = saveMailPrefs;
+mailIncludeStorage.onchange = async () => {
+  saveMailPrefs();
+  mailLocation.disabled = !mailIncludeStorage.checked;
+  if (!mailIncludeStorage.checked) mailLocation.value = "";
+  if (mailIncludeStorage.checked && activeRole && view && !storage) {
+    await ensureMailMeta(true);
+  } else {
+    renderMailItems(true);
+  }
+};
 mailQuery.oninput = applyMailFilter;
+mailLocation.onchange = applyMailFilter;
+mailCategory.onchange = applyMailFilter;
 mailSelectAll.onchange = () => {
   for (const row of mailItemsEl.children) {
-    if (!row.hidden) row.firstElementChild.checked = mailSelectAll.checked;
+    if (!row.hidden) {
+      const cb = rowCheckbox(row);
+      if (cb) cb.checked = mailSelectAll.checked;
+    }
   }
   updateMailPlan();
 };
-mailItemsEl.onchange = updateMailPlan;
+mailItemsEl.addEventListener("change", event => {
+  const row = event.target.closest?.(".mail-row");
+  if (row && event.target.classList?.contains("mail-qty-input")) {
+    const entry = mailList[Number(row.dataset.idx)];
+    if (entry) {
+      const clamped = rowSendQty(row, entry);
+      event.target.value = String(clamped);
+      const cb = rowCheckbox(row);
+      if (cb && !cb.checked) cb.checked = true;
+    }
+  }
+  updateMailPlan();
+});
+mailItemsEl.addEventListener("input", event => {
+  if (event.target.classList?.contains("mail-qty-input")) {
+    const row = event.target.closest?.(".mail-row");
+    const cb = row ? rowCheckbox(row) : null;
+    if (cb && !cb.checked) cb.checked = true;
+    updateMailPlan();
+  }
+});
 mailStart.onclick = runMailBatch;
 mailStop.onclick = () => {
   mailCancelled = true;

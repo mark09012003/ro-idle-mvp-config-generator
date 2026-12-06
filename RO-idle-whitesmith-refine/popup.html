@@ -168,7 +168,7 @@
             <h2>快速批次寄信</h2>
             <span class="badge-soft">每封最多 5 件</span>
           </div>
-          <p class="helper-text">自動將背包中所有可交易、未上鎖、未穿戴的物品依每封 5 項分批寄出。僅能寄給互為好友且不同帳號的角色，須在有卡普拉倉庫的城鎮。</p>
+          <p class="helper-text">自動將背包或倉庫中可交易、未上鎖、未穿戴的物品分批寄出；從倉庫領出材料類時會依剩餘負重領到上限後一次寄出。僅能寄給互為好友且不同帳號的角色，須在有卡普拉倉庫的城鎮。</p>
           <div class="field-grid-2">
             <label class="field">
               <span class="field-label">收件人（角色名稱）</span>
@@ -179,12 +179,27 @@
               <input id="mail-note" type="text" maxlength="200" placeholder="可留空" autocomplete="off">
             </label>
           </div>
+          <label class="check-row"><input id="mail-include-storage" type="checkbox"><span>包含倉庫物品（依剩餘負重自動分批領出寄送）</span></label>
         </div>
 
         <fieldset id="mail-gear" class="card gear-card" disabled>
-          <legend class="sr-only">選擇要寄出的背包物品</legend>
-          <div class="equipment-filters">
-            <input id="mail-query" type="search" placeholder="搜尋背包道具名稱或 ID" aria-label="搜尋可寄物品">
+          <legend class="sr-only">選擇要寄出的物品</legend>
+          <div class="mail-filters">
+            <input id="mail-query" type="search" placeholder="搜尋道具名稱或 ID" aria-label="搜尋可寄物品">
+            <select id="mail-location" aria-label="物品來源">
+              <option value="">全部來源</option>
+              <option value="bag">背包</option>
+              <option value="storage">倉庫</option>
+            </select>
+            <select id="mail-category" aria-label="物品種類">
+              <option value="">全部種類</option>
+              <option value="material">材料</option>
+              <option value="consumable">消耗品</option>
+              <option value="equipment">裝備</option>
+              <option value="card">卡片</option>
+              <option value="ammo">箭矢</option>
+              <option value="etc">其他</option>
+            </select>
           </div>
           <div class="gear-toolbar">
             <label class="check-inline"><input id="mail-select-all" type="checkbox"><span>全選篩選結果</span></label>
