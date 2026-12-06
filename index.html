@@ -1676,14 +1676,22 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
     <button class="btn tiny" id="apply-rotation-minutes-all" type="button" title="將目前的預設分鐘數套用到所有已加入站點">套用到全部站點</button>
   </div>
   <div class="official-options-list">
-    <label class="official-check"><input id="rotationLeaveAfterMvp" type="checkbox" checked>打倒這張圖的 MVP 就換下一張</label>
-    <p class="official-check-help">這張圖的 MVP 都被自己或隊伍打倒、進入重生倒數後，至少待 1 分鐘就提前換下一張；沒有 MVP 的地圖仍照設定分鐘數換圖。</p>
     <label class="official-check">
       <input id="rotationBossWait" type="checkbox" checked>
       <span>時間到了還在打 MVP（自己或同地圖隊友），等打完再換，最多再等</span>
       <input id="rotationBossWaitMin" type="number" min="0" max="60" step="1" value="10" aria-label="等 MVP 最多幾分鐘">
       <span>分鐘</span>
     </label>
+    <label class="official-check"><input id="rotationLeaveAfterMvp" type="checkbox" checked>打倒這張圖的 MVP 就換下一張</label>
+    <p class="official-check-help">這張圖的 MVP 都被自己或隊伍打倒、進入重生倒數後，至少待 1 分鐘就提前換下一張；沒有 MVP 的地圖仍照設定分鐘數換圖。</p>
+    <label class="official-check">
+      <input id="rotationStayForMvp" type="checkbox">
+      <span>MVP 還活著就留下來打，最多再等</span>
+      <input id="rotationStayForMvpMin" type="number" min="1" max="120" step="1" value="10" aria-label="MVP 還活著最多再等幾分鐘" disabled>
+      <span>分鐘</span>
+    </label>
+    <label class="official-check"><input id="rotationSkipMvpDown" type="checkbox" checked>MVP 還在重生的地圖直接跳過</label>
+    <p class="official-check-help">「留下來打」：時間到了若該圖 MVP 仍活著（不在重生中），會留到打倒或超過延長時間再換；「直接跳過」：換圖時略過所有 MVP 都在重生中的地圖（全都在重生則照順序輪替）。</p>
   </div>
   <p id="official-party-note" class="official-party-note">組隊時由隊長開啟地圖輪替帶隊；隊員（輔助／協助）的掛機地圖會設為第 01 站並關閉自身輪替，隊長換圖時自動跟隨（隊長到新地圖會等隊員到齊，最多等 2 分鐘）。</p>
   <div id="official-flow-preview" class="leader-flow-preview" role="status"></div>
@@ -2413,6 +2421,12 @@ SOFTWARE.
         throw new Error("MVP 戰鬥延長等待須為 0～60 分鐘的整數。");
       }
       const leaveAfterMvp = Boolean(options.leaveAfterMvp);
+      const stayForMvp = Boolean(options.stayForMvp);
+      const stayForMvpMin = Number(options.stayForMvpMin ?? 10);
+      if (stayForMvp && (!Number.isInteger(stayForMvpMin) || stayForMvpMin < 1 || stayForMvpMin > 120)) {
+        throw new Error("MVP 活著留下等待須為 1～120 分鐘的整數。");
+      }
+      const skipMvpDown = Boolean(options.skipMvpDown);
       const {groups, chained} = planOfficialSegments(route, {
         ...options,
         macros: baseMacros,
@@ -2463,6 +2477,13 @@ SOFTWARE.
           }
           if (leaveAfterMvp) {
             mapRotation.leaveAfterMvp = true;
+          }
+          if (stayForMvp) {
+            mapRotation.stayForMvp = true;
+            if (stayForMvpMin !== 10) mapRotation.stayForMvpMin = stayForMvpMin;
+          }
+          if (skipMvpDown) {
+            mapRotation.skipMvpDown = true;
           }
           config.mapRotation = mapRotation;
         } else {
@@ -3795,7 +3816,8 @@ SOFTWARE.
       siegeAvoidTargets = false,
       onlyMvp = true, itemSettings = null, hasUnsavedLootEdits = false, buffJobs = [],
       rotationEngine = "macro", rotationDefaultMinutes = 10, rotationBossWait = true,
-      rotationBossWaitMin = 10, enableOfficialRotation = false,
+      rotationBossWaitMin = 10, rotationStayForMvp = false, rotationStayForMvpMin = 10,
+      rotationSkipMvpDown = false, enableOfficialRotation = false,
     } = state;
 
     const isOfficial = rotationEngine === "official";
@@ -3823,6 +3845,12 @@ SOFTWARE.
         const bwMin = Number(rotationBossWaitMin);
         if (!Number.isInteger(bwMin) || bwMin < 0 || bwMin > 60) {
           add("error", "MVP 戰鬥延長等待須為 0～60 分鐘的整數。", {type: "focus", target: "rotationBossWaitMin", label: "前往修改"});
+        }
+      }
+      if (rotationStayForMvp) {
+        const stMin = Number(rotationStayForMvpMin);
+        if (!Number.isInteger(stMin) || stMin < 1 || stMin > 120) {
+          add("error", "MVP 活著留下等待須為 1～120 分鐘的整數。", {type: "focus", target: "rotationStayForMvpMin", label: "前往修改"});
         }
       }
     }
@@ -5878,9 +5906,16 @@ function renderRoute() {
     banner.dataset.warn = "false";
     const totalMin = route.reduce((sum, r) => sum + effectiveStopMinutes(r), 0);
     const leaveMvp = checked("rotationLeaveAfterMvp");
+    const skipDown = checked("rotationSkipMvpDown");
+    const stayMvp = checked("rotationStayForMvp");
+    const flags = [
+      leaveMvp ? "打倒 MVP 最快 1 分換圖" : "",
+      stayMvp ? `活王最多多留 ${Math.max(1, Math.min(120, Math.round(Number(value("rotationStayForMvpMin") ?? 10)) || 10))} 分` : "",
+      skipDown ? "跳過重生中 MVP" : "",
+    ].filter(Boolean);
     banner.textContent = route.length === 1
       ? `目前為 1 張地圖，將匯出為單圖定點掛機配置（官方地圖輪替至少需 2 張地圖）。`
-      : `官方地圖輪替 · 單份設定檔（01，共 ${route.length} 張地圖 · 總上限 ${totalMin} 分／輪${leaveMvp ? "，打倒 MVP 最快 1 分換圖" : ""}）`;
+      : `官方地圖輪替 · 單份設定檔（01，共 ${route.length} 張地圖 · 總上限 ${totalMin} 分／輪${flags.length ? `，${flags.join("、")}` : ""}）`;
     notice.hidden = true;
   } else if (multiProfile) {
     banner.hidden = false;
@@ -7133,6 +7168,12 @@ function updateOfficialRotationControls(isSolo, partySizeRaw) {
     bossWaitMinEl.disabled = !bossWaitOn;
     bossWaitMinEl.required = isOfficial && bossWaitOn;
   }
+  const stayForMvpOn = checked("rotationStayForMvp");
+  const stayForMvpMinEl = byId("rotationStayForMvpMin");
+  if (stayForMvpMinEl) {
+    stayForMvpMinEl.disabled = !stayForMvpOn;
+    stayForMvpMinEl.required = isOfficial && stayForMvpOn;
+  }
   const defMinEl = byId("rotationDefaultMinutes");
   if (defMinEl) defMinEl.required = isOfficial;
 
@@ -7140,7 +7181,9 @@ function updateOfficialRotationControls(isSolo, partySizeRaw) {
   if (previewBox && isOfficial) {
     const defMin = defaultRotationMinutes();
     const leaveMvp = checked("rotationLeaveAfterMvp");
+    const skipDown = checked("rotationSkipMvpDown");
     const bwMin = Math.max(0, Math.min(60, Math.round(Number(bossWaitMinEl?.value ?? 10)) || 0));
+    const stMin = Math.max(1, Math.min(120, Math.round(Number(stayForMvpMinEl?.value ?? 10)) || 10));
     const totalMin = route.reduce((sum, r) => sum + effectiveStopMinutes(r), 0);
     const hasCustomPerStop = route.some(r => r.minutes != null && r.minutes !== defMin);
     const splitInfo = route.length ? computeRouteSplitPreview() : {groups: [], error: null};
@@ -7151,15 +7194,18 @@ function updateOfficialRotationControls(isSolo, partySizeRaw) {
       : `預設每站 ${defMin} 分（尚未加入地圖）`;
     const parts = [
       stopSummary,
-      leaveMvp ? "打倒 MVP 最快 1 分提前換圖" : "每站待滿設定分鐘數",
       bossWaitOn ? `打王中最多多等 ${bwMin} 分` : "時間到立即換圖",
+      leaveMvp ? "打倒 MVP 最快 1 分提前換圖" : "每站待滿設定分鐘數",
+      ...(stayForMvpOn ? [`MVP 活著多留 ${stMin} 分`] : []),
+      ...(skipDown ? ["重生中 MVP 地圖直接跳過"] : []),
     ];
     const pSize = Number(partySizeRaw);
+    const chainNote = skipDown && profCount > 1 ? "；串接交接圖若 MVP 重生中，會先打完本份其餘活王再切下份" : "";
     const partyTail = !Number.isInteger(pSize) || pSize < 1
       ? "尚未選擇隊伍人數"
       : isSolo
-        ? `單人 · ${profTag}`
-        : `${pSize} 人組隊 · ${profTag}（隊長開輪替、隊員自動跟隨）`;
+        ? `單人 · ${profTag}${chainNote}`
+        : `${pSize} 人組隊 · ${profTag}（隊長開輪替、隊員自動跟隨${chainNote}）`;
     const incomplete = !Number.isInteger(pSize) || pSize < 1 || Boolean(splitInfo.error) || profCount > 10;
     previewBox.dataset.incomplete = String(incomplete);
     previewBox.replaceChildren(element("strong", "目前官方輪替"), `${parts.join(" · ")} ｜ ${partyTail}`);
@@ -7413,9 +7459,11 @@ function renderOperations() {
     if (isOffRes) {
       if (mr?.enabled && Array.isArray(mr.maps) && mr.maps.length >= 2) {
         const flags = [
-          mr.leaveAfterMvp ? "打倒 MVP 就換下一張（至少待 1 分）" : "待滿設定分鐘數後換圖",
           mr.bossWait === false ? "時間到立即換圖" : `打 MVP 時最多延長等 ${mr.bossWaitMin ?? 10} 分鐘`,
-        ];
+          mr.leaveAfterMvp ? "打倒 MVP 就換下一張（至少待 1 分）" : "待滿設定分鐘數後換圖",
+          mr.stayForMvp ? `MVP 還活著最多多留 ${mr.stayForMvpMin ?? 10} 分鐘` : null,
+          mr.skipMvpDown ? "MVP 重生中的地圖直接跳過" : null,
+        ].filter(Boolean);
         detail.append(element("p", `官方地圖輪替（已啟用，共 ${mr.maps.length} 張${handoffRow ? "，含末站交接點" : ""}）：${flags.join("；")}。`));
         const rotList = element("ol", "");
         mr.maps.forEach((entry, idx) => {
@@ -7597,6 +7645,9 @@ function renderHealthCheck() {
     rotationBossWait: checked("rotationBossWait"),
     rotationBossWaitMin: value("rotationBossWaitMin"),
     rotationLeaveAfterMvp: checked("rotationLeaveAfterMvp"),
+    rotationStayForMvp: checked("rotationStayForMvp"),
+    rotationStayForMvpMin: value("rotationStayForMvpMin"),
+    rotationSkipMvpDown: checked("rotationSkipMvpDown"),
   });
 
   const errors = findings.filter(f => f.level === "error").length;
@@ -8046,7 +8097,7 @@ byId("generator").addEventListener("input", event => {
     timingSearchersOverride = null;
   }
   updateOptions();
-  if (["rotationEngine", "rotationDefaultMinutes", "rotationLeaveAfterMvp", "rotationBossWait", "rotationBossWaitMin", "groupSize", "partySize", "combatMode", "macros"].includes(event.target.id) || event.target.closest("#custom-combat-fields, [id$='-custom-combat-fields']")) {
+  if (["rotationEngine", "rotationDefaultMinutes", "rotationLeaveAfterMvp", "rotationBossWait", "rotationBossWaitMin", "rotationStayForMvp", "rotationStayForMvpMin", "rotationSkipMvpDown", "groupSize", "partySize", "combatMode", "macros"].includes(event.target.id) || event.target.closest("#custom-combat-fields, [id$='-custom-combat-fields']")) {
     renderRoute();
   } else if (["buff-search", "buff", "routeBuffLevel", "buffBeforeMove", "routeWait"].includes(event.target.id) || event.target.closest("#leader-buff-quick")) {
     renderRouteVisualBoard();
@@ -8498,6 +8549,9 @@ byId("generator").onsubmit = event => {
       bossWait: checked("rotationBossWait"),
       bossWaitMin: Number(value("rotationBossWaitMin") ?? 10),
       leaveAfterMvp: checked("rotationLeaveAfterMvp"),
+      stayForMvp: checked("rotationStayForMvp"),
+      stayForMvpMin: Number(value("rotationStayForMvpMin") ?? 10),
+      skipMvpDown: checked("rotationSkipMvpDown"),
       macros,
       itemSettings,
       targetJob: value("targetJob"),
@@ -9112,10 +9166,15 @@ function importAnySharedPayload(rawInput) {
     byId("rotationEngine").value = "official";
     if (mr) {
       byId("rotationBossWait").checked = mr.bossWait !== false;
-      if (Number.isInteger(mr.bossWaitMin) && mr.bossWaitMin >= 0 && mr.bossWaitMin <= 60) {
-        byId("rotationBossWaitMin").value = String(mr.bossWaitMin);
-      }
+      byId("rotationBossWaitMin").value = Number.isInteger(mr.bossWaitMin) && mr.bossWaitMin >= 0 && mr.bossWaitMin <= 60
+        ? String(mr.bossWaitMin)
+        : "10";
       byId("rotationLeaveAfterMvp").checked = Boolean(mr.leaveAfterMvp);
+      byId("rotationStayForMvp").checked = Boolean(mr.stayForMvp);
+      byId("rotationStayForMvpMin").value = Number.isInteger(mr.stayForMvpMin) && mr.stayForMvpMin >= 1 && mr.stayForMvpMin <= 120
+        ? String(mr.stayForMvpMin)
+        : "10";
+      byId("rotationSkipMvpDown").checked = Boolean(mr.skipMvpDown);
       const firstMin = RoConfigBuilder.normalizeRotationMinutes(rawMaps[0]?.minutes, null);
       if (firstMin != null) byId("rotationDefaultMinutes").value = String(firstMin);
     }
@@ -9243,6 +9302,12 @@ function evaluateConfigSnapshot(configObj, {isCurrent = false} = {}) {
   const rotLeaveAfterMvp = isCurrent
     ? checked("rotationLeaveAfterMvp")
     : Boolean(fields.rotationLeaveAfterMvp);
+  const rotStayForMvp = isCurrent
+    ? checked("rotationStayForMvp")
+    : Boolean(fields.rotationStayForMvp);
+  const rotSkipMvpDown = isCurrent
+    ? checked("rotationSkipMvpDown")
+    : Boolean(fields.rotationSkipMvpDown);
   const buffId = isCurrent ? value("buff") : String(fields.buff ?? "");
   const buffBeforeMove = isCurrent
     ? (!byId("buffBeforeMove").disabled && checked("buffBeforeMove"))
@@ -9328,7 +9393,7 @@ function evaluateConfigSnapshot(configObj, {isCurrent = false} = {}) {
   const buffSkill = leaderBuffs().find(([id]) => id === buffId);
   const buffName = buffSkill?.[1] ?? (buffId || "未指定 Buff");
   const buffLabel = isOfficial
-    ? `官方輪替（${rotDefaultMin}分${rotLeaveAfterMvp ? "·打完MVP換" : ""}）`
+    ? `官方輪替（${rotDefaultMin}分${rotLeaveAfterMvp ? "·打完MVP換" : ""}${rotStayForMvp ? "·活王多留" : ""}${rotSkipMvpDown ? "·跳過重生中" : ""}）`
     : (buffId ? `${buffName}${buffBeforeMove ? ` Lv.${routeBuffLevel}` : ""}` : "未設定 Buff");
   const uniqueMaps = new Set(rows.map(r => r.map.id)).size;
 
