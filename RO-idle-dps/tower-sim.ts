@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createGameState, type GameState, type ActiveMonster } from "./src/game/sim/state";
-import { attachPartyHooks, derived, moveTime, nextEventTime, observeDamage, processAt, weightPercent, type PartyHooks, type Ally } from "./src/game/sim/engine";
+import { attachPartyHooks, autoRuleStatus, derived, moveTime, nextEventTime, observeDamage, observeIncomingHit, processAt, weightPercent, type PartyHooks, type Ally, type IncomingHitSnapshot } from "./src/game/sim/engine";
 import { TOWER, TOWER_TOP, towerStage, towerSegments, segmentOf, towerMonsterIds } from "./src/game/tower/data";
 import { towerFloorsOf } from "./src/game/tower/floors";
 import { towerSettingsFromIdle, towerEngineConfig, towerDefaultLootItems, type TowerMemberSettings } from "./src/game/tower/settings";
@@ -231,6 +231,17 @@ export interface TowerDeathEvent {
   skill?: string;
   damage?: number;
   atMs: number;
+  step?: number;
+  hpBefore?: number;
+  spBefore?: number;
+  maxHp?: number;
+  overkill?: number;
+  attackType?: string;
+  element?: string;
+  armorElement?: string;
+  protections?: string[];
+  ailments?: string[];
+  protectionNote?: string;
 }
 
 export interface TowerReviveEvent {
@@ -238,6 +249,63 @@ export interface TowerReviveEvent {
   memberName: string;
   method: "combat-resurrection" | "door-resurrection" | "door-leaf" | "segment-reset" | "unrevived";
   byName?: string;
+  atMs?: number;
+  step?: number;
+  hpAfter?: number;
+  spAfter?: number;
+  maxHp?: number;
+  maxSp?: number;
+  nextDeathAfterSec?: number | null;
+  survivedFloor?: boolean;
+}
+
+export interface TowerBossSwitch {
+  atMs: number;
+  step: number;
+  monsterId: number;
+  monsterName: string;
+  monsterUid: number;
+  from: string | null;
+  to: string | null;
+  reason: string;
+}
+
+export interface TowerKeySkillAudit {
+  skill: string;
+  skillName: string;
+  castOk: number;
+  castNoEffect: number;
+  noSp: number;
+  noCatalyst: number;
+  busyOrCd: number;
+  condNotMet: number;
+  noValidTarget: number;
+  preempted: number;
+  preemptedBy: Record<string, number>;
+}
+
+export interface TowerMobSpeciesReport {
+  monsterId: number;
+  name: string;
+  isBoss: boolean;
+  killed: number;
+  total: number;
+  firstEngageMs: number | null;
+  lastKillMs: number | null;
+  activeCombatMs: number;
+  effectiveDamage: number;
+  hits: number;
+  misses: number;
+  immunes: number;
+  guards: number;
+  arrowsUsed: Record<string, number>;
+}
+
+export interface TowerFloorTimeBreakdown {
+  combatMs: number;
+  searchMoveMs: number;
+  waitSitMs: number;
+  otherMs: number;
 }
 
 export interface TowerFloorReport {
@@ -254,6 +322,10 @@ export interface TowerFloorReport {
   healingDone: number;
   deaths: TowerDeathEvent[];
   revives: TowerReviveEvent[];
+  bossSwitches?: TowerBossSwitch[];
+  mobBreakdown?: TowerMobSpeciesReport[];
+  timeBreakdown?: TowerFloorTimeBreakdown;
+  keySkillAudits?: { memberName: string; skills: TowerKeySkillAudit[] }[];
   stallWhy?: TowerStallWhy[];
   stallReasons?: string[];
   stallCounts?: TowerStallCount;
@@ -262,11 +334,26 @@ export interface TowerFloorReport {
   steps: number;
   logTotal: number;
   logs: TowerLogEntry[];
+  deathWindowLogs?: TowerLogEntry[];
+}
+
+export interface TowerSupplyLedgerEntry {
+  itemId: number;
+  name: string;
+  startQty: number;
+  autoRefillQty: number;
+  usedQty: number;
+  endQty: number;
+  depleted: boolean;
+  firstDepletedFloor?: number;
+  firstDepletedAtMs?: number;
 }
 
 export interface TowerMemberReport {
   id: string;
   name: string;
+  rawName?: string;
+  slotIndex?: number;
   job: string;
   baseLv: number;
   jobLv: number;
@@ -308,6 +395,11 @@ export interface TowerMemberReport {
   revivesGiven: number;
   consumablesUsed: { itemId: number; name: string; qty: number }[];
   supplyAudit: { itemId: number; name: string; startQty: number; endQty: number; usedQty: number; depleted: boolean }[];
+  supplyLedger: TowerSupplyLedgerEntry[];
+  keySkillAudit?: TowerKeySkillAudit[];
+  sharpNoSpCombatPct?: number | null;
+  sharpCombatMs?: number;
+  sharpNoSpMs?: number;
   effectiveSettings: TowerMemberSettings;
   resolvedNames: {
     skills: Record<string, string>;
@@ -891,9 +983,153 @@ function resolveMemberTowerSettings(
   return settings;
 }
 
+const KEY_AUDIT_SKILLS = [
+  "MG_SAFETYWALL",
+  "SA_DISPELL",
+  "AL_HEAL",
+  "ALL_RESURRECTION",
+  "PF_SOULCHANGE",
+  "SN_SHARPSHOOTING",
+] as const;
+
+const KEY_AUDIT_SKILL_SET = new Set<string>(KEY_AUDIT_SKILLS);
+
+const PROTECT_BUFF_IDS = new Set([
+  "MG_SAFETYWALL", "AL_PNEUMA", "PR_KYRIE", "HP_ASSUMPTIO",
+  "AL_ANGELUS", "MG_ENERGYCOAT", "CR_DEVOTION", "CR_AUTOGUARD",
+  "CR_DEFENDER", "CR_REFLECTSHIELD", "LK_PARRYING", "MO_STEELBODY",
+  "PF_FOGWALL", "SA_LANDPROTECTOR", "HP_BASILICA",
+]);
+
+function newKeySkillAudit(skill: string): TowerKeySkillAudit {
+  return {
+    skill,
+    skillName: SKILLS.get(skill)?.name ?? skill,
+    castOk: 0,
+    castNoEffect: 0,
+    noSp: 0,
+    noCatalyst: 0,
+    busyOrCd: 0,
+    condNotMet: 0,
+    noValidTarget: 0,
+    preempted: 0,
+    preemptedBy: {},
+  };
+}
+
+function classifyRuleReason(reason: string): "noSp" | "noCatalyst" | "busyOrCd" | "condNotMet" | "noValidTarget" {
+  if (reason.includes("SP 不足") || (reason.includes("SP ") && reason.includes("未達"))) return "noSp";
+  if (reason.includes("缺少") || reason.includes("礦石") || reason.includes("箭矢不足") || reason.includes("材料") || reason.includes("觸媒")) return "noCatalyst";
+  if (reason.includes("冷卻") || reason.includes("延遲") || reason.includes("詠唱") || reason.includes("等待連段") || reason.includes("動作")) return "busyOrCd";
+  if (
+    reason.includes("沒有死亡的隊友") ||
+    reason.includes("沒有需要") ||
+    reason.includes("等待目標") ||
+    reason.includes("尚未進入技能射程") ||
+    reason.includes("對目前目標無效") ||
+    reason.includes("效果持續中") ||
+    reason.includes("輔助隊友") ||
+    reason.includes("沒有組隊") ||
+    reason.includes("隊友名單") ||
+    reason.includes("已對目前目標")
+  ) return "noValidTarget";
+  return "condNotMet";
+}
+
+function diagnoseDeathProtection(
+  actor: TowerActor,
+  hit: IncomingHitSnapshot,
+  simTime: number,
+  actorById: Map<string, TowerActor>,
+): { protections: string[]; ailments: string[]; protectionNote: string } {
+  const protections: string[] = [];
+  const hasBuff = (id: string) => hit.buffs.find(b => b.id === id);
+
+  for (const b of hit.buffs) {
+    if (!PROTECT_BUFF_IDS.has(b.id)) continue;
+    const sec = (b.leftMs / 1000).toFixed(1);
+    const extras: string[] = [`剩${sec}s`];
+    if (b.count !== undefined) extras.push(`剩${b.count}次`);
+    if (b.shield !== undefined) extras.push(`盾${Math.round(b.shield)}`);
+    if (b.from) {
+      const donor = actorById.get(b.from);
+      extras.push(`來自:${donor?.name ?? b.from}${donor?.state.activity.kind === "dead" ? "(已陣亡)" : ""}`);
+    }
+    protections.push(`${buffDisplayName(b.id)}(${extras.join("/")})`);
+  }
+  if (hit.kyrieBefore && !hasBuff("PR_KYRIE")) {
+    protections.push(`霸邪之陣(受擊前剩盾${Math.round(hit.kyrieBefore.shield)}/剩${hit.kyrieBefore.count}次)`);
+  }
+
+  const ailments = hit.ailments.map(a => AILMENT_NAMES[a as keyof typeof AILMENT_NAMES] ?? a);
+  const notes: string[] = [];
+  const sw = hasBuff("MG_SAFETYWALL");
+  const pneuma = hasBuff("AL_PNEUMA");
+  const assumptio = hasBuff("HP_ASSUMPTIO");
+  const dev = hasBuff("CR_DEVOTION");
+  const isMeleeNormal = hit.attackType === "近戰普攻";
+  const isMeleeSkill = hit.attackType === "近戰物理技能";
+  const isRangedSkill = hit.attackType === "遠程物理技能" || hit.attackType === "遠程普攻";
+  const isMagic = hit.attackType === "魔法技能";
+
+  if (sw) {
+    if (isMeleeSkill) {
+      notes.push(`身上有暗之障壁(剩${sw.count ?? "?"}次)，但模擬引擎暗之障壁僅擋近戰普攻，未擋下怪物近戰物理技能`);
+    } else if (isRangedSkill || isMagic) {
+      notes.push(`身上有暗之障壁(剩${sw.count ?? "?"}次)，但${hit.attackType}穿透暗之障壁`);
+    }
+  } else if (isMeleeNormal || isMeleeSkill) {
+    const endedAt = actor.lastBuffEndedAt.get("MG_SAFETYWALL");
+    if (endedAt !== undefined && simTime - endedAt <= 15_000) {
+      notes.push(`暗之障壁已於 ${((simTime - endedAt) / 1000).toFixed(1)}s 前耗盡／消失，未及時補上`);
+    } else {
+      notes.push("受擊時未套用暗之障壁");
+    }
+  }
+
+  if (pneuma && (isMeleeNormal || isMeleeSkill)) {
+    notes.push("光之障壁僅擋遠程，無法擋近戰");
+  }
+  if (hit.kyrieBefore) {
+    notes.push(`霸邪之陣被本次攻擊擊破(原剩盾 ${Math.round(hit.kyrieBefore.shield)}，溢出致死)`);
+  } else if (hasBuff("PR_KYRIE") && isMeleeSkill) {
+    notes.push("身上有霸邪之陣，但未抵擋怪物物理技能");
+  }
+  if (assumptio) {
+    notes.push("聖母之祈福生效中(已減傷至1/3)，但單下傷害仍超過剩餘HP");
+  } else {
+    const assEnded = actor.lastBuffEndedAt.get("HP_ASSUMPTIO");
+    if (assEnded !== undefined && simTime - assEnded <= 15_000) {
+      notes.push(`聖母之祈福已於 ${((simTime - assEnded) / 1000).toFixed(1)}s 前到期`);
+    }
+  }
+  if (dev) {
+    const donor = dev.from ? actorById.get(dev.from) : undefined;
+    if (donor && donor.state.activity.kind === "dead") {
+      notes.push(`犧牲連結對象 ${donor.name} 已陣亡，傷害無法轉移`);
+    } else {
+      notes.push("身上有犧牲狀態但本次傷害未被轉移");
+    }
+  }
+  if (!protections.length && !notes.length) {
+    notes.push("受擊時沒有任何障壁或減傷保護");
+  }
+  if (ailments.length) {
+    notes.push(`受異常狀態影響：${ailments.join("、")}`);
+  }
+
+  return {
+    protections,
+    ailments,
+    protectionNote: notes.join("；"),
+  };
+}
+
 interface TowerActor {
   id: string;
   name: string;
+  rawName: string;
+  slotIndex: number;
   input: TowerMemberInput;
   state: GameState;
   idleConfig: AutoConfig;
@@ -909,6 +1145,15 @@ interface TowerActor {
   deaths: number;
   revivesGiven: number;
   consumablesUsed: Map<number, number>;
+  autoRefilled: Map<number, number>;
+  firstDepleted: Map<number, { floor: number; atMs: number }>;
+  lastIncomingHit: IncomingHitSnapshot | null;
+  lastBuffEndedAt: Map<string, number>;
+  keySkillTotals: Map<string, TowerKeySkillAudit>;
+  floorKeySkills: Map<string, TowerKeySkillAudit>;
+  lastAuditCheckAt: number;
+  sharpCombatMs: number;
+  sharpNoSpMs: number;
   floorDamageDealt: number;
   floorDamageTaken: number;
   floorHealingDone: number;
@@ -1000,10 +1245,12 @@ function collectResolvedNamesForSettings(
   return { skills, items, monsters };
 }
 
-function setupActor(member: TowerMemberInput, seed: number, partySize: number): TowerActor {
+function setupActor(member: TowerMemberInput, seed: number, partySize: number, slotIndex: number): TowerActor {
   const snap = member.snapshot;
   registerItemDefs(snap.heldItems ?? []);
-  const name = (member.name || snap.character.name || "隊員").trim();
+  const rawName = (member.name || snap.character.name || "隊員").trim();
+  const tagSuffix = `#${String(slotIndex + 1).padStart(2, "0")}`;
+  const name = rawName.endsWith(tagSuffix) ? rawName : `${rawName}${tagSuffix}`;
   const state = createGameState(name, seed, { exp: 0, drop: 0 });
   if (member.scenario?.simOverrides) {
     (state as unknown as Record<string, unknown>).__simOverrides = structuredClone(member.scenario.simOverrides);
@@ -1167,6 +1414,8 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
   return {
     id: member.id,
     name,
+    rawName,
+    slotIndex: slotIndex + 1,
     input: member,
     state,
     idleConfig,
@@ -1182,6 +1431,15 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
     deaths: 0,
     revivesGiven: 0,
     consumablesUsed: new Map(),
+    autoRefilled: new Map(),
+    firstDepleted: new Map(),
+    lastIncomingHit: null,
+    lastBuffEndedAt: new Map(),
+    keySkillTotals: new Map(),
+    floorKeySkills: new Map(),
+    lastAuditCheckAt: -10_000,
+    sharpCombatMs: 0,
+    sharpNoSpMs: 0,
     floorDamageDealt: 0,
     floorDamageTaken: 0,
     floorHealingDone: 0,
@@ -1194,25 +1452,29 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
 function topUpInfiniteSupplies(actor: TowerActor) {
   const sup = actor.input.supplies ?? {};
   const s = actor.state;
+  const refillTo = (itemId: number, minQty: number, targetQty: number) => {
+    const before = countItem(s.inventory, itemId);
+    if (before >= minQty) return;
+    ensureInventoryItemWithinWeight(s, itemId, targetQty, 85);
+    const after = countItem(s.inventory, itemId);
+    const added = Math.max(0, after - before);
+    if (added > 0) actor.autoRefilled.set(itemId, (actor.autoRefilled.get(itemId) ?? 0) + added);
+  };
   const hpIds = actor.towerSettings.hpPotion?.items ?? [];
   const spIds = actor.towerSettings.spPotion?.items ?? [];
-  if (hpIds[0] && countItem(s.inventory, hpIds[0]) < 15) ensureInventoryItemWithinWeight(s, hpIds[0], 30, 85);
-  if (spIds[0] && countItem(s.inventory, spIds[0]) < 15) ensureInventoryItemWithinWeight(s, spIds[0], 30, 85);
-  if (((sup.blueGemQty ?? 0) > 0 || (s.character.skills?.ALL_RESURRECTION ?? 0) > 0) && countItem(s.inventory, BLUE_GEM_ID) < 10) {
-    ensureInventoryItemWithinWeight(s, BLUE_GEM_ID, 20, 85);
+  if (hpIds[0]) refillTo(hpIds[0], 15, 30);
+  if (spIds[0]) refillTo(spIds[0], 15, 30);
+  if ((sup.blueGemQty ?? 0) > 0 || (s.character.skills?.ALL_RESURRECTION ?? 0) > 0 || (s.character.skills?.MG_SAFETYWALL ?? 0) > 0 || (s.character.skills?.SA_DISPELL ?? 0) > 0) {
+    refillTo(BLUE_GEM_ID, 10, 20);
   }
-  if ((sup.yggLeafQty ?? 0) > 0 && countItem(s.inventory, YGG_LEAF_ID) < 3) {
-    ensureInventoryItemWithinWeight(s, YGG_LEAF_ID, 5, 85);
-  }
-  if ((s.character.skills?.ASC_EDP ?? 0) > 0 && countItem(s.inventory, 678) < 5) {
-    ensureInventoryItemWithinWeight(s, 678, 15, 85);
-  }
+  if ((sup.yggLeafQty ?? 0) > 0) refillTo(YGG_LEAF_ID, 3, 5);
+  if ((s.character.skills?.ASC_EDP ?? 0) > 0) refillTo(678, 5, 15);
   if ((s.character.skills?.CR_ACIDDEMONSTRATION ?? 0) > 0) {
-    if (countItem(s.inventory, 7135) < 10) ensureInventoryItemWithinWeight(s, 7135, 25, 85);
-    if (countItem(s.inventory, 7136) < 10) ensureInventoryItemWithinWeight(s, 7136, 25, 85);
+    refillTo(7135, 10, 25);
+    refillTo(7136, 10, 25);
   }
-  if (actor.ammoItemId && countItem(s.inventory, actor.ammoItemId) < 200) {
-    ensureInventoryItemWithinWeight(s, actor.ammoItemId, 600, 85);
+  if (actor.ammoItemId) {
+    refillTo(actor.ammoItemId, 200, 600);
     if (s.equipment.ammo === undefined) {
       const st = s.inventory.items.find(i => i.itemId === actor.ammoItemId && i.qty > 0);
       if (st) s.equipment.ammo = st.uid;
@@ -1220,7 +1482,23 @@ function topUpInfiniteSupplies(actor: TowerActor) {
   }
 }
 
-function runDoorRevives(actors: TowerActor[], currentTime: number): { revives: TowerReviveEvent[]; timeAfter: number } {
+function recordDepletionIfEmpty(actor: TowerActor, itemId: number, floor: number, floorAtMs: number, infiniteSupplies: boolean) {
+  if (infiniteSupplies || itemId <= 0) return;
+  if (actor.firstDepleted.has(itemId)) return;
+  if ((actor.initialItemCounts.get(itemId) ?? 0) <= 0) return;
+  if (countItem(actor.state.inventory, itemId) === 0) {
+    actor.firstDepleted.set(itemId, { floor, atMs: Math.max(0, floorAtMs) });
+  }
+}
+
+function runDoorRevives(
+  actors: TowerActor[],
+  currentTime: number,
+  floor: number,
+  floorStartTime: number,
+  step: number,
+  infiniteSupplies: boolean,
+): { revives: TowerReviveEvent[]; timeAfter: number } {
   const revives: TowerReviveEvent[] = [];
   let t = currentTime;
   const dead = actors.filter(a => a.state.activity.kind === "dead");
@@ -1259,6 +1537,7 @@ function runDoorRevives(actors: TowerActor[], currentTime: number): { revives: T
         const gemStack = healer.state.inventory.items.find(i => i.itemId === BLUE_GEM_ID && i.qty > 0);
         if (gemStack) {
           removeItem(healer.state.inventory, gemStack.uid, 1);
+          recordDepletionIfEmpty(healer, BLUE_GEM_ID, floor, t - floorStartTime, infiniteSupplies);
           healer.state.character.sp -= RESURRECT_SP_COST;
           healer.consumablesUsed.set(BLUE_GEM_ID, (healer.consumablesUsed.get(BLUE_GEM_ID) ?? 0) + 1);
           healer.revivesGiven++;
@@ -1267,7 +1546,18 @@ function runDoorRevives(actors: TowerActor[], currentTime: number): { revives: T
           fallen.state.character.hp = Math.max(1, Math.floor((fd.maxHp * pct) / 100));
           fallen.state.activity = { kind: "idle", until: t };
           fallen.state.time = t;
-          revives.push({ memberId: fallen.id, memberName: fallen.name, method: "door-resurrection", byName: healer.name });
+          revives.push({
+            memberId: fallen.id,
+            memberName: fallen.name,
+            method: "door-resurrection",
+            byName: healer.name,
+            atMs: Math.max(0, t - floorStartTime),
+            step,
+            hpAfter: Math.round(fallen.state.character.hp),
+            spAfter: Math.round(fallen.state.character.sp),
+            maxHp: Math.round(fd.maxHp),
+            maxSp: Math.round(fd.maxSp),
+          });
           revived = true;
           break;
         }
@@ -1281,18 +1571,30 @@ function runDoorRevives(actors: TowerActor[], currentTime: number): { revives: T
       const leafStack = leafHolder.state.inventory.items.find(i => i.itemId === YGG_LEAF_ID && i.qty > 0);
       if (leafStack) {
         removeItem(leafHolder.state.inventory, leafStack.uid, 1);
+        recordDepletionIfEmpty(leafHolder, YGG_LEAF_ID, floor, t - floorStartTime, infiniteSupplies);
         leafHolder.consumablesUsed.set(YGG_LEAF_ID, (leafHolder.consumablesUsed.get(YGG_LEAF_ID) ?? 0) + 1);
         leafHolder.revivesGiven++;
         const fd = derived(fallen.state);
         fallen.state.character.hp = Math.max(1, Math.floor((fd.maxHp * 10) / 100));
         fallen.state.activity = { kind: "idle", until: t };
         fallen.state.time = t;
-        revives.push({ memberId: fallen.id, memberName: fallen.name, method: "door-leaf", byName: leafHolder.name });
+        revives.push({
+          memberId: fallen.id,
+          memberName: fallen.name,
+          method: "door-leaf",
+          byName: leafHolder.name,
+          atMs: Math.max(0, t - floorStartTime),
+          step,
+          hpAfter: Math.round(fallen.state.character.hp),
+          spAfter: Math.round(fallen.state.character.sp),
+          maxHp: Math.round(fd.maxHp),
+          maxSp: Math.round(fd.maxSp),
+        });
         continue;
       }
     }
 
-    revives.push({ memberId: fallen.id, memberName: fallen.name, method: "unrevived" });
+    revives.push({ memberId: fallen.id, memberName: fallen.name, method: "unrevived", atMs: Math.max(0, t - floorStartTime), step });
   }
   return { revives, timeAfter: t };
 }
@@ -1306,8 +1608,38 @@ function runSingleTrial(
   onProgress?: (p: TowerProgress) => void,
 ): TowerTrialResult {
   const stageRng = createRng((seed ^ 0x9e3779b9) >>> 0);
-  const actors = partyMembers.map((m, i) => setupActor(m, (seed + 4099 * (i + 1)) >>> 0, partyMembers.length));
+  const actors = partyMembers.map((m, i) => setupActor(m, (seed + 4099 * (i + 1)) >>> 0, partyMembers.length, i));
   const actorById = new Map(actors.map(a => [a.id, a]));
+  // Expand any rawName references in allyNames / allyName to matching unique tagged actor names (#01, #02, ...)
+  const rawNameToUnique = new Map<string, string[]>();
+  for (const a of actors) {
+    const arr = rawNameToUnique.get(a.rawName) ?? [];
+    arr.push(a.name);
+    rawNameToUnique.set(a.rawName, arr);
+  }
+  const expandAllyNames = (names?: string[]) => {
+    if (!names?.length) return names;
+    const out: string[] = [];
+    for (const n of names) {
+      const matched = rawNameToUnique.get(n);
+      if (matched?.length) out.push(...matched);
+      else out.push(n);
+    }
+    return [...new Set(out)];
+  };
+  for (const a of actors) {
+    for (const sk of a.towerSettings.skills ?? []) {
+      if (sk.allyNames?.length) sk.allyNames = expandAllyNames(sk.allyNames);
+      if (sk.allyName && rawNameToUnique.has(sk.allyName)) {
+        sk.allyNames = expandAllyNames([...(sk.allyNames ?? []), sk.allyName]);
+      }
+    }
+    for (const mc of a.towerSettings.macros ?? []) {
+      for (const st of mc.steps ?? []) {
+        if (st.do === "skill" && st.allyNames?.length) st.allyNames = expandAllyNames(st.allyNames);
+      }
+    }
+  }
   const mapStore = MAPS as Map<string, MapDef>;
 
   let simTime = 0;
@@ -1326,11 +1658,17 @@ function runSingleTrial(
         actor.floorDamageTaken += lostHp;
       }
     });
+    observeIncomingHit(actor.state, snap => {
+      actor.lastIncomingHit = snap;
+    });
   }
 
   let activeRequiredIds = new Set<number>();
   let requiredKillsThisStage = 0;
   let activeFloorPushLog: ((entry: Omit<TowerLogEntry, "step" | "atMs">) => void) | null = null;
+  let activeFloorMobStats: Map<number, TowerMobSpeciesReport> | null = null;
+  let activeFloorStartTime = 0;
+  let activeCheckBossSwitches: ((hint?: string) => void) | null = null;
 
   const hooks: PartyHooks = {
     onKill(killer, m) {
@@ -1340,6 +1678,11 @@ function runSingleTrial(
         requiredKillsThisStage++;
       }
       const def = MONSTERS.get(m.monsterId);
+      const ms = activeFloorMobStats?.get(m.monsterId);
+      if (ms) {
+        ms.killed++;
+        ms.lastKillMs = Math.max(0, simTime - activeFloorStartTime);
+      }
       activeFloorPushLog?.({
         actor: who?.name,
         kind: "player",
@@ -1362,6 +1705,7 @@ function runSingleTrial(
           m.target = best.id;
         }
       }
+      activeCheckBossSwitches?.("原目標陣亡（轉往最高傷害存活隊友）");
       return sharedMonsters;
     },
     allies(s) {
@@ -1388,8 +1732,38 @@ function runSingleTrial(
     const seg = segmentOf(floor);
     const waveCount = floor === 101 ? TOWER.floor101.waves.length : 1;
     const floorStartTime = simTime;
+    activeFloorStartTime = floorStartTime;
     const floorDeaths: TowerDeathEvent[] = [];
     const floorRevives: TowerReviveEvent[] = [];
+    const floorBossSwitches: TowerBossSwitch[] = [];
+    const floorMobStats = new Map<number, TowerMobSpeciesReport>();
+    activeFloorMobStats = floorMobStats;
+    const floorTimeBreakdown: TowerFloorTimeBreakdown = { combatMs: 0, searchMoveMs: 0, waitSitMs: 0, otherMs: 0 };
+    const bossTargetByUid = new Map<number, string | undefined>();
+    const ensureMobStat = (monsterId: number): TowerMobSpeciesReport => {
+      let st = floorMobStats.get(monsterId);
+      if (!st) {
+        const def = MONSTERS.get(monsterId);
+        st = {
+          monsterId,
+          name: def?.name ?? `#${monsterId}`,
+          isBoss: Boolean(def?.boss || def?.mvp),
+          killed: 0,
+          total: 0,
+          firstEngageMs: null,
+          lastKillMs: null,
+          activeCombatMs: 0,
+          effectiveDamage: 0,
+          hits: 0,
+          misses: 0,
+          immunes: 0,
+          guards: 0,
+          arrowsUsed: {},
+        };
+        floorMobStats.set(monsterId, st);
+      }
+      return st;
+    };
     let floorStatus: TowerFloorReport["status"] = "cleared";
     let floorStallWhy: TowerStallWhy[] | undefined;
     let floorStallCounts: TowerStallCount | undefined;
@@ -1397,7 +1771,11 @@ function runSingleTrial(
     let floorMobTotal = 0;
     let floorSteps = 0;
     let floorLogTotal = 0;
+    let floorLogSeq = 0;
     const floorLogs: TowerLogEntry[] = [];
+    const preDeathRing: { seq: number; entry: TowerLogEntry }[] = [];
+    const deathWindowMap = new Map<number, TowerLogEntry>();
+    let deathWindowUntil = -1;
     const floorSpan = options.endFloor - options.startFloor + 1;
     const logLimit = options.logMode === "full"
       ? 4000
@@ -1406,30 +1784,79 @@ function runSingleTrial(
         : (floorSpan <= 5 ? 2000 : 600);
     const compactOnly = options.logMode === "compact";
     const pushFloorLog = (entry: Omit<TowerLogEntry, "step" | "atMs">) => {
+      const built: TowerLogEntry = {
+        step: floorSteps,
+        atMs: Math.max(0, simTime - floorStartTime),
+        ...entry,
+      };
+      const seq = ++floorLogSeq;
+      preDeathRing.push({ seq, entry: built });
+      if (preDeathRing.length > 350) preDeathRing.shift();
+      if (entry.kind === "death") {
+        const cutoff = Math.max(0, built.atMs - 5500);
+        for (const item of preDeathRing) {
+          if (item.entry.atMs >= cutoff) deathWindowMap.set(item.seq, item.entry);
+        }
+        deathWindowUntil = Math.max(deathWindowUntil, simTime + 2000);
+      } else if (simTime <= deathWindowUntil) {
+        deathWindowMap.set(seq, built);
+      }
       if (compactOnly && !entry.key) return;
       floorLogTotal++;
       if (floorLogs.length < logLimit) {
-        floorLogs.push({
-          step: floorSteps,
-          atMs: Math.max(0, simTime - floorStartTime),
-          ...entry,
-        });
+        floorLogs.push(built);
       } else if (entry.key && floorLogs.length < logLimit + 120) {
         // Always reserve extra tail room for critical events (deaths, revives, boss kills, floor end)
-        floorLogs.push({
-          step: floorSteps,
-          atMs: Math.max(0, simTime - floorStartTime),
-          ...entry,
-        });
+        floorLogs.push(built);
       }
     };
     activeFloorPushLog = pushFloorLog;
     const floorBossNameSet = new Set<string>();
 
+    const checkBossTargetSwitches = (hint?: string, stepActor?: TowerActor | null, stepSkill?: string | null) => {
+      for (const m of sharedMonsters) {
+        if (m.hp <= 0) continue;
+        const mDef = MONSTERS.get(m.monsterId);
+        if (!mDef?.boss && !mDef?.mvp) continue;
+        const prevId = bossTargetByUid.get(m.uid);
+        const nextId = m.target;
+        if (nextId === prevId) continue;
+        bossTargetByUid.set(m.uid, nextId);
+        const prevActor = prevId ? actorById.get(prevId) : undefined;
+        const nextActor = nextId ? actorById.get(nextId) : undefined;
+        let reason: string;
+        if (!prevId) reason = "開戰首次鎖定";
+        else if (hint) reason = hint;
+        else if (prevActor?.state.activity.kind === "dead") reason = "原目標陣亡（轉往最高傷害存活隊友）";
+        else if (stepSkill === "SM_PROVOKE") reason = "挑釁吸怪";
+        else if (stepActor && stepActor.id === nextId) reason = "隊友攻擊／輸出轉移仇恨";
+        else reason = "仇恨轉移";
+        const sw: TowerBossSwitch = {
+          atMs: Math.max(0, simTime - floorStartTime),
+          step: floorSteps,
+          monsterId: m.monsterId,
+          monsterName: mDef.name,
+          monsterUid: m.uid,
+          from: prevActor?.name ?? null,
+          to: nextActor?.name ?? null,
+          reason,
+        };
+        floorBossSwitches.push(sw);
+        pushFloorLog({
+          actor: sw.to ?? undefined,
+          kind: "monster",
+          key: true,
+          text: `🎯 [Boss換目標] ${mDef.name}：${sw.from ?? "無"} → ${sw.to ?? "無"}（${reason}）`,
+        });
+      }
+    };
+    activeCheckBossSwitches = (hint?: string) => checkBossTargetSwitches(hint);
+
     for (const actor of actors) {
       actor.floorDamageDealt = 0;
       actor.floorDamageTaken = 0;
       actor.floorHealingDone = 0;
+      actor.floorKeySkills = new Map();
     }
 
     // Official segment checkpoint: dead members return with full HP/SP at segment boundary
@@ -1441,7 +1868,17 @@ function runSingleTrial(
           actor.state.character.sp = d.maxSp;
           actor.state.activity = { kind: "idle", until: simTime };
           actor.state.time = simTime;
-          floorRevives.push({ memberId: actor.id, memberName: actor.name, method: "segment-reset" });
+          floorRevives.push({
+            memberId: actor.id,
+            memberName: actor.name,
+            method: "segment-reset",
+            atMs: 0,
+            step: 0,
+            hpAfter: Math.round(d.maxHp),
+            spAfter: Math.round(d.maxSp),
+            maxHp: Math.round(d.maxHp),
+            maxSp: Math.round(d.maxSp),
+          });
           pushFloorLog({
             actor: actor.name,
             kind: "heal",
@@ -1512,6 +1949,10 @@ function runSingleTrial(
         floorMobTotal += r.count;
         const def = MONSTERS.get(r.monsterId);
         if (def?.boss || def?.mvp) floorBossNameSet.add(def.name);
+        ensureMobStat(r.monsterId).total += r.count;
+      }
+      for (const r of stage.optional) {
+        ensureMobStat(r.monsterId).total += r.count;
       }
 
       const stageMobSummary = stage.required
@@ -1618,17 +2059,31 @@ function runSingleTrial(
         const stallFullStage = newStallCount();
         const isReq = (id: number) => activeRequiredIds.has(id);
 
+        const getKeyAudit = (actor: TowerActor, skill: string) => {
+          let tot = actor.keySkillTotals.get(skill);
+          if (!tot) { tot = newKeySkillAudit(skill); actor.keySkillTotals.set(skill, tot); }
+          let fl = actor.floorKeySkills.get(skill);
+          if (!fl) { fl = newKeySkillAudit(skill); actor.floorKeySkills.set(skill, fl); }
+          return { tot, fl };
+        };
+
+        let stepActionLabel: string | null = null;
+        let stepCastSkill: string | null = null;
+
         for (const actor of actors) {
           actor.emit = (ev: Record<string, unknown>) => {
             const type = String(ev.type || "");
             const hp = Math.max(0, Math.round(actor.state.character.hp));
             const sp = Math.max(0, Math.round(actor.state.character.sp));
+            const floorAtMs = Math.max(0, simTime - floorStartTime);
             if (type === "found" || type === "ambush") {
               const mid = Number(ev.monsterId);
               const spEntry = tempMap.spawns.find(x => x.monsterId === mid && x.count > 0);
               if (spEntry) spEntry.count = Math.max(0, spEntry.count - 1);
               const mDef = MONSTERS.get(mid);
               const isBoss = Boolean(mDef?.boss || mDef?.mvp);
+              const ms = ensureMobStat(mid);
+              if (ms.firstEngageMs === null) ms.firstEngageMs = floorAtMs;
               pushFloorLog({
                 actor: actor.name,
                 kind: isBoss ? "monster" : "system",
@@ -1651,8 +2106,43 @@ function runSingleTrial(
               const mDef = MONSTERS.get(mid);
               const mName = mDef?.name ?? `#${mid}`;
               const result = String(ev.result ?? "");
+              const skId = type === "skillHit" ? String(ev.skill ?? "") : "";
+              if (type === "skillHit") {
+                stepActionLabel = towerSkillName(skId);
+                stepCastSkill = skId;
+                if (KEY_AUDIT_SKILL_SET.has(skId)) {
+                  const { tot, fl } = getKeyAudit(actor, skId);
+                  if (dmg > 0 && result !== "miss" && result !== "guard") { tot.castOk++; fl.castOk++; }
+                  else { tot.castNoEffect++; fl.castNoEffect++; }
+                }
+              } else if (type === "playerAttack") {
+                stepActionLabel = "普攻";
+              }
+              // Track per-mob-species stats & arrow usage
+              if (mid > 0) {
+                const ms = ensureMobStat(mid);
+                if (ms.firstEngageMs === null) ms.firstEngageMs = floorAtMs;
+                if (result === "miss") ms.misses++;
+                else if (result === "guard") ms.guards++;
+                else if (dmg <= 0 && Number(ev.elementMod ?? 100) <= 0) ms.immunes++;
+                else if (dmg > 0) {
+                  ms.hits++;
+                  ms.effectiveDamage += dmg;
+                }
+                if (type === "playerAttack" || type === "skillHit") {
+                  const aUid = actor.state.equipment.ammo;
+                  const aSt = aUid !== undefined ? actor.state.inventory.items.find(i => i.uid === aUid) : undefined;
+                  if (aSt) {
+                    const aName = ITEMS.get(aSt.itemId)?.name ?? `#${aSt.itemId}`;
+                    ms.arrowsUsed[aName] = (ms.arrowsUsed[aName] ?? 0) + 1;
+                    recordDepletionIfEmpty(actor, aSt.itemId, floor, floorAtMs, options.infiniteSupplies);
+                  } else if (actor.ammoItemId) {
+                    recordDepletionIfEmpty(actor, actor.ammoItemId, floor, floorAtMs, options.infiniteSupplies);
+                  }
+                }
+              }
               const label = type === "skillHit"
-                ? `${towerSkillName(String(ev.skill ?? ""))} Lv.${ev.lv ?? 1}`
+                ? `${towerSkillName(skId)} Lv.${ev.lv ?? 1}`
                 : type === "homunAttack" ? "生命體攻擊" : "普攻";
               let detail: string;
               if (result === "miss") detail = "落空";
@@ -1726,6 +2216,32 @@ function runSingleTrial(
                 hp,
                 sp,
               });
+            } else if (type === "devoted") {
+              const by = String(ev.by ?? "");
+              const dmg = Number(ev.damage ?? 0);
+              pushFloorLog({
+                actor: actor.name,
+                kind: "buff",
+                text: `🛡 ${actor.name} 受到的 ${dmg.toLocaleString("zh-TW")} 傷害由 ${by}（犧牲）代為承受`,
+                hp,
+                sp,
+              });
+            } else if (type === "dispelAlly") {
+              if (ev.to !== undefined) {
+                const ok = Boolean(ev.ok);
+                stepActionLabel = "魔法效果解除";
+                stepCastSkill = "SA_DISPELL";
+                const { tot, fl } = getKeyAudit(actor, "SA_DISPELL");
+                if (ok) { tot.castOk++; fl.castOk++; } else { tot.castNoEffect++; fl.castNoEffect++; }
+                pushFloorLog({
+                  actor: actor.name,
+                  kind: "heal",
+                  key: true,
+                  text: `${actor.name} 對 ${ev.to} 施放 魔法效果解除 Lv.${ev.lv ?? 1}（${ok ? "成功" : "失敗／無效"}）`,
+                  hp,
+                  sp,
+                });
+              }
             } else if (type === "statusStart") {
               const mid = Number(ev.monsterId);
               const mName = MONSTERS.get(mid)?.name ?? `#${mid}`;
@@ -1764,7 +2280,17 @@ function runSingleTrial(
                 actor.healingDone += healHp;
                 actor.floorHealingDone += healHp;
               }
-              const skName = towerSkillName(String(ev.skill ?? ""));
+              const skId = String(ev.skill ?? "");
+              if (ev.from === undefined) {
+                stepActionLabel = towerSkillName(skId);
+                stepCastSkill = skId;
+                if (KEY_AUDIT_SKILL_SET.has(skId)) {
+                  const { tot, fl } = getKeyAudit(actor, skId);
+                  if (healHp > 0 || healSp > 0) { tot.castOk++; fl.castOk++; }
+                  else { tot.castNoEffect++; fl.castNoEffect++; }
+                }
+              }
+              const skName = towerSkillName(skId);
               const amt = healHp > 0 ? `+${healHp.toLocaleString("zh-TW")} HP` : healSp > 0 ? `+${healSp.toLocaleString("zh-TW")} SP` : "";
               pushFloorLog({
                 actor: actor.name,
@@ -1781,22 +2307,38 @@ function runSingleTrial(
                   actor.healingDone += healHp;
                   actor.floorHealingDone += healHp;
                 }
+                const skId = String(ev.skill ?? "");
+                stepActionLabel = towerSkillName(skId);
+                stepCastSkill = skId;
+                if (KEY_AUDIT_SKILL_SET.has(skId)) {
+                  const { tot, fl } = getKeyAudit(actor, skId);
+                  tot.castOk++;
+                  fl.castOk++;
+                }
                 const targetName = String(ev.to);
-                const skName = towerSkillName(String(ev.skill ?? ""));
+                const skName = towerSkillName(skId);
                 if (ev.revived === true) {
                   actor.revivesGiven++;
                   const targetActor = actors.find(a => a.name === targetName);
+                  const td = targetActor ? derived(targetActor.state) : null;
+                  const hpAfter = targetActor ? Math.round(targetActor.state.character.hp) : undefined;
+                  const spAfter = targetActor ? Math.round(targetActor.state.character.sp) : undefined;
                   floorRevives.push({
                     memberId: targetActor?.id ?? targetName,
                     memberName: targetName,
                     method: "combat-resurrection",
                     byName: actor.name,
+                    atMs: floorAtMs,
+                    step: floorSteps,
+                    ...(hpAfter !== undefined ? { hpAfter } : {}),
+                    ...(spAfter !== undefined ? { spAfter } : {}),
+                    ...(td ? { maxHp: Math.round(td.maxHp), maxSp: Math.round(td.maxSp) } : {}),
                   });
                   pushFloorLog({
                     actor: actor.name,
                     kind: "heal",
                     key: true,
-                    text: `✚ ${actor.name} 對 ${targetName} 施放 ${skName} Lv.${ev.lv ?? 1}（戰鬥復活！）`,
+                    text: `✚ ${actor.name} 對 ${targetName} 施放 ${skName} Lv.${ev.lv ?? 1}（戰鬥復活！起身 HP ${hpAfter ?? "?"}/${td ? Math.round(td.maxHp) : "?"} · SP ${spAfter ?? "?"}/${td ? Math.round(td.maxSp) : "?"}）`,
                     hp,
                     sp,
                   });
@@ -1814,6 +2356,13 @@ function runSingleTrial(
             } else if (type === "buffStart") {
               const bid = String(ev.buffId ?? "");
               if (bid) {
+                if (bid === "MG_SAFETYWALL" && stepCastSkill !== "MG_SAFETYWALL") {
+                  stepActionLabel = buffDisplayName(bid);
+                  stepCastSkill = bid;
+                  const { tot, fl } = getKeyAudit(actor, "MG_SAFETYWALL");
+                  tot.castOk++;
+                  fl.castOk++;
+                }
                 pushFloorLog({
                   actor: actor.name,
                   kind: "buff",
@@ -1821,6 +2370,20 @@ function runSingleTrial(
                   hp,
                   sp,
                 });
+              }
+            } else if (type === "buffEnd") {
+              const bid = String(ev.buffId ?? "");
+              if (bid) {
+                actor.lastBuffEndedAt.set(bid, simTime);
+                if (PROTECT_BUFF_IDS.has(bid)) {
+                  pushFloorLog({
+                    actor: actor.name,
+                    kind: "buff",
+                    text: `${actor.name} 保護結束：${buffDisplayName(bid)}`,
+                    hp,
+                    sp,
+                  });
+                }
               }
             } else if (type === "equip") {
               const itemId = Number(ev.itemId);
@@ -1838,7 +2401,9 @@ function runSingleTrial(
             } else if (type === "useItem") {
               const itemId = Number(ev.itemId);
               if (itemId > 0) {
+                stepActionLabel = `使用${ITEMS.get(itemId)?.name ?? `#${itemId}`}`;
                 actor.consumablesUsed.set(itemId, (actor.consumablesUsed.get(itemId) ?? 0) + 1);
+                recordDepletionIfEmpty(actor, itemId, floor, floorAtMs, options.infiniteSupplies);
                 const itemName = ITEMS.get(itemId)?.name ?? `#${itemId}`;
                 const gainHp = Number(ev.hp ?? 0);
                 const gainSp = Number(ev.sp ?? 0);
@@ -1853,8 +2418,11 @@ function runSingleTrial(
               }
             } else if (type === "skillCast") {
               const sk = String(ev.skill || "");
-              if (sk === "ALL_RESURRECTION" || sk === "PR_SANCTUARY" || sk === "PR_MAGNUS" || sk === "MG_SAFETYWALL" || sk === "HP_BASILICA") {
+              stepActionLabel = towerSkillName(sk);
+              stepCastSkill = sk;
+              if (sk === "ALL_RESURRECTION" || sk === "PR_SANCTUARY" || sk === "PR_MAGNUS" || sk === "MG_SAFETYWALL" || sk === "HP_BASILICA" || sk === "SA_DISPELL") {
                 actor.consumablesUsed.set(BLUE_GEM_ID, (actor.consumablesUsed.get(BLUE_GEM_ID) ?? 0) + 1);
+                recordDepletionIfEmpty(actor, BLUE_GEM_ID, floor, floorAtMs, options.infiniteSupplies);
               }
               if (Number(ev.castMs ?? 0) >= 300) {
                 pushFloorLog({
@@ -1865,6 +2433,20 @@ function runSingleTrial(
                   sp,
                 });
               }
+            } else if (type === "skillInterrupt") {
+              const sk = String(ev.skill || "");
+              if (KEY_AUDIT_SKILL_SET.has(sk)) {
+                const { tot, fl } = getKeyAudit(actor, sk);
+                tot.castNoEffect++;
+                fl.castNoEffect++;
+              }
+              pushFloorLog({
+                actor: actor.name,
+                kind: "incoming",
+                text: `${actor.name} 詠唱 ${towerSkillName(sk)} 被打斷`,
+                hp,
+                sp,
+              });
             } else if (type === "stop") {
               // In Tower, never permanently halt a living member due to idle stop rules
               if (actor.state.character.hp > 0) {
@@ -1877,6 +2459,12 @@ function runSingleTrial(
               const mName = mid != null ? (MONSTERS.get(mid)?.name ?? `#${mid}`) : "異常狀態";
               const skName = ev.skill ? towerSkillName(String(ev.skill), mid ?? undefined) : undefined;
               const dmg = ev.damage != null ? Number(ev.damage) : undefined;
+              const hit = actor.lastIncomingHit;
+              const diag = hit ? diagnoseDeathProtection(actor, hit, simTime, actorById) : null;
+              const hpBefore = hit ? Math.round(hit.hpBefore) : undefined;
+              const spBefore = hit ? Math.round(hit.spBefore) : undefined;
+              const maxHp = hit ? Math.round(hit.maxHp) : Math.round(derived(actor.state).maxHp);
+              const overkill = dmg != null && hpBefore != null ? Math.max(0, Math.round(dmg - hpBefore)) : undefined;
               floorDeaths.push({
                 memberId: actor.id,
                 memberName: actor.name,
@@ -1884,13 +2472,23 @@ function runSingleTrial(
                 monsterName: mName,
                 ...(skName ? { skill: skName } : {}),
                 ...(dmg != null ? { damage: dmg } : {}),
-                atMs: simTime - floorStartTime,
+                atMs: floorAtMs,
+                step: floorSteps,
+                ...(hpBefore !== undefined ? { hpBefore } : {}),
+                ...(spBefore !== undefined ? { spBefore } : {}),
+                maxHp,
+                ...(overkill !== undefined ? { overkill } : {}),
+                ...(hit?.attackType ? { attackType: hit.attackType } : {}),
+                ...(hit?.element ? { element: hit.element } : {}),
+                ...(hit?.armorElement ? { armorElement: hit.armorElement } : {}),
+                ...(diag ? { protections: diag.protections, ailments: diag.ailments, protectionNote: diag.protectionNote } : {}),
               });
+              const protBrief = diag?.protectionNote ? `｜${diag.protectionNote}` : "";
               pushFloorLog({
                 actor: actor.name,
                 kind: "death",
                 key: true,
-                text: `☠ ${actor.name} 陣亡（被 ${mName}${skName ? ` 的 ${skName}` : ""}${dmg != null ? ` 造成 ${dmg.toLocaleString("zh-TW")} 傷害` : ""} 擊倒）`,
+                text: `☠ ${actor.name} 陣亡（受擊前 HP ${hpBefore ?? "?"}/${maxHp}，被 ${mName}${skName ? ` 的 ${skName}` : ""}${hit?.attackType ? `[${hit.attackType}${hit.element ? `/${hit.element}` : ""}]` : ""}${dmg != null ? ` 造成 ${dmg.toLocaleString("zh-TW")} 傷害` : ""} 擊倒${protBrief}）`,
                 hp: 0,
                 sp,
               });
@@ -1962,7 +2560,51 @@ function runSingleTrial(
             break;
           }
 
+          const prevSimTime = simTime;
           simTime = Math.max(simTime, nextT);
+          const dt = simTime - prevSimTime;
+          if (dt > 0) {
+            // Classify floor wall-clock time & active per-mob combat time & Sniper Sharp Shooting SP-starved ratio
+            const engagedMobIds = new Set<number>();
+            let anyFighting = false;
+            let anySearchMove = false;
+            let anyWaitSit = false;
+            for (const actor of living) {
+              const st = actor.state;
+              const tgt = st.targetUid != null ? sharedMonsters.find(m => m.uid === st.targetUid && m.hp > 0) : undefined;
+              if (st.activity.kind === "casting" || (tgt && tgt.arriveAt <= prevSimTime)) {
+                anyFighting = true;
+                if (tgt) engagedMobIds.add(tgt.monsterId);
+              } else if (st.activity.kind === "searching" || st.activity.kind === "approaching" || (tgt && tgt.arriveAt > prevSimTime)) {
+                anySearchMove = true;
+              } else if (st.activity.kind === "sitting" || st.activity.kind === "idle") {
+                anyWaitSit = true;
+              }
+              // Track Sniper SN_SHARPSHOOTING SP-starved combat time ratio
+              if (tgt) {
+                const sharpRule = st.config.skills.find(r => r.skill === "SN_SHARPSHOOTING" && r.use === "attack" && r.enabled !== false);
+                if (sharpRule) {
+                  actor.sharpCombatMs += dt;
+                  const ad = derived(st);
+                  const spPct = ad.maxSp > 0 ? (st.character.sp * 100) / ad.maxSp : 0;
+                  const skDef = SKILLS.get("SN_SHARPSHOOTING");
+                  const lvIdx = Math.max(0, Math.min((sharpRule.lv ?? 5) - 1, 9));
+                  const baseCost = Array.isArray(skDef?.sp) ? (skDef!.sp[lvIdx] ?? 30) : (typeof skDef?.sp === "number" ? skDef.sp : 30);
+                  if (st.character.sp < baseCost || spPct < (sharpRule.percent ?? 0)) {
+                    actor.sharpNoSpMs += dt;
+                  }
+                }
+              }
+            }
+            if (anyFighting) floorTimeBreakdown.combatMs += dt;
+            else if (anySearchMove) floorTimeBreakdown.searchMoveMs += dt;
+            else if (anyWaitSit) floorTimeBreakdown.waitSitMs += dt;
+            else floorTimeBreakdown.otherMs += dt;
+            for (const mid of engagedMobIds) {
+              ensureMobStat(mid).activeCombatMs += dt;
+            }
+          }
+
           for (const actor of actors) {
             if (actor.state.activity.kind !== "dead" && actor.state.activity.kind !== "stopped") {
               moveTime(actor.state, simTime);
@@ -1971,12 +2613,57 @@ function runSingleTrial(
             }
           }
 
+          // Sample key-skill rule readiness BEFORE processAt (throttled to <= 1 check / 400ms per actor for speed)
+          let preKeyAudit: { skill: string; reason: string | null; isBusy: boolean }[] | null = null;
+          if (simTime - chosen.lastAuditCheckAt >= 400 && sharedMonsters.some(m => m.hp > 0)) {
+            const keyIndices: { idx: number; skill: string }[] = [];
+            for (let ri = 0; ri < chosen.state.config.skills.length; ri++) {
+              const r = chosen.state.config.skills[ri];
+              if (r.enabled !== false && KEY_AUDIT_SKILL_SET.has(r.skill)) {
+                keyIndices.push({ idx: ri, skill: r.skill });
+              }
+            }
+            if (keyIndices.length) {
+              chosen.lastAuditCheckAt = simTime;
+              const isBusy = chosen.state.activity.kind === "casting" || chosen.state.timers.nextPlayerAttack > simTime;
+              const statuses = isBusy ? null : autoRuleStatus(chosen.state);
+              preKeyAudit = keyIndices.map(k => ({
+                skill: k.skill,
+                reason: statuses ? statuses[k.idx] : "冷卻或詠唱中",
+                isBusy,
+              }));
+            }
+          }
+
+          stepActionLabel = null;
+          stepCastSkill = null;
           floorSteps++;
           processAt(chosen.state, chosen.emit as Ally["emit"]);
+
+          // Reconcile key-skill audit against what chosen actually did this step
+          if (preKeyAudit && (stepActionLabel || preKeyAudit[0]?.isBusy)) {
+            for (const item of preKeyAudit) {
+              if (stepCastSkill === item.skill) continue; // actually cast this step (already counted)
+              const { tot, fl } = getKeyAudit(chosen, item.skill);
+              if (item.isBusy) {
+                tot.busyOrCd++; fl.busyOrCd++;
+              } else if (item.reason === null) {
+                tot.preempted++; fl.preempted++;
+                if (stepActionLabel) {
+                  tot.preemptedBy[stepActionLabel] = (tot.preemptedBy[stepActionLabel] ?? 0) + 1;
+                  fl.preemptedBy[stepActionLabel] = (fl.preemptedBy[stepActionLabel] ?? 0) + 1;
+                }
+              } else {
+                const bucket = classifyRuleReason(item.reason);
+                tot[bucket]++; fl[bucket]++;
+              }
+            }
+          }
 
           // Sync shared monsters & monster UID counter across all party members
           sharedMonsters = chosen.state.monsters;
           uidCounter = Math.max(uidCounter, chosen.state.nextMonsterUid);
+          checkBossTargetSwitches(undefined, chosen, stepCastSkill);
           for (const actor of actors) {
             actor.state.monsters = sharedMonsters;
             actor.state.nextMonsterUid = uidCounter;
@@ -2046,18 +2733,19 @@ function runSingleTrial(
             actor.state.time = simTime;
           }
         }
-        const doorRes = runDoorRevives(actors, simTime);
+        const doorRes = runDoorRevives(actors, simTime, floor, floorStartTime, floorSteps, options.infiniteSupplies);
         simTime = doorRes.timeAfter;
         floorRevives.push(...doorRes.revives);
         for (const rv of doorRes.revives) {
+          const vitalsTag = rv.hpAfter != null ? `（起身 HP ${rv.hpAfter}/${rv.maxHp ?? "?"} · SP ${rv.spAfter ?? "?"}/${rv.maxSp ?? "?"}）` : "";
           pushFloorLog({
             actor: rv.byName || rv.memberName,
             kind: rv.method === "unrevived" ? "death" : "heal",
             key: true,
             text: rv.method === "door-resurrection"
-              ? `✚ 門後復活：${rv.byName} 以復活術救回 ${rv.memberName}`
+              ? `✚ 門後復活：${rv.byName} 以復活術救回 ${rv.memberName}${vitalsTag}`
               : rv.method === "door-leaf"
-                ? `✚ 門後復活：${rv.byName} 使用天地樹葉子救回 ${rv.memberName}`
+                ? `✚ 門後復活：${rv.byName} 使用天地樹葉子救回 ${rv.memberName}${vitalsTag}`
                 : `⚠ ${rv.memberName} 門後未能復活（待下一分段檢查點歸隊）`,
           });
         }
@@ -2082,8 +2770,29 @@ function runSingleTrial(
       });
     }
 
+    // Compute post-revive survival within this floor
+    for (const rv of floorRevives) {
+      if (rv.method === "unrevived" || rv.atMs == null) continue;
+      const nextDeath = floorDeaths.find(d => d.memberId === rv.memberId && d.atMs > rv.atMs!);
+      if (nextDeath) {
+        rv.nextDeathAfterSec = Math.round(((nextDeath.atMs - rv.atMs) / 1000) * 10) / 10;
+        rv.survivedFloor = false;
+      } else {
+        rv.nextDeathAfterSec = null;
+        rv.survivedFloor = true;
+      }
+    }
+
     activeFloorPushLog = null;
+    activeFloorMobStats = null;
+    activeCheckBossSwitches = null;
     const aliveAfter = actors.filter(a => a.state.activity.kind !== "dead" && a.state.activity.kind !== "stopped").length;
+    const floorKeySkillAudits = actors
+      .filter(a => a.floorKeySkills.size > 0)
+      .map(a => ({ memberName: a.name, skills: [...a.floorKeySkills.values()] }));
+    const deathWindowLogs = deathWindowMap.size
+      ? [...deathWindowMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
+      : undefined;
     floorReports.push({
       floor,
       segmentFrom: seg.from,
@@ -2098,6 +2807,10 @@ function runSingleTrial(
       healingDone: actors.reduce((s, a) => s + a.floorHealingDone, 0),
       deaths: floorDeaths,
       revives: floorRevives,
+      ...(floorBossSwitches.length ? { bossSwitches: floorBossSwitches } : {}),
+      ...(floorMobStats.size ? { mobBreakdown: [...floorMobStats.values()].sort((a, b) => Number(b.isBoss) - Number(a.isBoss) || b.activeCombatMs - a.activeCombatMs) } : {}),
+      timeBreakdown: floorTimeBreakdown,
+      ...(floorKeySkillAudits.length ? { keySkillAudits: floorKeySkillAudits } : {}),
       ...(floorStallWhy ? { stallWhy: floorStallWhy, stallReasons: floorStallWhy.map(w => TOWER_STALL_TEXT[w]) } : {}),
       ...(floorStallCounts ? { stallCounts: floorStallCounts } : {}),
       ...(floorRemaining ? { remainingMobs: floorRemaining } : {}),
@@ -2105,6 +2818,7 @@ function runSingleTrial(
       steps: floorSteps,
       logTotal: floorLogTotal,
       logs: floorLogs,
+      ...(deathWindowLogs ? { deathWindowLogs } : {}),
     });
 
     if (floorStatus !== "cleared") {
@@ -2146,6 +2860,8 @@ function runSingleTrial(
     }
     const trackedSupplyIds = new Set<number>([
       ...usedMap.keys(),
+      ...a.autoRefilled.keys(),
+      ...a.firstDepleted.keys(),
       ...(a.towerSettings.hpPotion?.items ?? []),
       ...(a.towerSettings.spPotion?.items ?? []),
       ...(a.towerSettings.buffPotion?.items ?? []),
@@ -2154,27 +2870,47 @@ function runSingleTrial(
       ...(a.initialItemCounts.has(BLUE_GEM_ID) ? [BLUE_GEM_ID] : []),
       ...(a.initialItemCounts.has(YGG_LEAF_ID) ? [YGG_LEAF_ID] : []),
     ]);
-    const supplyAudit = [...trackedSupplyIds]
+    const supplyLedger: TowerSupplyLedgerEntry[] = [...trackedSupplyIds]
       .filter(id => id > 0)
       .map(itemId => {
         const startQty = a.initialItemCounts.get(itemId) ?? 0;
+        const autoRefillQty = a.autoRefilled.get(itemId) ?? 0;
         const endQty = countItem(a.state.inventory, itemId);
-        const usedQty = usedMap.get(itemId) ?? Math.max(0, startQty - endQty);
+        // Exact conservation-of-inventory balance: start + autoRefill - used = end
+        const usedQty = Math.max(0, startQty + autoRefillQty - endQty);
+        const dep = a.firstDepleted.get(itemId);
         return {
           itemId,
           name: ITEMS.get(itemId)?.name ?? `#${itemId}`,
           startQty,
-          endQty,
+          autoRefillQty,
           usedQty,
+          endQty,
           depleted: !options.infiniteSupplies && startQty > 0 && endQty === 0,
+          ...(dep ? { firstDepletedFloor: dep.floor, firstDepletedAtMs: dep.atMs } : {}),
         };
       })
-      .filter(x => x.startQty > 0 || x.usedQty > 0)
+      .filter(x => x.startQty > 0 || x.autoRefillQty > 0 || x.usedQty > 0)
       .sort((x, y) => Number(y.depleted) - Number(x.depleted) || y.usedQty - x.usedQty);
+
+    const supplyAudit = supplyLedger.map(x => ({
+      itemId: x.itemId,
+      name: x.name,
+      startQty: x.startQty,
+      endQty: x.endQty,
+      usedQty: x.usedQty,
+      depleted: x.depleted,
+    }));
+
+    const sharpNoSpCombatPct = a.sharpCombatMs > 0
+      ? Math.round((a.sharpNoSpMs * 1000) / a.sharpCombatMs) / 10
+      : null;
 
     return {
       id: a.id,
       name: a.name,
+      rawName: a.rawName,
+      slotIndex: a.slotIndex,
       job: a.state.character.job,
       baseLv: a.state.character.baseLv,
       jobLv: a.state.character.jobLv,
@@ -2192,10 +2928,13 @@ function runSingleTrial(
       kills: a.kills,
       deaths: a.deaths,
       revivesGiven: a.revivesGiven,
-      consumablesUsed: [...usedMap.entries()]
-        .map(([itemId, qty]) => ({ itemId, name: ITEMS.get(itemId)?.name ?? `#${itemId}`, qty }))
-        .sort((x, y) => y.qty - x.qty),
+      consumablesUsed: supplyLedger
+        .filter(x => x.usedQty > 0)
+        .map(x => ({ itemId: x.itemId, name: x.name, qty: x.usedQty })),
       supplyAudit,
+      supplyLedger,
+      ...(a.keySkillTotals.size ? { keySkillAudit: [...a.keySkillTotals.values()] } : {}),
+      ...(sharpNoSpCombatPct !== null ? { sharpNoSpCombatPct, sharpCombatMs: a.sharpCombatMs, sharpNoSpMs: a.sharpNoSpMs } : {}),
       effectiveSettings: structuredClone(a.towerSettings),
       resolvedNames: collectResolvedNamesForSettings(a.state, a.towerSettings),
       endingHp: Math.max(0, a.state.character.hp),

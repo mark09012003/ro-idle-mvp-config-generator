@@ -52,6 +52,11 @@ function fmtStepTime(ms) {
   return `${m}:${s}`;
 }
 
+function fmtPct(part, total) {
+  if (!total || total <= 0) return "0.0%";
+  return `${((part * 100) / total).toFixed(1)}%`;
+}
+
 function fmtFloorRanges(ranges) {
   if (!Array.isArray(ranges) || !ranges.length) return "";
   return ranges.map(r => {
@@ -164,77 +169,131 @@ function formatEquipRule(r, names) {
   return `${when.length ? when.join(" + ") : "全部"} → ${gear.length ? gear.join("、") : "(無指定裝備)"}`;
 }
 
-function selectDiagnosticLogs(logs, maxLines = 70) {
-  if (!Array.isArray(logs) || !logs.length) return [];
-  if (logs.length <= maxLines) return logs;
-
-  const pickedIdx = new Set();
-  // 1. Always include first 6 entries (floor start & initial buffs)
-  for (let i = 0; i < Math.min(6, logs.length); i++) pickedIdx.add(i);
-  // 2. Around every death event (10 lines before + 3 lines after)
-  for (let i = 0; i < logs.length; i++) {
-    if (logs[i].kind === "death") {
-      for (let j = Math.max(0, i - 10); j <= Math.min(logs.length - 1, i + 3); j++) {
-        pickedIdx.add(j);
-      }
-    }
+function formatKeySkillAuditLine(sk) {
+  const bits = [];
+  bits.push(`成功 ${sk.castOk}`);
+  if (sk.castNoEffect) bits.push(`施放無效/打斷 ${sk.castNoEffect}`);
+  if (sk.noSp) bits.push(`SP不足 ${sk.noSp}`);
+  if (sk.noCatalyst) bits.push(`缺觸媒/消耗品 ${sk.noCatalyst}`);
+  if (sk.busyOrCd) bits.push(`冷卻/詠唱中 ${sk.busyOrCd}`);
+  if (sk.condNotMet) bits.push(`條件未達 ${sk.condNotMet}`);
+  if (sk.noValidTarget) bits.push(`目標不符/無需放 ${sk.noValidTarget}`);
+  if (sk.preempted) {
+    const topBy = Object.entries(sk.preemptedBy || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([k, v]) => `${k}×${v}`)
+      .join(",");
+    bits.push(`被排在後面 ${sk.preempted}${topBy ? `(${topBy})` : ""}`);
   }
-  // 3. Prioritize high-signal events (ailments, equips, revives, boss spawns, heals) over generic small-mob kill lines
-  for (let i = 0; i < logs.length; i++) {
-    const e = logs[i];
-    if (e.kind === "equip" || (e.kind === "incoming" && e.key) || (e.key && !e.text?.startsWith("擊倒 "))) {
-      pickedIdx.add(i);
-    }
-  }
-  // 4. Tail entries leading into wipe / stall / end
-  const tailCount = Math.min(35, logs.length);
-  for (let i = logs.length - tailCount; i < logs.length; i++) pickedIdx.add(i);
-
-  const sorted = [...pickedIdx].sort((a, b) => a - b);
-  // If still over budget, trim middle non-death/non-tail entries while keeping start + deaths + tail
-  let finalIdx = sorted;
-  if (sorted.length > maxLines) {
-    const mustKeep = new Set();
-    for (let i = 0; i < Math.min(4, logs.length); i++) mustKeep.add(i);
-    for (let i = 0; i < logs.length; i++) {
-      if (logs[i].kind === "death") {
-        for (let j = Math.max(0, i - 6); j <= Math.min(logs.length - 1, i + 2); j++) mustKeep.add(j);
-      }
-    }
-    for (let i = Math.max(0, logs.length - 28); i < logs.length; i++) mustKeep.add(i);
-    const keepList = [...mustKeep].sort((a, b) => a - b);
-    if (keepList.length >= maxLines) {
-      finalIdx = keepList.slice(keepList.length - maxLines);
-    } else {
-      const remainingBudget = maxLines - keepList.length;
-      const extras = sorted.filter(i => !mustKeep.has(i));
-      const stride = Math.max(1, Math.ceil(extras.length / remainingBudget));
-      for (let k = 0; k < extras.length && mustKeep.size < maxLines; k += stride) {
-        mustKeep.add(extras[k]);
-      }
-      finalIdx = [...mustKeep].sort((a, b) => a - b);
-    }
-  }
-
-  const out = [];
-  let prev = -1;
-  for (const idx of finalIdx) {
-    if (prev >= 0 && idx > prev + 1) {
-      out.push({ gap: idx - prev - 1 });
-    }
-    out.push(logs[idx]);
-    prev = idx;
-  }
-  return out;
+  return `${sk.skillName}：${bits.join("｜")}`;
 }
 
 function formatLogEntry(entry) {
-  if (entry.gap) return `...（省略中間 ${entry.gap} 筆紀錄）...`;
+  if (entry.gap) return `--- ${entry.gap} ---`;
   const vitals = entry.hp != null ? ` [HP ${fmtNum(entry.hp)} / SP ${fmtNum(entry.sp ?? 0)}]` : "";
   return `[#${entry.step} ${fmtStepTime(entry.atMs)}] (${entry.kind}) ${entry.text}${vitals}`;
 }
 
-function renderFloorDiagnostics(f, floorCatalogMap, maxLogLines = 70) {
+/**
+ * For floors with deaths: attach full events from 5s before the first death through
+ * the last death (+1.5s), merging overlapping intervals so nothing around deaths is lost
+ * while avoiding dumping long quiet gaps.
+ */
+function buildMergedDeathWindowLogs(floorObj, maxLines = 180) {
+  const deaths = floorObj.deaths || [];
+  if (!deaths.length) return [];
+
+  // Prefer guaranteed deathWindowLogs when present, merged with floorObj.logs
+  const pool = [];
+  const seen = new Set();
+  const addEntry = e => {
+    const k = `${e.step}|${e.atMs}|${e.kind}|${e.text}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    pool.push(e);
+  };
+  for (const e of floorObj.deathWindowLogs || []) addEntry(e);
+  for (const e of floorObj.logs || []) addEntry(e);
+  pool.sort((a, b) => a.step - b.step || a.atMs - b.atMs);
+
+  const firstAt = deaths[0].atMs;
+  const lastAt = deaths[deaths.length - 1].atMs;
+  let windows;
+  if (lastAt - firstAt <= 45_000) {
+    // Continuous window from 5s before first death through 1.5s after last death
+    windows = [[Math.max(0, firstAt - 5000), lastAt + 1500]];
+  } else {
+    // Build [d - 5s, d + 1.5s] per death and merge overlapping/adjacent intervals (within 3s)
+    const raw = deaths.map(d => [Math.max(0, d.atMs - 5000), d.atMs + 1500]).sort((a, b) => a[0] - b[0]);
+    windows = [];
+    for (const [s, e] of raw) {
+      if (!windows.length || s > windows[windows.length - 1][1] + 3000) {
+        windows.push([s, e]);
+      } else {
+        windows[windows.length - 1][1] = Math.max(windows[windows.length - 1][1], e);
+      }
+    }
+  }
+
+  const out = [];
+  for (let wi = 0; wi < windows.length; wi++) {
+    const [ws, we] = windows[wi];
+    const slice = pool.filter(e => e.atMs >= ws && e.atMs <= we);
+    if (!slice.length) continue;
+    if (wi > 0) out.push({ gap: `跳至下一個陣亡區間 ${fmtStepTime(ws)}～${fmtStepTime(we)}` });
+    else out.push({ gap: `陣亡關鍵區間 ${fmtStepTime(ws)}～${fmtStepTime(we)}（完整事件）` });
+    for (const e of slice) out.push(e);
+  }
+
+  if (out.length <= maxLines) return out;
+  // If an extreme 12-person fight generates >maxLines inside the window, keep all non-routine-hit events + tail
+  const compact = [];
+  const tailStart = Math.max(0, out.length - Math.floor(maxLines * 0.55));
+  for (let i = 0; i < out.length; i++) {
+    const e = out[i];
+    if (e.gap || i >= tailStart || e.key || e.kind === "death" || e.kind === "incoming" || e.kind === "heal" || e.kind === "buff" || e.kind === "equip") {
+      compact.push(e);
+    }
+  }
+  return compact.slice(-maxLines);
+}
+
+function selectStallTailLogs(logs, maxLines = 35) {
+  if (!Array.isArray(logs) || !logs.length) return [];
+  if (logs.length <= maxLines) return logs;
+  const head = logs.slice(0, 4);
+  const tail = logs.slice(-Math.max(10, maxLines - 5));
+  return [...head, { gap: `省略中間 ${logs.length - head.length - tail.length} 筆紀錄` }, ...tail];
+}
+
+function renderMobAndTimeBreakdown(f) {
+  const lines = [];
+  const tb = f.timeBreakdown;
+  if (tb) {
+    const tot = tb.combatMs + tb.searchMoveMs + tb.waitSitMs + tb.otherMs;
+    lines.push(`- **時間構成**：交戰 ${fmtTime(tb.combatMs)} (${fmtPct(tb.combatMs, tot)})｜找怪／移動 ${fmtTime(tb.searchMoveMs)} (${fmtPct(tb.searchMoveMs, tot)})｜坐下／等待 ${fmtTime(tb.waitSitMs)} (${fmtPct(tb.waitSitMs, tot)})${tb.otherMs > 0 ? `｜其他 ${fmtTime(tb.otherMs)}` : ""}`);
+  }
+  if (f.mobBreakdown?.length) {
+    lines.push(`- **按怪種拆解耗時與有效傷害**：`);
+    lines.push("| 怪種 | 擊殺/總數 | 首交戰→末擊殺 | 交戰耗時 | 有效傷害 | 命中/落空/格擋/免疫 | 消耗箭矢 |");
+    lines.push("| --- | --- | --- | --- | --- | --- | --- |");
+    for (const mb of f.mobBreakdown) {
+      const span = mb.firstEngageMs != null
+        ? `${fmtStepTime(mb.firstEngageMs)}→${mb.lastKillMs != null ? fmtStepTime(mb.lastKillMs) : "未清"}`
+        : "未交戰";
+      const arrows = Object.entries(mb.arrowsUsed || {})
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `${k}×${fmtNum(v)}`)
+        .join("、") || "—";
+      lines.push(`| ${mb.isBoss ? "[BOSS]" : ""}${mb.name} | ${mb.killed}/${mb.total} | ${span} | ${fmtTime(mb.activeCombatMs)} | ${fmtNum(mb.effectiveDamage)} | ${mb.hits}/${mb.misses}/${mb.guards}/${mb.immunes} | ${arrows} |`);
+    }
+  }
+  return lines;
+}
+
+function renderFloorDiagnostics(f, floorCatalogMap, opts = {}) {
+  const { includeMobBreakdown = false, maxLogLines = 180 } = opts;
   const lines = [];
   const statusText = STATUS_ZH[f.status] || f.status;
   const bossTag = f.bossNames?.length ? ` · Boss: ${f.bossNames.join("、")}` : "";
@@ -264,26 +323,83 @@ function renderFloorDiagnostics(f, floorCatalogMap, maxLogLines = 70) {
   if (f.remainingMobs?.length) {
     lines.push(`- **未清完必打怪**：${f.remainingMobs.map(m => `${m.name}×${m.count}${m.hpPct != null && m.hpPct < 100 ? `(剩${m.hpPct}%)` : ""}`).join("、")}`);
   }
-  if (f.deaths?.length) {
-    lines.push(`- **陣亡時間軸（${f.deaths.length} 次）**：`);
-    for (const d of f.deaths) {
-      const src = d.skill
-        ? `${d.monsterName} 的「${d.skill}」${d.damage ? `(${fmtNum(d.damage)} 傷)` : ""}`
-        : `${d.monsterName}${d.damage ? `(${fmtNum(d.damage)} 傷)` : ""}`;
-      lines.push(`  - [${fmtStepTime(d.atMs)}] ${d.memberName} 遭 ${src} 擊倒`);
+
+  // Boss target switches
+  if (f.bossSwitches?.length) {
+    lines.push(`- **Boss 換目標紀錄（${f.bossSwitches.length} 次）**：`);
+    for (const sw of f.bossSwitches.slice(0, 25)) {
+      lines.push(`  - [${fmtStepTime(sw.atMs)} #${sw.step}] ${sw.monsterName}：${sw.from ?? "無"} → ${sw.to ?? "無"}（${sw.reason}）`);
     }
   }
-  if (f.revives?.length) {
-    lines.push(`- **復活紀錄**：${f.revives.map(r => `${r.memberName}←${REVIVE_ZH[r.method] || r.method}${r.byName ? `(${r.byName})` : ""}`).join("；")}`);
+
+  // Detailed lethal hit pre/post state
+  if (f.deaths?.length) {
+    lines.push(`- **致死事件前後狀態（${f.deaths.length} 次）**：`);
+    for (const d of f.deaths) {
+      const elZh = d.element ? (ELEMENT_ZH[d.element] || d.element) : "";
+      const typeTag = d.attackType ? `[${d.attackType}${elZh ? `/${elZh}` : ""}]` : "";
+      const hpTag = d.hpBefore != null ? `受擊前 HP ${fmtNum(d.hpBefore)}/${fmtNum(d.maxHp ?? 0)} (SP ${fmtNum(d.spBefore ?? 0)})` : "受擊前狀態未知";
+      const src = `${d.monsterName}${d.skill ? ` 的「${d.skill}」` : ""}${typeTag}`;
+      const dmgTag = d.damage != null ? `造成 ${fmtNum(d.damage)} 傷害${d.overkill ? `（溢出 ${fmtNum(d.overkill)}）` : ""}` : "";
+      lines.push(`  - [${fmtStepTime(d.atMs)}${d.step != null ? ` #${d.step}` : ""}] **${d.memberName}**｜${hpTag} → 遭 ${src} ${dmgTag}`);
+      const armorZh = d.armorElement ? (ELEMENT_ZH[d.armorElement] || d.armorElement) : "";
+      const protList = d.protections?.length ? d.protections.join("、") : "無主動障壁／減傷 Buff";
+      lines.push(`    - 當時保護：${protList}${armorZh ? `｜甲屬:${armorZh}` : ""}${d.ailments?.length ? `｜異常:${d.ailments.join("、")}` : ""}`);
+      if (d.protectionNote) {
+        lines.push(`    - 保護判定：${d.protectionNote}`);
+      }
+    }
   }
 
-  const sampled = selectDiagnosticLogs(f.logs || [], maxLogLines);
-  if (sampled.length) {
-    lines.push(`- **關鍵戰鬥紀錄（共 ${fmtNum(f.logTotal ?? f.logs.length)} 筆，節錄重點 ${sampled.filter(x => !x.gap).length} 筆）**：`);
+  // Detailed revives with post-revive HP/SP and survival
+  if (f.revives?.length) {
+    lines.push(`- **復活與起身狀態（${f.revives.length} 次）**：`);
+    for (const r of f.revives) {
+      const timeTag = r.atMs != null ? `[${fmtStepTime(r.atMs)}${r.step != null ? ` #${r.step}` : ""}] ` : "";
+      const vitals = r.hpAfter != null ? `｜起身 HP ${fmtNum(r.hpAfter)}/${fmtNum(r.maxHp ?? 0)} · SP ${fmtNum(r.spAfter ?? 0)}/${fmtNum(r.maxSp ?? 0)}` : "";
+      const surv = r.method === "unrevived"
+        ? ""
+        : r.survivedFloor === false && r.nextDeathAfterSec != null
+          ? `｜⚠ 起身 ${r.nextDeathAfterSec}s 後再次陣亡`
+          : r.survivedFloor === true
+            ? "｜✓ 起身後站穩至本層結束"
+            : "";
+      lines.push(`  - ${timeTag}**${r.memberName}** ← ${REVIVE_ZH[r.method] || r.method}${r.byName ? `（${r.byName}）` : ""}${vitals}${surv}`);
+    }
+  }
+
+  // Per-floor key skill audit
+  if (f.keySkillAudits?.length) {
+    lines.push(`- **本層關鍵技能出手診斷（暗壁／解除／治癒／復活／心神／銳利）**：`);
+    for (const item of f.keySkillAudits) {
+      lines.push(`  - **${item.memberName}**：${item.skills.map(formatKeySkillAuditLine).join("；")}`);
+    }
+  }
+
+  // Per-mob species & floor time breakdown (for slow floors, non-cleared floors, or explicit single-floor)
+  if (includeMobBreakdown || f.status !== "cleared" || f.elapsedMs >= 180_000) {
+    lines.push(...renderMobAndTimeBreakdown(f));
+  }
+
+  // Smart log attachment:
+  // - Floor with deaths -> full merged [firstDeath - 5s, lastDeath + 1.5s] window
+  // - Non-cleared floor without deaths -> concise stall tail sample
+  if (f.deaths?.length) {
+    const windowLogs = buildMergedDeathWindowLogs(f, maxLogLines);
+    if (windowLogs.length) {
+      lines.push(`- **首次陣亡前 5 秒至最後陣亡完整事件（${windowLogs.filter(x => !x.gap).length} 筆）**：`);
+      lines.push("```text");
+      for (const entry of windowLogs) lines.push(formatLogEntry(entry));
+      lines.push("```");
+    }
+  } else if (f.status !== "cleared" && f.logs?.length) {
+    const tailLogs = selectStallTailLogs(f.logs, 35);
+    lines.push(`- **卡關／超時尾段紀錄（共 ${fmtNum(f.logTotal ?? f.logs.length)} 筆，節錄 ${tailLogs.filter(x => !x.gap).length} 筆）**：`);
     lines.push("```text");
-    for (const entry of sampled) lines.push(formatLogEntry(entry));
+    for (const entry of tailLogs) lines.push(formatLogEntry(entry));
     lines.push("```");
   }
+
   return lines.join("\n");
 }
 
@@ -293,6 +409,14 @@ function renderMemberSection(m, getJobName) {
   const weightWarn = m.startWeightPercent >= 90 ? " ⚠️超重≥90%無法攻擊！" : "";
   lines.push(`### ${m.name}（${jobLabel} Base ${m.baseLv} / Job ${m.jobLv ?? "?"} · ${MODE_ZH[m.mode] || m.mode || "auto"}）`);
   lines.push(`- **實戰表現**：總輸出 ${fmtNum(m.damageDealt)}（${fmtNum(m.dps)}/s，佔比 ${(m.damageShare * 100).toFixed(1)}%）｜承傷 ${fmtNum(m.damageTaken)}｜治療 ${fmtNum(m.healingDone)}｜${m.kills}殺 / ${m.deaths}死 / ${m.revivesGiven}救｜結束時 ${m.aliveAtEnd ? `存活 (HP ${fmtNum(m.endingHp)}/${fmtNum(m.maxHp)}, SP ${fmtNum(m.endingSp)}/${fmtNum(m.maxSp)})` : "陣亡"}｜出發負重 ${m.startWeightPercent ?? "?"}%${weightWarn}`);
+
+  if (m.sharpNoSpCombatPct != null) {
+    lines.push(`- **銳利射擊 SP 缺口**：交戰中因 SP 不足無法放銳利射擊時間比例 **${m.sharpNoSpCombatPct}%**（${fmtTime(m.sharpNoSpMs)} / 總交戰 ${fmtTime(m.sharpCombatMs)}）`);
+  }
+
+  if (m.keySkillAudit?.length) {
+    lines.push(`- **整場關鍵技能出手統計**：${m.keySkillAudit.map(formatKeySkillAuditLine).join("；")}`);
+  }
 
   if (m.baseStats) {
     const s = m.baseStats;
@@ -313,14 +437,18 @@ function renderMemberSection(m, getJobName) {
     lines.push(`- **裝備**：${eqText}`);
   }
 
-  if (m.supplyAudit?.length) {
-    const supText = m.supplyAudit.slice(0, 12).map(u => {
-      const warn = u.depleted ? "⚠️已耗盡" : "";
-      return `${u.name}(用${fmtNum(u.usedQty)}, 剩${fmtNum(u.endQty)}/${fmtNum(u.startQty)}${warn})`;
-    }).join("、");
+  // Balanced Supply Ledger: start + autoRefill - used = end (+ first depletion floor & time)
+  if (m.supplyLedger?.length) {
+    lines.push(`- **補給對帳（出發 + 自動補 − 消耗 = 期末）**：`);
+    for (const u of m.supplyLedger.slice(0, 12)) {
+      const depTag = u.firstDepletedFloor != null
+        ? ` ⚠️首次缺貨：${u.firstDepletedFloor}F ${fmtStepTime(u.firstDepletedAtMs ?? 0)}`
+        : (u.depleted ? " ⚠️已耗盡" : "");
+      lines.push(`  - ${u.name}：出發 ${fmtNum(u.startQty)} + 自補 ${fmtNum(u.autoRefillQty)} − 消耗 ${fmtNum(u.usedQty)} = 期末 ${fmtNum(u.endQty)}${depTag}`);
+    }
+  } else if (m.supplyAudit?.length) {
+    const supText = m.supplyAudit.slice(0, 12).map(u => `${u.name}(用${fmtNum(u.usedQty)}, 剩${fmtNum(u.endQty)}/${fmtNum(u.startQty)}${u.depleted ? "⚠️已耗盡" : ""})`).join("、");
     lines.push(`- **補給消耗與存量**：${supText}`);
-  } else if (m.consumablesUsed?.length) {
-    lines.push(`- **消耗品使用**：${m.consumablesUsed.map(u => `${u.name}×${fmtNum(u.qty)}`).join("、")}`);
   }
 
   const cfg = m.effectiveSettings;
@@ -405,7 +533,7 @@ export function buildTowerAiMarkdown(result, opts = {}) {
   const lines = [];
   lines.push("# RO 魔物終結塔模擬診斷報告（AI 解析用）");
   lines.push("");
-  lines.push("> 請根據以下終結塔模擬結果、問題樓層戰報、隊伍面板裝備、補給耗盡紀錄與實際掛機規則，分析**止步／團滅／卡關／陣亡／效率瓶頸的根本原因**，並按影響大小提出具體修改建議（例如：該換什麼屬性箭矢或裝備卡片、補哪個技能或條件積木、隊友 Buff 對象怎麼分、藥水／藍礦／負重怎麼調整）。");
+  lines.push("> 本報告每位隊員均使用唯一編號（例如 `角色#01`、`角色#02`），請依據「Boss 換目標紀錄」「致死攻擊前後狀態與保護判定」「復活起身後是否站穩」「關鍵技能沒出手原因」「慢層怪種與找怪耗時」「逐角色補給對帳與銳利 SP 缺口」，直接診斷**誰在承傷、為什麼保不住、卡關或耗時瓶頸在哪**，並依優先順序給出可執行的調整方案（障壁／減傷、復活順序、集火與技能優先級、換箭／卡片與補 SP 門檻）。");
   lines.push("");
 
   // 1. Overview
@@ -422,7 +550,7 @@ export function buildTowerAiMarkdown(result, opts = {}) {
   }
   lines.push("");
 
-  // 2. Problem / Focus Floors Deep Dive
+  // 2. Problem / Death Floors Deep Dive (with merged 5s pre-death windows)
   const problemFloors = [];
   const addedFloors = new Set();
   const pushFloor = f => {
@@ -430,37 +558,46 @@ export function buildTowerAiMarkdown(result, opts = {}) {
     addedFloors.add(f.floor);
     problemFloors.push(f);
   };
-  // Always include stop floor first
   const stopFloor = run.floors.find(f => f.status !== "cleared");
   if (stopFloor) pushFloor(stopFloor);
-  // Include user-focused floor if different
   if (focusFloor != null) {
     const ff = run.floors.find(f => f.floor === focusFloor);
     if (ff) pushFloor(ff);
   }
-  // Include up to 4 floors with deaths (preferring highest floors / boss floors)
+  // Include up to 4 floors with deaths (prioritizing most deaths / highest floor)
   const deathFloors = run.floors
     .filter(f => f.status === "cleared" && (f.deaths?.length ?? 0) > 0)
     .sort((a, b) => b.deaths.length - a.deaths.length || b.floor - a.floor)
     .slice(0, 4);
   for (const df of deathFloors) pushFloor(df);
-  // If cleared cleanly with no issues, include the slowest boss floor or final floor for optimization tips
+
+  // Also include up to 2 particularly slow floors (>= 3 min or slowest) for per-mob time breakdown!
+  const slowFloors = run.floors
+    .filter(f => !addedFloors.has(f.floor) && f.elapsedMs >= 180_000)
+    .sort((a, b) => b.elapsedMs - a.elapsedMs)
+    .slice(0, 2);
+  for (const sf of slowFloors) pushFloor(sf);
+
   if (!problemFloors.length && run.floors.length) {
     const slowest = [...run.floors].sort((a, b) => b.elapsedMs - a.elapsedMs)[0];
     pushFloor(slowest);
     pushFloor(run.floors[run.floors.length - 1]);
   }
 
-  lines.push("## 2. 重點／問題樓層深度診斷");
+  lines.push("## 2. 重點／問題樓層與慢層深度診斷");
   lines.push("");
   for (const f of problemFloors) {
-    const budget = f === stopFloor || f.floor === focusFloor ? 80 : 35;
-    lines.push(renderFloorDiagnostics(f, floorCatalogMap, budget));
+    const isSlowOnly = f.status === "cleared" && !(f.deaths?.length > 0);
+    const budget = f === stopFloor || f.floor === focusFloor ? 200 : 120;
+    lines.push(renderFloorDiagnostics(f, floorCatalogMap, {
+      includeMobBreakdown: isSlowOnly || f === stopFloor || f.elapsedMs >= 180_000,
+      maxLogLines: budget,
+    }));
     lines.push("");
   }
 
-  // 3. Party Members, Gear, Supplies & Effective Tower Config
-  lines.push("## 3. 隊伍成員能力、裝備、補給與實際掛機設定");
+  // 3. Party Members, Gear, Balanced Supply Ledger, Key Skill Audit & Effective Config
+  lines.push("## 3. 隊伍成員能力、裝備、補給對帳與實際掛機設定");
   lines.push("");
   for (const m of run.members || []) {
     lines.push(renderMemberSection(m, getJobName));
@@ -474,9 +611,9 @@ export function buildTowerAiMarkdown(result, opts = {}) {
   if (allFloors.length > 30) {
     const tailStart = Math.max(0, allFloors.length - 5);
     tableFloors = allFloors.filter((f, idx) =>
-      f.isBossFloor || f.status !== "cleared" || (f.deaths?.length ?? 0) > 0 || idx >= tailStart || f.floor === focusFloor
+      f.isBossFloor || f.status !== "cleared" || (f.deaths?.length ?? 0) > 0 || f.elapsedMs >= 180_000 || idx >= tailStart || f.floor === focusFloor
     );
-    tableNote = `精簡列出 Boss 層、陣亡／止步層與最後 5 層（${tableFloors.length} / ${allFloors.length} 層）`;
+    tableNote = `精簡列出 Boss 層、陣亡／止步層、耗時 ≥3 分鐘層與最後 5 層（${tableFloors.length} / ${allFloors.length} 層）`;
   }
   lines.push(`## 4. 逐層戰報摘要（${tableNote}）`);
   lines.push("");
@@ -512,11 +649,11 @@ export function buildTowerFloorAiMarkdown(result, opts = {}) {
   const lines = [];
   lines.push(`# RO 魔物終結塔 第 ${floorObj.floor} 樓單層診斷報告（AI 解析用）`);
   lines.push("");
-  lines.push("> 請幫我分析這一層的戰鬥過程、陣亡或卡關原因，以及隊伍裝備與掛機設定該如何調整。");
+  lines.push("> 請幫我分析這一層的承傷目標、致死攻擊保護判定、關鍵技能沒出手原因、按怪種耗時，以及隊伍裝備與掛機設定該如何調整。");
   lines.push("");
-  lines.push(renderFloorDiagnostics(floorObj, floorCatalogMap, 200));
+  lines.push(renderFloorDiagnostics(floorObj, floorCatalogMap, { includeMobBreakdown: true, maxLogLines: 260 }));
   lines.push("");
-  lines.push("## 隊伍成員能力、裝備與掛機設定");
+  lines.push("## 隊伍成員能力、裝備、補給對帳與掛機設定");
   lines.push("");
   for (const m of run.members || []) {
     lines.push(renderMemberSection(m, getJobName));
@@ -534,7 +671,7 @@ export function buildTowerAiJson(result, opts = {}) {
 
   return {
     format: "ro-idle-tower-ai-diagnostics",
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     simulation: {
       startFloor: result.startFloor,
