@@ -2061,4 +2061,57 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
 :root[data-theme="dark"] .pill-ok { color: #86efac; }
 :root[data-theme="dark"] .pill-warn, :root[data-theme="dark"] .tower-boss-tag, :root[data-theme="dark"] .tower-boss-name { color: #fcd34d; }
 :root[data-theme="dark"] .pill-danger { color: #fca5a5; }
+.is-selected-floor { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tower-log-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tower-log-head { display: flex; flex-direction: column; gap: 4px; }
+.tower-log-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tower-log-title-row .tower-subhead { margin: 0; }
+.tower-log-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tower-log-search { width: 190px; max-width: 100%; padding: 4px 8px; font-size: 12px; }
+.tower-log-list {
+  max-height: 440px;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #121822;
+  color: #e4ebf5;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tower-log-list li {
+  display: grid;
+  grid-template-columns: 52px 52px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.tower-log-list li[data-key="1"] { font-weight: 600; background: rgba(255, 255, 255, 0.03); }
+.tower-log-step, .tower-log-list time, .tower-log-vitals {
+  font-variant-numeric: tabular-nums;
+  color: #8ea4c2;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.tower-log-list li[data-kind="player"] .tower-log-text { color: #9ce1ff; }
+.tower-log-list li[data-kind="monster"] .tower-log-text { color: #ffd186; }
+.tower-log-list li[data-kind="incoming"] .tower-log-text { color: #ffaaa3; }
+.tower-log-list li[data-kind="heal"] .tower-log-text { color: #86efac; }
+.tower-log-list li[data-kind="buff"] .tower-log-text { color: #c4b5fd; }
+.tower-log-list li[data-kind="equip"] .tower-log-text { color: #fde68a; }
+.tower-log-list li[data-kind="death"] .tower-log-text { color: #f87171; font-weight: 700; }
+.tower-log-list li[data-kind="system"] .tower-log-text { color: #cbd5e1; }
+@media (max-width: 640px) {
+  .tower-log-list li { grid-template-columns: 44px 44px minmax(0, 1fr); }
+  .tower-log-vitals { grid-column: 3; }
+}
 

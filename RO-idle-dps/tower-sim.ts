@@ -10,6 +10,10 @@ import { INSTANCE_MONSTER_LIST } from "./src/game/data/instance";
 import { MAPS, type MapDef } from "./src/game/data/maps";
 import { ITEMS, registerItemDefs } from "./src/game/data/items";
 import { SKILLS } from "./src/game/data/skills";
+import { buffDisplayName } from "./src/game/data/buffs";
+import { AILMENT_NAMES } from "./src/game/combat/ailments";
+import { STATUS_NAMES, type MobStatusId } from "./src/game/combat/monsterStatus";
+import { SLOT_NAMES } from "./src/game/items/equipment";
 import { canAttackWithSkill } from "./src/game/combat/skillEffects";
 import { PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { createRng } from "./src/game/core/rng";
@@ -21,6 +25,23 @@ import type { EquipSlot } from "./src/game/core/types";
 
 for (const mob of INSTANCE_MONSTER_LIST) {
   if (!MONSTERS.has(mob.id)) (MONSTERS as Map<number, MonsterDef>).set(mob.id, mob);
+}
+
+const MOB_SKILL_NAME_MAP = new Map<string, string>();
+for (const mob of MONSTERS.values()) {
+  for (const e of mob.skills ?? []) {
+    if (e.skill && e.name && !MOB_SKILL_NAME_MAP.has(e.skill)) {
+      MOB_SKILL_NAME_MAP.set(e.skill, e.name);
+    }
+  }
+}
+
+function towerSkillName(id: string, monsterId?: number): string {
+  if (monsterId !== undefined) {
+    const entry = MONSTERS.get(monsterId)?.skills?.find(e => e.skill === id && e.name);
+    if (entry?.name) return entry.name;
+  }
+  return SKILLS.get(id)?.name ?? MOB_SKILL_NAME_MAP.get(id) ?? id;
 }
 
 const STALL_MS = 1_800_000;
@@ -164,6 +185,19 @@ export interface TowerMemberInput {
   supplies?: TowerMemberSupplies;
 }
 
+export type TowerLogKind = "system" | "player" | "monster" | "incoming" | "heal" | "buff" | "death" | "equip";
+
+export interface TowerLogEntry {
+  step: number;
+  atMs: number;
+  actor?: string;
+  kind: TowerLogKind;
+  key?: boolean;
+  text: string;
+  hp?: number;
+  sp?: number;
+}
+
 export interface TowerSimOptions {
   startFloor?: number;
   endFloor?: number;
@@ -173,6 +207,7 @@ export interface TowerSimOptions {
   fullRecoveryOnStart?: boolean;
   infiniteSupplies?: boolean;
   floor100Thorns?: boolean;
+  logMode?: "standard" | "full" | "compact";
 }
 
 export interface TowerProgress {
@@ -220,6 +255,9 @@ export interface TowerFloorReport {
   stallCounts?: TowerStallCount;
   remainingMobs?: { monsterId: number; name: string; count: number; hpPct?: number }[];
   aliveAfter: number;
+  steps: number;
+  logTotal: number;
+  logs: TowerLogEntry[];
 }
 
 export interface TowerMemberReport {
@@ -252,6 +290,7 @@ export interface TowerTrialResult {
   highestClearedFloor: number;
   stoppedAtFloor: number | null;
   totalElapsedMs: number;
+  totalSteps: number;
   totalDeaths: number;
   floors: TowerFloorReport[];
   members: TowerMemberReport[];
@@ -855,7 +894,7 @@ function runDoorRevives(actors: TowerActor[], currentTime: number): { revives: T
 
 function runSingleTrial(
   partyMembers: TowerMemberInput[],
-  options: Required<Pick<TowerSimOptions, "startFloor" | "endFloor" | "minAlive" | "fullRecoveryOnStart" | "infiniteSupplies" | "floor100Thorns">>,
+  options: Required<Pick<TowerSimOptions, "startFloor" | "endFloor" | "minAlive" | "fullRecoveryOnStart" | "infiniteSupplies" | "floor100Thorns" | "logMode">>,
   trialIndex: number,
   trials: number,
   seed: number,
@@ -886,6 +925,7 @@ function runSingleTrial(
 
   let activeRequiredIds = new Set<number>();
   let requiredKillsThisStage = 0;
+  let activeFloorPushLog: ((entry: Omit<TowerLogEntry, "step" | "atMs">) => void) | null = null;
 
   const hooks: PartyHooks = {
     onKill(killer, m) {
@@ -894,6 +934,13 @@ function runSingleTrial(
       if (!m.masterUid && activeRequiredIds.has(m.monsterId)) {
         requiredKillsThisStage++;
       }
+      const def = MONSTERS.get(m.monsterId);
+      activeFloorPushLog?.({
+        actor: who?.name,
+        kind: "player",
+        key: true,
+        text: `擊倒 ${def?.name ?? `#${m.monsterId}`}${def?.boss || def?.mvp ? " [BOSS]" : ""}${who ? `（最後一擊：${who.name}）` : ""}`,
+      });
     },
     release(s) {
       const deadId = s.party?.self;
@@ -943,6 +990,35 @@ function runSingleTrial(
     let floorStallCounts: TowerStallCount | undefined;
     let floorRemaining: TowerFloorReport["remainingMobs"] | undefined;
     let floorMobTotal = 0;
+    let floorSteps = 0;
+    let floorLogTotal = 0;
+    const floorLogs: TowerLogEntry[] = [];
+    const floorSpan = options.endFloor - options.startFloor + 1;
+    const logLimit = options.logMode === "full"
+      ? 4000
+      : options.logMode === "compact"
+        ? 600
+        : (floorSpan <= 5 ? 2000 : 600);
+    const compactOnly = options.logMode === "compact";
+    const pushFloorLog = (entry: Omit<TowerLogEntry, "step" | "atMs">) => {
+      if (compactOnly && !entry.key) return;
+      floorLogTotal++;
+      if (floorLogs.length < logLimit) {
+        floorLogs.push({
+          step: floorSteps,
+          atMs: Math.max(0, simTime - floorStartTime),
+          ...entry,
+        });
+      } else if (entry.key && floorLogs.length < logLimit + 120) {
+        // Always reserve extra tail room for critical events (deaths, revives, boss kills, floor end)
+        floorLogs.push({
+          step: floorSteps,
+          atMs: Math.max(0, simTime - floorStartTime),
+          ...entry,
+        });
+      }
+    };
+    activeFloorPushLog = pushFloorLog;
     const floorBossNameSet = new Set<string>();
 
     for (const actor of actors) {
@@ -961,6 +1037,14 @@ function runSingleTrial(
           actor.state.activity = { kind: "idle", until: simTime };
           actor.state.time = simTime;
           floorRevives.push({ memberId: actor.id, memberName: actor.name, method: "segment-reset" });
+          pushFloorLog({
+            actor: actor.name,
+            kind: "heal",
+            key: true,
+            text: `分段檢查點：${actor.name} 滿血滿魔歸隊（HP ${d.maxHp} / SP ${d.maxSp}）`,
+            hp: d.maxHp,
+            sp: d.maxSp,
+          });
         }
       }
     }
@@ -974,6 +1058,14 @@ function runSingleTrial(
         if (actor.state.character.hp * 100 <= d.maxHp * fnt.hpBelow || actor.state.character.sp * 100 <= d.maxSp * fnt.spBelow) {
           actor.state.character.hp = d.maxHp;
           actor.state.character.sp = d.maxSp;
+          pushFloorLog({
+            actor: actor.name,
+            kind: "heal",
+            key: true,
+            text: `101F 入口泉水：${actor.name} HP／SP 全滿`,
+            hp: d.maxHp,
+            sp: d.maxSp,
+          });
         }
       }
     }
@@ -1016,6 +1108,17 @@ function runSingleTrial(
         const def = MONSTERS.get(r.monsterId);
         if (def?.boss || def?.mvp) floorBossNameSet.add(def.name);
       }
+
+      const stageMobSummary = stage.required
+        .map(r => `${MONSTERS.get(r.monsterId)?.name ?? `#${r.monsterId}`}×${r.count}`)
+        .join("、");
+      pushFloorLog({
+        kind: "system",
+        key: true,
+        text: floor === 101
+          ? `進入第 101 樓 第 ${wave + 1}/${waveCount} 波（${stageMobSummary}）`
+          : `進入第 ${floor} 樓（${stageMobSummary}）`,
+      });
 
       const tempMap: MapDef = {
         id: mapId,
@@ -1089,10 +1192,24 @@ function runSingleTrial(
         for (const actor of actors) {
           actor.emit = (ev: Record<string, unknown>) => {
             const type = String(ev.type || "");
+            const hp = Math.max(0, Math.round(actor.state.character.hp));
+            const sp = Math.max(0, Math.round(actor.state.character.sp));
             if (type === "found" || type === "ambush") {
               const mid = Number(ev.monsterId);
-              const sp = tempMap.spawns.find(x => x.monsterId === mid && x.count > 0);
-              if (sp) sp.count = Math.max(0, sp.count - 1);
+              const spEntry = tempMap.spawns.find(x => x.monsterId === mid && x.count > 0);
+              if (spEntry) spEntry.count = Math.max(0, spEntry.count - 1);
+              const mDef = MONSTERS.get(mid);
+              const isBoss = Boolean(mDef?.boss || mDef?.mvp);
+              pushFloorLog({
+                actor: actor.name,
+                kind: isBoss ? "monster" : "system",
+                key: isBoss,
+                text: type === "ambush"
+                  ? `${actor.name} 遭 ${mDef?.name ?? `#${mid}`}${isBoss ? " [BOSS]" : ""} 主動突襲`
+                  : `${actor.name} 遭遇 ${mDef?.name ?? `#${mid}`}${isBoss ? " [BOSS]" : ""}`,
+                hp,
+                sp,
+              });
             } else if (type === "playerAttack" || type === "skillHit" || type === "homunAttack") {
               const dmg = Number(ev.damage ?? 0);
               if (dmg > 0) {
@@ -1101,25 +1218,144 @@ function runSingleTrial(
               }
               countStall(stallSinceProgress, ev as never, isReq);
               countStall(stallFullStage, ev as never, isReq);
+              const mid = Number(ev.monsterId);
+              const mDef = MONSTERS.get(mid);
+              const mName = mDef?.name ?? `#${mid}`;
+              const result = String(ev.result ?? "");
+              const label = type === "skillHit"
+                ? `${towerSkillName(String(ev.skill ?? ""))} Lv.${ev.lv ?? 1}`
+                : type === "homunAttack" ? "生命體攻擊" : "普攻";
+              let detail: string;
+              if (result === "miss") detail = "落空";
+              else if (result === "guard") detail = "被格擋";
+              else if (dmg <= 0 && Number(ev.elementMod ?? 100) <= 0) detail = "屬性無效（0 傷害）";
+              else {
+                const critTag = result === "crit" || ev.crit === true ? " 爆擊" : "";
+                const hpLeft = ev.hpLeft != null && mDef?.hp ? `（剩 ${Math.max(0, Math.round((Number(ev.hpLeft) * 100) / mDef.hp))}%）` : "";
+                detail = `造成 ${dmg.toLocaleString("zh-TW")} 傷害${critTag}${hpLeft}`;
+              }
+              pushFloorLog({
+                actor: actor.name,
+                kind: "player",
+                text: `${actor.name} ${label} → ${mName}：${detail}`,
+                hp,
+                sp,
+              });
+            } else if (type === "monsterAttack") {
+              const mid = Number(ev.monsterId);
+              const mName = MONSTERS.get(mid)?.name ?? `#${mid}`;
+              const dmg = Number(ev.damage ?? 0);
+              const res = String(ev.result ?? "");
+              const detail = res === "miss" || res === "dodge" || res === "perfectDodge"
+                ? "閃避"
+                : res === "blocked"
+                  ? `格擋${ev.blockedBy ? `（${towerSkillName(String(ev.blockedBy))}）` : ""}`
+                  : `造成 ${dmg.toLocaleString("zh-TW")} 傷害`;
+              pushFloorLog({
+                actor: actor.name,
+                kind: dmg > 0 ? "incoming" : "monster",
+                text: `${mName} 普攻 → ${actor.name}：${detail}`,
+                hp,
+                sp,
+              });
+            } else if (type === "mobSkillCast") {
+              const mid = Number(ev.monsterId);
+              const mDef = MONSTERS.get(mid);
+              const skName = towerSkillName(String(ev.skill ?? ""), mid);
+              const castSec = ((Number(ev.castMs ?? 0)) / 1000).toFixed(1);
+              pushFloorLog({
+                actor: actor.name,
+                kind: "monster",
+                key: Boolean(mDef?.boss || mDef?.mvp),
+                text: `${mDef?.name ?? `#${mid}`} 開始詠唱 ${skName}（${castSec}s）`,
+                hp,
+                sp,
+              });
             } else if (type === "mobSkill") {
               countStall(stallSinceProgress, ev as never, isReq);
               countStall(stallFullStage, ev as never, isReq);
+              const mid = Number(ev.monsterId);
+              const mDef = MONSTERS.get(mid);
+              const skName = towerSkillName(String(ev.skill ?? ""), mid);
+              const dmg = Number(ev.damage ?? 0);
+              const heal = Number(ev.heal ?? 0);
+              const isBoss = Boolean(mDef?.boss || mDef?.mvp);
+              const effectText = heal > 0
+                ? `回復 ${heal.toLocaleString("zh-TW")} HP`
+                : dmg > 0
+                  ? `對 ${actor.name} 造成 ${dmg.toLocaleString("zh-TW")} 傷害`
+                  : ev.result === "blocked"
+                    ? `對 ${actor.name} 被擋下`
+                    : ev.result === "miss"
+                      ? `對 ${actor.name} 落空`
+                      : "發動";
+              pushFloorLog({
+                actor: actor.name,
+                kind: dmg > 0 ? "incoming" : "monster",
+                key: isBoss || dmg >= 2000 || heal > 0,
+                text: `${mDef?.name ?? `#${mid}`} 施放 ${skName} → ${effectText}`,
+                hp,
+                sp,
+              });
+            } else if (type === "statusStart") {
+              const mid = Number(ev.monsterId);
+              const mName = MONSTERS.get(mid)?.name ?? `#${mid}`;
+              const st = String(ev.status ?? "");
+              pushFloorLog({
+                actor: actor.name,
+                kind: "monster",
+                text: `${mName} 狀態：${STATUS_NAMES[st as MobStatusId] ?? st}`,
+                hp,
+                sp,
+              });
+            } else if (type === "ailmentStart") {
+              const ail = String(ev.ailment ?? "");
+              pushFloorLog({
+                actor: actor.name,
+                kind: "incoming",
+                key: true,
+                text: `${actor.name} 陷入異常：${AILMENT_NAMES[ail as keyof typeof AILMENT_NAMES] ?? ail}`,
+                hp,
+                sp,
+              });
+            } else if (type === "ailmentDamage") {
+              const ail = String(ev.ailment ?? "");
+              const dmg = Number(ev.damage ?? 0);
+              pushFloorLog({
+                actor: actor.name,
+                kind: "incoming",
+                text: `${actor.name} 受到 ${AILMENT_NAMES[ail as keyof typeof AILMENT_NAMES] ?? ail} 傷害 ${dmg.toLocaleString("zh-TW")}`,
+                hp,
+                sp,
+              });
             } else if (type === "skillHeal") {
-              const hp = Number(ev.hp ?? 0);
-              if (hp > 0) {
-                actor.healingDone += hp;
-                actor.floorHealingDone += hp;
+              const healHp = Number(ev.hp ?? 0);
+              const healSp = Number(ev.sp ?? 0);
+              if (healHp > 0) {
+                actor.healingDone += healHp;
+                actor.floorHealingDone += healHp;
               }
+              const skName = towerSkillName(String(ev.skill ?? ""));
+              const amt = healHp > 0 ? `+${healHp.toLocaleString("zh-TW")} HP` : healSp > 0 ? `+${healSp.toLocaleString("zh-TW")} SP` : "";
+              pushFloorLog({
+                actor: actor.name,
+                kind: "heal",
+                text: `${actor.name} 施放 ${skName} Lv.${ev.lv ?? 1}${amt ? `（${amt}）` : ""}`,
+                hp,
+                sp,
+              });
             } else if (type === "support") {
               if (ev.to !== undefined) {
-                const hp = Number(ev.hp ?? 0);
-                if (hp > 0) {
-                  actor.healingDone += hp;
-                  actor.floorHealingDone += hp;
+                const healHp = Number(ev.hp ?? 0);
+                const healSp = Number(ev.sp ?? 0);
+                if (healHp > 0) {
+                  actor.healingDone += healHp;
+                  actor.floorHealingDone += healHp;
                 }
+                const targetName = String(ev.to);
+                const skName = towerSkillName(String(ev.skill ?? ""));
                 if (ev.revived === true) {
                   actor.revivesGiven++;
-                  const targetName = String(ev.to);
                   const targetActor = actors.find(a => a.name === targetName);
                   floorRevives.push({
                     memberId: targetActor?.id ?? targetName,
@@ -1127,17 +1363,78 @@ function runSingleTrial(
                     method: "combat-resurrection",
                     byName: actor.name,
                   });
+                  pushFloorLog({
+                    actor: actor.name,
+                    kind: "heal",
+                    key: true,
+                    text: `✚ ${actor.name} 對 ${targetName} 施放 ${skName} Lv.${ev.lv ?? 1}（戰鬥復活！）`,
+                    hp,
+                    sp,
+                  });
+                } else {
+                  const amt = healHp > 0 ? `+${healHp.toLocaleString("zh-TW")} HP` : healSp > 0 ? `+${healSp.toLocaleString("zh-TW")} SP` : "";
+                  pushFloorLog({
+                    actor: actor.name,
+                    kind: healHp > 0 || healSp > 0 ? "heal" : "buff",
+                    text: `${actor.name} 對 ${targetName} 施放 ${skName} Lv.${ev.lv ?? 1}${amt ? `（${amt}）` : ""}`,
+                    hp,
+                    sp,
+                  });
                 }
               }
+            } else if (type === "buffStart") {
+              const bid = String(ev.buffId ?? "");
+              if (bid) {
+                pushFloorLog({
+                  actor: actor.name,
+                  kind: "buff",
+                  text: `${actor.name} 獲得狀態：${buffDisplayName(bid)}${ev.lv ? ` Lv.${ev.lv}` : ""}`,
+                  hp,
+                  sp,
+                });
+              }
+            } else if (type === "equip") {
+              const itemId = Number(ev.itemId);
+              const slot = String(ev.slot ?? "");
+              const itemName = ITEMS.get(itemId)?.name ?? `#${itemId}`;
+              const slotLabel = SLOT_NAMES[slot as keyof typeof SLOT_NAMES] ?? slot;
+              pushFloorLog({
+                actor: actor.name,
+                kind: "equip",
+                key: true,
+                text: `${actor.name} 換裝 [${slotLabel}] → ${itemName}`,
+                hp,
+                sp,
+              });
             } else if (type === "useItem") {
               const itemId = Number(ev.itemId);
               if (itemId > 0) {
                 actor.consumablesUsed.set(itemId, (actor.consumablesUsed.get(itemId) ?? 0) + 1);
+                const itemName = ITEMS.get(itemId)?.name ?? `#${itemId}`;
+                const gainHp = Number(ev.hp ?? 0);
+                const gainSp = Number(ev.sp ?? 0);
+                const gain = [gainHp > 0 ? `+${gainHp} HP` : "", gainSp > 0 ? `+${gainSp} SP` : ""].filter(Boolean).join(" / ");
+                pushFloorLog({
+                  actor: actor.name,
+                  kind: "heal",
+                  text: `${actor.name} 使用 ${itemName}${gain ? `（${gain}）` : ""}`,
+                  hp,
+                  sp,
+                });
               }
             } else if (type === "skillCast") {
               const sk = String(ev.skill || "");
               if (sk === "ALL_RESURRECTION" || sk === "PR_SANCTUARY" || sk === "PR_MAGNUS" || sk === "MG_SAFETYWALL" || sk === "HP_BASILICA") {
                 actor.consumablesUsed.set(BLUE_GEM_ID, (actor.consumablesUsed.get(BLUE_GEM_ID) ?? 0) + 1);
+              }
+              if (Number(ev.castMs ?? 0) >= 300) {
+                pushFloorLog({
+                  actor: actor.name,
+                  kind: "player",
+                  text: `${actor.name} 詠唱 ${towerSkillName(sk)} Lv.${ev.lv ?? 1}（${(Number(ev.castMs) / 1000).toFixed(1)}s）`,
+                  hp,
+                  sp,
+                });
               }
             } else if (type === "stop") {
               // In Tower, never permanently halt a living member due to idle stop rules
@@ -1148,14 +1445,25 @@ function runSingleTrial(
             } else if (type === "death") {
               actor.deaths++;
               const mid = ev.monsterId == null ? null : Number(ev.monsterId);
+              const mName = mid != null ? (MONSTERS.get(mid)?.name ?? `#${mid}`) : "異常狀態";
+              const skName = ev.skill ? towerSkillName(String(ev.skill), mid ?? undefined) : undefined;
+              const dmg = ev.damage != null ? Number(ev.damage) : undefined;
               floorDeaths.push({
                 memberId: actor.id,
                 memberName: actor.name,
                 monsterId: mid,
-                monsterName: mid != null ? (MONSTERS.get(mid)?.name ?? `#${mid}`) : "異常狀態",
-                ...(ev.skill ? { skill: String(ev.skill) } : {}),
-                ...(ev.damage != null ? { damage: Number(ev.damage) } : {}),
+                monsterName: mName,
+                ...(skName ? { skill: skName } : {}),
+                ...(dmg != null ? { damage: dmg } : {}),
                 atMs: simTime - floorStartTime,
+              });
+              pushFloorLog({
+                actor: actor.name,
+                kind: "death",
+                key: true,
+                text: `☠ ${actor.name} 陣亡（被 ${mName}${skName ? ` 的 ${skName}` : ""}${dmg != null ? ` 造成 ${dmg.toLocaleString("zh-TW")} 傷害` : ""} 擊倒）`,
+                hp: 0,
+                sp,
               });
             }
           };
@@ -1234,6 +1542,7 @@ function runSingleTrial(
             }
           }
 
+          floorSteps++;
           processAt(chosen.state, chosen.emit as Ally["emit"]);
 
           // Sync shared monsters & monster UID counter across all party members
@@ -1311,14 +1620,40 @@ function runSingleTrial(
         const doorRes = runDoorRevives(actors, simTime);
         simTime = doorRes.timeAfter;
         floorRevives.push(...doorRes.revives);
+        for (const rv of doorRes.revives) {
+          pushFloorLog({
+            actor: rv.byName || rv.memberName,
+            kind: rv.method === "unrevived" ? "death" : "heal",
+            key: true,
+            text: rv.method === "door-resurrection"
+              ? `✚ 門後復活：${rv.byName} 以復活術救回 ${rv.memberName}`
+              : rv.method === "door-leaf"
+                ? `✚ 門後復活：${rv.byName} 使用天地樹葉子救回 ${rv.memberName}`
+                : `⚠ ${rv.memberName} 門後未能復活（待下一分段檢查點歸隊）`,
+          });
+        }
 
         const aliveAfterDoor = actors.filter(a => a.state.activity.kind !== "dead" && a.state.activity.kind !== "stopped").length;
         if (aliveAfterDoor < options.minAlive) {
           floorStatus = "retreat";
         }
       }
+      pushFloorLog({
+        kind: "system",
+        key: true,
+        text: `✓ 通過第 ${floor} 樓（共 ${floorSteps} 步，耗時 ${((simTime - floorStartTime) / 1000).toFixed(1)} 秒）`,
+      });
+    } else {
+      pushFloorLog({
+        kind: "death",
+        key: true,
+        text: floorStatus === "wipe"
+          ? `✕ 第 ${floor} 樓全隊陣亡（共 ${floorSteps} 步）`
+          : `✕ 第 ${floor} 樓結束（${floorStatus}，共 ${floorSteps} 步）`,
+      });
     }
 
+    activeFloorPushLog = null;
     const aliveAfter = actors.filter(a => a.state.activity.kind !== "dead" && a.state.activity.kind !== "stopped").length;
     floorReports.push({
       floor,
@@ -1338,6 +1673,9 @@ function runSingleTrial(
       ...(floorStallCounts ? { stallCounts: floorStallCounts } : {}),
       ...(floorRemaining ? { remainingMobs: floorRemaining } : {}),
       aliveAfter,
+      steps: floorSteps,
+      logTotal: floorLogTotal,
+      logs: floorLogs,
     });
 
     if (floorStatus !== "cleared") {
@@ -1410,6 +1748,7 @@ function runSingleTrial(
     highestClearedFloor,
     stoppedAtFloor,
     totalElapsedMs: simTime,
+    totalSteps: floorReports.reduce((s, f) => s + f.steps, 0),
     totalDeaths: actors.reduce((s, a) => s + a.deaths, 0),
     floors: floorReports,
     members: memberReports,
@@ -1431,6 +1770,8 @@ export function simulateTower(
   const seed = (options.seed ?? 20261207) >>> 0;
   const minAlive = Math.max(1, Math.min(partyMembers.length, Math.trunc(options.minAlive ?? 1)));
 
+  const logMode = options.logMode === "full" || options.logMode === "compact" ? options.logMode : "standard";
+
   const resolvedOpts = {
     startFloor,
     endFloor,
@@ -1438,6 +1779,7 @@ export function simulateTower(
     fullRecoveryOnStart: options.fullRecoveryOnStart !== false,
     infiniteSupplies: Boolean(options.infiniteSupplies),
     floor100Thorns: Boolean(options.floor100Thorns),
+    logMode,
   };
 
   const runs: TowerTrialResult[] = [];

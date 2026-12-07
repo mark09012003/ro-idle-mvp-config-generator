@@ -298,6 +298,10 @@ export function createTowerController(ctx) {
   let lastResult = null;
   let selectedTrialIdx = 0;
   let floorFilter = "all"; // all | boss | issues
+  let selectedLogFloor = null;
+  let logKindFilter = "all"; // all | key | player | incoming | support | equip
+  let logActorFilter = "";
+  let logSearchText = "";
   let expandedMembers = new Set();
 
   function loadParty() {
@@ -327,12 +331,13 @@ export function createTowerController(ctx) {
     const minAlive = Math.max(1, Math.min(12, Number(ctx.$("tower-min-alive")?.value) || 1));
     const infiniteSupplies = Boolean(ctx.$("tower-infinite-supplies")?.checked);
     const floor100Thorns = Boolean(ctx.$("tower-f100-thorns")?.checked);
+    const logMode = ctx.$("tower-log-mode")?.value || "standard";
     try {
       localStorage.setItem(TOWER_OPTS_STORAGE_KEY, JSON.stringify({
-        startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns,
+        startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns, logMode,
       }));
     } catch {}
-    return { startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns };
+    return { startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns, logMode };
   }
 
   async function ensureTowerCatalog() {
@@ -1024,6 +1029,7 @@ export function createTowerController(ctx) {
           el("th", {}, ["耗時"]),
           el("th", {}, ["輸出 / 承傷 / 治療"]),
           el("th", {}, ["陣亡與復活紀錄"]),
+          el("th", {}, ["步數 / 步驟紀錄"]),
         ])]),
         el("tbody", {}, filteredFloors.length ? filteredFloors.map(f => {
           const statusMap = {
@@ -1046,7 +1052,8 @@ export function createTowerController(ctx) {
           if (f.stallReasons?.length) {
             eventNotes.push(`⚠ ${f.stallReasons.join("；")}`);
           }
-          return el("tr", { class: f.isBossFloor ? "is-boss-row" : "" }, [
+          const isPickedLog = selectedLogFloor === f.floor;
+          return el("tr", { class: `${f.isBossFloor ? "is-boss-row" : ""}${isPickedLog ? " is-selected-floor" : ""}` }, [
             el("td", {}, [el("strong", {}, [`${f.floor}F`])]),
             el("td", {}, [
               f.bossNames.length ? el("div", { class: "tower-boss-name" }, [f.bossNames.join("、")]) : null,
@@ -1056,10 +1063,162 @@ export function createTowerController(ctx) {
             el("td", {}, [fmtTime(f.elapsedMs)]),
             el("td", { class: "tower-num-cell" }, [`${fmtNum(f.damageDealt)} / ${fmtNum(f.damageTaken)} / ${fmtNum(f.healingDone)}`]),
             el("td", { class: "tower-events-cell" }, [eventNotes.length ? eventNotes.join("；") : "—"]),
+            el("td", { class: "tower-num-cell" }, [
+              el("button", {
+                class: `btn btn-sm ${isPickedLog ? "btn-primary" : "btn-outline"}`,
+                type: "button",
+                onClick: () => {
+                  selectedLogFloor = f.floor;
+                  renderResults();
+                  ctx.$("tower-log-panel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+                },
+              }, [`${fmtNum(f.steps ?? 0)} 步 · 查看`]),
+            ]),
           ]);
-        }) : [el("tr", {}, [el("td", { colspan: "6", class: "hint" }, ["此篩選條件下沒有符合的樓層。"])])]),
+        }) : [el("tr", {}, [el("td", { colspan: "7", class: "hint" }, ["此篩選條件下沒有符合的樓層。"])])]),
       ]),
     ]));
+
+    // Interactive Step-by-Step Battle Log Viewer
+    if (run.floors.length) {
+      if (!run.floors.some(f => f.floor === selectedLogFloor)) {
+        selectedLogFloor = run.floors[run.floors.length - 1].floor;
+      }
+      const activeFloor = run.floors.find(f => f.floor === selectedLogFloor) || run.floors[run.floors.length - 1];
+      const allLogs = activeFloor.logs || [];
+      const q = logSearchText.trim().toLowerCase();
+      const visibleLogs = allLogs.filter(entry => {
+        if (logKindFilter === "key" && !entry.key) return false;
+        if (logKindFilter === "player" && entry.kind !== "player") return false;
+        if (logKindFilter === "incoming" && entry.kind !== "incoming" && entry.kind !== "monster" && entry.kind !== "death") return false;
+        if (logKindFilter === "support" && entry.kind !== "heal" && entry.kind !== "buff") return false;
+        if (logKindFilter === "equip" && entry.kind !== "equip") return false;
+        if (logActorFilter && entry.actor !== logActorFilter) return false;
+        if (q && !entry.text.toLowerCase().includes(q) && !(entry.actor || "").toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const floorSel = el("select", {
+        class: "tower-mini-select",
+        "aria-label": "選擇要檢視步驟紀錄的樓層",
+        onChange: e => { selectedLogFloor = Number(e.target.value); renderResults(); },
+      }, run.floors.map(f => el("option", {
+        value: String(f.floor),
+        selected: f.floor === activeFloor.floor,
+      }, [
+        `第 ${f.floor} 樓${f.bossNames.length ? `（${f.bossNames.join("、")}）` : ""} · ${fmtNum(f.steps ?? 0)} 步${f.status !== "cleared" ? " [未通關]" : ""}`,
+      ])));
+
+      const actorSel = el("select", {
+        class: "tower-mini-select",
+        "aria-label": "依隊員篩選步驟",
+        onChange: e => { logActorFilter = e.target.value; renderResults(); },
+      }, [
+        el("option", { value: "", selected: !logActorFilter }, ["全部隊員"]),
+        ...run.members.map(m => el("option", { value: m.name, selected: logActorFilter === m.name }, [m.name])),
+      ]);
+
+      const searchInput = el("input", {
+        type: "search",
+        class: "tower-log-search",
+        placeholder: "搜尋技能／怪物／關鍵字…",
+        value: logSearchText,
+        onInput: e => { logSearchText = e.target.value; renderLogListOnly(activeFloor); },
+      });
+
+      const fmtStepTime = ms => {
+        const totalSec = (Number(ms) || 0) / 1000;
+        const m = Math.floor(totalSec / 60);
+        const s = (totalSec % 60).toFixed(1).padStart(4, "0");
+        return `${m}:${s}`;
+      };
+
+      const renderLogLines = entries => entries.length
+        ? entries.map(entry => el("li", { "data-kind": entry.kind, ...(entry.key ? { "data-key": "1" } : {}) }, [
+          el("span", { class: "tower-log-step" }, [`#${entry.step}`]),
+          el("time", {}, [fmtStepTime(entry.atMs)]),
+          el("span", { class: "tower-log-text" }, [entry.text]),
+          el("span", { class: "tower-log-vitals" }, [
+            entry.hp != null ? `HP ${fmtNum(entry.hp)} / SP ${fmtNum(entry.sp ?? 0)}` : "",
+          ]),
+        ]))
+        : [el("li", { "data-kind": "system" }, ["", "", "沒有符合篩選條件的步驟紀錄。", ""])];
+
+      function renderLogListOnly(floorObj) {
+        const ol = ctx.$("tower-log-list");
+        const meta = ctx.$("tower-log-count");
+        if (!ol) return;
+        const ql = logSearchText.trim().toLowerCase();
+        const filtered = (floorObj.logs || []).filter(entry => {
+          if (logKindFilter === "key" && !entry.key) return false;
+          if (logKindFilter === "player" && entry.kind !== "player") return false;
+          if (logKindFilter === "incoming" && entry.kind !== "incoming" && entry.kind !== "monster" && entry.kind !== "death") return false;
+          if (logKindFilter === "support" && entry.kind !== "heal" && entry.kind !== "buff") return false;
+          if (logKindFilter === "equip" && entry.kind !== "equip") return false;
+          if (logActorFilter && entry.actor !== logActorFilter) return false;
+          if (ql && !entry.text.toLowerCase().includes(ql) && !(entry.actor || "").toLowerCase().includes(ql)) return false;
+          return true;
+        });
+        ol.replaceChildren(...renderLogLines(filtered));
+        if (meta) {
+          const trunc = (floorObj.logTotal ?? 0) > (floorObj.logs?.length ?? 0)
+            ? `（本層共 ${fmtNum(floorObj.logTotal)} 筆，受上限保留 ${fmtNum(floorObj.logs.length)} 筆，可切「完整詳細」查看全部）`
+            : "";
+          meta.textContent = `引擎共 ${fmtNum(floorObj.steps ?? 0)} 步 · 顯示 ${fmtNum(filtered.length)} 筆紀錄${trunc}`;
+        }
+      }
+
+      const truncNote = (activeFloor.logTotal ?? 0) > allLogs.length
+        ? `（本層共 ${fmtNum(activeFloor.logTotal)} 筆，受上限保留 ${fmtNum(allLogs.length)} 筆，可切「完整詳細」查看全部）`
+        : "";
+
+      const copyBtn = el("button", {
+        class: "btn btn-sm btn-outline",
+        type: "button",
+        onClick: async () => {
+          const lines = visibleLogs.map(e =>
+            `[步#${e.step} ${fmtStepTime(e.atMs)}] ${e.text}${e.hp != null ? ` (HP ${e.hp} / SP ${e.sp ?? 0})` : ""}`
+          ).join("\n");
+          try {
+            await navigator.clipboard.writeText(`=== 魔物終結塔 第 ${activeFloor.floor} 樓戰鬥紀錄（${visibleLogs.length} 筆）===\n${lines}`);
+            copyBtn.textContent = "已複製 ✓";
+            setTimeout(() => { copyBtn.textContent = "複製本層紀錄"; }, 1800);
+          } catch {
+            setTowerStatus("瀏覽器不允許自動複製，請手動選取複製。", "error");
+          }
+        },
+      }, ["複製本層紀錄"]);
+
+      parts.push(el("section", { id: "tower-log-panel", class: "tower-log-panel" }, [
+        el("div", { class: "tower-log-head" }, [
+          el("div", { class: "tower-log-title-row" }, [
+            el("h3", { class: "tower-subhead" }, ["逐層模擬步驟紀錄"]),
+            floorSel,
+            copyBtn,
+          ]),
+          el("p", { id: "tower-log-count", class: "hint" }, [
+            `引擎共 ${fmtNum(activeFloor.steps ?? 0)} 步 · 顯示 ${fmtNum(visibleLogs.length)} 筆紀錄${truncNote}`,
+          ]),
+        ]),
+        el("div", { class: "tower-log-filters" }, [
+          el("div", { class: "btn-row" }, [
+            ["all", "全部"],
+            ["key", "關鍵事件"],
+            ["player", "輸出"],
+            ["incoming", "承傷／怪物技"],
+            ["support", "補血／Buff／喝水"],
+            ["equip", "換裝"],
+          ].map(([k, label]) => el("button", {
+            class: `btn btn-sm ${logKindFilter === k ? "btn-primary" : "btn-outline"}`,
+            type: "button",
+            onClick: () => { logKindFilter = k; renderResults(); },
+          }, [label]))),
+          actorSel,
+          searchInput,
+        ]),
+        el("ol", { id: "tower-log-list", class: "tower-log-list" }, renderLogLines(visibleLogs)),
+      ]));
+    }
 
     host.replaceChildren(...parts);
   }
@@ -1111,6 +1270,8 @@ export function createTowerController(ctx) {
       );
       lastResult = result;
       selectedTrialIdx = 0;
+      const firstRunFloors = result.runs?.[0]?.floors ?? [];
+      selectedLogFloor = firstRunFloors.length ? firstRunFloors[firstRunFloors.length - 1].floor : null;
       if (progBar) progBar.style.width = "100%";
       if (progText) progText.textContent = "模擬完成！";
       renderResults();
@@ -1133,6 +1294,7 @@ export function createTowerController(ctx) {
     if (ctx.$("tower-min-alive") && savedOpts.minAlive) ctx.$("tower-min-alive").value = String(savedOpts.minAlive);
     if (ctx.$("tower-infinite-supplies")) ctx.$("tower-infinite-supplies").checked = Boolean(savedOpts.infiniteSupplies);
     if (ctx.$("tower-f100-thorns")) ctx.$("tower-f100-thorns").checked = Boolean(savedOpts.floor100Thorns);
+    if (ctx.$("tower-log-mode") && savedOpts.logMode) ctx.$("tower-log-mode").value = savedOpts.logMode;
 
     ctx.$("tower-add-current")?.addEventListener("click", () => {
       if (party.length >= MAX_PARTY_SIZE) {

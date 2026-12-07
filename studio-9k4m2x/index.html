@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261207-tower1">
-  <script type="module" src="popup.js?v=20261207-tower1"></script>
+  <link rel="stylesheet" href="popup.css?v=20261207-tower2">
+  <script type="module" src="popup.js?v=20261207-tower2"></script>
 </head>
 <body>
   <div class="shell">
@@ -928,6 +928,13 @@
                 </label>
                 <label>撤退人數門檻（存活低於）
                   <input id="tower-min-alive" type="number" min="1" max="12" value="1">
+                </label>
+                <label>戰鬥步驟紀錄
+                  <select id="tower-log-mode">
+                    <option value="standard" selected>標準（短區間 2000／長區間 600 筆/層）</option>
+                    <option value="full">完整詳細（每層最多 4000 筆，適合看每一步）</option>
+                    <option value="compact">精簡（僅關鍵事件：Boss／擊殺／死亡／換裝）</option>
+                  </select>
                 </label>
               </div>
 
