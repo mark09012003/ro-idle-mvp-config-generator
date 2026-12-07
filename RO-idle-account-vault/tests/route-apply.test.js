@@ -254,6 +254,9 @@ test("parseRoutePackage works with real ZIP bytes from index.html fflate if pres
   assert.equal(pack.roles.output.length, 2);
   assert.equal(pack.roles.support.length, 1);
   assert.equal(pack.roles.assist.length, 1);
+  assert.equal(pack.summary.isOfficialRotation, false);
+  assert.equal(pack.summary.rotationMapCount, 0);
+  assert.equal(RouteApply.describePackSummary(pack), "帶隊 2 份 · 輔助 1 份 · 協助 1 份");
 });
 
 test("official mapRotation profiles merge mapRotation, detect leader role, and collect rotation maps", async () => {
@@ -279,6 +282,17 @@ test("official mapRotation profiles merge mapRotation, detect leader role, and c
   assert.equal(pack.kind, "single");
   assert.equal(pack.detectedSingleRole, "output");
   assert.deepEqual(pack.summary.sampleMaps, ["gef_fild10", "moc_fild15"]);
+  assert.equal(pack.summary.isOfficialRotation, true);
+  assert.equal(pack.summary.rotationMapCount, 2);
+  assert.equal(RouteApply.describePackSummary(pack), "官方輪替（2 張圖）· 單一模式 1 份（偵測為帶隊角色）");
+
+  const multiOfficialPack = await RouteApply.parseRoutePackage([
+    { path: "帶隊角色/01.ro-idle.json", text: JSON.stringify(rotationProfile) },
+    { path: "協助角色/01.ro-idle.json", text: JSON.stringify(makeProfile("01", "gef_fild10", { macros: [], extraConfig: { mapRotation: { enabled: false, maps: [] } } })) },
+  ], "RO-idle_mapRotation_三種模式.zip");
+  assert.equal(multiOfficialPack.summary.isOfficialRotation, true);
+  assert.equal(multiOfficialPack.summary.rotationMapCount, 2);
+  assert.equal(RouteApply.describePackSummary(multiOfficialPack), "官方輪替（2 張圖）· 帶隊 1 份 · 協助 1 份");
 
   const baseConfig = {
     lockMap: "prt_fild08",
@@ -307,4 +321,106 @@ test("official mapRotation profiles merge mapRotation, detect leader role, and c
   assert.equal(assistPack.kind, "single");
   assert.equal(assistPack.detectedSingleRole, "assist");
   assert.equal(assistPack.roles.single.length, 2);
+});
+
+test("mergeAutoconfigOntoBase performs granular escape merge and preserves untouched items when only lootPriority is exported", () => {
+  const baseConfig = {
+    lockMap: "prt_fild08",
+    autoSell: [909, 914],
+    autoStorage: { enabled: true, abovePercent: 70, items: [969] },
+    escape: {
+      lowHp: { action: "fly", belowPercent: 30 },
+      siege: "none",
+      danger: "fly",
+      noTarget: "fly",
+      conds: {
+        lowHp: { hpBelow: 30 },
+        siege: { hpBelow: 80 },
+      },
+    },
+  };
+
+  const incoming = makeProfile("01", "gef_fild10", {
+    sections: ["map", "macros", "party", "escape", "items"],
+    extraConfig: {
+      escape: {
+        siege: "fly",
+        conds: { siege: { notNearMonsters: [1087, 1038] } },
+      },
+      lootPriority: { rare: true, items: [607] },
+    },
+  });
+
+  const merged = RouteApply.mergeAutoconfigOntoBase(baseConfig, incoming);
+  assert.deepEqual(merged.escape.lowHp, { action: "fly", belowPercent: 30 });
+  assert.equal(merged.escape.danger, "fly");
+  assert.equal(merged.escape.noTarget, "fly");
+  assert.equal(merged.escape.siege, "fly");
+  assert.deepEqual(merged.escape.conds.lowHp, { hpBelow: 30 });
+  assert.deepEqual(merged.escape.conds.siege, { hpBelow: 80, notNearMonsters: [1087, 1038] });
+  assert.deepEqual(merged.lootPriority, { rare: true, items: [607] });
+  assert.deepEqual(merged.autoSell, [909, 914]);
+  assert.deepEqual(merged.autoStorage, { enabled: true, abovePercent: 70, items: [969] });
+
+  // Existing butterfly siege preference is preserved
+  const baseButterfly = { ...baseConfig, escape: { ...baseConfig.escape, siege: "butterfly" } };
+  const mergedButterfly = RouteApply.mergeAutoconfigOntoBase(baseButterfly, incoming);
+  assert.equal(mergedButterfly.escape.siege, "butterfly");
+  assert.deepEqual(mergedButterfly.escape.conds.siege.notNearMonsters, [1087, 1038]);
+});
+
+test("mergeAutoconfigOntoBase preserves per-character autoStorage settings and supports mapOverrides", () => {
+  const baseConfig = {
+    lockMap: "prt_fild08",
+    autoStorage: {
+      enabled: true,
+      abovePercent: 49,
+      onReturn: true,
+      items: [504, 601, 969],
+      keep: { 601: 50, 969: 5 },
+    },
+    mapOverrides: [{ maps: ["prt_fild08"], targets: { priority: "nearest" } }],
+  };
+
+  const incoming = makeProfile("01", "gef_fild10", {
+    sections: ["map", "macros", "party", "items"],
+    extraConfig: {
+      autoStorage: {
+        enabled: false,
+        abovePercent: 70,
+        items: [601, 984, 985],
+        keep: { 601: 10, 984: 2 },
+      },
+      mapOverrides: [{ maps: ["gef_fild10"], lureCount: 3 }],
+    },
+  });
+
+  const merged = RouteApply.mergeAutoconfigOntoBase(baseConfig, incoming);
+  assert.equal(merged.autoStorage.enabled, true);
+  assert.equal(merged.autoStorage.abovePercent, 49);
+  assert.equal(merged.autoStorage.onReturn, true);
+  assert.deepEqual(merged.autoStorage.items, [601, 984, 985]);
+  assert.deepEqual(merged.autoStorage.keep, { 601: 50, 984: 2 });
+  assert.deepEqual(merged.mapOverrides, [{ maps: ["gef_fild10"], lureCount: 3 }]);
+
+  // Character with autoStorage intentionally disabled keeps enabled: false and unchecked onReturn
+  const baseDisabled = {
+    ...baseConfig,
+    autoStorage: { enabled: false, abovePercent: 60, items: [969] },
+  };
+  const incomingEnabled = makeProfile("01", "gef_fild10", {
+    sections: ["map", "items"],
+    extraConfig: {
+      autoStorage: { enabled: true, abovePercent: 70, onReturn: true, items: [969, 984] },
+    },
+  });
+  const mergedDisabled = RouteApply.mergeAutoconfigOntoBase(baseDisabled, incomingEnabled);
+  assert.equal(mergedDisabled.autoStorage.enabled, false);
+  assert.equal(mergedDisabled.autoStorage.abovePercent, 60);
+  assert.equal(mergedDisabled.autoStorage.onReturn, undefined);
+  assert.deepEqual(mergedDisabled.autoStorage.items, [969, 984]);
+
+  // Brand-new character without autoStorage uses incoming autoStorage directly
+  const mergedNew = RouteApply.mergeAutoconfigOntoBase({ lockMap: "prt_fild08" }, incomingEnabled);
+  assert.deepEqual(mergedNew.autoStorage, incomingEnabled.config.autoStorage);
 });

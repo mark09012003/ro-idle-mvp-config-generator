@@ -2047,6 +2047,20 @@ function resolveRouteTargetCharacter() {
   return characters.find((character) => character.running) || characters[0];
 }
 
+function findNextUnappliedCharacter(pack, appliedMap, currentKey) {
+  if (!pack || !RouteApply) return null;
+  const characters = liveApplyCharacters();
+  if (characters.length < 2) return null;
+  const startIdx = characters.findIndex((character) => RouteApply.characterKey(character) === currentKey);
+  const ordered = startIdx >= 0
+    ? [...characters.slice(startIdx + 1), ...characters.slice(0, startIdx)]
+    : characters;
+  return ordered.find((character) => {
+    const key = RouteApply.characterKey(character);
+    return key && key !== currentKey && appliedMap?.[key]?.batchId !== pack.batchId;
+  }) || null;
+}
+
 function effectiveRoleForCharacter(character, pack) {
   if (!pack || !RouteApply) return "";
   if (pack.kind === "single") return "single";
@@ -2232,8 +2246,13 @@ async function applyCurrentRoutePack() {
       };
       state.routeApplied = nextApplied;
       await api.saveRouteState({ routeApplied: nextApplied });
+      const nextChar = findNextUnappliedCharacter(pack, nextApplied, charKey);
+      if (nextChar) {
+        state.routeTargetCharKey = RouteApply.characterKey(nextChar);
+      }
+      const nextNote = nextChar ? `，已自動切換至下一隻「${nextChar.name}」` : "";
       state.routeBusy = false;
-      setRouteStatus(`✓ 預覽模擬：已為「${target.name}」${roleTag}套用 ${range}。`, "ok");
+      setRouteStatus(`✓ 預覽模擬：已為「${target.name}」${roleTag}套用 ${range}${nextNote}。`, "ok");
       renderList();
       return;
     }
@@ -2309,10 +2328,16 @@ async function applyCurrentRoutePack() {
     state.routeApplied = nextApplied;
     await api.saveRouteState({ routeApplied: nextApplied });
 
+    const nextChar = findNextUnappliedCharacter(pack, nextApplied, charKey);
+    if (nextChar) {
+      state.routeTargetCharKey = RouteApply.characterKey(nextChar);
+    }
+    const nextNote = nextChar ? `，已自動切換至下一隻「${nextChar.name}」` : "";
+    const modeTag = pack.summary?.isOfficialRotation ? "官方輪替" : "巡迴";
     const cleanedNote = plan.toDelete.length ? `，並清除舊配置 ${plan.toDelete.join("、")}` : "";
     state.routeBusy = false;
-    setRouteStatus(`✓ 已為「${target.name}」${roleTag}寫入 ${range}${cleanedNote}，並套用 ${plan.applyName}。`, "ok");
-    setToast(`已套用「${target.name}」巡迴配置（${range}）。`);
+    setRouteStatus(`✓ 已為「${target.name}」${roleTag}寫入 ${range}${cleanedNote}，並套用 ${plan.applyName}${nextNote}。`, "ok");
+    setToast(`已套用「${target.name}」${modeTag}配置（${range}）${nextNote}。`);
     renderList();
   } catch (error) {
     state.routeBusy = false;

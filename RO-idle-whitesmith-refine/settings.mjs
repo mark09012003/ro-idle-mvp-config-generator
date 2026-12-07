@@ -51,6 +51,7 @@ export function sanitizeMailPrefs(raw) {
   return {
     to: typeof raw?.to === "string" ? raw.to.slice(0, 40) : "",
     note: typeof raw?.note === "string" ? raw.note.slice(0, 200) : "",
+    ...(raw?.includeStorage === true ? {includeStorage: true} : {}),
   };
 }
 

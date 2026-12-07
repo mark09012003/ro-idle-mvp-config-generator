@@ -24,7 +24,7 @@
     skills: ["skills", "duel"],
     recovery: ["hpPotion", "spPotion", "buffPotion", "cureItems", "recovery", "sit"],
     escape: ["escape", "siegeThreshold", "autoReturnAfterWing"],
-    map: ["lockMap", "mapRotation", "targets", "monsterRules", "lureCount"],
+    map: ["lockMap", "mapRotation", "mapOverrides", "targets", "monsterRules", "lureCount"],
     equip: ["equipRules"],
     items: [
       "autoLoot",
@@ -330,6 +330,11 @@
     const batchId = await computeBatchId(canonical);
 
     const sampleList = roles[activeRoleKeys[0]] || [];
+    const rotationEntries = [
+      ...(Array.isArray(roles.output) ? roles.output : []),
+      ...(Array.isArray(roles.single) ? roles.single : []),
+    ];
+    const isOfficialRotation = rotationEntries.some((entry) => entry?.profile?.config?.mapRotation?.enabled === true);
     const sampleMaps = [...new Set(sampleList.flatMap((entry) => {
       const cfg = entry.profile.config || {};
       const rotMaps = cfg.mapRotation?.enabled && Array.isArray(cfg.mapRotation.maps)
@@ -337,6 +342,7 @@
         : [];
       return [cfg.lockMap, ...rotMaps];
     }).filter(Boolean))];
+    const rotationMapCount = isOfficialRotation ? sampleMaps.length : 0;
 
     return {
       batchId,
@@ -348,6 +354,8 @@
       summary: {
         roleCounts,
         sampleMaps,
+        isOfficialRotation,
+        rotationMapCount,
       },
     };
   }
@@ -385,6 +393,68 @@
       if (key === "targets" && value && typeof value === "object" && !Array.isArray(value)) {
         const baseTargets = next.targets && typeof next.targets === "object" ? next.targets : {};
         next.targets = { ...baseTargets, ...structuredClone(value) };
+      } else if (key === "escape" && value && typeof value === "object" && !Array.isArray(value)) {
+        const baseEscape = next.escape && typeof next.escape === "object" && !Array.isArray(next.escape)
+          ? structuredClone(next.escape)
+          : {};
+        const incoming = structuredClone(value);
+        const mergedEscape = { ...baseEscape, ...incoming };
+        if (incoming.siege && baseEscape.siege && baseEscape.siege !== "none") {
+          mergedEscape.siege = baseEscape.siege;
+        }
+        if (incoming.conds && typeof incoming.conds === "object" && !Array.isArray(incoming.conds)) {
+          const baseConds = baseEscape.conds && typeof baseEscape.conds === "object" && !Array.isArray(baseEscape.conds)
+            ? baseEscape.conds
+            : {};
+          const mergedConds = { ...baseConds };
+          for (const [ck, cv] of Object.entries(incoming.conds)) {
+            if (
+              cv && typeof cv === "object" && !Array.isArray(cv)
+              && baseConds[ck] && typeof baseConds[ck] === "object" && !Array.isArray(baseConds[ck])
+            ) {
+              mergedConds[ck] = { ...baseConds[ck], ...cv };
+            } else {
+              mergedConds[ck] = cv;
+            }
+          }
+          mergedEscape.conds = mergedConds;
+        }
+        next.escape = mergedEscape;
+      } else if (key === "autoStorage" && value && typeof value === "object" && !Array.isArray(value)) {
+        const baseStorage = next.autoStorage && typeof next.autoStorage === "object" && !Array.isArray(next.autoStorage)
+          ? structuredClone(next.autoStorage)
+          : null;
+        const incoming = structuredClone(value);
+        if (baseStorage) {
+          // Preserve per-character return-to-storage trigger settings (enabled, abovePercent, onReturn, keep)
+          // while allowing route item lists to update autoStorage.items.
+          const mergedStorage = { ...baseStorage };
+          if (typeof mergedStorage.enabled !== "boolean" && typeof incoming.enabled === "boolean") {
+            mergedStorage.enabled = incoming.enabled;
+          }
+          if (typeof mergedStorage.abovePercent !== "number" && typeof incoming.abovePercent === "number") {
+            mergedStorage.abovePercent = incoming.abovePercent;
+          }
+          if (Array.isArray(incoming.items)) {
+            mergedStorage.items = incoming.items;
+          }
+          const itemSet = new Set(Array.isArray(mergedStorage.items) ? mergedStorage.items : []);
+          const mergedKeep = {
+            ...(incoming.keep && typeof incoming.keep === "object" && !Array.isArray(incoming.keep) ? incoming.keep : {}),
+            ...(baseStorage.keep && typeof baseStorage.keep === "object" && !Array.isArray(baseStorage.keep) ? baseStorage.keep : {}),
+          };
+          const filteredKeep = Object.fromEntries(
+            Object.entries(mergedKeep).filter(([id]) => itemSet.has(Number(id)))
+          );
+          if (Object.keys(filteredKeep).length > 0) {
+            mergedStorage.keep = filteredKeep;
+          } else {
+            delete mergedStorage.keep;
+          }
+          next.autoStorage = mergedStorage;
+        } else {
+          next.autoStorage = incoming;
+        }
       } else {
         next[key] = structuredClone(value);
       }
@@ -469,15 +539,23 @@
 
   function describePackSummary(pack) {
     if (!pack || !pack.roles) return "";
+    const isOfficial = Boolean(
+      pack.summary?.isOfficialRotation
+      || (Array.isArray(pack.roles.output) && pack.roles.output.some((e) => e?.profile?.config?.mapRotation?.enabled === true))
+      || (Array.isArray(pack.roles.single) && pack.roles.single.some((e) => e?.profile?.config?.mapRotation?.enabled === true))
+    );
+    const rotCount = Number(pack.summary?.rotationMapCount)
+      || (isOfficial && Array.isArray(pack.summary?.sampleMaps) ? pack.summary.sampleMaps.length : 0);
+    const prefix = isOfficial ? (rotCount > 0 ? `官方輪替（${rotCount} 張圖）· ` : "官方輪替 · ") : "";
     if (pack.kind === "multi") {
       const parts = ROLES
         .filter((role) => Array.isArray(pack.roles[role.id]) && pack.roles[role.id].length > 0)
         .map((role) => `${role.short} ${pack.roles[role.id].length} 份`);
-      return parts.join(" · ");
+      return `${prefix}${parts.join(" · ")}`;
     }
     const count = pack.roles.single?.length || 0;
     const hint = pack.detectedSingleRole ? `（偵測為${roleLabel(pack.detectedSingleRole)}）` : "";
-    return `單一模式 ${count} 份${hint}`;
+    return `${prefix}單一模式 ${count} 份${hint}`;
   }
 
   const RouteApply = {
