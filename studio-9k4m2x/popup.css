@@ -2586,3 +2586,127 @@ button.set-piece-chip.is-equip-pick:hover {
   border-style: dashed;
 }
 
+/* In-Game AutoSkillConfig & ConditionBlocks UI inside Tower Config Editor */
+.tower-sk-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.tower-sk-sub h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.tower-sk-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .tower-sk-2col { grid-template-columns: minmax(0, 1fr); }
+}
+.tower-sk-list, .tower-sk-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tower-sk-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.tower-sk-item.is-disabled { opacity: 0.55; }
+.tower-sk-name { font-size: 13px; }
+.tower-sk-unchecked {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+.tower-sk-unchecked:hover { border-color: var(--border-strong); }
+.tower-sk-checked-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tower-sk-more-btn { align-self: flex-start; }
+.tower-sk-addbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+}
+.tower-cblocks {
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  font-size: 12px;
+}
+.tower-cblocks.has-cond {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 40%, var(--surface));
+}
+.tower-cblocks-summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.tower-cblocks.has-cond > .tower-cblocks-summary { color: var(--accent); }
+.tower-cblocks-body {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tower-cblock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.tower-cblock-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.tower-cblock-del { margin-left: auto; }
+.tower-cblocks-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tower-check-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+}
+.tower-eq-conds {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+

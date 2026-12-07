@@ -18,7 +18,7 @@ import { buffDisplayName } from "./src/game/data/buffs";
 import { AILMENT_NAMES } from "./src/game/combat/ailments";
 import { STATUS_NAMES, type MobStatusId } from "./src/game/combat/monsterStatus";
 import { SLOT_NAMES } from "./src/game/items/equipment";
-import { canAttackWithSkill, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
+import { ATTACK_EFFECT_TYPES, canAttackWithSkill, PROC_SKILLS, SKILL_EFFECTS, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
 import { PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { createRng } from "./src/game/core/rng";
 import { NEVER } from "./src/game/config/gameplay";
@@ -445,6 +445,16 @@ export function towerCatalog() {
     ],
   };
 
+  const skillPurposes: Record<string, "attack" | "buff" | "heal" | "escape"> = {};
+  for (const [id, eff] of Object.entries(SKILL_EFFECTS)) {
+    if (PROC_SKILLS.includes(id)) continue;
+    const t = eff?.type;
+    if (t && ATTACK_EFFECT_TYPES.includes(t)) skillPurposes[id] = "attack";
+    else if (t === "heal" || t === "cure" || t === "resurrect") skillPurposes[id] = "heal";
+    else if (t === "buff" || t === "place" || t === "reveal" || t === "craftArrow" || t === "craftPotion" || t === "summon" || t === "homun" || t === "song" || t === "adapt" || t === "encore") skillPurposes[id] = "buff";
+    else if (t === "teleport" || t === "hide") skillPurposes[id] = "escape";
+  }
+
   return {
     topFloor: TOWER_TOP,
     segments: towerSegments(),
@@ -462,6 +472,7 @@ export function towerCatalog() {
     quivers,
     defaultLootItems: towerDefaultLootItems(),
     supportScope: SUPPORT_SCOPE,
+    skillPurposes,
     blueGemId: BLUE_GEM_ID,
     yggLeafId: YGG_LEAF_ID,
   };
@@ -792,6 +803,20 @@ function resolveMemberTowerSettings(
     if (!recRaw || (recRaw.order !== "itemFirst" && recRaw.order !== "skillFirst")) {
       settings.recovery = { order: "itemFirst", hysteresis: 5 };
     }
+    const migrateCond = (cond: Record<string, unknown> | undefined) => {
+      if (!cond) return;
+      if (cond.towerFloors && !cond.floors) {
+        cond.floors = cond.towerFloors;
+        delete cond.towerFloors;
+      }
+    };
+    for (const s of settings.skills ?? []) migrateCond(s.cond as Record<string, unknown> | undefined);
+    for (const r of settings.equipRules ?? []) migrateCond(r.cond as Record<string, unknown> | undefined);
+    for (const m of settings.macros ?? []) migrateCond(m.cond as Record<string, unknown> | undefined);
+    migrateCond(settings.hpPotion?.cond as Record<string, unknown> | undefined);
+    migrateCond(settings.spPotion?.cond as Record<string, unknown> | undefined);
+    migrateCond(settings.buffPotion?.cond as Record<string, unknown> | undefined);
+    migrateCond(settings.sit?.cond as Record<string, unknown> | undefined);
   } else if (mode === "idle") {
     settings = towerSettingsFromIdle(idleConfig);
   } else {

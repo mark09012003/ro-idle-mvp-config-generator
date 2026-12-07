@@ -1,4 +1,4 @@
-import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec6";
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec8";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
