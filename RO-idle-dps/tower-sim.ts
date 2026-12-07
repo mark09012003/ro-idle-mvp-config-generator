@@ -18,7 +18,7 @@ import { buffDisplayName } from "./src/game/data/buffs";
 import { AILMENT_NAMES } from "./src/game/combat/ailments";
 import { STATUS_NAMES, type MobStatusId } from "./src/game/combat/monsterStatus";
 import { SLOT_NAMES } from "./src/game/items/equipment";
-import { canAttackWithSkill } from "./src/game/combat/skillEffects";
+import { canAttackWithSkill, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
 import { PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { createRng } from "./src/game/core/rng";
 import { NEVER } from "./src/game/config/gameplay";
@@ -461,6 +461,7 @@ export function towerCatalog() {
     arrows: sortWithPriority(arrowIds, [1751, 1752, 1754, 1755, 1756, 1757, 1765, 1767, 1753, 1750]),
     quivers,
     defaultLootItems: towerDefaultLootItems(),
+    supportScope: SUPPORT_SCOPE,
     blueGemId: BLUE_GEM_ID,
     yggLeafId: YGG_LEAF_ID,
   };

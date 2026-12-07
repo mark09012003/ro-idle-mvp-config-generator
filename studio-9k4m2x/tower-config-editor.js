@@ -1169,6 +1169,24 @@ export function createTowerConfigEditor(ctx) {
       };
       const skInfo = learned.find(s => s.id === rule.skill);
       const maxLv = skInfo?.maxLv ?? Math.max(10, rule.lv || 1);
+      const supportScope = towerInfo.supportScope || {};
+      const scope = supportScope[rule.skill] || null; // 'single' | 'party' | 'others' | null (self-only)
+
+      const sanitizeSkillTargetFields = () => {
+        const sc = supportScope[rule.skill] || null;
+        if (rule.use === "attack" || !sc) {
+          delete rule.target;
+          delete rule.allyNames;
+          delete rule.allyName;
+          delete rule.allyLv;
+        } else if (sc === "party") {
+          delete rule.target;
+          delete rule.allyNames;
+          delete rule.allyName;
+        } else if (sc === "others") {
+          delete rule.target;
+        }
+      };
 
       const skillSel = el("select", {
         class: "tower-mini-select",
@@ -1179,6 +1197,7 @@ export function createTowerConfigEditor(ctx) {
           rule.use = guessSkillUse(rule.skill, learned);
           rule.percent = rule.use === "heal" ? 75 : (rule.use === "attack" ? 10 : 0);
           delete rule.target;
+          sanitizeSkillTargetFields();
           render();
         },
       }, [
@@ -1199,14 +1218,11 @@ export function createTowerConfigEditor(ctx) {
         onChange: e => {
           rule.use = e.target.value;
           if (rule.use === "attack") {
-            delete rule.target;
-            delete rule.allyNames;
-            delete rule.allyName;
-            delete rule.allyLv;
             rule.percent = rule.percent || 10;
           } else if (rule.use === "heal") {
             rule.percent = rule.percent || 75;
           }
+          sanitizeSkillTargetFields();
           render();
         },
       }, [
@@ -1215,25 +1231,50 @@ export function createTowerConfigEditor(ctx) {
         el("option", { value: "heal", selected: rule.use === "heal" }, ["治療／復活"]),
       ]);
 
-      // Exact official AutoSkill.target: undefined = 自己優先再給隊友, 'self' = 只對自己, 'allies' = 只對隊友
+      // Exact official AutoSkillConfig target / scope rules:
+      // - !scope -> self-only (no target select, no ally picker, no allyLv)
+      // - scope === 'party' -> party-wide (allyLv = 全隊施放 Lv, no target select, no ally picker)
+      // - scope === 'others' -> allies only (ally picker, no target select)
+      // - scope === 'single' -> target select (with special defaults for PR_SUFFRAGIUM & AS_ENCHANTPOISON) + ally picker when targeting allies
       const normTarget = rule.target === "self" ? "self" : (rule.target === "allies" ? "allies" : "");
-      const targetSel = rule.use !== "attack"
-        ? el("select", {
+      let targetControl = null;
+      if (rule.use === "buff" || rule.use === "heal") {
+        if (!scope) {
+          targetControl = el("span", { class: "pill pill-soft", title: "此技能只能對自己施放" }, ["僅限自己"]);
+        } else if (scope === "party") {
+          targetControl = el("span", { class: "pill pill-accent", title: "全隊技能：施放時同時套用整隊（含自己）" }, ["全隊生效"]);
+        } else if (scope === "others") {
+          targetControl = el("span", { class: "pill pill-accent", title: "此技能只對隊友施放" }, ["只對隊友"]);
+        } else if (rule.use === "buff" && scope === "single") {
+          const targetOpts = rule.skill === "PR_SUFFRAGIUM"
+            ? [["", "給誰：只對隊友"], ["self", "給誰：只對自己"]]
+            : rule.skill === "AS_ENCHANTPOISON"
+              ? [["", "給誰：只對自己"], ["allies", "給誰：只對隊友"]]
+              : [["", "給誰：自己優先，再給隊友"], ["allies", "給誰：只對隊友"], ["self", "給誰：只對自己"]];
+          targetControl = el("select", {
             class: "tower-mini-select",
-            title: "輔助／回復施放對象（同遊戲內「給誰」設定）",
+            title: "輔助施放對象（同遊戲內「給誰」設定）",
             onChange: e => {
               const v = e.target.value;
               if (v === "self" || v === "allies") rule.target = v;
               else delete rule.target;
-              if (v === "self") { delete rule.allyNames; delete rule.allyName; }
+              if (v === "self" || (rule.skill === "AS_ENCHANTPOISON" && v !== "allies")) {
+                delete rule.allyNames;
+                delete rule.allyName;
+              }
               render();
             },
-          }, [
-            el("option", { value: "", selected: normTarget === "" }, ["給誰：自己優先，再給隊友"]),
-            el("option", { value: "self", selected: normTarget === "self" }, ["給誰：只對自己"]),
-            el("option", { value: "allies", selected: normTarget === "allies" }, ["給誰：只對隊友"]),
-          ])
-        : null;
+          }, targetOpts.map(([v, label]) => el("option", { value: v, selected: normTarget === v }, [label])));
+        }
+      }
+
+      const showAllyLv = rule.use === "buff" && Boolean(scope) && normTarget !== "self"
+        && !(rule.skill === "AS_ENCHANTPOISON" && normTarget !== "allies");
+      const showAllyPicker = (rule.use === "buff" || rule.use === "heal")
+        && (scope === "single" || scope === "others")
+        && normTarget !== "self"
+        && !(rule.skill === "AS_ENCHANTPOISON" && normTarget !== "allies");
+      const curAllyNames = rule.allyNames ?? (rule.allyName ? [rule.allyName] : []);
 
       const elemSel = el("select", {
         class: "tower-mini-select",
@@ -1256,9 +1297,6 @@ export function createTowerConfigEditor(ctx) {
         el("option", { value: v, selected: (cond.sizes?.[0] || "") === v }, [label]),
       ));
 
-      const showAllyPicker = (rule.use === "buff" || rule.use === "heal") && normTarget !== "self";
-      const curAllyNames = rule.allyNames ?? (rule.allyName ? [rule.allyName] : []);
-
       return el("div", { class: `tower-rule-row${rule.enabled === false ? " is-disabled" : ""}` }, [
         el("div", { class: "tower-rule-main" }, [
           el("span", { class: "tower-rule-idx" }, [`#${idx + 1}`]),
@@ -1270,14 +1308,16 @@ export function createTowerConfigEditor(ctx) {
           el("span", { class: "hint" }, ["Lv"]),
           lvInput,
           useSel,
-          targetSel,
-          showAllyPicker && rule.use === "buff" ? el("label", { class: "tower-inline-field" }, [
-            "對隊友Lv",
+          targetControl,
+          showAllyLv ? el("label", {
+            class: "tower-inline-field",
+            title: scope === "party" ? "有同圖隊友時全隊（含自己）用的等級，留空＝沿用前面 Lv" : "施放給隊友時的等級，留空＝沿用前面 Lv",
+          }, [
+            scope === "party" ? "全隊Lv" : "隊友Lv",
             el("input", {
               type: "number", min: "1", max: String(maxLv), class: "tower-xs-num",
               placeholder: String(rule.lv ?? maxLv),
               value: rule.allyLv != null ? String(rule.allyLv) : "",
-              title: "留空＝與自己相同等級",
               onChange: e => {
                 const n = Number(e.target.value);
                 if (n >= 1) rule.allyLv = Math.min(maxLv, n);
@@ -1285,7 +1325,37 @@ export function createTowerConfigEditor(ctx) {
               },
             }),
           ]) : null,
+          rule.use === "attack" ? el("select", {
+            class: "tower-mini-select",
+            title: "每隻怪施放頻率",
+            onChange: e => {
+              if (e.target.value === "once") rule.repeat = "once";
+              else delete rule.repeat;
+            },
+          }, [
+            el("option", { value: "continuous", selected: rule.repeat !== "once" }, ["持續施放"]),
+            el("option", { value: "once", selected: rule.repeat === "once" }, ["每隻怪只放一次"]),
+          ]) : null,
           el("div", { class: "tower-rule-ops" }, [
+            rule.use === "buff" && scope === "single"
+              ? el("button", {
+                  class: "btn btn-sm btn-ghost", type: "button", title: "再加一條同技能規則（分別設定自己與特定隊友）",
+                  onClick: () => {
+                    const nextTarget = rule.skill === "PR_SUFFRAGIUM"
+                      ? (normTarget === "self" ? undefined : "self")
+                      : "allies";
+                    draft.skills.splice(idx + 1, 0, {
+                      skill: rule.skill,
+                      lv: rule.lv,
+                      use: "buff",
+                      percent: 0,
+                      ...(nextTarget ? { target: nextTarget } : {}),
+                      enabled: true,
+                    });
+                    render();
+                  },
+                }, ["＋分開給對象"])
+              : null,
             el("button", {
               class: "btn btn-sm btn-ghost", type: "button", disabled: idx === 0, title: "提高優先度",
               onClick: () => { [draft.skills[idx - 1], draft.skills[idx]] = [draft.skills[idx], draft.skills[idx - 1]]; render(); },
@@ -1333,7 +1403,7 @@ export function createTowerConfigEditor(ctx) {
             "隻",
           ]) : null,
           rule.use === "heal" ? el("label", { class: "tower-inline-field" }, [
-            "對象HP<",
+            rule.skill === "MO_ABSORBSPIRITS" ? "SP<" : "對象HP<",
             el("input", {
               type: "number", min: "1", max: "100", class: "tower-xs-num", placeholder: "75",
               value: String(rule.percent ?? 75),
@@ -1376,6 +1446,13 @@ export function createTowerConfigEditor(ctx) {
               onChange: e => setCond("refreshBeforeSec", e.target.value ? Number(e.target.value) : undefined),
             }),
             "秒補放",
+          ]) : null,
+          rule.use === "buff" ? el("label", { class: "check-chip" }, [
+            el("input", {
+              type: "checkbox", checked: cond.engaged === true,
+              onChange: e => setCond("engaged", e.target.checked ? true : undefined),
+            }),
+            "交戰中才放",
           ]) : null,
           rule.use === "attack" ? buildMonsterGroupSelect(towerInfo, {
             placeholder: "＋ 限定怪物…",
