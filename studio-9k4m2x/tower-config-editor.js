@@ -562,7 +562,7 @@ export function createTowerConfigEditor(ctx) {
     ]);
 
     // ─── Section 1: 打怪順序與撤退 (matches TowerSettingsPage Group 2) ───
-    const targetOrderSection = el("section", { class: "tower-cfg-section" }, [
+    const targetOrderSection = el("section", { class: "tower-cfg-card" }, [
       el("h3", {}, ["打怪順序與撤退"]),
       el("label", { class: "check-chip" }, [
         el("input", {
@@ -610,7 +610,7 @@ export function createTowerConfigEditor(ctx) {
       else delete draft.monsters;
       render();
     };
-    const monsterControlSection = el("section", { class: "tower-cfg-section" }, [
+    const monsterControlSection = el("section", { class: "tower-cfg-card" }, [
       el("h3", {}, [`怪物控制（不打這隻、被打才還手）${monRules.length ? `（${monRules.length} 條）` : ""}`]),
       monRules.length
         ? el("div", { class: "tower-rule-list" }, monRules.map(r => {
@@ -663,7 +663,7 @@ export function createTowerConfigEditor(ctx) {
       el("input", { type: "radio", name: `tower-loot-${member.id}`, checked: lMode === val, onChange: () => setLootMode(val) }),
       label,
     ]);
-    const lootSection = el("section", { class: "tower-cfg-section" }, [
+    const lootSection = el("section", { class: "tower-cfg-card" }, [
       el("h3", {}, ["撿東西"]),
       el("div", { class: "tower-radio-col" }, [
         lootRadio("default", "卡片、稀有掉落與只在塔裡拿得到的道具（塔的預設）"),
@@ -857,10 +857,10 @@ export function createTowerConfigEditor(ctx) {
     // ─── Section 5: 藥水、坐下、泉水 (matches TowerSettingsPage PotionGroup + TowerRecoverMore) ───
     const namesText = items => (items?.length ? items.map(itemLabel).join("、") : "（沒有）");
     const hasCondOnPotions = Boolean(draft.hpPotion.cond || draft.spPotion.cond || draft.buffPotion.cond || draft.sit.cond);
-    const potionSection = el("section", { class: "tower-cfg-section" }, [
+    const potionSection = el("section", { class: "tower-cfg-card" }, [
       el("h3", {}, ["藥水、坐下、泉水"]),
       el("div", { class: "tower-potion-lines" }, [
-        el("div", { class: "tower-cfg-subrow" }, [
+        el("div", { class: "tower-potion-row" }, [
           el("label", { class: "check-chip" }, [
             el("input", {
               type: "checkbox", checked: Boolean(draft.hpPotion.enabled),
@@ -888,7 +888,7 @@ export function createTowerConfigEditor(ctx) {
             "瓶）",
           ]),
         ]),
-        el("div", { class: "tower-cfg-subrow" }, [
+        el("div", { class: "tower-potion-row" }, [
           el("label", { class: "check-chip" }, [
             el("input", {
               type: "checkbox", checked: Boolean(draft.spPotion.enabled),
@@ -916,7 +916,7 @@ export function createTowerConfigEditor(ctx) {
             "瓶）",
           ]),
         ]),
-        el("div", { class: "tower-cfg-subrow" }, [
+        el("div", { class: "tower-potion-row" }, [
           el("label", { class: "check-chip" }, [
             el("input", {
               type: "checkbox", checked: Boolean(draft.buffPotion.enabled),
@@ -925,41 +925,53 @@ export function createTowerConfigEditor(ctx) {
             `增益藥水效果不在身上時就喝：${namesText(draft.buffPotion.items)}`,
           ]),
         ]),
-        el("div", { class: "tower-cfg-subrow" }, [
+        el("div", { class: "tower-potion-row" }, [
           el("label", { class: "check-chip" }, [
             el("input", {
               type: "checkbox", checked: Boolean(draft.sit.enabled),
               onChange: e => { draft.sit.enabled = e.target.checked; },
             }),
-            "沒有怪的時候，HP 低於",
+            "無怪時 HP <",
           ]),
           el("input", {
             type: "number", min: "0", max: "99", class: "tower-xs-num",
             value: String(draft.sit.hpBelow ?? 40),
             onChange: e => { draft.sit.hpBelow = Math.max(0, Math.min(99, Number(e.target.value) || 0)); },
           }),
-          el("span", {}, ["% 或 SP 低於"]),
+          el("span", {}, ["% 或 SP <"]),
           el("input", {
             type: "number", min: "0", max: "99", class: "tower-xs-num",
             value: String(draft.sit.spBelow ?? 20),
             onChange: e => { draft.sit.spBelow = Math.max(0, Math.min(99, Number(e.target.value) || 0)); },
           }),
-          el("span", {}, ["% 坐下休息"]),
-        ]),
-        el("div", { class: "tower-cfg-subrow tower-indent" }, [
-          el("span", {}, ["坐下後 HP 回到"]),
+          el("span", {}, ["% 坐下，回到 HP"]),
           el("input", {
             type: "number", min: "1", max: "100", class: "tower-xs-num",
             value: String(draft.sit.hpUntil ?? 90),
             onChange: e => { draft.sit.hpUntil = Math.max(1, Math.min(100, Number(e.target.value) || 90)); },
           }),
-          el("span", {}, ["%、SP 回到"]),
+          el("span", {}, ["%／SP"]),
           el("input", {
             type: "number", min: "0", max: "100", class: "tower-xs-num",
             value: String(draft.sit.spUntil ?? 90),
             onChange: e => { draft.sit.spUntil = Math.max(0, Math.min(100, Number(e.target.value) || 90)); },
           }),
-          el("span", {}, ["% 再站起來"]),
+          el("span", {}, ["% 站起"]),
+        ]),
+        el("div", { class: "tower-potion-row" }, [
+          el("span", {}, ["101 樓泉水：HP <"]),
+          el("input", {
+            type: "number", min: "0", max: "100", class: "tower-xs-num",
+            value: String(draft.fountain.hpBelow ?? 100),
+            onChange: e => { draft.fountain.hpBelow = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
+          }),
+          el("span", {}, ["% 或 SP <"]),
+          el("input", {
+            type: "number", min: "0", max: "100", class: "tower-xs-num",
+            value: String(draft.fountain.spBelow ?? 100),
+            onChange: e => { draft.fountain.spBelow = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
+          }),
+          el("span", {}, ["% 就喝（100 = 一定喝）"]),
         ]),
         el("details", { class: "tower-cfg-subdetails", open: hasCondOnPotions }, [
           el("summary", {}, ["喝藥水、坐下的條件（例如只在第 85 樓、隊友倒下時才喝）"]),
@@ -969,21 +981,6 @@ export function createTowerConfigEditor(ctx) {
             buildCompactCondRow("用增益藥水", draft.buffPotion.cond, c => { draft.buffPotion.cond = c; }, towerInfo),
             buildCompactCondRow("坐下", draft.sit.cond, c => { draft.sit.cond = c; }, towerInfo),
           ]),
-        ]),
-        el("div", { class: "tower-cfg-subrow" }, [
-          el("span", {}, ["101 樓的泉水：HP 低於"]),
-          el("input", {
-            type: "number", min: "0", max: "100", class: "tower-xs-num",
-            value: String(draft.fountain.hpBelow ?? 100),
-            onChange: e => { draft.fountain.hpBelow = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
-          }),
-          el("span", {}, ["% 或 SP 低於"]),
-          el("input", {
-            type: "number", min: "0", max: "100", class: "tower-xs-num",
-            value: String(draft.fountain.spBelow ?? 100),
-            onChange: e => { draft.fountain.spBelow = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
-          }),
-          el("span", {}, ["% 就喝（100 = 一定喝）"]),
         ]),
       ]),
     ]);
@@ -1025,7 +1022,7 @@ export function createTowerConfigEditor(ctx) {
     };
 
     const hasAutoBerserkSkill = (member.snapshot?.character?.skills?.SM_AUTOBERSERK ?? 0) > 0 || draft.autoBerserk !== undefined;
-    const supplySection = el("section", { class: "tower-cfg-section" }, [
+    const supplySection = el("section", { class: "tower-cfg-card" }, [
       el("h3", {}, ["藥水清單與回復"]),
       renderOrderedItemList("HP 藥水", "hpPotion", hpPots, items => { if (items[0]) draftSupplies.hpPotionId = items[0]; }),
       renderOrderedItemList("SP 藥水", "spPotion", spPots, items => { if (items[0]) draftSupplies.spPotionId = items[0]; }),
@@ -1303,7 +1300,7 @@ export function createTowerConfigEditor(ctx) {
       ]);
     });
 
-    const skillsSection = el("section", { class: "tower-cfg-section" }, [
+    const skillsSection = el("section", { class: "tower-cfg-card tower-cfg-wide" }, [
       el("div", { class: "tower-cfg-section-head" }, [
         el("h3", {}, [`技能（${draft.skills.length} 條，由上往下優先判定）`]),
         el("button", {
@@ -1372,8 +1369,8 @@ export function createTowerConfigEditor(ctx) {
     ]);
 
     // ─── Section 9: 解異常狀態道具 (matches CureItemsConfig) ───
-    const cureSection = el("section", { class: "tower-cfg-section" }, [
-      el("h3", {}, ["解異常狀態道具"]),
+    const cureSection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, ["解異常狀態道具與箭矢筒"]),
       el("div", { class: "tower-cfg-subrow" }, [
         ...cureList.slice(0, 8).map(c => el("label", { class: "check-chip" }, [
           el("input", {
@@ -1388,6 +1385,7 @@ export function createTowerConfigEditor(ctx) {
           `${c.name}${heldItemIds.has(c.id) ? "（身上有）" : ""}`,
         ])),
       ]),
+      quiverSection,
     ]);
 
     // ─── Section 10: 事件巨集 (matches TowerMacros / TOWER_MACRO_STEPS) ───
@@ -1519,17 +1517,20 @@ export function createTowerConfigEditor(ctx) {
       el("button", { class: "btn btn-ghost", type: "button", onClick: close }, ["取消"]),
     ]);
 
-    host.replaceChildren(
-      header,
+    const cardsGrid = el("div", { class: "tower-cfg-grid" }, [
       targetOrderSection,
       monsterControlSection,
-      lootSection,
-      equipSection,
       potionSection,
       supplySection,
-      quiverSection,
-      skillsSection,
+      lootSection,
       cureSection,
+    ]);
+
+    host.replaceChildren(
+      header,
+      cardsGrid,
+      skillsSection,
+      equipSection,
       macroSection,
       footer,
     );
