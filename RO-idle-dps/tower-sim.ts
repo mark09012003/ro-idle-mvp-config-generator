@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createGameState, type GameState, type ActiveMonster } from "./src/game/sim/state";
 import { attachPartyHooks, derived, moveTime, nextEventTime, observeDamage, processAt, weightPercent, type PartyHooks, type Ally } from "./src/game/sim/engine";
-import { TOWER, TOWER_TOP, towerStage, towerSegments, segmentOf } from "./src/game/tower/data";
-import { towerSettingsFromIdle, towerEngineConfig, type TowerMemberSettings } from "./src/game/tower/settings";
+import { TOWER, TOWER_TOP, towerStage, towerSegments, segmentOf, towerMonsterIds } from "./src/game/tower/data";
+import { towerFloorsOf } from "./src/game/tower/floors";
+import { towerSettingsFromIdle, towerEngineConfig, towerDefaultLootItems, type TowerMemberSettings } from "./src/game/tower/settings";
+import { towerCopyFromIdle } from "./src/game/tower/carry";
+import { QUIVER_OF } from "./src/game/data/quivers";
+import { AVAILABLE } from "./src/game/content/available";
 import { countStall, newStallCount, stallWhy, TOWER_STALL_TEXT, type TowerStallCount, type TowerStallWhy } from "./src/game/tower/stall";
 import { defaultAutoConfig, type AutoConfig, type AutoSkill } from "./src/game/ai/config";
 import { MONSTERS, type MonsterDef } from "./src/game/data/monsters";
@@ -380,6 +384,66 @@ export function towerCatalog() {
     const def = ITEMS.get(id);
     return def ? { id: def.id, name: def.name, weight: def.weight } : null;
   };
+  const sortWithPriority = (ids: number[], preferred: number[]) => {
+    const prefIdx = new Map(preferred.map((id, idx) => [id, idx]));
+    return [...new Set(ids)]
+      .map(pickItem)
+      .filter((x): x is { id: number; name: string; weight: number } => Boolean(x))
+      .sort((a, b) => {
+        const pa = prefIdx.has(a.id) ? prefIdx.get(a.id)! : 9999;
+        const pb = prefIdx.has(b.id) ? prefIdx.get(b.id)! : 9999;
+        return pa - pb || a.name.localeCompare(b.name, "zh-TW");
+      });
+  };
+  const allItems = [...ITEMS.values()];
+  const hpIds = allItems
+    .filter(i => i.category === "consumable" && (i.effect.healHp || i.effect.healHpPercent || i.effect.castSkill?.skill === "AL_HEAL") && AVAILABLE.items.has(i.id))
+    .map(i => i.id);
+  const spIds = allItems
+    .filter(i => i.category === "consumable" && (i.effect.healSp || i.effect.healSpPercent) && AVAILABLE.items.has(i.id))
+    .map(i => i.id);
+  const buffIds = allItems
+    .filter(i => i.category === "consumable" && i.effect.buff && AVAILABLE.items.has(i.id))
+    .map(i => i.id);
+  const cureIds = allItems
+    .filter(i => i.category === "consumable" && Boolean(i.effect.cure?.length) && AVAILABLE.items.has(i.id))
+    .map(i => i.id);
+  const arrowIds = allItems
+    .filter(i => i.category === "ammo" && AVAILABLE.items.has(i.id))
+    .map(i => i.id);
+  const quivers = [...QUIVER_OF.entries()]
+    .map(([arrowId, quiverId]) => {
+      const a = ITEMS.get(arrowId);
+      const q = ITEMS.get(quiverId);
+      return a && q ? { arrowId, arrowName: a.name, quiverId, quiverName: q.name } : null;
+    })
+    .filter((x): x is { arrowId: number; arrowName: string; quiverId: number; quiverName: string } => Boolean(x));
+
+  const RANGES: [number, number][] = [[1, 25], [26, 50], [51, 75], [76, 99], [100, 100], [101, 101]];
+  const rangeLabel = ([a, b]: [number, number]) => (a === b ? `第 ${a} 樓` : `第 ${a}–${b} 樓`);
+  const tMonsterIds = towerMonsterIds().filter(id => MONSTERS.has(id) && towerFloorsOf(id).length > 0);
+  const monsterGroups = RANGES.map(([a, b]) => ({
+    label: rangeLabel([a, b]),
+    monsters: tMonsterIds
+      .filter(id => { const f = towerFloorsOf(id)[0]; return f >= a && f <= b; })
+      .map(id => {
+        const m = MONSTERS.get(id)!;
+        return { id, name: m.name, lv: m.lv, boss: Boolean(m.boss), floors: towerFloorsOf(id) };
+      })
+      .sort((x, y) => x.floors[0] - y.floors[0] || x.lv - y.lv),
+  })).filter(g => g.monsters.length > 0);
+
+  const floorOptions = {
+    groups: RANGES.map(r => ({ label: rangeLabel(r), range: r })),
+    bosses: [
+      ...TOWER.floors.flatMap(f => {
+        const b = f.mobs.filter(m => m.boss || m.mvp);
+        return b.length ? [{ floor: f.floor, label: `第 ${f.floor} 樓（${b.map(m => MONSTERS.get(m.id)?.name ?? `#${m.id}`).join("、")}）` }] : [];
+      }),
+      { floor: 100, label: `第 100 樓（${TOWER.floor100.required.map(m => MONSTERS.get(m.id)?.name ?? `#${m.id}`).join("、")}）` },
+      { floor: 101, label: "第 101 樓（夜勝魔／泉水）" },
+    ],
+  };
 
   return {
     topFloor: TOWER_TOP,
@@ -388,11 +452,15 @@ export function towerCatalog() {
     floorCapMs: FLOOR_CAP_MS,
     doorDelayMs: TOWER.doorDelayMs,
     floors,
-    hpPotions: [547, 504, 522, 608, 607, 503, 502, 501].map(pickItem).filter(Boolean),
-    spPotions: [505, 526, 608, 607, 522].map(pickItem).filter(Boolean),
-    buffPotions: [645, 656, 657, 12118, 12119, 12120, 12121].map(pickItem).filter(Boolean),
-    cureItems: [506, 525].map(pickItem).filter(Boolean),
-    arrows: [1751, 1752, 1754, 1755, 1756, 1757, 1765, 1767, 1753, 1750].map(pickItem).filter(Boolean),
+    monsterGroups,
+    floorOptions,
+    hpPotions: sortWithPriority(hpIds, [547, 504, 522, 608, 607, 503, 502, 501]),
+    spPotions: sortWithPriority(spIds, [505, 526, 608, 607, 522]),
+    buffPotions: sortWithPriority(buffIds, [645, 656, 657, 12118, 12119, 12120, 12121]),
+    cureItems: sortWithPriority(cureIds, [506, 525, 526, 523]),
+    arrows: sortWithPriority(arrowIds, [1751, 1752, 1754, 1755, 1756, 1757, 1765, 1767, 1753, 1750]),
+    quivers,
+    defaultLootItems: towerDefaultLootItems(),
     blueGemId: BLUE_GEM_ID,
     yggLeafId: YGG_LEAF_ID,
   };
@@ -672,6 +740,15 @@ function materializeTowerEquipRules(state: GameState, settings: TowerMemberSetti
   });
 }
 
+export function copyTowerFromIdle(snapshot: GameSnapshot): { settings: TowerMemberSettings; notes: string[] } {
+  registerItemDefs(snapshot.heldItems ?? []);
+  const idleConfig: AutoConfig = {
+    ...defaultAutoConfig(),
+    ...(snapshot.config ? structuredClone(snapshot.config) : {}),
+  };
+  return towerCopyFromIdle(idleConfig, id => SKILLS.get(id)?.name ?? id);
+}
+
 export function suggestTowerSettings(snapshot: GameSnapshot, partySize = 4): TowerMemberSettings {
   registerItemDefs(snapshot.heldItems ?? []);
   const state = createGameState(snapshot.character.name || "隊員", 1, { exp: 0, drop: 0 });
@@ -704,6 +781,16 @@ function resolveMemberTowerSettings(
   let settings: TowerMemberSettings;
   if (mode === "tower" && member.towerSettings) {
     settings = structuredClone(member.towerSettings);
+    // Normalize legacy sit/recovery field names if loaded from older saved drafts
+    const sitRaw = settings.sit as Record<string, unknown> | undefined;
+    if (sitRaw) {
+      if (sitRaw.hpUntil === undefined && typeof sitRaw.hpTo === "number") sitRaw.hpUntil = sitRaw.hpTo;
+      if (sitRaw.spUntil === undefined && typeof sitRaw.spTo === "number") sitRaw.spUntil = sitRaw.spTo;
+    }
+    const recRaw = settings.recovery as Record<string, unknown> | undefined;
+    if (!recRaw || (recRaw.order !== "itemFirst" && recRaw.order !== "skillFirst")) {
+      settings.recovery = { order: "itemFirst", hysteresis: 5 };
+    }
   } else if (mode === "idle") {
     settings = towerSettingsFromIdle(idleConfig);
   } else {

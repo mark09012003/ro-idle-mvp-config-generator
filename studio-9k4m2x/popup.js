@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261207-tower4";
+import {createTowerController} from "./tower-ui.js?v=20261207-rec2";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-rec1";
+const ASSET_VER = "20261207-rec2";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -195,6 +195,7 @@ async function runDirectEngine(action, options, extra) {
     builder: () => eng.builderCatalog(),
     towerCatalog: () => eng.towerCatalog(),
     suggestTowerSettings: () => eng.suggestTowerSettings(options.snapshot, options.partySize),
+    copyTowerFromIdle: () => eng.copyTowerFromIdle(options.snapshot),
     simulateTower: () => eng.simulateTower(options.members, options.simOptions, extra?.onProgress),
     skills: () => eng.attackSkills(snapshot),
     scenario: () => eng.scenarioCatalog(snapshot),
@@ -264,7 +265,7 @@ function engine(action, options, extra) {
     const timeoutMs = extra?.timeoutMs ?? 25000;
     const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), timeoutMs);
     requests.set(id, {resolve, reject, timeout, action, options, extra});
-    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower" || action === "suggestTowerSettings";
+    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower" || action === "suggestTowerSettings" || action === "copyTowerFromIdle";
     thread.postMessage({id, action, snapshot: noSnap ? undefined : snapshot, options});
   });
 }
@@ -2495,13 +2496,21 @@ function buildComboCardElement(combo, evalInfo, {showApplyButton = false, clicka
   const piecesRow = document.createElement("div");
   piecesRow.className = "gear-set-pieces";
   for (const piece of evalInfo.pieces) {
-    const el = clickableCards && piece.isCard ? document.createElement("button") : document.createElement("span");
+    const equipDef = !piece.isCard ? itemMap.get(piece.id) : null;
+    const canQuickEquip = Boolean(equipDef && equipCatalog?.slots?.some(s => itemMatchesSlot(equipDef, s.id, true)));
+    const isClickable = (clickableCards && piece.isCard) || canQuickEquip;
+    const el = isClickable ? document.createElement("button") : document.createElement("span");
     if (el.tagName === "BUTTON") {
       el.type = "button";
-      el.title = `點擊前往編輯「${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? ""}」並篩選此套卡`;
-      el.onclick = () => jumpToCardSlotWithFilter(piece.id, combo.id);
+      if (piece.isCard) {
+        el.title = `點擊前往編輯「${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? ""}」並篩選此套卡`;
+        el.onclick = () => jumpToCardSlotWithFilter(piece.id, combo.id);
+      } else {
+        el.title = piece.owned ? `已裝備「${piece.name}」（點擊跳至該部位）` : `點擊立即穿戴此套裝套件「${piece.name}」`;
+        el.onclick = () => quickEquipComboPiece(piece.id, combo);
+      }
     }
-    el.className = `set-piece-chip${piece.owned ? " is-owned" : ""}`;
+    el.className = `set-piece-chip${piece.owned ? " is-owned" : ""}${canQuickEquip && !piece.owned ? " is-equip-pick" : ""}`;
     const prefix = piece.slotType ? `${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? piece.slotType}：` : "";
     el.textContent = `${prefix}${piece.name}${piece.owned ? " ✓" : ""}`;
     piecesRow.append(el);
@@ -2790,7 +2799,212 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   renderSlotRefineAndCards(slot, entry, currentDef);
 }
 
+function applySlotEquipmentChoice(slot, itemId, {preferOwned = false} = {}) {
+  if (!slot || !itemId) return;
+  if (preferOwned && equipCatalog?.owned?.length) {
+    const ownedCopies = equipCatalog.owned
+      .filter(st => st.itemId === itemId)
+      .sort((a, b) => (b.refine ?? 0) - (a.refine ?? 0) || (b.cards?.length ?? 0) - (a.cards?.length ?? 0));
+    if (ownedCopies.length) {
+      const st = ownedCopies[0];
+      setSlotOverride(slot, {itemId: st.itemId, refine: st.refine ?? 0, cards: [...(st.cards ?? [])]}, {immediateMemory: true});
+      return;
+    }
+  }
+  const def = itemMap.get(itemId);
+  const prev = effectiveSlotEntry(slot);
+  const prevDef = prev ? itemMap.get(prev.itemId) : null;
+  const sameCardType = prevDef && def && cardSlotTypeFor(slot, prevDef) === cardSlotTypeFor(slot, def);
+  const refine = def?.refineable ? Math.min(10, prev?.refine ?? 0) : 0;
+  const cards = sameCardType ? (prev?.cards ?? []).slice(0, def?.cardSlots ?? 0) : [];
+  setSlotOverride(slot, {itemId, refine, cards}, {immediateMemory: true});
+}
+
+function chooseSlotForEquipItem(itemId, combo) {
+  const def = itemMap.get(itemId);
+  if (!def || !equipCatalog) return null;
+  const validSlots = equipCatalog.slots.map(s => s.id).filter(s => itemMatchesSlot(def, s, true));
+  if (!validSlots.length) return null;
+  // Already wearing this exact item? Focus that slot.
+  const already = validSlots.find(s => effectiveSlotEntry(s)?.itemId === itemId);
+  if (already) return already;
+  // Prefer an empty slot or a slot not already occupied by another piece of the same combo.
+  const comboSet = new Set(combo?.items ?? []);
+  const empty = validSlots.find(s => !effectiveSlotEntry(s));
+  if (empty) return empty;
+  const nonCombo = validSlots.find(s => !comboSet.has(effectiveSlotEntry(s)?.itemId));
+  return nonCombo ?? validSlots[0];
+}
+
+function quickEquipComboPiece(itemId, combo) {
+  const targetSlot = chooseSlotForEquipItem(itemId, combo);
+  if (!targetSlot) return;
+  const alreadyEquipped = effectiveSlotEntry(targetSlot)?.itemId === itemId;
+  selectedSlot = targetSlot;
+  if (!alreadyEquipped) {
+    applySlotEquipmentChoice(targetSlot, itemId, {preferOwned: true});
+  } else {
+    renderGearGrid();
+    renderSlotEditor(targetSlot, {preserveSearch: false});
+  }
+  $("slot-editor")?.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+
+function getEquippedItemCountsExcluding(excludeSlot) {
+  const counts = new Map();
+  if (!equipCatalog) return counts;
+  const inc = id => { if (id) counts.set(id, (counts.get(id) ?? 0) + 1); };
+  for (const {id: slot} of equipCatalog.slots) {
+    if (slot === excludeSlot) continue;
+    const entry = effectiveSlotEntry(slot);
+    if (!entry) continue;
+    inc(entry.itemId);
+    for (const cid of (entry.cards ?? []).filter(Boolean)) inc(cid);
+  }
+  if (excludeSlot !== "weapon") {
+    const weapon = effectiveSlotEntry("weapon");
+    const wDef = weapon ? itemMap.get(weapon.itemId) : null;
+    if (wDef?.weaponType === "bow") {
+      const ammoId = Number($("ammo-choice")?.value || lastPreview?.ammo?.id || 0);
+      if (ammoId) inc(ammoId);
+    }
+  }
+  return counts;
+}
+
+function renderSlotEquipSets(slot, entry) {
+  const block = $("slot-equip-sets-block");
+  const titleEl = $("slot-sets-title");
+  const matchedWrap = $("slot-sets-matched");
+  const selectEl = $("slot-sets-select");
+  if (!block || !matchedWrap || !selectEl || !equipCatalog) return;
+
+  const equippableOnly = $("slot-equippable-only")?.checked ?? true;
+  const otherCounts = getEquippedItemCountsExcluding(slot);
+  const ownedIds = new Set((equipCatalog.owned ?? []).map(st => st.itemId));
+  const curItemId = entry?.itemId ?? null;
+
+  const slotSetEntries = [];
+  for (const item of equipCatalog.items) {
+    if (!itemMatchesSlot(item, slot, !equippableOnly)) continue;
+    if (equippableOnly && !item.equippable && item.id !== curItemId) continue;
+    const combos = (COMBOS_BY_ITEM_ID.get(item.id) ?? []).filter(c => c.kind === "equip" || c.kind === "mixed");
+    if (!combos.length) continue;
+
+    // Evaluate each combo assuming we put `item` into `slot`
+    let bestMatch = null;
+    for (const combo of combos) {
+      let otherMatched = 0;
+      const used = new Map();
+      let selfSkipped = false;
+      for (const cid of combo.items) {
+        if (!selfSkipped && cid === item.id) {
+          selfSkipped = true;
+          continue;
+        }
+        const prev = used.get(cid) ?? 0;
+        if ((otherCounts.get(cid) ?? 0) > prev) {
+          otherMatched++;
+          used.set(cid, prev + 1);
+        }
+      }
+      const total = combo.items.length;
+      const afterCount = otherMatched + 1;
+      const completes = otherMatched > 0 && afterCount >= total;
+      const rank = (completes ? 1000 : 0) + (otherMatched > 0 ? 100 + (afterCount / total) * 50 + otherMatched * 10 : 0);
+      if (!bestMatch || rank > bestMatch.rank) {
+        bestMatch = {combo, otherMatched, afterCount, total, completes, rank};
+      }
+    }
+    const partnerNames = [...new Set(bestMatch.combo.items.filter(id => id !== item.id))].map(getComboItemName);
+    slotSetEntries.push({
+      item,
+      owned: ownedIds.has(item.id),
+      isEquipped: item.id === curItemId,
+      partnerNames,
+      ...bestMatch,
+    });
+  }
+
+  if (!slotSetEntries.length) {
+    block.hidden = true;
+    matchedWrap.hidden = true;
+    matchedWrap.replaceChildren();
+    selectEl.replaceChildren();
+    return;
+  }
+
+  block.hidden = false;
+  const matched = slotSetEntries
+    .filter(x => x.otherMatched > 0)
+    .sort((a, b) => b.rank - a.rank || Number(b.owned) - Number(a.owned) || a.item.name.localeCompare(b.item.name, "zh-TW"));
+  const others = slotSetEntries
+    .filter(x => x.otherMatched === 0)
+    .sort((a, b) => Number(b.owned) - Number(a.owned) || a.item.name.localeCompare(b.item.name, "zh-TW"));
+
+  if (matched.length) {
+    titleEl.textContent = `此部位套裝快速選擇（偵測到 ${matched.length} 件與身上套裝連動，點選秒換）`;
+    matchedWrap.hidden = false;
+    matchedWrap.replaceChildren(...matched.map(m => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `slot-set-chip${m.isEquipped ? " is-active" : ""}${m.completes && !m.isEquipped ? " is-complete" : ""}`;
+      const badgeText = m.isEquipped
+        ? `已裝備 ${m.afterCount}/${m.total}`
+        : (m.completes ? `湊齊發動 ${m.afterCount}/${m.total} ★` : `連動 ${m.otherMatched}/${m.total}→${m.afterCount}/${m.total}`);
+      btn.title = `搭配：${m.partnerNames.join("、")}\n效果：${m.combo.desc}`;
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "slot-set-name";
+      nameSpan.textContent = `${m.isEquipped ? "✓ " : ""}${m.item.name}`;
+
+      const badge = document.createElement("span");
+      badge.className = "slot-set-badge";
+      badge.textContent = badgeText;
+
+      btn.append(nameSpan, badge);
+      if (m.owned && !m.isEquipped) {
+        const bag = document.createElement("span");
+        bag.className = "slot-set-bag";
+        bag.textContent = "背包";
+        btn.append(bag);
+      }
+      btn.onclick = () => applySlotEquipmentChoice(slot, m.item.id, {preferOwned: true});
+      return btn;
+    }));
+  } else {
+    titleEl.textContent = `此部位套裝快速選擇（共 ${slotSetEntries.length} 件套裝裝備）`;
+    matchedWrap.hidden = true;
+    matchedWrap.replaceChildren();
+  }
+
+  const mkOpt = m => {
+    const tag = m.otherMatched > 0
+      ? (m.completes ? `[湊齊 ${m.afterCount}/${m.total}★] ` : `[連動 ${m.otherMatched}→${m.afterCount}/${m.total}] `)
+      : "";
+    const bag = m.owned ? " · 背包" : "";
+    const partners = m.partnerNames.slice(0, 3).join("＋");
+    return new Option(`${tag}${m.item.name}（搭 ${partners}）${bag}`, String(m.item.id));
+  };
+  const opts = [new Option(`— 快速選擇此部位套裝裝備（共 ${slotSetEntries.length} 件）—`, "")];
+  if (matched.length) {
+    const grp = document.createElement("optgroup");
+    grp.label = "★ 身上已穿套裝連動";
+    for (const m of matched) grp.append(mkOpt(m));
+    opts.push(grp);
+  }
+  if (others.length) {
+    const grp = document.createElement("optgroup");
+    grp.label = "此部位其他套裝裝備";
+    for (const m of others) grp.append(mkOpt(m));
+    opts.push(grp);
+  }
+  selectEl.replaceChildren(...opts);
+  selectEl.value = "";
+}
+
 function renderSlotItemOptions(slot, entry) {
+  renderSlotEquipSets(slot, entry);
   const term = $("slot-item-search").value.trim().normalize("NFKC").toLowerCase();
   const equippableOnly = $("slot-equippable-only").checked;
   const candidates = equipCatalog.items.filter(item => {
@@ -5594,6 +5808,12 @@ $("slot-item-search").oninput = () => {
 $("slot-equippable-only").onchange = () => {
   if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot));
 };
+$("slot-sets-select")?.addEventListener("change", () => {
+  if (!selectedSlot || !$("slot-sets-select").value) return;
+  const itemId = Number($("slot-sets-select").value);
+  $("slot-sets-select").value = "";
+  applySlotEquipmentChoice(selectedSlot, itemId, {preferOwned: true});
+});
 $("slot-item-select").onchange = () => {
   if (!selectedSlot) return;
   const val = $("slot-item-select").value;
@@ -5601,14 +5821,7 @@ $("slot-item-select").onchange = () => {
     setSlotOverride(selectedSlot, {itemId: null});
     return;
   }
-  const itemId = Number(val);
-  const def = itemMap.get(itemId);
-  const prev = effectiveSlotEntry(selectedSlot);
-  const prevDef = prev ? itemMap.get(prev.itemId) : null;
-  const sameCardType = prevDef && cardSlotTypeFor(selectedSlot, prevDef) === cardSlotTypeFor(selectedSlot, def);
-  const refine = def?.refineable ? Math.min(10, prev?.refine ?? 0) : 0;
-  const cards = sameCardType ? (prev?.cards ?? []).slice(0, def?.cardSlots ?? 0) : [];
-  setSlotOverride(selectedSlot, {itemId, refine, cards});
+  applySlotEquipmentChoice(selectedSlot, Number(val), {preferOwned: false});
 };
 
 function updateRefine(nextRefine) {

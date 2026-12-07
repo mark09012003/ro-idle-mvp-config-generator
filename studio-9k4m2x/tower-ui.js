@@ -1,4 +1,4 @@
-import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-tower4";
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec2";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
@@ -335,6 +335,7 @@ export function createTowerController(ctx) {
     getParty: () => party,
     getMember: id => party.find(m => m.id === id) || null,
     suggestSettings: snap => ctx.callEngine("suggestTowerSettings", { snapshot: snap, partySize: Math.max(1, party.length) }),
+    copyFromIdle: snap => ctx.callEngine("copyTowerFromIdle", { snapshot: snap }),
     setStatus: setTowerStatus,
     saveMemberTowerSettings: (memberId, nextSettings, nextSupplies) => {
       const m = party.find(x => x.id === memberId);

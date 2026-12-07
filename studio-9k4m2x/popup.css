@@ -2300,3 +2300,163 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   }
 }
 
+/* Slot Equipment Set Quick-Picker */
+.slot-equip-sets-block {
+  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.slot-sets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.slot-set-matched-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.slot-set-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--gold-border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s, border-color 0.14s, transform 0.1s;
+}
+.slot-set-chip:hover {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+.slot-set-chip.is-complete {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+.slot-set-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.slot-set-badge {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+.slot-set-bag {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.slot-set-select {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+}
+button.set-piece-chip.is-equip-pick {
+  cursor: pointer;
+  border-style: dashed;
+  border-color: var(--gold-border);
+}
+button.set-piece-chip.is-equip-pick:hover {
+  border-style: solid;
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+/* In-game Aligned Tower Config Editor Additions */
+.tower-cfg-top { display: flex; flex-direction: column; gap: 6px; }
+.tower-cfg-msg {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+.tower-cfg-msg.is-ok { background: var(--green-soft); color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+.tower-cfg-msg.is-err { background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.tower-carry-notes {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  font-size: 12px;
+}
+.tower-carry-notes ul { margin: 4px 0 6px; padding-left: 18px; }
+.tower-json-import-box { display: flex; flex-direction: column; gap: 6px; }
+.tower-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.tower-tag-x {
+  border: none;
+  background: transparent;
+  color: var(--red);
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+}
+.tower-warn-text { color: var(--gold); margin: 0; }
+.tower-radio-col { display: flex; flex-direction: column; gap: 5px; }
+.tower-cfg-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  background: var(--surface-2);
+}
+.tower-cfg-summary {
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tower-cfg-details-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tower-cfg-subdetails {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.tower-cfg-subdetails > summary { cursor: pointer; font-weight: 600; }
+.tower-potion-lines { display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+.tower-indent { padding-left: 18px; }
+.tower-cond-block {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tower-cond-title { font-size: 12px; font-weight: 700; color: var(--accent); }
+.tower-floor-picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tower-floor-quick { max-width: 170px; }
+.tower-sim-qty { font-size: 11.5px; color: var(--muted); }
+.tower-list-label { font-size: 12.5px; font-weight: 600; }
+.tower-macro-steps { display: flex; flex-direction: column; gap: 5px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
+

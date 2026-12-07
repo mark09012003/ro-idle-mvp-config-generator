@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261207-rec1">
-  <script type="module" src="popup.js?v=20261207-rec1"></script>
+  <link rel="stylesheet" href="popup.css?v=20261207-rec2">
+  <script type="module" src="popup.js?v=20261207-rec2"></script>
 </head>
 <body>
   <div class="shell">
@@ -393,6 +393,13 @@
               <div id="slot-owned-row" class="slot-block" hidden>
                 <label for="slot-owned-select">從角色背包快速套用（含原精煉與卡片）</label>
                 <select id="slot-owned-select"></select>
+              </div>
+              <div id="slot-equip-sets-block" class="slot-block slot-equip-sets-block" hidden>
+                <div class="slot-sets-head">
+                  <span id="slot-sets-title" class="slot-memory-title">此部位套裝快速選擇</span>
+                </div>
+                <div id="slot-sets-matched" class="slot-set-matched-list" hidden></div>
+                <select id="slot-sets-select" class="slot-set-select" aria-label="快速選擇此部位套裝裝備"></select>
               </div>
               <div class="slot-block">
                 <div class="slot-filter-row">
