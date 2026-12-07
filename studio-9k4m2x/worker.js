@@ -1,4 +1,4 @@
-import {attackSkills, builderCatalog, equipmentCatalog, monsterSkills, previewCharacter, scenarioCatalog, simulate, simulateTower, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=20261207-tower2";
+import {attackSkills, builderCatalog, equipmentCatalog, monsterSkills, previewCharacter, scenarioCatalog, simulate, simulateTower, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=20261207-tower3";
 
 self.onmessage = ({data: {id, action, snapshot, options}}) => {
   try {

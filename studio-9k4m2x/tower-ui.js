@@ -271,16 +271,37 @@ function defaultSuppliesForJob(job, snapshot) {
   const isSupport = PURE_SUPPORT_JOBS.has(job);
   const hasRes = (snapshot?.character?.skills?.ALL_RESURRECTION ?? 0) > 0;
   const isRanged = RANGED_AMMO_JOBS.has(job);
+  const equippedUids = new Set(Object.values(snapshot?.equipment || {}).filter(v => v != null));
+  const hasOwnBagItems = (snapshot?.inventory || []).some(it => !equippedUids.has(it.uid) && it.qty > 0);
+  if (hasOwnBagItems) {
+    // Imported character already carries their own real backpack: do not dump extra weight by default
+    return {
+      hpPotionId: 0,
+      hpPotionQty: 0,
+      hpBelow: 55,
+      spPotionId: 0,
+      spPotionQty: 0,
+      spBelow: 20,
+      blueGemQty: 0,
+      yggLeafQty: 0,
+      ammoQty: 0,
+      autoResurrect: hasRes,
+      partyAssist: !isSupport,
+      partySupport: true,
+      bossFirst: true,
+      skillOnly: false,
+    };
+  }
   return {
     hpPotionId: 547,
-    hpPotionQty: isSupport ? 60 : 90,
+    hpPotionQty: isSupport ? 40 : 50,
     hpBelow: 55,
     spPotionId: 505,
-    spPotionQty: 40,
+    spPotionQty: 25,
     spBelow: 20,
-    blueGemQty: hasRes ? 50 : 0,
-    yggLeafQty: 5,
-    ammoQty: isRanged ? 5000 : 0,
+    blueGemQty: hasRes ? 40 : 0,
+    yggLeafQty: 3,
+    ammoQty: isRanged ? 1500 : 0,
     autoResurrect: hasRes,
     partyAssist: !isSupport,
     partySupport: true,
@@ -979,7 +1000,11 @@ export function createTowerController(ctx) {
         el("tbody", {}, run.members.map(m => el("tr", {}, [
           el("td", {}, [
             el("strong", {}, [m.name]),
-            el("div", { class: "hint" }, [`${jobName(m.job)} Lv.${m.baseLv} · ${m.aliveAtEnd ? "存活" : "陣亡"}`]),
+            el("div", { class: "hint" }, [
+              `${jobName(m.job)} Lv.${m.baseLv} · ${m.aliveAtEnd ? "存活" : "陣亡"}`,
+              m.startWeightPercent != null ? ` · 負重 ${m.startWeightPercent}%` : "",
+            ]),
+            m.startWeightPercent >= 90 ? el("span", { class: "pill pill-danger" }, ["⚠ 負重 ≥90% 無法攻擊"]) : null,
           ]),
           el("td", {}, [
             el("div", {}, [`${fmtNum(m.damageDealt)} (${fmtNum(m.dps)}/s)`]),

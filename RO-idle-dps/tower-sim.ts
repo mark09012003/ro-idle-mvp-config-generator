@@ -18,7 +18,7 @@ import { canAttackWithSkill } from "./src/game/combat/skillEffects";
 import { PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { createRng } from "./src/game/core/rng";
 import { NEVER } from "./src/game/config/gameplay";
-import { addItem, countItem, removeItem } from "./src/game/items/inventory";
+import { addItem, countItem, inventoryWeightUnits, itemWeightUnits, removeItem, toWeightUnits } from "./src/game/items/inventory";
 import { SP_REGEN_INTERVAL_MS } from "./src/game/character/stats";
 import type { GameSnapshot } from "./src/game/view";
 import type { EquipSlot } from "./src/game/core/types";
@@ -54,7 +54,7 @@ const RESURRECT_HP_PCT = [10, 30, 50, 80] as const;
 const SEGMENT_CHECKPOINT_FLOORS = new Set([26, 51, 76, 96, 100, 101]);
 
 const HEAD_SLOTS: readonly EquipSlot[] = ["headTop", "headMid", "headLow"];
-const TWO_HANDED_WEAPON_TYPES = new Set(["2h_sword", "2h_spear", "2h_axe", "2h_staff", "bow", "katar", "huuma"]);
+const TWO_HANDED_WEAPON_TYPES = new Set(["2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar"]);
 
 const PURE_SUPPORT_JOBS = new Set([
   "acolyte", "priest", "high_priest", "bard", "clown", "dancer", "gypsy",
@@ -279,6 +279,7 @@ export interface TowerMemberReport {
   endingHp: number;
   endingSp: number;
   aliveAtEnd: boolean;
+  startWeightPercent: number;
 }
 
 export interface TowerTrialResult {
@@ -455,13 +456,21 @@ function applyEquipOverridesForTower(
   }
 }
 
-function ensureInventoryItem(state: GameState, itemId: number, targetQty: number) {
+function ensureInventoryItemWithinWeight(state: GameState, itemId: number, targetQty: number, maxWeightPct = 88) {
   if (!Number.isFinite(targetQty) || targetQty <= 0) return;
   if (!ITEMS.has(itemId)) return;
   const have = countItem(state.inventory, itemId);
   const need = Math.floor(targetQty) - have;
-  if (need > 0) {
-    addItem(state.inventory, itemId, need);
+  if (need <= 0) return;
+  const d = derived(state);
+  const maxUnits = Math.floor((toWeightUnits(d.weightMax) * maxWeightPct) / 100);
+  const usedUnits = inventoryWeightUnits(state.inventory);
+  const roomUnits = Math.max(0, maxUnits - usedUnits);
+  const unit = itemWeightUnits(itemId, 1);
+  const fitQty = unit > 0 ? Math.floor(roomUnits / unit) : need;
+  const toAdd = Math.min(need, fitQty);
+  if (toAdd > 0) {
+    addItem(state.inventory, itemId, toAdd);
   }
 }
 
@@ -663,6 +672,7 @@ interface TowerActor {
   floorDamageTaken: number;
   floorHealingDone: number;
   ammoItemId?: number;
+  startWeightPercent: number;
   initialItemCounts: Map<number, number>;
 }
 
@@ -707,18 +717,26 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
   }
 
   const sup = member.supplies ?? {};
+  // Ensure custom crafted characters have Zeny for Cart Termination / Mammonite
+  if (
+    ((state.character.skills?.WS_CARTTERMINATION ?? 0) > 0 || (state.character.skills?.MC_MAMMONITE ?? 0) > 0) &&
+    (state.character.zeny ?? 0) < 500_000
+  ) {
+    state.character.zeny = 5_000_000;
+  }
+
   const chosenAmmo = member.scenario?.ammoItemId;
   let ammoItemId = chosenAmmo;
   if (chosenAmmo !== undefined && ITEMS.get(chosenAmmo)?.category === "ammo") {
-    const qty = Math.max(1000, sup.ammoQty ?? 5000);
-    ensureInventoryItem(state, chosenAmmo, qty);
+    const qty = Math.max(500, sup.ammoQty ?? 1500);
+    ensureInventoryItemWithinWeight(state, chosenAmmo, qty, 85);
     const stack = state.inventory.items.find(i => i.itemId === chosenAmmo && i.qty > 0);
     if (stack) state.equipment.ammo = stack.uid;
   } else if (state.equipment.ammo !== undefined) {
     const st = state.inventory.items.find(i => i.uid === state.equipment.ammo);
     if (st) {
       ammoItemId = st.itemId;
-      if ((sup.ammoQty ?? 0) > 0) ensureInventoryItem(state, st.itemId, sup.ammoQty!);
+      if ((sup.ammoQty ?? 0) > 0) ensureInventoryItemWithinWeight(state, st.itemId, sup.ammoQty!, 85);
     }
   } else if (state.equipment.weapon !== undefined) {
     const wSt = state.inventory.items.find(i => i.uid === state.equipment.weapon);
@@ -726,23 +744,31 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
     if (wDef?.category === "equipment" && (wDef.weaponType === "bow" || wDef.weaponType === "instrument" || wDef.weaponType === "whip")) {
       const defaultArrow = 1750; // Arrow
       ammoItemId = defaultArrow;
-      ensureInventoryItem(state, defaultArrow, Math.max(2000, sup.ammoQty ?? 5000));
+      ensureInventoryItemWithinWeight(state, defaultArrow, Math.max(500, sup.ammoQty ?? 1500), 85);
       const aStack = state.inventory.items.find(i => i.itemId === defaultArrow && i.qty > 0);
       if (aStack) state.equipment.ammo = aStack.uid;
     }
   }
 
-  if (sup.hpPotionId && (sup.hpPotionQty ?? 0) > 0) {
-    ensureInventoryItem(state, sup.hpPotionId, sup.hpPotionQty!);
-  }
-  if (sup.spPotionId && (sup.spPotionQty ?? 0) > 0) {
-    ensureInventoryItem(state, sup.spPotionId, sup.spPotionQty!);
-  }
+  // Priority order: gems & leaves -> skill catalysts (for custom builds) -> HP potions -> SP potions (all capped strictly under 88% weight so character is never locked out of attacking)
   if ((sup.blueGemQty ?? 0) > 0) {
-    ensureInventoryItem(state, BLUE_GEM_ID, sup.blueGemQty!);
+    ensureInventoryItemWithinWeight(state, BLUE_GEM_ID, sup.blueGemQty!, 88);
   }
   if ((sup.yggLeafQty ?? 0) > 0) {
-    ensureInventoryItem(state, YGG_LEAF_ID, sup.yggLeafQty!);
+    ensureInventoryItemWithinWeight(state, YGG_LEAF_ID, sup.yggLeafQty!, 88);
+  }
+  if ((state.character.skills?.ASC_EDP ?? 0) > 0 && countItem(state.inventory, 678) === 0) {
+    ensureInventoryItemWithinWeight(state, 678, 20, 88);
+  }
+  if ((state.character.skills?.CR_ACIDDEMONSTRATION ?? 0) > 0) {
+    if (countItem(state.inventory, 7135) === 0) ensureInventoryItemWithinWeight(state, 7135, 30, 88);
+    if (countItem(state.inventory, 7136) === 0) ensureInventoryItemWithinWeight(state, 7136, 30, 88);
+  }
+  if (sup.hpPotionId && (sup.hpPotionQty ?? 0) > 0) {
+    ensureInventoryItemWithinWeight(state, sup.hpPotionId, sup.hpPotionQty!, 88);
+  }
+  if (sup.spPotionId && (sup.spPotionQty ?? 0) > 0) {
+    ensureInventoryItemWithinWeight(state, sup.spPotionId, sup.spPotionQty!, 88);
   }
 
   const idleConfig: AutoConfig = {
@@ -770,6 +796,8 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
     }
   }
 
+  const startWeightPercent = Math.round(weightPercent(state, d) * 10) / 10;
+
   return {
     id: member.id,
     name,
@@ -789,6 +817,7 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
     floorDamageTaken: 0,
     floorHealingDone: 0,
     ammoItemId,
+    startWeightPercent,
     initialItemCounts,
   };
 }
@@ -798,16 +827,23 @@ function topUpInfiniteSupplies(actor: TowerActor) {
   const s = actor.state;
   const hpIds = actor.towerSettings.hpPotion?.items ?? [];
   const spIds = actor.towerSettings.spPotion?.items ?? [];
-  if (hpIds[0] && countItem(s.inventory, hpIds[0]) < 20) addItem(s.inventory, hpIds[0], 50);
-  if (spIds[0] && countItem(s.inventory, spIds[0]) < 20) addItem(s.inventory, spIds[0], 50);
+  if (hpIds[0] && countItem(s.inventory, hpIds[0]) < 15) ensureInventoryItemWithinWeight(s, hpIds[0], 30, 85);
+  if (spIds[0] && countItem(s.inventory, spIds[0]) < 15) ensureInventoryItemWithinWeight(s, spIds[0], 30, 85);
   if (((sup.blueGemQty ?? 0) > 0 || (s.character.skills?.ALL_RESURRECTION ?? 0) > 0) && countItem(s.inventory, BLUE_GEM_ID) < 10) {
-    addItem(s.inventory, BLUE_GEM_ID, 20);
+    ensureInventoryItemWithinWeight(s, BLUE_GEM_ID, 20, 85);
   }
   if ((sup.yggLeafQty ?? 0) > 0 && countItem(s.inventory, YGG_LEAF_ID) < 3) {
-    addItem(s.inventory, YGG_LEAF_ID, 5);
+    ensureInventoryItemWithinWeight(s, YGG_LEAF_ID, 5, 85);
+  }
+  if ((s.character.skills?.ASC_EDP ?? 0) > 0 && countItem(s.inventory, 678) < 5) {
+    ensureInventoryItemWithinWeight(s, 678, 15, 85);
+  }
+  if ((s.character.skills?.CR_ACIDDEMONSTRATION ?? 0) > 0) {
+    if (countItem(s.inventory, 7135) < 10) ensureInventoryItemWithinWeight(s, 7135, 25, 85);
+    if (countItem(s.inventory, 7136) < 10) ensureInventoryItemWithinWeight(s, 7136, 25, 85);
   }
   if (actor.ammoItemId && countItem(s.inventory, actor.ammoItemId) < 200) {
-    addItem(s.inventory, actor.ammoItemId, 1000);
+    ensureInventoryItemWithinWeight(s, actor.ammoItemId, 600, 85);
     if (s.equipment.ammo === undefined) {
       const st = s.inventory.items.find(i => i.itemId === actor.ammoItemId && i.qty > 0);
       if (st) s.equipment.ammo = st.uid;
@@ -1119,6 +1155,30 @@ function runSingleTrial(
           ? `進入第 101 樓 第 ${wave + 1}/${waveCount} 波（${stageMobSummary}）`
           : `進入第 ${floor} 樓（${stageMobSummary}）`,
       });
+      if (floor === options.startFloor && wave === 0) {
+        for (const actor of actors) {
+          const wp = Math.round(weightPercent(actor.state) * 10) / 10;
+          if (wp >= 90) {
+            pushFloorLog({
+              actor: actor.name,
+              kind: "death",
+              key: true,
+              text: `⚠ ${actor.name} 進場負重 ${wp}%（達 90% 無法攻擊與施法！請減少藥水／箭矢數量或清空多餘背包道具）`,
+            });
+          }
+          const wUid = actor.state.equipment.weapon;
+          const wSt = wUid !== undefined ? actor.state.inventory.items.find(i => i.uid === wUid) : undefined;
+          const wDef = wSt ? ITEMS.get(wSt.itemId) : undefined;
+          if (wDef?.category === "equipment" && (wDef.weaponType === "bow" || wDef.weaponType === "instrument" || wDef.weaponType === "whip") && actor.state.equipment.ammo === undefined) {
+            pushFloorLog({
+              actor: actor.name,
+              kind: "death",
+              key: true,
+              text: `⚠ ${actor.name} 裝備 ${wDef.name} 但沒有箭矢，無法攻擊！`,
+            });
+          }
+        }
+      }
 
       const tempMap: MapDef = {
         id: mapId,
@@ -1736,6 +1796,7 @@ function runSingleTrial(
       endingHp: Math.max(0, a.state.character.hp),
       endingSp: Math.max(0, a.state.character.sp),
       aliveAtEnd: a.state.activity.kind !== "dead",
+      startWeightPercent: a.startWeightPercent,
     };
   });
 
