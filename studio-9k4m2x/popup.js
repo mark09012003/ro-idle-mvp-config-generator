@@ -1,7 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
+import {createTowerController} from "./tower-ui.js?v=20261207-tower1";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261206-2";
+const ASSET_VER = "20261207-tower1";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -173,6 +174,7 @@ let skillViewMode = (() => {
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
 let lastPreview = null;
+let towerCtrl = null;
 let useDirectEngine = false;
 let directEnginePromise = null;
 let targetsPromise = null;
@@ -183,7 +185,7 @@ const requests = new Map();
 // Engine Worker + Direct Main-Thread Fallback
 // =========================================================================
 
-async function runDirectEngine(action, options) {
+async function runDirectEngine(action, options, extra) {
   if (!directEnginePromise) {
     directEnginePromise = import(`../RO-idle-dps/engine.js?v=${ASSET_VER}`);
   }
@@ -191,6 +193,8 @@ async function runDirectEngine(action, options) {
   return {
     targets: () => eng.targets,
     builder: () => eng.builderCatalog(),
+    towerCatalog: () => eng.towerCatalog(),
+    simulateTower: () => eng.simulateTower(options.members, options.simOptions, extra?.onProgress),
     skills: () => eng.attackSkills(snapshot),
     scenario: () => eng.scenarioCatalog(snapshot),
     equipment: () => eng.equipmentCatalog(snapshot),
@@ -210,7 +214,7 @@ function fallbackToDirectEngine() {
   requests.clear();
   for (const task of pending) {
     clearTimeout(task.timeout);
-    runDirectEngine(task.action, task.options).then(task.resolve, task.reject);
+    runDirectEngine(task.action, task.options, task.extra).then(task.resolve, task.reject);
   }
 }
 
@@ -220,6 +224,10 @@ function getWorker() {
   worker.onmessage = ({data}) => {
     const task = requests.get(data.id);
     if (!task) return;
+    if (data.progress) {
+      task.extra?.onProgress?.(data.progress);
+      return;
+    }
     requests.delete(data.id);
     clearTimeout(task.timeout);
     if (data.error) task.reject(new Error(data.error));
@@ -239,21 +247,22 @@ function resetWorker(message) {
   requests.clear();
 }
 
-function engine(action, options) {
-  if (useDirectEngine) return runDirectEngine(action, options);
+function engine(action, options, extra) {
+  if (useDirectEngine) return runDirectEngine(action, options, extra);
   return new Promise((resolve, reject) => {
     let thread;
     try {
       thread = getWorker();
     } catch {
       useDirectEngine = true;
-      runDirectEngine(action, options).then(resolve, reject);
+      runDirectEngine(action, options, extra).then(resolve, reject);
       return;
     }
     const id = ++sequence;
-    const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), 25000);
-    requests.set(id, {resolve, reject, timeout, action, options});
-    const noSnap = action === "targets" || action === "builder" || action === "mobSkills";
+    const timeoutMs = extra?.timeoutMs ?? 25000;
+    const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), timeoutMs);
+    requests.set(id, {resolve, reject, timeout, action, options, extra});
+    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower";
     thread.postMessage({id, action, snapshot: noSnap ? undefined : snapshot, options});
   });
 }
@@ -390,8 +399,8 @@ function normalizeSnapshot(raw) {
   if (!s || typeof s !== "object" || !s.character?.name || !s.config || !Array.isArray(s.inventory) || !s.equipment) {
     throw new Error("角色快照格式不完整，請確認複製的是 /api/characters/ID?deferCatchup=1 的完整 JSON，或是本工具匯出的配點檔。");
   }
-  const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet} = s;
-  return {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet};
+  const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet, towerSettings} = s;
+  return {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet, ...(towerSettings ? {towerSettings} : {})};
 }
 
 function charStorageKey(snap, isCustom) {
@@ -438,6 +447,7 @@ function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, ove
   activeSavedKey = key;
   persistSavedList();
   renderSavedBar();
+  towerCtrl?.onSavedCharactersChanged();
   return entry;
 }
 
@@ -511,7 +521,7 @@ async function copyTextToClipboard(text) {
 }
 
 function buildBookmarklet(targetUrl) {
-  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="studio",W="ro_idle_dps_studio";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){try{window.focus();}catch{}t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet};const toB64=u8=>{let bin="";for(let i=0;i<u8.length;i+=4096)bin+=String.fromCharCode(...u8.subarray(i,i+4096));return btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const enc=async obj=>{const u8=new TextEncoder().encode(JSON.stringify(obj));if(typeof CompressionStream==="function"&&typeof Blob==="function"){try{const gzP=new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();const b=new Uint8Array(await Promise.race([gzP,new Promise((_,rj)=>setTimeout(()=>rj(new Error("timeout")),2500))]));return "#gz="+toB64(b);}catch{}}return "#b64="+toB64(u8);};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));const cfgStr=JSON.stringify(sp.config||{});return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||cfgStr.includes(String(it.itemId)))};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<25&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){try{w.focus();}catch{}say("已傳送「"+t.name+"」到工作室！");setTimeout(()=>box.remove(),3000);return;}say("正在打包「"+t.name+"」快照…");let h=await enc(snap);if(h.length>24000)h=await enc(trim(snap));const dest=U+h;const showJump=msg=>{box.innerHTML="";const d=document.createElement("div");d.textContent=msg;d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=dest;if(!mob){a.target=W;a.rel="noopener";}a.textContent="點此立即開啟工作室";a.style.cssText="display:inline-block;margin:4px;padding:9px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";const cp=document.createElement("button");cp.textContent="複製連結";cp.style.cssText="margin:4px;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";cp.onclick=async()=>{try{await navigator.clipboard.writeText(dest);cp.textContent="已複製";}catch{prompt("請複製連結：",dest);}};const cl=document.createElement("button");cl.textContent="關閉";cl.style.cssText="margin:4px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";cl.onclick=()=>box.remove();box.append(d,a,cp,cl);};if(mob){showJump("已取得「"+t.name+"」（"+(h.length/1024).toFixed(1)+" KB），正在跳轉…");location.href=dest;return;}if(w&&!w.closed&&h.length<60000){w.location.href=dest;try{w.focus();}catch{}showJump("已傳送「"+t.name+"」，若未切換分頁請點下方：");setTimeout(()=>{if(document.body.contains(box))box.remove();},6000);return;}if(h.length<60000){showJump("已取得「"+t.name+"」，請點下方開啟：");return;}box.remove();await navigator.clipboard?.writeText(JSON.stringify(snap)).catch(()=>{});alert("角色資料過大，已嘗試複製 JSON，請切回工作室貼上載入。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
+  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="studio",W="ro_idle_dps_studio";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){try{window.focus();}catch{}t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const tw=await g("/api/tower/settings/"+t.id).then(x=>x?.settings||null,()=>null);const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet,...(tw?{towerSettings:tw}:{})};const toB64=u8=>{let bin="";for(let i=0;i<u8.length;i+=4096)bin+=String.fromCharCode(...u8.subarray(i,i+4096));return btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const enc=async obj=>{const u8=new TextEncoder().encode(JSON.stringify(obj));if(typeof CompressionStream==="function"&&typeof Blob==="function"){try{const gzP=new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();const b=new Uint8Array(await Promise.race([gzP,new Promise((_,rj)=>setTimeout(()=>rj(new Error("timeout")),2500))]));return "#gz="+toB64(b);}catch{}}return "#b64="+toB64(u8);};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));const cfgStr=JSON.stringify(sp.config||{});return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||cfgStr.includes(String(it.itemId)))};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<25&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){try{w.focus();}catch{}say("已傳送「"+t.name+"」到工作室！");setTimeout(()=>box.remove(),3000);return;}say("正在打包「"+t.name+"」快照…");let h=await enc(snap);if(h.length>24000)h=await enc(trim(snap));const dest=U+h;const showJump=msg=>{box.innerHTML="";const d=document.createElement("div");d.textContent=msg;d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=dest;if(!mob){a.target=W;a.rel="noopener";}a.textContent="點此立即開啟工作室";a.style.cssText="display:inline-block;margin:4px;padding:9px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";const cp=document.createElement("button");cp.textContent="複製連結";cp.style.cssText="margin:4px;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";cp.onclick=async()=>{try{await navigator.clipboard.writeText(dest);cp.textContent="已複製";}catch{prompt("請複製連結：",dest);}};const cl=document.createElement("button");cl.textContent="關閉";cl.style.cssText="margin:4px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";cl.onclick=()=>box.remove();box.append(d,a,cp,cl);};if(mob){showJump("已取得「"+t.name+"」（"+(h.length/1024).toFixed(1)+" KB），正在跳轉…");location.href=dest;return;}if(w&&!w.closed&&h.length<60000){w.location.href=dest;try{w.focus();}catch{}showJump("已傳送「"+t.name+"」，若未切換分頁請點下方：");setTimeout(()=>{if(document.body.contains(box))box.remove();},6000);return;}if(h.length<60000){showJump("已取得「"+t.name+"」，請點下方開啟：");return;}box.remove();await navigator.clipboard?.writeText(JSON.stringify(snap)).catch(()=>{});alert("角色資料過大，已嘗試複製 JSON，請切回工作室貼上載入。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
   return `javascript:${asciiEscape(code)}`;
 }
 
@@ -650,6 +660,9 @@ function switchTab(tabId) {
   }
   if (tabId === "simulate" && simDirty && $("auto-sim-toggle")?.checked && snapshot && !batchSimRunning) {
     scheduleAutoSim(90);
+  }
+  if (tabId === "tower") {
+    towerCtrl?.onTabOpen();
   }
 }
 
@@ -6298,6 +6311,40 @@ async function init() {
     setupWebMode();
     savedCharacters = loadSavedList();
     renderSavedBar();
+    towerCtrl = createTowerController({
+      $,
+      callEngine: engine,
+      cancelWorker: resetWorker,
+      switchTab,
+      getBuilderInfo: () => builderInfo,
+      getJobName: id => jobMap.get(id)?.name || id,
+      getSavedCharacters: () => savedCharacters.map(entry => ({
+        key: entry.key,
+        label: entry.name,
+        snapshot: entry.snapshot,
+        scenario: {equipOverrides: entry.equipOverrides || {}},
+      })),
+      captureStudioMember: () => ({
+        snapshot: snapshot ? structuredClone(snapshot) : null,
+        scenario: {
+          ammoItemId: $("ammo-choice")?.value ? Number($("ammo-choice").value) : undefined,
+          equipOverrides: cleanEquipOverrides(equipOverrides),
+          simOverrides: readSimOverrides(),
+        },
+      }),
+      loadMemberIntoStudio: async (snap, scen) => {
+        await applyLoadedSnapshot(snap, {
+          save: false,
+          isCustom: true,
+          overrides: scen?.equipOverrides || {},
+        });
+        if (scen?.ammoItemId && $("ammo-choice")) {
+          $("ammo-choice").value = String(scen.ammoItemId);
+          schedulePreview();
+        }
+      },
+    });
+    towerCtrl.init();
     $("role").textContent = "正在載入職業與戰鬥引擎…";
 
     await Promise.all([ensureTargets(), ensureBuilder()]);
