@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261207-tower4">
-  <script type="module" src="popup.js?v=20261207-tower4"></script>
+  <link rel="stylesheet" href="popup.css?v=20261207-rec1">
+  <script type="module" src="popup.js?v=20261207-rec1"></script>
 </head>
 <body>
   <div class="shell">
@@ -748,6 +748,70 @@
           </div>
 
           <div class="sim-col-right">
+          <section id="dps-recommender-panel" class="panel rec-panel" aria-label="單步裝備與卡片推薦">
+            <div class="panel-head rec-head">
+              <div>
+                <h2>單步換裝／換卡推薦（針對目標怪）</h2>
+                <p class="hint">以目前配點、裝備、Buff 與目標怪物為基準，只往外算 1 步（換 1 張卡、換 1 件裝或換箭矢），點「試穿」直接套用並可續算下一步。</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="rec-clear-btn" class="btn btn-ghost btn-sm" type="button" hidden>清除結果</button>
+              </div>
+            </div>
+            <div class="rec-controls">
+              <label class="field">
+                <span>推薦類型</span>
+                <select id="rec-scope">
+                  <option value="all" selected>全部（箭矢／換卡／換裝）</option>
+                  <option value="cards">只看單張換卡</option>
+                  <option value="gear">只看單件換裝</option>
+                  <option value="ammo">只看箭矢</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>指定部位</span>
+                <select id="rec-slot">
+                  <option value="all" selected>全部部位</option>
+                  <option value="weapon">武器</option>
+                  <option value="shield">盾牌／左手</option>
+                  <option value="armor">鎧甲</option>
+                  <option value="garment">披肩</option>
+                  <option value="shoes">鞋子</option>
+                  <option value="headTop">頭上</option>
+                  <option value="headMid">頭中</option>
+                  <option value="headLow">頭下</option>
+                  <option value="accessory1">飾品 1</option>
+                  <option value="accessory2">飾品 2</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>裝備來源</span>
+                <select id="rec-source">
+                  <option value="catalog" selected>全遊戲可穿裝備</option>
+                  <option value="owned">僅背包現有裝備</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>新裝試算精煉</span>
+                <select id="rec-refine">
+                  <option value="0">+0</option>
+                  <option value="4">+4</option>
+                  <option value="7" selected>+7</option>
+                  <option value="9">+9</option>
+                  <option value="10">+10</option>
+                </select>
+              </label>
+            </div>
+            <div class="rec-actions-row">
+              <label class="check inline-check">
+                <input id="rec-include-mvp" type="checkbox"> 含 MVP 卡片
+              </label>
+              <button id="rec-run-btn" class="btn btn-primary btn-sm" type="button">✨ 計算單步推薦</button>
+              <span id="rec-status" class="rec-status" aria-live="polite"></span>
+            </div>
+            <div id="rec-results" class="rec-results" hidden></div>
+          </section>
+
           <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
             <div class="panel-head compare-head">
               <div>

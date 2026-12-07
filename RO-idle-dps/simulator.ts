@@ -15,6 +15,7 @@ import { effectiveMonster, POISON_INTERVAL_MS, STATUS_NAMES, type MobStatusId, t
 import { buffDisplayName, getBuff, isKnownBuff } from "./src/game/data/buffs";
 import { elementModifier } from "./src/game/data/elements";
 import { getItem, ITEMS, registerItemDefs } from "./src/game/data/items";
+import { ITEM_COMBOS } from "./src/game/data/itemCombos";
 import { getAmmo, getEquipped, SLOT_NAMES } from "./src/game/items/equipment";
 import { PETS, PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { AILMENT_NAMES, BLEEDING_TICK_MS } from "./src/game/combat/ailments";
@@ -1784,5 +1785,487 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
     killedTrials: killTimes.length, kills, casts, endingSp:endingSp / trials, trials, seconds:options.seconds,
     lines: [...lines.values()].sort((a,b) => b.damage - a.damage)
       .map(entry => ({...entry, share:total ? entry.damage / total : 0})),
+  };
+}
+
+// =========================================================================
+// Single-Step Gear / Card / Ammo Recommender (against target monster)
+// =========================================================================
+
+const MVP_CARD_IDS: ReadonlySet<number> = (() => {
+  const set = new Set<number>();
+  for (const mob of MONSTERS.values()) {
+    if (mob.boss !== "mvp") continue;
+    if (mob.card?.itemId) set.add(mob.card.itemId);
+    for (const drop of mob.drops ?? []) {
+      const def = ITEMS.get(drop.itemId);
+      if (def?.category === "card") set.add(def.id);
+    }
+  }
+  return set;
+})();
+
+const COMBO_PARTNERS_BY_ITEM: ReadonlyMap<number, ReadonlySet<number>> = (() => {
+  const map = new Map<number, Set<number>>();
+  for (const combo of ITEM_COMBOS) {
+    for (const id of combo.items) {
+      let s = map.get(id);
+      if (!s) { s = new Set(); map.set(id, s); }
+      for (const other of combo.items) if (other !== id) s.add(other);
+    }
+  }
+  return map;
+})();
+
+const REC_ELEMENT_NAMES: Record<string, string> = {
+  neutral: "無", water: "水", earth: "地", fire: "火", wind: "風",
+  poison: "毒", holy: "聖", dark: "暗", ghost: "念", undead: "不死",
+};
+
+function cardSlotTypeFor(slot: EditableSlot): string {
+  if (slot === "headTop" || slot === "headMid" || slot === "headLow") return "headgear";
+  if (slot === "accessory1" || slot === "accessory2") return "accessory";
+  return slot;
+}
+
+function offensiveRelevanceScore(bonuses: Record<string, unknown> | undefined, monster: MonsterDef, depth = 0): number {
+  if (!bonuses) return 0;
+  let score = 0;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  score += Math.max(0, num(bonuses.atk)) * 0.45;
+  score += Math.max(0, num(bonuses.watk)) * 0.5;
+  score += Math.max(0, num(bonuses.masteryAtk)) * 0.5;
+  score += Math.max(0, num(bonuses.weaponLv4Atk)) * 0.45;
+  score += Math.max(0, num(bonuses.matk)) * 0.5;
+  score += Math.max(0, num(bonuses.equipMatk)) * 0.5;
+  score += Math.max(0, num(bonuses.atkRate)) * 2.5;
+  score += Math.max(0, num(bonuses.matkRate)) * 2.5;
+  score += Math.max(0, num(bonuses.longAtkRate)) * 2.5;
+  score += Math.max(0, num(bonuses.crit)) * 1.2;
+  score += Math.max(0, num(bonuses.critLong)) * 1.1;
+  score += Math.max(0, num(bonuses.critAtkRate)) * 2.2;
+  score += Math.max(0, num(bonuses.aspdRate)) * 3.0;
+  score += Math.max(0, num(bonuses.aspdAdd)) * 3.5;
+  score += Math.max(0, num(bonuses.hit)) * 0.35;
+  score += Math.max(0, num(bonuses.hitRate)) * 0.5;
+  score += Math.max(0, num(bonuses.perfectHit)) * 0.25;
+  score += Math.max(0, num(bonuses.perfectHitAdd)) * 0.35;
+  score += num(bonuses.castRate) < 0 ? Math.abs(num(bonuses.castRate)) * 2.0 : 0;
+  score += num(bonuses.delayRate) < 0 ? Math.abs(num(bonuses.delayRate)) * 2.2 : 0;
+  if (bonuses.noSizePenalty) score += 28;
+  if (bonuses.maximize) score += 20;
+  if (bonuses.attackElement && bonuses.attackElement !== "neutral") score += 10;
+  const stats = bonuses.stats as Record<string, number> | undefined;
+  if (stats) {
+    score += Math.max(0, num(stats.str)) * 1.1;
+    score += Math.max(0, num(stats.agi)) * 1.0;
+    score += Math.max(0, num(stats.int)) * 1.1;
+    score += Math.max(0, num(stats.dex)) * 1.1;
+    score += Math.max(0, num(stats.luk)) * 0.7;
+  }
+  const mapHit = (obj: unknown, key: string, mult: number) => {
+    if (!obj || typeof obj !== "object") return 0;
+    const rec = obj as Record<string, number>;
+    return (Math.max(0, num(rec[key])) + Math.max(0, num(rec.all))) * mult;
+  };
+  const clsKey = monster.boss ? "boss" : "normal";
+  score += mapHit(bonuses.raceDamage, monster.race, 3.2);
+  score += mapHit(bonuses.targetElementDamage, monster.element, 3.2);
+  score += mapHit(bonuses.sizeDamage, monster.size, 3.2);
+  score += mapHit(bonuses.addClass, clsKey, 3.5);
+  score += mapHit(bonuses.magicRaceDamage, monster.race, 3.2);
+  score += mapHit(bonuses.critAddRace, monster.race, 1.5);
+  if (bonuses.addRace2 && typeof bonuses.addRace2 === "object" && Array.isArray(monster.raceGroups)) {
+    const rec = bonuses.addRace2 as Record<string, number>;
+    for (const g of monster.raceGroups) score += Math.max(0, num(rec[g])) * 3.2;
+  }
+  if (bonuses.addDamageClass && typeof bonuses.addDamageClass === "object") {
+    const rec = bonuses.addDamageClass as Record<string, number>;
+    score += Math.max(0, num(rec[String(monster.id)])) * 3.5;
+  }
+  if (mapHit(bonuses.ignoreDefClass, clsKey, 1) > 0 || mapHit(bonuses.ignoreDefRace, monster.race, 1) > 0) score += 32;
+  if (mapHit(bonuses.ignoreMdefClass, clsKey, 1) > 0) score += 28;
+  if (mapHit(bonuses.defRatioAtkClass, clsKey, 1) > 0) score += 45;
+  if (bonuses.elementAtkRate && typeof bonuses.elementAtkRate === "object") {
+    const vals = Object.values(bonuses.elementAtkRate as Record<string, number>);
+    score += vals.reduce((a, b) => a + Math.max(0, num(b)), 0) * 1.2;
+  }
+  if (bonuses.skillAtk && typeof bonuses.skillAtk === "object") {
+    const vals = Object.values(bonuses.skillAtk as Record<string, number>);
+    score += vals.reduce((a, b) => a + Math.max(0, num(b)), 0) * 1.5;
+  }
+  if (bonuses.skillCastRate && typeof bonuses.skillCastRate === "object") {
+    const vals = Object.values(bonuses.skillCastRate as Record<string, number>);
+    score += vals.reduce((a, b) => a + (num(b) < 0 ? Math.abs(num(b)) : 0), 0) * 1.2;
+  }
+  if (Array.isArray(bonuses.autoSpell) && bonuses.autoSpell.length) score += 10;
+  if (Array.isArray(bonuses.autoSpellOnSkill) && bonuses.autoSpellOnSkill.length) score += 10;
+  if (Array.isArray(bonuses.autoBonus) && bonuses.autoBonus.length) score += 16;
+  if (Array.isArray(bonuses.scaled) && bonuses.scaled.length) score += 12;
+  if (depth < 2 && Array.isArray(bonuses.cond)) {
+    for (const c of bonuses.cond as { bonuses?: Record<string, unknown> }[]) {
+      if (c?.bonuses) score += offensiveRelevanceScore(c.bonuses, monster, depth + 1) * 0.85;
+    }
+  }
+  return score;
+}
+
+function evalFastDps(snapshot: GameSnapshot, options: Options, seed: number): number {
+  const duration = 12_000;
+  const trials = 3;
+  const monster = MONSTERS.get(options.monsterId);
+  if (!monster) return 0;
+  const fastOpts: Options = {
+    ...options,
+    seconds: 30,
+    counterattack: false,
+    invincible: false,
+    mobDefense: false,
+    noSummons: true,
+  };
+  let total = 0;
+  for (let run = 0; run < trials; run++) {
+    const state = setup(snapshot, fastOpts, (seed + 7919 * run) >>> 0);
+    const keepAllBuffs = Boolean(fastOpts.scenario?.keepAllBuffs);
+    const infiniteSp = Boolean(fastOpts.scenario?.infiniteSp);
+    const lockedBuffs = keepAllBuffs ? structuredClone(state.buffs) : null;
+    prepareEncounter(state, fastOpts);
+    let current = state.monsters[0];
+    if (!current) continue;
+    for (let steps = 0; steps < 2500; steps++) {
+      if (infiniteSp) state.character.sp = derived(state).maxSp;
+      if (lockedBuffs) restoreLockedBuffs(state, lockedBuffs);
+      const next = nextEventTime(state);
+      if (next > duration || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
+      moveTime(state, Math.max(state.time, next));
+      processAt(state, () => {});
+      if (current.hp <= 0) {
+        total += monster.hp;
+        if (state.character.hp <= 0) break;
+        current = replaceTarget(state, monster, fastOpts);
+      } else if (!state.monsters.includes(current) || current.monsterId !== monster.id) {
+        break;
+      }
+    }
+    total += Math.max(0, monster.hp - current.hp);
+  }
+  return total / trials / (duration / 1000);
+}
+
+export interface RecommendOneStepOptions {
+  monsterId: number;
+  mode: Options["mode"];
+  skill?: string;
+  level?: number;
+  scenario?: Scenario;
+  scope?: "all" | "cards" | "gear" | "ammo";
+  slotFilter?: EditableSlot | "all";
+  source?: "catalog" | "owned";
+  refineForNewGear?: number;
+  includeMvpCards?: boolean;
+  topN?: number;
+  seed?: number;
+}
+
+export interface OneStepRecommendation {
+  kind: "card" | "gear" | "ammo";
+  slot: EditableSlot | "ammo";
+  slotName: string;
+  itemId: number;
+  title: string;
+  subtitle: string;
+  detail: string;
+  dps: number;
+  deltaDps: number;
+  deltaPct: number;
+  mvp?: boolean;
+  applyPatch: { slot: EditableSlot; override: EquipOverride } | { ammoItemId: number };
+}
+
+export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneStepOptions) {
+  const t0 = Date.now();
+  if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
+  const monster = MONSTERS.get(options.monsterId);
+  if (!monster) throw new Error("請先選擇有效目標怪物。");
+  registerItemDefs(snapshot.heldItems ?? []);
+
+  const seed = (options.seed ?? 91237) >>> 0;
+  const scope = options.scope ?? "all";
+  const slotFilter = options.slotFilter ?? "all";
+  const source = options.source ?? "catalog";
+  const refineForNewGear = Math.max(0, Math.min(10, Math.trunc(options.refineForNewGear ?? 7)));
+  const includeMvpCards = Boolean(options.includeMvpCards);
+  const topN = Math.max(3, Math.min(30, Math.trunc(options.topN ?? 12)));
+
+  const baseScenario: Scenario = structuredClone(options.scenario ?? {});
+  const baseSimOpts: Options = {
+    monsterId: options.monsterId,
+    mode: options.mode,
+    ...(options.mode === "skill" ? { skill: options.skill, level: options.level } : {}),
+    seconds: 30,
+    scenario: baseScenario,
+  };
+
+  // Build baseline state to inspect currently equipped items, cards, weapon type, and active combo items
+  const baseState = setup(snapshot, baseSimOpts, seed);
+  prepareEncounter(baseState, baseSimOpts);
+  const baseDerived = derived(baseState);
+  const baselineDps = evalFastDps(snapshot, baseSimOpts, seed);
+  let evaluatedCount = 1;
+
+  const currentBySlot = new Map<EditableSlot, { itemId: number; refine: number; cards: number[]; cardSlots: number; def: ReturnType<typeof getItem> }>();
+  const wornItemIds = new Set<number>();
+  for (const slot of EDITABLE_SLOTS) {
+    const uid = baseState.equipment[slot];
+    if (uid === undefined) continue;
+    const stack = baseState.inventory.items.find(i => i.uid === uid);
+    const def = stack ? ITEMS.get(stack.itemId) : undefined;
+    if (!stack || def?.category !== "equipment") continue;
+    const cards = (stack.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
+    currentBySlot.set(slot, { itemId: stack.itemId, refine: stack.refine ?? 0, cards, cardSlots: def.cardSlots ?? 0, def });
+    wornItemIds.add(stack.itemId);
+    for (const c of cards) wornItemIds.add(c);
+  }
+  const hasComboWithWorn = (id: number) => {
+    const partners = COMBO_PARTNERS_BY_ITEM.get(id);
+    if (!partners) return false;
+    for (const p of partners) if (wornItemIds.has(p)) return true;
+    return false;
+  };
+
+  const evalWithOverride = (slot: EditableSlot, override: EquipOverride): number => {
+    evaluatedCount++;
+    const nextScenario: Scenario = {
+      ...baseScenario,
+      equipOverrides: { ...(baseScenario.equipOverrides ?? {}), [slot]: override },
+    };
+    return evalFastDps(snapshot, { ...baseSimOpts, scenario: nextScenario }, seed);
+  };
+
+  const makeDelta = (dps: number) => ({
+    dps,
+    deltaDps: dps - baselineDps,
+    deltaPct: baselineDps > 0 ? ((dps - baselineDps) / baselineDps) * 100 : (dps > 0 ? 100 : 0),
+  });
+
+  // 1. Ammo recommendations (bow / instrument / whip)
+  const ammoRecommendations: OneStepRecommendation[] = [];
+  if ((scope === "all" || scope === "ammo") && ["bow", "instrument", "whip"].includes(baseDerived.weaponType)) {
+    const currentAmmoId = getAmmo(baseState.inventory, baseState.equipment)?.def.id;
+    for (const def of ITEMS.values()) {
+      if (def.category !== "ammo" || def.id === currentAmmoId) continue;
+      evaluatedCount++;
+      const dps = evalFastDps(snapshot, { ...baseSimOpts, scenario: { ...baseScenario, ammoItemId: def.id } }, seed);
+      const d = makeDelta(dps);
+      if (d.deltaDps > 0.2) {
+        ammoRecommendations.push({
+          kind: "ammo",
+          slot: "ammo",
+          slotName: "箭矢",
+          itemId: def.id,
+          title: `換箭矢：${def.name}`,
+          subtitle: `ATK ${def.atk ?? 0} · ${REC_ELEMENT_NAMES[def.element ?? "neutral"] ?? (def.element ?? "無")}屬性`,
+          detail: def.desc ?? "",
+          ...d,
+          applyPatch: { ammoItemId: def.id },
+        });
+      }
+    }
+    ammoRecommendations.sort((a, b) => b.deltaDps - a.deltaDps);
+  }
+
+  // 2. Single-Card recommendations
+  const cardRecommendations: OneStepRecommendation[] = [];
+  if (scope === "all" || scope === "cards") {
+    const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
+    const cardsBySlotType = new Map<string, (typeof ITEMS extends Map<number, infer V> ? V : never)[]>();
+    for (const def of ITEMS.values()) {
+      if (def.category !== "card") continue;
+      if (!includeMvpCards && MVP_CARD_IDS.has(def.id)) continue;
+      const list = cardsBySlotType.get(def.slotType) ?? [];
+      list.push(def);
+      cardsBySlotType.set(def.slotType, list);
+    }
+
+    for (const slot of targetSlots) {
+      const cur = currentBySlot.get(slot);
+      if (!cur || cur.cardSlots <= 0) continue;
+      const stype = cardSlotTypeFor(slot);
+      const pool = cardsBySlotType.get(stype) ?? [];
+      const rankedPool = pool
+        .map(card => ({
+          card,
+          score: offensiveRelevanceScore(card.bonuses as Record<string, unknown> | undefined, monster) + (hasComboWithWorn(card.id) ? 14 : 0),
+        }))
+        .filter(x => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, slotFilter === "all" ? 22 : 45);
+
+      const hasEmptySlot = cur.cards.length < cur.cardSlots;
+      const distinctExistingIndices: number[] = [];
+      if (!hasEmptySlot) {
+        const seenCard = new Set<number>();
+        cur.cards.forEach((cid, idx) => {
+          if (!seenCard.has(cid)) { seenCard.add(cid); distinctExistingIndices.push(idx); }
+        });
+      }
+
+      for (const { card } of rankedPool) {
+        let bestDps = -1;
+        let bestCards: number[] | null = null;
+        let replacedId: number | null = null;
+
+        if (hasEmptySlot) {
+          const nextCards = [...cur.cards, card.id];
+          bestDps = evalWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
+          bestCards = nextCards;
+        } else {
+          for (const repIdx of distinctExistingIndices) {
+            if (cur.cards[repIdx] === card.id) continue;
+            const nextCards = [...cur.cards];
+            nextCards[repIdx] = card.id;
+            const dps = evalWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
+            if (dps > bestDps) {
+              bestDps = dps;
+              bestCards = nextCards;
+              replacedId = cur.cards[repIdx];
+            }
+          }
+        }
+
+        if (bestCards && bestDps > baselineDps + 0.2) {
+          const d = makeDelta(bestDps);
+          const replacedName = replacedId != null ? (ITEMS.get(replacedId)?.name ?? `#${replacedId}`) : null;
+          cardRecommendations.push({
+            kind: "card",
+            slot,
+            slotName: SLOT_NAMES[slot],
+            itemId: card.id,
+            title: `${SLOT_NAMES[slot]}：${card.name}`,
+            subtitle: replacedName
+              ? `插入 ${cur.def.name}（取代 ${replacedName}）`
+              : `插入 ${cur.def.name} 空插槽`,
+            detail: card.desc ?? "",
+            ...d,
+            mvp: MVP_CARD_IDS.has(card.id),
+            applyPatch: { slot, override: { itemId: cur.itemId, refine: cur.refine, cards: bestCards } },
+          });
+        }
+      }
+    }
+    cardRecommendations.sort((a, b) => b.deltaDps - a.deltaDps);
+  }
+
+  // 3. Single-Slot Gear recommendations
+  const gearRecommendations: OneStepRecommendation[] = [];
+  if (scope === "all" || scope === "gear") {
+    const job = snapshot.character.job;
+    const baseLv = snapshot.character.baseLv;
+    const canDualWield = job === "assassin" || job === "assassin_cross" || (snapshot.character.skills?.AS_LEFT ?? 0) > 0;
+    const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
+    const fitsSlot = (def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>, slot: EditableSlot) => {
+      if (def.slots.includes(slot)) return true;
+      if (slot === "shield" && canDualWield && def.slots.includes("weapon") && def.weaponType && !TWO_HANDED_WEAPON_TYPES.has(def.weaponType)) {
+        return true;
+      }
+      return false;
+    };
+
+    const curWeaponDef = currentBySlot.get("weapon")?.def;
+    const wearingTwoHanded = Boolean(curWeaponDef?.category === "equipment" && curWeaponDef.weaponType && TWO_HANDED_WEAPON_TYPES.has(curWeaponDef.weaponType));
+
+    for (const slot of targetSlots) {
+      if (slot === "shield" && slotFilter === "all" && wearingTwoHanded) continue;
+      const cur = currentBySlot.get(slot);
+      if (source === "owned") {
+        const seen = new Set<string>();
+        for (const st of snapshot.inventory) {
+          const def = ITEMS.get(st.itemId);
+          if (!def || def.category !== "equipment") continue;
+          if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
+          if (!fitsSlot(def, slot)) continue;
+          const cards = (st.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
+          const refine = st.refine ?? 0;
+          if (cur && cur.itemId === st.itemId && cur.refine === refine && JSON.stringify(cur.cards) === JSON.stringify(cards)) continue;
+          const sig = `${st.itemId}:${refine}:${cards.join(",")}`;
+          if (seen.has(sig)) continue;
+          seen.add(sig);
+          const dps = evalWithOverride(slot, { itemId: st.itemId, refine, cards });
+          const d = makeDelta(dps);
+          if (d.deltaDps > 0.2) {
+            gearRecommendations.push({
+              kind: "gear",
+              slot,
+              slotName: SLOT_NAMES[slot],
+              itemId: st.itemId,
+              title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}`,
+              subtitle: cards.length ? `背包現有（含 ${cards.map(id => ITEMS.get(id)?.name ?? `#${id}`).join("、")}）` : "背包現有裝備",
+              detail: def.desc ?? "",
+              ...d,
+              applyPatch: { slot, override: { itemId: st.itemId, refine, cards } },
+            });
+          }
+        }
+      } else {
+        const candidates: { def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>; score: number }[] = [];
+        for (const def of ITEMS.values()) {
+          if (def.category !== "equipment") continue;
+          if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
+          if (!fitsSlot(def, slot)) continue;
+          if (cur && cur.itemId === def.id) continue;
+          let sc = offensiveRelevanceScore(def.bonuses as Record<string, unknown> | undefined, monster);
+          if (slot === "weapon" || (slot === "shield" && def.weaponType)) {
+            sc += (def.atk ?? 0) * 0.5 + (def.weaponLevel ?? 1) * 6 + (def.cardSlots ?? 0) * 14;
+          } else {
+            sc += (def.cardSlots ?? 0) * 4;
+          }
+          if (hasComboWithWorn(def.id)) sc += 15;
+          if (sc > 0) candidates.push({ def, score: sc });
+        }
+        candidates.sort((a, b) => b.score - a.score);
+        const perSlotCap = slotFilter === "all" ? (slot === "weapon" ? 20 : 10) : 35;
+        for (const { def } of candidates.slice(0, perSlotCap)) {
+          const refine = def.refineable ? refineForNewGear : 0;
+          const carriedCards = cur ? cur.cards.slice(0, def.cardSlots ?? 0) : [];
+          const dps = evalWithOverride(slot, { itemId: def.id, refine, cards: carriedCards });
+          const d = makeDelta(dps);
+          if (d.deltaDps > 0.2) {
+            gearRecommendations.push({
+              kind: "gear",
+              slot,
+              slotName: SLOT_NAMES[slot],
+              itemId: def.id,
+              title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}${def.cardSlots ? ` [${def.cardSlots}]` : ""}`,
+              subtitle: carriedCards.length
+                ? `沿用原部位 ${carriedCards.length} 張卡試算`
+                : (cur ? `替換 ${cur.def.name}` : "空部位穿戴"),
+              detail: def.desc ?? "",
+              ...d,
+              applyPatch: { slot, override: { itemId: def.id, refine, cards: carriedCards } },
+            });
+          }
+        }
+      }
+    }
+    gearRecommendations.sort((a, b) => b.deltaDps - a.deltaDps);
+  }
+
+  return {
+    monster: {
+      id: monster.id,
+      name: monster.name,
+      lv: monster.lv,
+      element: monster.element,
+      elementLv: monster.elementLv,
+      race: monster.race,
+      size: monster.size,
+      boss: !!monster.boss,
+    },
+    baselineDps,
+    evaluatedCount,
+    elapsedMs: Date.now() - t0,
+    ammoRecommendations: ammoRecommendations.slice(0, 5),
+    cardRecommendations: cardRecommendations.slice(0, topN),
+    gearRecommendations: gearRecommendations.slice(0, topN),
   };
 }

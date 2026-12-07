@@ -2,7 +2,7 @@ import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2
 import {createTowerController} from "./tower-ui.js?v=20261207-tower4";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-tower4";
+const ASSET_VER = "20261207-rec1";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -203,6 +203,7 @@ async function runDirectEngine(action, options, extra) {
     mobSkills: () => eng.monsterSkills(options.monsterId),
     testMobSkill: () => eng.testMonsterSkill(snapshot, options),
     testSkill: () => eng.testPlayerSkill(snapshot, options),
+    recommendOneStep: () => eng.recommendOneStep(snapshot, options),
     simulate: () => eng.simulate(snapshot, options),
   }[action]();
 }
@@ -4355,6 +4356,9 @@ async function applyLoadedSnapshot(nextSnapshot, {
   statsVersion++;
   lastSimContext = null;
   $("result").hidden = true;
+  if ($("rec-results")) { $("rec-results").hidden = true; $("rec-results").replaceChildren(); }
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = true;
+  if ($("rec-status")) $("rec-status").textContent = "";
   if ($("compare-record-feedback")) $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在載入角色與配點資料…";
   try {
@@ -4422,6 +4426,9 @@ async function loadFromExtension() {
   statsVersion++;
   lastSimContext = null;
   $("result").hidden = true;
+  if ($("rec-results")) { $("rec-results").hidden = true; $("rec-results").replaceChildren(); }
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = true;
+  if ($("rec-status")) $("rec-status").textContent = "";
   if ($("compare-record-feedback")) $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在讀取遊戲分頁角色資料…";
   try {
@@ -5935,6 +5942,210 @@ $("compare-clear-btn").onclick = () => {
   renderComparePanel();
   updateLiveDpsBar();
 };
+
+// =========================================================================
+// Single-Step Gear / Card / Ammo Recommender (against target monster)
+// =========================================================================
+
+let recRequestSeq = 0;
+
+function syncRecControls() {
+  const scope = $("rec-scope")?.value || "all";
+  const source = $("rec-source")?.value || "catalog";
+  if ($("rec-slot")) $("rec-slot").disabled = scope === "ammo";
+  if ($("rec-source")) $("rec-source").disabled = scope === "cards" || scope === "ammo";
+  if ($("rec-refine")) $("rec-refine").disabled = scope === "cards" || scope === "ammo" || source === "owned";
+  if ($("rec-include-mvp")) $("rec-include-mvp").disabled = scope === "gear" || scope === "ammo";
+}
+
+function applyOneStepRecommendation(rec, btn) {
+  if (!rec?.applyPatch) return;
+  if ("ammoItemId" in rec.applyPatch) {
+    const ammoSel = $("ammo-choice");
+    if (ammoSel) {
+      const val = String(rec.applyPatch.ammoItemId);
+      if (![...ammoSel.options].some(o => o.value === val)) {
+        ammoSel.append(new Option(rec.title.replace(/^換箭矢：/, ""), val));
+      }
+      ammoSel.value = val;
+      ammoSel.disabled = false;
+      renderGearSetsPanel();
+      renderDpsQuickGear();
+      scheduleStats();
+      scheduleSaveDpsSettings();
+      scheduleAutoSim(120);
+    }
+  } else if (rec.applyPatch.slot && rec.applyPatch.override) {
+    setSlotOverride(rec.applyPatch.slot, structuredClone(rec.applyPatch.override), {immediateMemory: true});
+    if (!pinnedSlots.has(rec.applyPatch.slot)) {
+      pinnedSlots.add(rec.applyPatch.slot);
+      savePinnedSlots();
+      renderDpsQuickGear();
+    }
+  }
+  if (btn) {
+    btn.textContent = "已試穿 ✓";
+    btn.classList.remove("btn-outline");
+    btn.classList.add("btn-primary");
+  }
+  if ($("rec-status")) {
+    $("rec-status").textContent = `已試穿「${rec.title}」（已更新配裝並自動重算 DPS），點「計算單步推薦」可再往後算一步。`;
+  }
+}
+
+function buildRecGroupSection(title, items) {
+  const wrap = document.createElement("div");
+  wrap.className = "rec-group";
+  const head = document.createElement("div");
+  head.className = "rec-group-head";
+  head.textContent = `${title}（前 ${items.length} 名）`;
+  wrap.append(head);
+
+  const list = document.createElement("div");
+  list.className = "rec-list";
+  items.forEach((rec, idx) => {
+    const row = document.createElement("div");
+    row.className = "rec-row";
+
+    const info = document.createElement("div");
+    info.className = "rec-row-info";
+
+    const titleLine = document.createElement("div");
+    titleLine.className = "rec-row-title";
+    const rank = document.createElement("span");
+    rank.className = "rec-rank";
+    rank.textContent = `#${idx + 1}`;
+    const name = document.createElement("strong");
+    name.textContent = rec.title;
+    titleLine.append(rank, name);
+    if (rec.mvp) {
+      const mvpBadge = document.createElement("span");
+      mvpBadge.className = "pill pill-warn";
+      mvpBadge.textContent = "MVP";
+      titleLine.append(mvpBadge);
+    }
+
+    const sub = document.createElement("div");
+    sub.className = "rec-row-sub";
+    sub.textContent = rec.subtitle || "";
+    info.append(titleLine, sub);
+
+    if (rec.detail) {
+      const desc = document.createElement("div");
+      desc.className = "rec-row-desc";
+      desc.textContent = rec.detail.replace(/\n+/g, " · ");
+      desc.title = rec.detail;
+      info.append(desc);
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "rec-row-metrics";
+    const pct = document.createElement("span");
+    pct.className = "pill pill-ok rec-pct";
+    pct.textContent = `+${rec.deltaPct.toFixed(1)}%`;
+    const delta = document.createElement("span");
+    delta.className = "rec-dps-sub";
+    delta.textContent = `+${format(Math.round(rec.deltaDps))} DPS（${format(Math.round(rec.dps))}）`;
+    metrics.append(pct, delta);
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "btn btn-outline btn-sm rec-apply-btn";
+    applyBtn.textContent = "試穿";
+    applyBtn.onclick = () => applyOneStepRecommendation(rec, applyBtn);
+
+    row.append(info, metrics, applyBtn);
+    list.append(row);
+  });
+  wrap.append(list);
+  return wrap;
+}
+
+function renderOneStepRecommendations(result) {
+  const box = $("rec-results");
+  if (!box) return;
+  const groups = [];
+  if (result.ammoRecommendations?.length) {
+    groups.push(buildRecGroupSection("箭矢推薦", result.ammoRecommendations));
+  }
+  if (result.cardRecommendations?.length) {
+    groups.push(buildRecGroupSection("單張換卡推薦", result.cardRecommendations));
+  }
+  if (result.gearRecommendations?.length) {
+    groups.push(buildRecGroupSection("單件換裝推薦", result.gearRecommendations));
+  }
+  const m = result.monster;
+  const mTag = m
+    ? `${m.name} Lv.${m.lv}（${element[m.element] ?? m.element}${m.elementLv ?? ""}／${race[m.race] ?? m.race}／${size[m.size] ?? m.size}${m.boss ? "／Boss" : ""}）`
+    : "目前目標";
+  const summary = document.createElement("div");
+  summary.className = "rec-summary-bar";
+  summary.textContent = `目標：${mTag} · 基準快算 DPS ${format(Math.round(result.baselineDps))} · 測試 ${result.evaluatedCount} 種單步變動（${result.elapsedMs} ms）`;
+
+  if (!groups.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "在目前篩選條件下，沒有找到單步就能提升對目標怪 DPS 的更換項目（可以試著切換「裝備來源：全遊戲」、開啟「含 MVP 卡片」或改看其他部位）。";
+    box.replaceChildren(summary, empty);
+  } else {
+    box.replaceChildren(summary, ...groups);
+  }
+  box.hidden = false;
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = false;
+}
+
+async function runOneStepRecommender() {
+  if (!snapshot) return;
+  const monsterId = Number($("monster")?.value);
+  if (!monsterId) {
+    if ($("rec-status")) $("rec-status").textContent = "請先在左側選擇目標怪物。";
+    return;
+  }
+  const reqId = ++recRequestSeq;
+  const btn = $("rec-run-btn");
+  const statusEl = $("rec-status");
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = "正在針對目標怪試算單步最佳換裝／換卡…";
+  try {
+    const mode = $("mode").value;
+    const options = {
+      monsterId,
+      mode,
+      ...(mode === "skill" ? {skill: $("skill").value, level: Number($("skill-level").value)} : {}),
+      scenario: readScenario(),
+      scope: $("rec-scope")?.value || "all",
+      slotFilter: $("rec-slot")?.value || "all",
+      source: $("rec-source")?.value || "catalog",
+      refineForNewGear: Number($("rec-refine")?.value ?? 7),
+      includeMvpCards: Boolean($("rec-include-mvp")?.checked),
+      topN: 8,
+      seed: simulationSeed ?? 91237,
+    };
+    const result = await engine("recommendOneStep", options, {timeoutMs: 30000});
+    if (reqId !== recRequestSeq) return;
+    renderOneStepRecommendations(result);
+    if (statusEl) statusEl.textContent = "";
+  } catch (error) {
+    if (reqId === recRequestSeq && statusEl) {
+      statusEl.textContent = `推薦計算失敗：${error.message}`;
+    }
+  } finally {
+    if (reqId === recRequestSeq && btn) btn.disabled = false;
+  }
+}
+
+$("rec-scope")?.addEventListener("change", syncRecControls);
+$("rec-source")?.addEventListener("change", syncRecControls);
+$("rec-run-btn")?.addEventListener("click", () => { void runOneStepRecommender(); });
+$("rec-clear-btn")?.addEventListener("click", () => {
+  if ($("rec-results")) {
+    $("rec-results").hidden = true;
+    $("rec-results").replaceChildren();
+  }
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = true;
+  if ($("rec-status")) $("rec-status").textContent = "";
+});
+syncRecControls();
 
 // =========================================================================
 // Web Mode Setup & Character Management
