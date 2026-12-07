@@ -284,6 +284,105 @@ export function createTowerConfigEditor(ctx) {
     return skillObj.attack ? "attack" : "buff";
   }
 
+  const EQUIP_SLOT_ORDER = [
+    ["weapon", "武器"],
+    ["shield", "副手／盾牌"],
+    ["armor", "鎧甲"],
+    ["garment", "披肩"],
+    ["shoes", "鞋子"],
+    ["headTop", "頭上"],
+    ["headMid", "頭中"],
+    ["headLow", "頭下"],
+    ["accessory1", "飾品 1"],
+    ["accessory2", "飾品 2"],
+  ];
+  const EQUIP_SLOT_LABEL = Object.fromEntries(EQUIP_SLOT_ORDER);
+  const GEAR_OTHER_SLOTS = ["armor", "garment", "shoes", "headTop", "headMid", "headLow", "accessory1", "accessory2"];
+
+  function gearSpecKey(spec) {
+    if (!spec || !spec.itemId) return "";
+    const ref = Math.max(0, Math.min(10, Number(spec.refine ?? 0)));
+    const cards = (spec.cards ?? []).filter(c => Number(c) > 0).map(Number);
+    return `${Number(spec.itemId)}:${ref}:${cards.join(",")}`;
+  }
+
+  function cleanGearSpec(spec) {
+    if (!spec || !Number(spec.itemId)) return null;
+    const itemId = Number(spec.itemId);
+    const refine = Math.max(0, Math.min(10, Number(spec.refine ?? 0)));
+    const cards = (spec.cards ?? []).filter(c => Number(c) > 0).map(Number);
+    return {
+      itemId,
+      ...(refine > 0 ? { refine } : {}),
+      ...(cards.length ? { cards } : {}),
+    };
+  }
+
+  function formatGearSpecLabel(spec, { slotPrefix = false, slot = null } = {}) {
+    if (!spec || !spec.itemId) return "";
+    const name = ctx.getItemName?.(spec.itemId) || `#${spec.itemId}`;
+    const ref = spec.refine > 0 ? `+${spec.refine} ` : "";
+    const cards = (spec.cards ?? []).filter(c => Number(c) > 0).map(cid => ctx.getCardName?.(cid) || `#${cid}`);
+    const cardStr = cards.length ? ` [${cards.join("、")}]` : "";
+    const resolvedSlot = slot || ctx.getItemDef?.(spec.itemId)?.slots?.[0] || null;
+    const prefix = slotPrefix && resolvedSlot && EQUIP_SLOT_LABEL[resolvedSlot] ? `${EQUIP_SLOT_LABEL[resolvedSlot]}：` : "";
+    return `${prefix}${ref}${name}${cardStr}`;
+  }
+
+  function getMemberCurrentGearBySlot(member) {
+    const out = {};
+    const inv = member?.snapshot?.inventory ?? [];
+    const eq = member?.snapshot?.equipment ?? {};
+    const ov = member?.scenario?.equipOverrides ?? {};
+    for (const [slot] of EQUIP_SLOT_ORDER) {
+      if (Object.prototype.hasOwnProperty.call(ov, slot)) {
+        const patch = ov[slot];
+        if (patch && patch.itemId) out[slot] = cleanGearSpec(patch);
+        continue;
+      }
+      const uid = eq[slot];
+      if (uid == null) continue;
+      const st = inv.find(i => i.uid === uid);
+      if (st?.itemId) out[slot] = cleanGearSpec({ itemId: st.itemId, refine: st.refine ?? 0, cards: st.cards ?? [] });
+    }
+    return out;
+  }
+
+  function collectRecordedGearBySlot(member) {
+    const rawMem = ctx.getSlotGearMemory?.() || {};
+    const currentBySlot = getMemberCurrentGearBySlot(member);
+    const bySlot = {};
+    for (const [slot] of EQUIP_SLOT_ORDER) {
+      const seen = new Set();
+      const list = [];
+      const push = (spec, meta = {}) => {
+        const clean = cleanGearSpec(spec);
+        if (!clean) return;
+        const key = gearSpecKey(clean);
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        list.push({ ...clean, key, ...meta });
+      };
+      // 1. Pinned / recorded entries from Studio Slot Memory
+      const memEntries = slot === "accessory1" || slot === "accessory2"
+        ? [...(rawMem.accessory1 || []), ...(rawMem.accessory2 || [])]
+        : (rawMem[slot] || []);
+      for (const m of memEntries) {
+        if (m?.pinned) push(m, { pinned: true, source: "memory" });
+      }
+      // 2. Currently worn equipment on this Tower member (so user can always pick their default gear)
+      if (currentBySlot[slot]) {
+        push(currentBySlot[slot], { isCurrent: true, source: "current" });
+      }
+      // 3. Recent non-pinned entries from Studio Slot Memory
+      for (const m of memEntries) {
+        if (!m?.pinned) push(m, { pinned: false, source: "memory" });
+      }
+      bySlot[slot] = list;
+    }
+    return { bySlot, currentBySlot };
+  }
+
   function bagEquipChoices(snapshot) {
     const out = [];
     const seen = new Set();
@@ -291,8 +390,11 @@ export function createTowerConfigEditor(ctx) {
       if (!st || seen.has(st.uid)) continue;
       if (st.qty === 1 && st.itemId >= 1100 && st.itemId < 30000) {
         seen.add(st.uid);
-        const label = `${st.refine ? `+${st.refine} ` : ""}#${st.itemId}${st.cards?.length ? ` [${st.cards.length}卡]` : ""} (UID ${st.uid})`;
-        out.push({ uid: st.uid, itemId: st.itemId, label });
+        const def = ctx.getItemDef?.(st.itemId);
+        const slots = Array.isArray(def?.slots) ? def.slots : [];
+        const baseLabel = formatGearSpecLabel({ itemId: st.itemId, refine: st.refine ?? 0, cards: st.cards ?? [] });
+        const label = `${baseLabel} (UID ${st.uid})`;
+        out.push({ uid: st.uid, itemId: st.itemId, refine: st.refine ?? 0, cards: st.cards ?? [], slots, label });
       }
     }
     return out;
@@ -580,6 +682,7 @@ export function createTowerConfigEditor(ctx) {
     addingAtkLv = 1;
     addingAtkRepeat = "continuous";
     draftSupplies = structuredClone(member.supplies || {});
+    await ctx.ensureEquipmentCatalog?.(member.snapshot);
     const defaultLoot = ctx.getTowerInfo()?.defaultLootItems || [];
     if (member.towerSettings) {
       draft = normalizeDraft(member.towerSettings, defaultLoot);
@@ -1555,24 +1658,190 @@ export function createTowerConfigEditor(ctx) {
       ]),
     ]);
 
-    // ─── Section: 自動換裝 (matches EquipRuleTable.tsx) ───
+    // ─── Section: 自動換裝 (matches EquipRuleTable.tsx + Studio Recorded Gear & Loadouts) ───
+    const { bySlot: recordedBySlot, currentBySlot } = collectRecordedGearBySlot(member);
+    const savedLoadouts = ctx.getSavedGearLoadouts?.() || [];
+    const bagByUid = new Map(bagEquips.map(b => [b.uid, b]));
+    const bagMatchesSlot = (b, slot) => {
+      if (!b.slots?.length) return true;
+      if (slot === "weapon") return b.slots.includes("weapon");
+      if (slot === "shield") return b.slots.includes("shield") || b.slots.includes("weapon");
+      return !b.slots.includes("weapon") && !b.slots.includes("shield");
+    };
+    const recordCurrentMemberGear = () => {
+      let count = 0;
+      for (const [slot, spec] of Object.entries(currentBySlot)) {
+        if (!spec?.itemId) continue;
+        if (ctx.recordSlotGear?.(slot, spec, { pin: true })) count++;
+      }
+      inlineMsg = count > 0
+        ? `已將「${member.name}」目前穿戴的 ${count} 件裝備（含精煉與卡片）加入記錄裝備！`
+        : `目前穿戴的裝備都已在記錄裝備中，或尚未載入裝備資料庫。`;
+      render();
+    };
+    const addDefaultCurrentGearRule = () => {
+      const nextRule = { enabled: true };
+      if (currentBySlot.weapon) nextRule.weaponItem = cleanGearSpec(currentBySlot.weapon);
+      if (currentBySlot.shield) nextRule.shieldItem = cleanGearSpec(currentBySlot.shield);
+      const otherItems = [];
+      for (const slot of GEAR_OTHER_SLOTS) {
+        if (currentBySlot[slot]) otherItems.push(cleanGearSpec(currentBySlot[slot]));
+      }
+      if (otherItems.length) nextRule.gearItems = otherItems;
+      const curAmmo = member.scenario?.ammoItemId || (() => {
+        const uid = member.snapshot?.equipment?.ammo;
+        return uid != null ? member.snapshot?.inventory?.find(i => i.uid === uid)?.itemId : undefined;
+      })();
+      if (curAmmo) nextRule.ammoId = curAmmo;
+      draft.equipRules.push(nextRule);
+      inlineMsg = `已將「${member.name}」目前的整套配裝加入最下方作為平常裝備規則。`;
+      render();
+    };
+
     const toggleArrVal = (arr, v) => (arr?.includes(v) ? arr.filter(x => x !== v) : [...(arr ?? []), v]);
     const equipRows = draft.equipRules.map((rule, idx) => {
       const noCond = !rule.whileSitting && !rule.monsters?.length && !rule.elements?.length && !rule.elementLevels?.length && !rule.races?.length && !rule.sizes?.length;
-      const bagSelect = (prop, placeholder) => el("select", {
-        class: "tower-mini-select",
-        onChange: e => {
-          const uid = Number(e.target.value);
-          if (uid > 0) {
-            rule[prop] = uid;
-            if (prop === "weapon") delete rule.weaponItem;
-            if (prop === "shield") delete rule.shieldItem;
-          } else delete rule[prop];
-        },
-      }, [
-        el("option", { value: "", selected: !rule[prop] }, [placeholder]),
-        ...bagEquips.map(b => el("option", { value: String(b.uid), selected: rule[prop] === b.uid }, [b.label])),
-      ]);
+
+      const buildWeaponOrShieldSelect = (slot, uidProp, itemProp, placeholder) => {
+        const recList = recordedBySlot[slot] || [];
+        const bagList = bagEquips.filter(b => bagMatchesSlot(b, slot));
+        const curItemKey = rule[itemProp]?.itemId ? `rec:${gearSpecKey(rule[itemProp])}` : "";
+        const curUidKey = !curItemKey && rule[uidProp] ? `uid:${rule[uidProp]}` : "";
+        const curVal = curItemKey || curUidKey;
+        const recKeyMap = new Map(recList.map(r => [`rec:${r.key}`, r]));
+        const hasCustomItem = Boolean(curItemKey && !recKeyMap.has(curItemKey));
+
+        return el("select", {
+          class: "tower-mini-select",
+          onChange: e => {
+            const val = e.target.value;
+            if (!val) {
+              delete rule[uidProp];
+              delete rule[itemProp];
+            } else if (val.startsWith("rec:")) {
+              const picked = recKeyMap.get(val);
+              if (picked) {
+                rule[itemProp] = cleanGearSpec(picked);
+                delete rule[uidProp];
+              }
+            } else if (val.startsWith("uid:")) {
+              const uid = Number(val.slice(4));
+              if (uid > 0) {
+                rule[uidProp] = uid;
+                delete rule[itemProp];
+              }
+            }
+            render();
+          },
+        }, [
+          el("option", { value: "", selected: !curVal }, [placeholder]),
+          hasCustomItem
+            ? el("option", { value: curItemKey, selected: true }, [`指定：${formatGearSpecLabel(rule[itemProp])}`])
+            : null,
+          recList.length
+            ? el("optgroup", { label: "★ 記錄裝備／身上裝備（含精煉與插卡）" }, recList.map(r => {
+                const tag = r.pinned ? "★ " : (r.isCurrent ? "目前：" : "");
+                return el("option", { value: `rec:${r.key}`, selected: curVal === `rec:${r.key}` }, [
+                  `${tag}${formatGearSpecLabel(r)}`,
+                ]);
+              }))
+            : null,
+          bagList.length
+            ? el("optgroup", { label: "背包現有裝備" }, bagList.map(b =>
+                el("option", { value: `uid:${b.uid}`, selected: curVal === `uid:${b.uid}` }, [b.label]),
+              ))
+            : null,
+        ]);
+      };
+
+      const ruleGearItems = Array.isArray(rule.gearItems) ? rule.gearItems : [];
+      const ruleGearUids = Array.isArray(rule.gear) ? rule.gear : [];
+      const otherBagList = bagEquips.filter(b => bagMatchesSlot(b, "other"));
+
+      const addOtherGearSelect = () => {
+        const recOptionMap = new Map();
+        const slotGroups = [];
+        for (const slot of GEAR_OTHER_SLOTS) {
+          if (slot === "accessory2") continue; // accessory1 already merges accessory1 & accessory2 memory
+          const list = recordedBySlot[slot] || [];
+          if (!list.length) continue;
+          const groupLabel = slot === "accessory1" ? "★ 記錄：飾品" : `★ 記錄：${EQUIP_SLOT_LABEL[slot]}`;
+          const opts = list.map(r => {
+            const val = `rec:${slot}:${r.key}`;
+            recOptionMap.set(val, { slot, spec: cleanGearSpec(r) });
+            const tag = r.pinned ? "★ " : (r.isCurrent ? "目前：" : "");
+            return el("option", { value: val }, [`${tag}${formatGearSpecLabel(r)}`]);
+          });
+          slotGroups.push(el("optgroup", { label: groupLabel }, opts));
+        }
+        if (otherBagList.length) {
+          slotGroups.push(el("optgroup", { label: "背包防具／頭飾／飾品" }, otherBagList.map(b =>
+            el("option", { value: `uid:${b.uid}` }, [b.label]),
+          )));
+        }
+        return el("select", {
+          class: "tower-mini-select",
+          onChange: e => {
+            const val = e.target.value;
+            e.target.value = "";
+            if (!val) return;
+            if (val.startsWith("rec:")) {
+              const entry = recOptionMap.get(val);
+              if (!entry?.spec) return;
+              const next = [...ruleGearItems];
+              const isAcc = entry.slot === "accessory1" || entry.slot === "accessory2";
+              const newKey = gearSpecKey(entry.spec);
+              if (next.some(x => gearSpecKey(x) === newKey)) return;
+              // Replace previous piece in same non-accessory slot so rule stays clean
+              const filtered = isAcc
+                ? next
+                : next.filter(x => (ctx.getItemDef?.(x.itemId)?.slots?.[0] || "") !== entry.slot);
+              filtered.push(entry.spec);
+              rule.gearItems = filtered;
+              render();
+            } else if (val.startsWith("uid:")) {
+              const uid = Number(val.slice(4));
+              if (uid > 0 && !ruleGearUids.includes(uid)) {
+                rule.gear = [...ruleGearUids, uid];
+                render();
+              }
+            }
+          },
+        }, [
+          el("option", { value: "" }, ["＋ 加入防具／飾品（記錄或背包）…"]),
+          ...slotGroups,
+        ]);
+      };
+
+      const applyLoadoutSelect = savedLoadouts.length
+        ? el("select", {
+            class: "tower-mini-select",
+            onChange: e => {
+              const lid = e.target.value;
+              e.target.value = "";
+              const lo = savedLoadouts.find(x => x.id === lid);
+              if (!lo?.overrides) return;
+              const nextGearItems = [];
+              for (const [slot, patch] of Object.entries(lo.overrides)) {
+                if (!patch?.itemId) continue;
+                const clean = cleanGearSpec(patch);
+                if (!clean) continue;
+                if (slot === "weapon") { rule.weaponItem = clean; delete rule.weapon; }
+                else if (slot === "shield") { rule.shieldItem = clean; delete rule.shield; }
+                else nextGearItems.push(clean);
+              }
+              if (nextGearItems.length) {
+                rule.gearItems = nextGearItems;
+                delete rule.gear;
+              }
+              inlineMsg = `已將裝備組「${lo.name}」套用至第 ${idx + 1} 條換裝規則。`;
+              render();
+            },
+          }, [
+            el("option", { value: "" }, ["＋ 套用已存裝備組…"]),
+            ...savedLoadouts.map(lo => el("option", { value: lo.id }, [lo.name])),
+          ])
+        : null;
 
       return el("div", { class: `tower-rule-row${rule.enabled === false ? " is-disabled" : ""}` }, [
         el("div", { class: "tower-rule-main" }, [
@@ -1675,26 +1944,72 @@ export function createTowerConfigEditor(ctx) {
               ...arrowList.map(a => el("option", { value: String(a.id), selected: rule.ammoId === a.id }, [a.name])),
             ]),
           ]),
-          bagEquips.length ? el("label", { class: "tower-inline-field" }, ["武器", bagSelect("weapon", "不換")]) : null,
-          bagEquips.length ? el("label", { class: "tower-inline-field" }, ["副手", bagSelect("shield", "不換")]) : null,
+          el("label", { class: "tower-inline-field" }, ["武器", buildWeaponOrShieldSelect("weapon", "weapon", "weaponItem", "不換")]),
+          el("label", { class: "tower-inline-field" }, ["副手", buildWeaponOrShieldSelect("shield", "shield", "shieldItem", "不換")]),
+          applyLoadoutSelect,
           el("label", { class: "tower-inline-field" }, [
-            "指定武器ID",
+            "手輸武器ID",
             el("input", {
               type: "number", min: "0", class: "tower-id-input", placeholder: "例 1720",
               value: rule.weaponItem?.itemId ? String(rule.weaponItem.itemId) : "",
               onChange: e => {
                 const id = Number(e.target.value);
-                if (id > 0) { rule.weaponItem = { itemId: id, refine: rule.weaponItem?.refine ?? 7 }; delete rule.weapon; }
-                else delete rule.weaponItem;
+                if (id > 0) {
+                  rule.weaponItem = { itemId: id, refine: rule.weaponItem?.refine ?? 7, ...(rule.weaponItem?.cards?.length ? { cards: rule.weaponItem.cards } : {}) };
+                  delete rule.weapon;
+                } else delete rule.weaponItem;
+                render();
               },
             }),
             "+",
             el("input", {
               type: "number", min: "0", max: "10", class: "tower-xs-num",
               value: String(rule.weaponItem?.refine ?? 7),
-              onChange: e => { if (rule.weaponItem) rule.weaponItem.refine = Math.max(0, Math.min(10, Number(e.target.value) || 0)); },
+              onChange: e => {
+                if (rule.weaponItem) rule.weaponItem.refine = Math.max(0, Math.min(10, Number(e.target.value) || 0));
+              },
             }),
+            rule.weaponItem?.itemId
+              ? el("button", {
+                  type: "button", class: "btn btn-sm btn-ghost", title: "把這把武器加入記錄裝備（之後可直接下拉選取）",
+                  onClick: () => {
+                    ctx.recordSlotGear?.("weapon", rule.weaponItem, { pin: true });
+                    inlineMsg = `已將「${formatGearSpecLabel(rule.weaponItem)}」加入武器記錄裝備。`;
+                    render();
+                  },
+                }, ["★ 記錄"])
+              : null,
           ]),
+        ]),
+        el("div", { class: "tower-cfg-subrow" }, [
+          el("span", { class: "hint" }, ["其他部位："]),
+          ...ruleGearItems.map((spec, gIdx) => el("span", { class: "tower-tag-chip" }, [
+            formatGearSpecLabel(spec, { slotPrefix: true }),
+            el("button", {
+              type: "button", class: "tower-tag-x",
+              onClick: () => {
+                rule.gearItems = ruleGearItems.filter((_, k) => k !== gIdx);
+                if (!rule.gearItems.length) delete rule.gearItems;
+                render();
+              },
+            }, ["×"]),
+          ])),
+          ...ruleGearUids.map(uid => {
+            const b = bagByUid.get(uid);
+            const txt = b ? formatGearSpecLabel(b, { slotPrefix: true }) : `裝備 UID ${uid}`;
+            return el("span", { class: "tower-tag-chip" }, [
+              txt,
+              el("button", {
+                type: "button", class: "tower-tag-x",
+                onClick: () => {
+                  rule.gear = ruleGearUids.filter(x => x !== uid);
+                  if (!rule.gear.length) delete rule.gear;
+                  render();
+                },
+              }, ["×"]),
+            ]);
+          }),
+          addOtherGearSelect(),
         ]),
         buildConditionBlocksEditor({
           cond: rule.cond,
@@ -1711,11 +2026,13 @@ export function createTowerConfigEditor(ctx) {
       render();
     };
     const equipSection = el("details", { class: "tower-cfg-details", open: draft.equipRules.length > 0 }, [
-      el("summary", { class: "tower-cfg-summary" }, [`換裝規則（換武器、盾牌、箭矢、其他裝備）${draft.equipRules.length ? `（${draft.equipRules.length} 條）` : ""}`]),
+      el("summary", { class: "tower-cfg-summary" }, [`換裝規則（換武器、盾牌、箭矢、防具與記錄裝備）${draft.equipRules.length ? `（${draft.equipRules.length} 條）` : ""}`]),
       el("div", { class: "tower-cfg-details-body" }, [
-        el("p", { class: "hint" }, ["一次只會套用第一條符合的規則：要同時換弓和箭請寫在同一條；放一條無條件規則在最下面當平常裝備。"]),
+        el("p", { class: "hint" }, ["一次只會套用第一條符合的規則；在「裝備」分頁按 ★ 收藏的裝備、已存裝備組，或點下方「★ 記錄此角色目前裝備」後，都可直接在此選用（含精煉與插卡）。"]),
         el("div", { class: "btn-row" }, [
           el("button", { class: "btn btn-sm btn-outline", type: "button", onClick: () => { draft.equipRules.push({ enabled: true }); render(); } }, ["＋ 新增換裝規則"]),
+          el("button", { class: "btn btn-sm btn-primary", type: "button", title: "把此角色身上所有部位（含精煉與卡片）存進記錄裝備，方便在各條換裝規則下拉選擇", onClick: recordCurrentMemberGear }, ["★ 記錄此角色目前裝備"]),
+          el("button", { class: "btn btn-sm btn-outline", type: "button", title: "新增一條無條件規則並自動填入此角色目前的整套裝備，放在最底下當打完特定怪後的平常裝", onClick: addDefaultCurrentGearRule }, ["＋ 新增目前配裝為平常裝"]),
           el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addQuickArrowRule(["fire"], 1754) }, ["＋ 火屬換水箭"]),
           el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addQuickArrowRule(["wind"], 1756) }, ["＋ 風屬換地箭"]),
           el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addQuickArrowRule(["dark", "undead", "ghost"], 1751) }, ["＋ 暗/不死/念換銀箭"]),

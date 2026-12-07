@@ -163,20 +163,25 @@ function formatSkillRule(s, names) {
 function formatEquipRule(r, names) {
   const when = [];
   if (r.enabled === false) when.push("停用");
-  if (r.whenSit) when.push("坐下時");
+  if (r.whileSitting || r.whenSit) when.push("坐下時");
   if (r.elements?.length) when.push(`屬性=${r.elements.map(e => ELEMENT_ZH[e] || e).join("/")}`);
-  if (r.elementLvs?.length) when.push(`屬等=${r.elementLvs.join("/")}`);
+  const elLvs = r.elementLevels ?? r.elementLvs;
+  if (elLvs?.length) when.push(`屬等=${elLvs.join("/")}`);
   if (r.races?.length) when.push(`種族=${r.races.map(x => RACE_ZH[x] || x).join("/")}`);
   if (r.sizes?.length) when.push(`體型=${r.sizes.map(x => SIZE_ZH[x] || x).join("/")}`);
-  if (r.monsterIds?.length) when.push(`怪=${r.monsterIds.map(id => resolveMobName(id, names)).join("/")}`);
+  const mobs = r.monsters ?? r.monsterIds;
+  if (mobs?.length) when.push(`怪=${mobs.map(id => resolveMobName(id, names)).join("/")}`);
   const c = fmtCond(r.cond, names);
   if (c) when.push(`條件[${c}]`);
 
+  const resolveUid = uid => names?.uids?.[uid] || `UID:${uid}`;
   const gear = [];
+  if (r.weapon != null) gear.push(`武器:${resolveUid(r.weapon)}`);
+  if (r.shield != null) gear.push(`副手:${resolveUid(r.shield)}`);
+  for (const uid of r.gear ?? []) gear.push(resolveUid(uid));
   for (const id of r.gearItemIds ?? []) gear.push(resolveItemName(id, names));
-  if (!gear.length && r.gear?.length) gear.push(`裝備UID:${r.gear.join(",")}`);
   if (r.ammoId != null) gear.push(`彈藥:${resolveItemName(r.ammoId, names)}`);
-  else if (r.ammo != null) gear.push(`彈藥UID:${r.ammo}`);
+  else if (r.ammo != null) gear.push(`彈藥:${resolveUid(r.ammo)}`);
   return `${when.length ? when.join(" + ") : "全部"} → ${gear.length ? gear.join("、") : "(無指定裝備)"}`;
 }
 

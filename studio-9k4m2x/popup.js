@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261207-rec16";
+import {createTowerController} from "./tower-ui.js?v=20261207-rec17";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-rec16";
+const ASSET_VER = "20261207-rec17";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -6908,6 +6908,29 @@ async function init() {
       switchTab,
       getBuilderInfo: () => builderInfo,
       getJobName: id => jobMap.get(id)?.name || id,
+      ensureEquipmentCatalog: async snap => {
+        if (itemMap.size > 0) return;
+        const targetSnap = snap || snapshot;
+        if (!targetSnap?.character) return;
+        try {
+          const cat = await engine("equipment", {snapshot: targetSnap});
+          if (Array.isArray(cat?.items)) itemMap = new Map(cat.items.map(i => [i.id, i]));
+          if (Array.isArray(cat?.cards)) cardMap = new Map(cat.cards.map(c => [c.id, c]));
+        } catch {}
+      },
+      getItemName: id => itemMap.get(id)?.name || cardMap.get(id)?.name || null,
+      getItemDef: id => itemMap.get(id) || null,
+      getCardName: id => cardMap.get(id)?.name || null,
+      getSlotGearMemory: () => structuredClone(slotGearMemory),
+      getSavedGearLoadouts: () => structuredClone(savedGearLoadouts),
+      recordSlotGear: (slot, entry, opts = {}) => {
+        const ok = commitSlotMemory(slot, entry, {pin: true, ...opts});
+        if (ok) {
+          if (selectedSlot === slot) renderSlotMemoryRow(slot);
+          if (pinnedSlots.has(slot)) renderDpsQuickGear();
+        }
+        return ok;
+      },
       getSavedCharacters: () => savedCharacters.map(entry => ({
         key: entry.key,
         label: entry.name,

@@ -414,6 +414,7 @@ export interface TowerMemberReport {
     skills: Record<string, string>;
     items: Record<number, string>;
     monsters: Record<number, string>;
+    uids?: Record<number, string>;
   };
   endingHp: number;
   endingSp: number;
@@ -1174,7 +1175,7 @@ interface TowerActor {
 
 const REPORT_EQUIP_SLOTS: readonly EquipSlot[] = [
   "weapon", "shield", "armor", "garment", "shoes",
-  "headTop", "headMid", "headLow", "acc1", "acc2", "ammo",
+  "headTop", "headMid", "headLow", "accessory1", "accessory2", "ammo",
 ];
 
 function snapshotMemberEquipment(state: GameState): TowerMemberReport["equipment"] {
@@ -1208,6 +1209,7 @@ function collectResolvedNamesForSettings(
   const skills: Record<string, string> = {};
   const items: Record<number, string> = {};
   const monsters: Record<number, string> = {};
+  const uids: Record<number, string> = {};
   const addSkill = (id?: string) => {
     if (id && !skills[id]) skills[id] = SKILLS.get(id)?.name ?? id;
   };
@@ -1220,7 +1222,13 @@ function collectResolvedNamesForSettings(
   const addUidItem = (uid?: number) => {
     if (typeof uid !== "number") return;
     const st = state.inventory.items.find(i => i.uid === uid);
-    if (st) addItem(st.itemId);
+    if (!st) return;
+    addItem(st.itemId);
+    const ref = st.refine ? `+${st.refine}` : "";
+    const cards = (st.cards ?? [])
+      .filter((c): c is number => typeof c === "number" && c > 0)
+      .map(cid => ITEMS.get(cid)?.name ?? `#${cid}`);
+    uids[uid] = `${ref}${ITEMS.get(st.itemId)?.name ?? `#${st.itemId}`}${cards.length ? `[${cards.join("+")}]` : ""}`;
   };
 
   for (const s of settings.skills ?? []) {
@@ -1234,7 +1242,9 @@ function collectResolvedNamesForSettings(
   for (const id of settings.targetFirst ?? []) addMob(id);
   for (const id of settings.ignoreMonsters ?? []) addMob(id);
   for (const r of settings.equipRules ?? []) {
-    for (const mid of r.monsterIds ?? []) addMob(mid);
+    for (const mid of (r.monsters ?? (r as unknown as { monsterIds?: number[] }).monsterIds ?? [])) addMob(mid);
+    if (r.weapon !== undefined) addUidItem(r.weapon);
+    if (r.shield !== undefined) addUidItem(r.shield);
     for (const uid of r.gear ?? []) addUidItem(uid);
     for (const itemId of ((r as unknown as { gearItemIds?: number[] }).gearItemIds ?? [])) addItem(itemId);
     if (r.ammo !== undefined) addUidItem(r.ammo);
@@ -1252,7 +1262,7 @@ function collectResolvedNamesForSettings(
       }
     }
   }
-  return { skills, items, monsters };
+  return { skills, items, monsters, ...(Object.keys(uids).length ? { uids } : {}) };
 }
 
 function setupActor(member: TowerMemberInput, seed: number, partySize: number, slotIndex: number): TowerActor {

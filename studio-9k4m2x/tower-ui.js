@@ -1,5 +1,5 @@
-import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec16";
-import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261207-rec16";
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec17";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261207-rec17";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
@@ -333,6 +333,13 @@ export function createTowerController(ctx) {
     $: ctx.$,
     getBuilderInfo: ctx.getBuilderInfo,
     getJobName: jobName,
+    ensureEquipmentCatalog: ctx.ensureEquipmentCatalog,
+    getItemName: ctx.getItemName,
+    getItemDef: ctx.getItemDef,
+    getCardName: ctx.getCardName,
+    getSlotGearMemory: ctx.getSlotGearMemory,
+    getSavedGearLoadouts: ctx.getSavedGearLoadouts,
+    recordSlotGear: ctx.recordSlotGear,
     getTowerInfo: () => towerInfo,
     getParty: () => party,
     getMember: id => party.find(m => m.id === id) || null,
