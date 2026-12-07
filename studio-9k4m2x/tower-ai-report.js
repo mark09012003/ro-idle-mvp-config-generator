@@ -77,11 +77,15 @@ function fmtCond(cond, names = {}) {
   if (cond.spAbove != null) parts.push(`自己SP>${cond.spAbove}%`);
   if (cond.targetHpBelow != null) parts.push(`目標HP<${cond.targetHpBelow}%`);
   if (cond.targetHpAbove != null) parts.push(`目標HP>${cond.targetHpAbove}%`);
-  if (cond.targetBoss === true) parts.push("只對Boss/MVP");
-  if (cond.targetBoss === false) parts.push("只對小怪");
+  const bossCond = cond.boss ?? cond.targetBoss;
+  if (bossCond === true) parts.push("只對Boss/MVP");
+  if (bossCond === false) parts.push("只對小怪");
   const elements = cond.elements ?? cond.targetElements;
   if (Array.isArray(elements) && elements.length) {
     parts.push(`怪屬性=${elements.map(e => ELEMENT_ZH[e] || e).join("/")}`);
+  }
+  if (Array.isArray(cond.elementLevels) && cond.elementLevels.length) {
+    parts.push(`怪屬等=${cond.elementLevels.map(lv => `Lv.${lv}`).join("/")}`);
   }
   const races = cond.races ?? cond.targetRaces;
   if (Array.isArray(races) && races.length) {
@@ -95,8 +99,10 @@ function fmtCond(cond, names = {}) {
   if (Array.isArray(monsters) && monsters.length) {
     parts.push(`指定怪=${monsters.map(id => names.monsters?.[id] || `#${id}`).join("/")}`);
   }
-  if (cond.mobCountAtLeast != null) parts.push(`周圍怪≥${cond.mobCountAtLeast}`);
-  if (cond.mobCountAtMost != null) parts.push(`周圍怪≤${cond.mobCountAtMost}`);
+  const minEn = cond.minEnemies ?? cond.mobCountAtLeast;
+  const maxEn = cond.maxEnemies ?? cond.mobCountAtMost;
+  if (minEn != null) parts.push(`周圍怪≥${minEn}`);
+  if (maxEn != null) parts.push(`周圍怪≤${maxEn}`);
   if (cond.minAggro != null) parts.push(`仇恨怪≥${cond.minAggro}`);
   if (cond.allyHpBelow != null) parts.push(`隊友HP<${cond.allyHpBelow}%`);
   if (cond.allyCountBelow != null) parts.push(`低血隊友≥${cond.allyCountBelow}`);
@@ -109,8 +115,9 @@ function fmtCond(cond, names = {}) {
   if (cond.allyAilment) parts.push(`隊友異常=${cond.allyAilment}`);
   if (cond.targetStatus) parts.push(`怪狀態=${cond.targetStatus}`);
   if (cond.notTargetStatus) parts.push(`怪無狀態=${cond.notTargetStatus}`);
-  if (cond.inCombat === true) parts.push("戰鬥中");
-  if (cond.inCombat === false) parts.push("非戰鬥中");
+  const engaged = cond.engaged ?? cond.inCombat;
+  if (engaged === true) parts.push("戰鬥中");
+  if (engaged === false) parts.push("非戰鬥中");
   return parts.join(" & ");
 }
 

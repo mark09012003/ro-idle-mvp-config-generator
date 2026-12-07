@@ -1,5 +1,5 @@
-import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec13";
-import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261207-rec13";
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec15";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261207-rec15";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";

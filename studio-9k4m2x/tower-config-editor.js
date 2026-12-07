@@ -102,6 +102,7 @@ function el(tag, attrs = {}, children = []) {
     if (v === undefined || v === null || v === false) continue;
     if (k === "class") node.className = v;
     else if (k === "text") node.textContent = v;
+    else if (k === "checked") { node.checked = Boolean(v); if (v) node.setAttribute("checked", ""); }
     else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
     else if (v === true) node.setAttribute(k, "");
     else node.setAttribute(k, String(v));
@@ -415,6 +416,7 @@ export function createTowerConfigEditor(ctx) {
     const emit = () => {
       const cleaned = {};
       for (const [k, v] of Object.entries(cur)) {
+        if (k === "refreshBeforeSec" || excludeKeys.includes(k)) continue;
         if (v === undefined || v === null || (Array.isArray(v) && !v.length)) continue;
         cleaned[k] = v;
       }
@@ -518,6 +520,7 @@ export function createTowerConfigEditor(ctx) {
             if (def.type === "floors") initVal = [[1, 101]];
             else if (def.type === "num" || def.type === "bool") initVal = def.def;
             else initVal = [];
+            details.open = true;
             setKey(k, initVal, true);
           },
         }, [
