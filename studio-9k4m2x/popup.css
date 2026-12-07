@@ -2557,3 +2557,32 @@ button.set-piece-chip.is-equip-pick:hover {
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
 }
 
+/* 1st / 2nd Job Skill Tier Badges & Lock State */
+.skill-tier-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+.skill-tier-pill.is-t1, .mini-tag.tag-tier1 {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.skill-tier-pill.is-t2, .mini-tag.tag-tier2 {
+  background: var(--gold-soft);
+  color: var(--gold);
+  border: 1px solid var(--gold-border);
+}
+.mini-tag.tag-tier-lock {
+  background: var(--red-soft);
+  color: var(--red);
+  border: 1px solid color-mix(in srgb, var(--red) 38%, transparent);
+}
+.skill-node.is-tier-locked, .skill-card.is-tier-locked {
+  opacity: 0.62;
+  border-style: dashed;
+}
+

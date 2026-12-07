@@ -2,7 +2,7 @@ import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2
 import {createTowerController} from "./tower-ui.js?v=20261207-rec6";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-rec6";
+const ASSET_VER = "20261207-rec7";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -337,6 +337,90 @@ function spentSkillPoints(jobDef, skillMap) {
     total += Math.max(0, Math.min(entry.maxLv, Math.trunc(skillMap[entry.id] ?? 0)));
   }
   return total;
+}
+
+function getSkillTierBreakdown(jobDef, skillMap, jobLv, firstJobLv) {
+  const fromJob = jobDef?.tier === 2 && jobDef.from ? jobMap.get(jobDef.from) : null;
+  const fromIds = fromJob ? new Set(fromJob.skillTree.map(s => s.id)) : null;
+  const firstJobIds = new Set();
+  const secondJobIds = new Set();
+  let noviceSpent = 0;
+  let firstSpent = 0;
+  let secondSpent = 0;
+  let hasNoviceBasic = false;
+
+  for (const entry of jobDef?.skillTree ?? []) {
+    if (entry.id === "NV_BASIC") {
+      hasNoviceBasic = true;
+      noviceSpent = Math.max(0, Math.min(entry.maxLv, Math.trunc(skillMap[entry.id] ?? 0)));
+      continue;
+    }
+    if (entry.questJobLv != null) continue;
+    const lv = Math.max(0, Math.min(entry.maxLv, Math.trunc(skillMap[entry.id] ?? 0)));
+    if (jobDef.tier === 2 && fromIds) {
+      if (fromIds.has(entry.id)) {
+        firstJobIds.add(entry.id);
+        firstSpent += lv;
+      } else {
+        secondJobIds.add(entry.id);
+        secondSpent += lv;
+      }
+    } else if (jobDef.tier === 1) {
+      firstJobIds.add(entry.id);
+      firstSpent += lv;
+    }
+  }
+
+  const isSecondJob = Boolean(jobDef?.tier === 2 && fromJob);
+  const noviceReq = jobDef?.tier >= 1 && hasNoviceBasic ? 9 : 0;
+  const fLv = Math.max(40, Math.min(50, Math.trunc(firstJobLv || 50)));
+  const firstReq = isSecondJob ? (fLv - 1) : 0;
+  const jlv = Math.max(1, Math.min(jobDef?.maxJobLv ?? 70, Math.trunc(jobLv || 1)));
+  const secondCap = isSecondJob ? (jlv - 1) : 0;
+  const firstMissing = Math.max(0, firstReq - firstSpent);
+  const totalUsed = noviceSpent + firstSpent + secondSpent;
+  const totalMax = totalSkillPointsFor(jobDef, jlv, fLv);
+
+  return {
+    isSecondJob,
+    firstJobIds,
+    secondJobIds,
+    noviceReq,
+    noviceSpent,
+    firstReq,
+    firstSpent,
+    firstMissing,
+    secondCap,
+    secondSpent,
+    secondLocked: isSecondJob && firstSpent < firstReq,
+    totalUsed,
+    totalMax,
+    remain: totalMax - totalUsed,
+  };
+}
+
+function getSkillTierTag(entry, breakdown) {
+  if (!entry || entry.questJobLv != null) return null;
+  if (entry.id === "NV_BASIC") return "初心";
+  if (breakdown.firstJobIds.has(entry.id)) return "一轉";
+  if (breakdown.secondJobIds.has(entry.id)) return "二轉";
+  return null;
+}
+
+function getSkillTierLockReason(entry, breakdown, jobLv, freeSkills) {
+  if (freeSkills || !entry || entry.questJobLv != null) return null;
+  if (entry.minJobLv != null && jobLv < entry.minJobLv) {
+    return `需要 Job Lv ${entry.minJobLv}（目前 ${jobLv}）`;
+  }
+  if (breakdown.secondJobIds.has(entry.id)) {
+    if (breakdown.firstSpent < breakdown.firstReq) {
+      return `需先於一轉技能投入 ${breakdown.firstReq} 點（目前 ${breakdown.firstSpent}，尚差 ${breakdown.firstMissing} 點）`;
+    }
+    if (breakdown.secondSpent >= breakdown.secondCap) {
+      return `二轉技能點已達上限 ${breakdown.secondCap} 點（Job Lv ${jobLv}）`;
+    }
+  }
+  return null;
 }
 
 function createCustomSnapshot({
@@ -1049,13 +1133,32 @@ function setSkillLevel(skillId, targetLv) {
     }
     nextMap[skillId] = clamped;
     if (!freeSkills && entry.questJobLv == null) {
-      const needed = spentSkillPoints(jobDef, nextMap);
-      if (needed > maxPts) {
-        $("status").textContent = `技能點數不足（需要 ${needed} 點，目前可用 ${maxPts} 點）。可提高 Job Lv 或勾選「不限技能點」。`;
+      if (entry.minJobLv != null && c.jobLv < entry.minJobLv) {
+        $("status").textContent = `「${entry.name}」需要 Job Lv ${entry.minJobLv}（目前 ${c.jobLv}），可提高 Job Lv 或勾選「不限技能點」。`;
+        return;
+      }
+      const nextBd = getSkillTierBreakdown(jobDef, nextMap, c.jobLv, currentFirstJobLv);
+      const touchesSecondJob = nextBd.secondJobIds.has(skillId) || prereqs.some(p => nextBd.secondJobIds.has(p.id));
+      if (nextBd.isSecondJob && touchesSecondJob) {
+        if (nextBd.firstSpent < nextBd.firstReq) {
+          $("status").textContent = `二轉技能需先在一轉技能投入 ${nextBd.firstReq} 點（目前 ${nextBd.firstSpent} 點，尚差 ${nextBd.firstReq - nextBd.firstSpent} 點；以一轉 Job ${currentFirstJobLv} 轉職計算）。可先配完一轉技能，或勾選「不限技能點」。`;
+          return;
+        }
+        if (nextBd.secondSpent > nextBd.secondCap) {
+          $("status").textContent = `二轉技能點數上限為 ${nextBd.secondCap} 點（目前需要 ${nextBd.secondSpent} 點，Job Lv ${c.jobLv}）。可提高 Job Lv 或勾選「不限技能點」。`;
+          return;
+        }
+      }
+      if (nextBd.totalUsed > maxPts) {
+        $("status").textContent = `技能點數不足（需要 ${nextBd.totalUsed} 點，目前可用 ${maxPts} 點）。可提高 Job Lv 或勾選「不限技能點」。`;
         return;
       }
     }
   } else {
+    if (!freeSkills && skillId === "NV_BASIC" && jobDef.tier >= 1 && clamped < 9) {
+      $("status").textContent = "已轉職角色的基本技能（NV_BASIC）須維持 Lv 9；若需自由調整請勾選「不限技能點」。";
+      return;
+    }
     nextMap[skillId] = clamped;
     if (clamped === 0) delete nextMap[skillId];
     // Cascade-lower skills that require this skill above its new level
@@ -1071,6 +1174,13 @@ function setSkillLevel(skillId, targetLv) {
             break;
           }
         }
+      }
+    }
+    if (!freeSkills) {
+      const nextBd = getSkillTierBreakdown(jobDef, nextMap, c.jobLv, currentFirstJobLv);
+      if (nextBd.isSecondJob && nextBd.secondSpent > 0 && nextBd.firstSpent < nextBd.firstReq) {
+        $("status").textContent = `目前已配置二轉技能（${nextBd.secondSpent} 點），一轉技能投入不可低於 ${nextBd.firstReq} 點（降低後為 ${nextBd.firstSpent} 點）。請先減少二轉技能，或勾選「不限技能點」。`;
+        return;
       }
     }
   }
@@ -1168,7 +1278,7 @@ function skillDescriptionAt(entry, level) {
   return text ? `Lv.${shownLevel} · ${text}` : entry.desc || "遊戲資料未提供技能描述。";
 }
 
-function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
+function renderSkillInspector(jobDef, autoCastSet, skillNameById, breakdown) {
   const box = $("skill-inspector");
   if (!box) return;
   const entry = selectedSkillId ? jobDef.skillTree.find(s => s.id === selectedSkillId) : null;
@@ -1178,6 +1288,9 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
   }
   const c = snapshot.character;
   const lv = c.skills?.[entry.id] ?? 0;
+  const freeSkills = $("build-free-skills").checked;
+  const tierTag = getSkillTierTag(entry, breakdown);
+  const lockReason = lv < entry.maxLv ? getSkillTierLockReason(entry, breakdown, c.jobLv, freeSkills) : null;
   box.hidden = false;
 
   const main = document.createElement("div");
@@ -1187,6 +1300,12 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
   const title = document.createElement("strong");
   title.textContent = `${entry.name}（Lv ${lv} / ${entry.maxLv}）`;
   head.append(title);
+  if (tierTag && breakdown.isSecondJob) {
+    const b = document.createElement("span");
+    b.className = `mini-tag ${tierTag === "二轉" ? "tag-tier2" : "tag-tier1"}`;
+    b.textContent = `${tierTag}技能`;
+    head.append(b);
+  }
   if (entry.attack) {
     const b = document.createElement("span");
     b.className = "mini-tag tag-attack";
@@ -1197,6 +1316,12 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
     const b = document.createElement("span");
     b.className = "mini-tag tag-quest";
     b.textContent = "任務技能（免技能點）";
+    head.append(b);
+  }
+  if (lockReason) {
+    const b = document.createElement("span");
+    b.className = "mini-tag tag-tier-lock";
+    b.textContent = `🔒 ${lockReason}`;
     head.append(b);
   }
   if (entry.requires) {
@@ -1246,24 +1371,35 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
   box.replaceChildren(main, actions);
 }
 
-function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHover}) {
+function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHover, breakdown, freeSkills = false}) {
   const lv = c.skills?.[entry.id] ?? 0;
   const reqsMet = !entry.requires || Object.entries(entry.requires).every(([rid, rlv]) => (c.skills?.[rid] ?? 0) >= rlv);
+  const tierTag = breakdown ? getSkillTierTag(entry, breakdown) : null;
+  const tierLockReason = breakdown && lv < entry.maxLv
+    ? getSkillTierLockReason(entry, breakdown, c.jobLv, freeSkills)
+    : null;
   const node = document.createElement("div");
   node.className = `skill-node${isStatic ? " skill-node-static" : ""}`;
   node.dataset.skillId = entry.id;
   if (lv > 0) node.classList.add("is-learned");
   if (lv >= entry.maxLv) node.classList.add("is-maxed");
   if (!reqsMet && lv === 0) node.classList.add("is-locked");
+  if (tierLockReason && lv === 0) node.classList.add("is-tier-locked");
   if (selectedSkillId === entry.id) node.classList.add("is-selected");
   if (!matchesFilter) node.classList.add("is-dimmed");
-  node.title = `${entry.name} (Lv ${lv}/${entry.maxLv})\n${skillDescriptionAt(entry, lv)}\n左鍵升級、右鍵降級`;
+  node.title = `${entry.name}${tierTag ? ` [${tierTag}]` : ""} (Lv ${lv}/${entry.maxLv})${tierLockReason ? `\n🔒 ${tierLockReason}` : ""}\n${skillDescriptionAt(entry, lv)}\n左鍵升級、右鍵降級`;
 
   const top = document.createElement("div");
   top.className = "skill-node-top";
   const title = document.createElement("div");
   title.className = "skill-node-title";
   title.textContent = entry.name;
+  if (tierTag && breakdown?.isSecondJob) {
+    const tBadge = document.createElement("span");
+    tBadge.className = `skill-tier-pill ${tierTag === "二轉" ? "is-t2" : "is-t1"}`;
+    tBadge.textContent = tierTag;
+    title.append(" ", tBadge);
+  }
   const info = document.createElement("button");
   info.type = "button";
   info.className = "skill-node-info";
@@ -1324,7 +1460,7 @@ function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHo
   return node;
 }
 
-function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
+function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById, breakdown, freeSkills) {
   const c = snapshot.character;
   const questSkills = jobDef.skillTree.filter(s => s.questJobLv != null);
   const regularSkills = jobDef.skillTree.filter(s => s.questJobLv == null);
@@ -1352,7 +1488,7 @@ function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
   if (selectedSkillId && !jobDef.skillTree.some(s => s.id === selectedSkillId)) {
     selectedSkillId = null;
   }
-  renderSkillInspector(jobDef, autoCastSet, skillNameById);
+  renderSkillInspector(jobDef, autoCastSet, skillNameById, breakdown);
 
   // Connected DAG Layout (longest-path depth + barycenter column order)
   const connSec = $("skill-graph-connected-sec");
@@ -1509,6 +1645,8 @@ function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
         matchesFilter: matchSet.has(entry.id),
         isStatic: false,
         onHover: highlightEdges,
+        breakdown,
+        freeSkills,
       });
       const p = pos.get(entry.id);
       node.style.left = `${p.x}px`;
@@ -1522,13 +1660,13 @@ function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
   // Standalone skills section
   $("skill-graph-standalone-sec").hidden = standalone.length === 0;
   $("skill-graph-standalone").replaceChildren(...standalone.map(entry =>
-    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true})
+    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true, breakdown, freeSkills})
   ));
 
   // Quest skills section
   $("skill-graph-quests-sec").hidden = questSkills.length === 0;
   $("skill-graph-quests").replaceChildren(...questSkills.map(entry =>
-    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true})
+    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true, breakdown, freeSkills})
   ));
 }
 
@@ -1578,15 +1716,27 @@ function renderSkillTree() {
   const jobDef = jobMap.get(c.job);
   if (!jobDef) return;
   renderPlagiarismSettings(c);
-  const used = spentSkillPoints(jobDef, c.skills ?? {});
-  const maxPts = totalSkillPointsFor(jobDef, c.jobLv, currentFirstJobLv);
-  const remain = maxPts - used;
+  const freeSkills = $("build-free-skills").checked;
+  const breakdown = getSkillTierBreakdown(jobDef, c.skills ?? {}, c.jobLv, currentFirstJobLv);
+  const used = breakdown.totalUsed;
+  const maxPts = breakdown.totalMax;
+  const remain = breakdown.remain;
 
   const pill = $("skill-points-summary");
-  pill.textContent = remain >= 0
-    ? `已配技能點：${used} ／ ${maxPts}（剩餘 ${remain} 點）`
-    : `超出技能點：${Math.abs(remain)} 點（已配 ${used} ／ ${maxPts}）`;
-  pill.classList.toggle("is-over", remain < 0);
+  if (breakdown.isSecondJob) {
+    const t1Text = breakdown.firstMissing > 0
+      ? `一轉 ${breakdown.firstSpent}／${breakdown.firstReq}（尚差 ${breakdown.firstMissing} 點解鎖二轉）`
+      : `一轉 ${breakdown.firstSpent}／${breakdown.firstReq} ✓`;
+    const t2Text = `二轉 ${breakdown.secondSpent}／${breakdown.secondCap}`;
+    pill.textContent = remain >= 0
+      ? `已配 ${used}／${maxPts}（${t1Text} · ${t2Text} · 剩 ${remain} 點）`
+      : `超出 ${Math.abs(remain)} 點（已配 ${used}／${maxPts} · ${t1Text} · ${t2Text}）`;
+  } else {
+    pill.textContent = remain >= 0
+      ? `已配技能點：${used} ／ ${maxPts}（剩餘 ${remain} 點）`
+      : `超出技能點：${Math.abs(remain)} 點（已配 ${used} ／ ${maxPts}）`;
+  }
+  pill.classList.toggle("is-over", remain < 0 || (!freeSkills && breakdown.secondSpent > breakdown.secondCap));
   $("tab-badge-skills").textContent = `${used}/${maxPts}`;
 
   const term = $("skill-tree-search").value.trim().normalize("NFKC").toLowerCase();
@@ -1599,6 +1749,8 @@ function renderSkillTree() {
 
   const filtered = jobDef.skillTree.filter(entry => {
     const lv = c.skills?.[entry.id] ?? 0;
+    if (skillFilterMode === "tier1" && !breakdown.firstJobIds.has(entry.id) && entry.id !== "NV_BASIC") return false;
+    if (skillFilterMode === "tier2" && !breakdown.secondJobIds.has(entry.id)) return false;
     if (skillFilterMode === "attack" && !entry.attack) return false;
     if (skillFilterMode === "learned" && lv <= 0) return false;
     if (!term) return true;
@@ -1612,13 +1764,13 @@ function renderSkillTree() {
   }
   if ($("skill-view-hint")) {
     $("skill-view-hint").textContent = isTree
-      ? "點擊技能或「＋」會自動補足前置等級（綠色實線箭頭＝已達成，虛線箭頭＝未達成）；右鍵或「−」降級。"
-      : "清單模式：點擊「＋／滿」同樣會自動補足前置技能等級；已學的主動攻擊技能可勾選「掛機施放」。";
+      ? "點擊技能或「＋」會自動補足前置等級（綠色實線箭頭＝已達成，虛線箭頭＝未達成）；二轉技能須先在一轉投入達標點數（依一轉轉職 Job Lv）；右鍵或「−」降級。"
+      : "清單模式：點擊「＋／滿」會自動補足前置技能等級並依一轉／二轉點數規則檢核；已學的主動攻擊技能可勾選「掛機施放」。";
   }
   $("skill-tree-graph-wrap").hidden = !isTree;
   $("skill-tree-list").hidden = isTree;
   if (isTree) {
-    renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById);
+    renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById, breakdown, freeSkills);
     return;
   }
 
@@ -1632,9 +1784,12 @@ function renderSkillTree() {
 
   $("skill-tree-list").replaceChildren(...filtered.map(entry => {
     const lv = c.skills?.[entry.id] ?? 0;
+    const tierTag = getSkillTierTag(entry, breakdown);
+    const tierLockReason = lv < entry.maxLv ? getSkillTierLockReason(entry, breakdown, c.jobLv, freeSkills) : null;
     const card = document.createElement("div");
     card.className = "skill-card";
     if (lv > 0) card.classList.add("is-learned");
+    if (tierLockReason && lv === 0) card.classList.add("is-tier-locked");
 
     const head = document.createElement("div");
     head.className = "skill-card-head";
@@ -1647,6 +1802,18 @@ function renderSkillTree() {
 
     const badges = document.createElement("div");
     badges.className = "skill-badges";
+    if (tierTag && breakdown.isSecondJob) {
+      const b = document.createElement("span");
+      b.className = `mini-tag ${tierTag === "二轉" ? "tag-tier2" : "tag-tier1"}`;
+      b.textContent = `${tierTag}技能`;
+      badges.append(b);
+    }
+    if (tierLockReason) {
+      const b = document.createElement("span");
+      b.className = "mini-tag tag-tier-lock";
+      b.textContent = `🔒 ${tierLockReason}`;
+      badges.append(b);
+    }
     if (entry.attack) {
       const b = document.createElement("span");
       b.className = "mini-tag tag-attack";
