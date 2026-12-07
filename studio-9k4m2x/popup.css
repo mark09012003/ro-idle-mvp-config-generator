@@ -2546,4 +2546,14 @@ button.set-piece-chip.is-equip-pick:hover {
 .tower-sim-qty { font-size: 11.5px; color: var(--muted); }
 .tower-list-label { font-size: 12.5px; font-weight: 600; }
 .tower-macro-steps { display: flex; flex-direction: column; gap: 5px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
+.tower-ally-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+}
 

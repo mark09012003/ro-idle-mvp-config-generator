@@ -118,7 +118,19 @@ function defaultEmptyTowerSettings(defaultLootItems = []) {
 function normalizeDraft(raw, defaultLootItems = []) {
   const base = defaultEmptyTowerSettings(defaultLootItems);
   const d = { ...base, ...structuredClone(raw || {}) };
-  d.skills = Array.isArray(d.skills) ? d.skills : [];
+  d.skills = Array.isArray(d.skills)
+    ? d.skills.map(rawRule => {
+        const r = { ...rawRule };
+        if (r.target === "ally") r.target = "allies";
+        else if (r.target === "both" || r.target === "enemy") delete r.target;
+        if (r.percent === undefined) r.percent = r.use === "heal" ? 75 : (r.use === "attack" ? 10 : 0);
+        if (r.cond && r.cond.cooldownSec !== undefined && r.cond.minIntervalSec === undefined) {
+          r.cond = { ...r.cond, minIntervalSec: r.cond.cooldownSec };
+          delete r.cond.cooldownSec;
+        }
+        return r;
+      })
+    : [];
   d.equipRules = Array.isArray(d.equipRules) ? d.equipRules : [];
   d.targetFirst = Array.isArray(d.targetFirst) ? d.targetFirst : [];
   d.cureItems = Array.isArray(d.cureItems) ? d.cureItems : [];
@@ -1103,6 +1115,50 @@ export function createTowerConfigEditor(ctx) {
       : null;
 
     // ─── Section 8: 技能 (matches TowerSettingsPage Group 8 + TowerAssistNames + AutoSkillConfig) ───
+    const buildAllyMultiPicker = (selectedNames, onChange, labelText = "給哪些隊友（不勾＝全部）：") => {
+      const chosen = Array.isArray(selectedNames) ? selectedNames.filter(Boolean) : [];
+      const allChoices = [...new Set([...teammates, ...chosen])];
+      const addInput = el("input", {
+        type: "text",
+        class: "tower-id-input",
+        placeholder: "手動加隊友名",
+        onKeydown: e => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          const name = e.target.value.trim();
+          if (!name) return;
+          e.target.value = "";
+          if (!chosen.includes(name)) onChange([...chosen, name]);
+        },
+      });
+      return el("div", { class: "tower-ally-picker" }, [
+        el("span", { class: "hint" }, [labelText]),
+        ...allChoices.map(tName => el("label", { class: "check-chip" }, [
+          el("input", {
+            type: "checkbox",
+            checked: chosen.includes(tName),
+            onChange: e => {
+              const next = e.target.checked
+                ? [...new Set([...chosen, tName])]
+                : chosen.filter(n => n !== tName);
+              onChange(next);
+            },
+          }),
+          teammates.includes(tName) ? tName : `${tName}（未在隊伍）`,
+        ])),
+        addInput,
+        el("button", {
+          type: "button", class: "btn btn-sm btn-ghost",
+          onClick: () => {
+            const name = addInput.value.trim();
+            if (!name) return;
+            addInput.value = "";
+            if (!chosen.includes(name)) onChange([...chosen, name]);
+          },
+        }, ["＋"]),
+      ]);
+    };
+
     const skillRows = draft.skills.map((rule, idx) => {
       const cond = rule.cond || {};
       const setCond = (k, v) => {
@@ -1121,7 +1177,8 @@ export function createTowerConfigEditor(ctx) {
           const info = learned.find(s => s.id === rule.skill);
           rule.lv = info?.maxLv ?? 1;
           rule.use = guessSkillUse(rule.skill, learned);
-          rule.target = rule.use === "attack" ? "enemy" : (rule.use === "heal" ? "both" : "self");
+          rule.percent = rule.use === "heal" ? 75 : (rule.use === "attack" ? 10 : 0);
+          delete rule.target;
           render();
         },
       }, [
@@ -1139,22 +1196,44 @@ export function createTowerConfigEditor(ctx) {
 
       const useSel = el("select", {
         class: "tower-mini-select",
-        onChange: e => { rule.use = e.target.value; render(); },
+        onChange: e => {
+          rule.use = e.target.value;
+          if (rule.use === "attack") {
+            delete rule.target;
+            delete rule.allyNames;
+            delete rule.allyName;
+            delete rule.allyLv;
+            rule.percent = rule.percent || 10;
+          } else if (rule.use === "heal") {
+            rule.percent = rule.percent || 75;
+          }
+          render();
+        },
       }, [
         el("option", { value: "attack", selected: rule.use === "attack" }, ["攻擊"]),
         el("option", { value: "buff", selected: rule.use === "buff" }, ["增益／輔助"]),
         el("option", { value: "heal", selected: rule.use === "heal" }, ["治療／復活"]),
       ]);
 
-      const targetSel = el("select", {
-        class: "tower-mini-select",
-        onChange: e => { rule.target = e.target.value; render(); },
-      }, [
-        el("option", { value: "enemy", selected: (rule.target || (rule.use === "attack" ? "enemy" : "self")) === "enemy" }, ["目標敵人"]),
-        el("option", { value: "self", selected: rule.target === "self" }, ["自己"]),
-        el("option", { value: "ally", selected: rule.target === "ally" }, ["隊友"]),
-        el("option", { value: "both", selected: rule.target === "both" }, ["自己與隊友"]),
-      ]);
+      // Exact official AutoSkill.target: undefined = 自己優先再給隊友, 'self' = 只對自己, 'allies' = 只對隊友
+      const normTarget = rule.target === "self" ? "self" : (rule.target === "allies" ? "allies" : "");
+      const targetSel = rule.use !== "attack"
+        ? el("select", {
+            class: "tower-mini-select",
+            title: "輔助／回復施放對象（同遊戲內「給誰」設定）",
+            onChange: e => {
+              const v = e.target.value;
+              if (v === "self" || v === "allies") rule.target = v;
+              else delete rule.target;
+              if (v === "self") { delete rule.allyNames; delete rule.allyName; }
+              render();
+            },
+          }, [
+            el("option", { value: "", selected: normTarget === "" }, ["給誰：自己優先，再給隊友"]),
+            el("option", { value: "self", selected: normTarget === "self" }, ["給誰：只對自己"]),
+            el("option", { value: "allies", selected: normTarget === "allies" }, ["給誰：只對隊友"]),
+          ])
+        : null;
 
       const elemSel = el("select", {
         class: "tower-mini-select",
@@ -1177,7 +1256,8 @@ export function createTowerConfigEditor(ctx) {
         el("option", { value: v, selected: (cond.sizes?.[0] || "") === v }, [label]),
       ));
 
-      const showAllyNames = (rule.target === "ally" || rule.target === "both") && teammates.length > 0;
+      const showAllyPicker = (rule.use === "buff" || rule.use === "heal") && normTarget !== "self";
+      const curAllyNames = rule.allyNames ?? (rule.allyName ? [rule.allyName] : []);
 
       return el("div", { class: `tower-rule-row${rule.enabled === false ? " is-disabled" : ""}` }, [
         el("div", { class: "tower-rule-main" }, [
@@ -1191,6 +1271,20 @@ export function createTowerConfigEditor(ctx) {
           lvInput,
           useSel,
           targetSel,
+          showAllyPicker && rule.use === "buff" ? el("label", { class: "tower-inline-field" }, [
+            "對隊友Lv",
+            el("input", {
+              type: "number", min: "1", max: String(maxLv), class: "tower-xs-num",
+              placeholder: String(rule.lv ?? maxLv),
+              value: rule.allyLv != null ? String(rule.allyLv) : "",
+              title: "留空＝與自己相同等級",
+              onChange: e => {
+                const n = Number(e.target.value);
+                if (n >= 1) rule.allyLv = Math.min(maxLv, n);
+                else delete rule.allyLv;
+              },
+            }),
+          ]) : null,
           el("div", { class: "tower-rule-ops" }, [
             el("button", {
               class: "btn btn-sm btn-ghost", type: "button", disabled: idx === 0, title: "提高優先度",
@@ -1206,6 +1300,14 @@ export function createTowerConfigEditor(ctx) {
             }, ["✕"]),
           ]),
         ]),
+        showAllyPicker
+          ? buildAllyMultiPicker(curAllyNames, next => {
+              if (next.length) rule.allyNames = next;
+              else delete rule.allyNames;
+              delete rule.allyName;
+              render();
+            })
+          : null,
         el("div", { class: "tower-rule-conds" }, [
           el("label", { class: "tower-inline-field" }, [
             "樓層",
@@ -1234,13 +1336,21 @@ export function createTowerConfigEditor(ctx) {
             "對象HP<",
             el("input", {
               type: "number", min: "1", max: "100", class: "tower-xs-num", placeholder: "75",
-              value: cond.hpBelow != null ? String(cond.hpBelow) : "",
-              onChange: e => setCond("hpBelow", e.target.value ? Number(e.target.value) : undefined),
+              value: String(rule.percent ?? 75),
+              onChange: e => { rule.percent = Math.max(1, Math.min(100, Number(e.target.value) || 75)); },
             }),
             "%",
           ]) : null,
-          el("label", { class: "tower-inline-field" }, [
+          rule.use === "attack" ? el("label", { class: "tower-inline-field" }, [
             "SP≥",
+            el("input", {
+              type: "number", min: "0", max: "100", class: "tower-xs-num", placeholder: "10",
+              value: String(rule.percent ?? 10),
+              onChange: e => { rule.percent = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
+            }),
+            "%",
+          ]) : el("label", { class: "tower-inline-field" }, [
+            "自己SP≥",
             el("input", {
               type: "number", min: "0", max: "100", class: "tower-xs-num", placeholder: "0",
               value: cond.spAbove != null ? String(cond.spAbove) : "",
@@ -1249,20 +1359,23 @@ export function createTowerConfigEditor(ctx) {
             "%",
           ]),
           el("label", { class: "tower-inline-field" }, [
-            "冷卻",
+            "間隔",
             el("input", {
               type: "number", min: "0", max: "600", class: "tower-xs-num", placeholder: "0",
-              value: cond.cooldownSec != null ? String(cond.cooldownSec) : "",
-              onChange: e => setCond("cooldownSec", e.target.value ? Number(e.target.value) : undefined),
+              value: cond.minIntervalSec != null ? String(cond.minIntervalSec) : "",
+              onChange: e => setCond("minIntervalSec", e.target.value ? Number(e.target.value) : undefined),
             }),
             "秒",
           ]),
-          rule.use !== "attack" ? el("label", { class: "check-chip" }, [
+          rule.use === "buff" ? el("label", { class: "tower-inline-field" }, [
+            "剩餘<",
             el("input", {
-              type: "checkbox", checked: Boolean(cond.missingBuff),
-              onChange: e => setCond("missingBuff", e.target.checked ? true : undefined),
+              type: "number", min: "0", max: "300", class: "tower-xs-num", placeholder: "0",
+              value: cond.refreshBeforeSec != null ? String(cond.refreshBeforeSec) : "",
+              title: "Buff 剩餘時間少於幾秒就提早補放（0 = 消失後才補）",
+              onChange: e => setCond("refreshBeforeSec", e.target.value ? Number(e.target.value) : undefined),
             }),
-            "狀態不在才放",
+            "秒補放",
           ]) : null,
           rule.use === "attack" ? buildMonsterGroupSelect(towerInfo, {
             placeholder: "＋ 限定怪物…",
@@ -1283,19 +1396,6 @@ export function createTowerConfigEditor(ctx) {
               }, ["×"]),
             ]);
           }),
-          showAllyNames ? el("label", { class: "tower-inline-field" }, [
-            "只對隊友",
-            el("select", {
-              class: "tower-mini-select",
-              onChange: e => {
-                if (e.target.value) rule.allyNames = [e.target.value];
-                else delete rule.allyNames;
-              },
-            }, [
-              el("option", { value: "", selected: !rule.allyNames?.length }, ["全部隊友"]),
-              ...teammates.map(t => el("option", { value: t, selected: rule.allyNames?.[0] === t }, [t])),
-            ]),
-          ]) : null,
         ]),
       ]);
     });
@@ -1314,7 +1414,7 @@ export function createTowerConfigEditor(ctx) {
               skill: first.id,
               lv: first.maxLv,
               use,
-              target: use === "attack" ? "enemy" : (use === "heal" ? "both" : "self"),
+              percent: use === "heal" ? 75 : (use === "attack" ? 10 : 0),
               enabled: true,
             });
             render();
@@ -1449,6 +1549,25 @@ export function createTowerConfigEditor(ctx) {
               ...learned.map(s => el("option", { value: s.id, selected: st.skill === s.id }, [`${s.name} Lv.${s.maxLv}`])),
               ...(st.skill && !learned.some(s => s.id === st.skill) ? [el("option", { value: st.skill, selected: true }, [st.skill])] : []),
             ]) : null,
+            st.do === "skill" ? el("select", {
+              class: "tower-mini-select",
+              onChange: e => {
+                st.target = e.target.value;
+                if (st.target !== "ally") delete st.allyNames;
+                render();
+              },
+            }, [
+              el("option", { value: "self", selected: (st.target || "self") === "self" }, ["對自己"]),
+              el("option", { value: "ally", selected: st.target === "ally" }, ["對隊友"]),
+              el("option", { value: "enemy", selected: st.target === "enemy" }, ["對敵人"]),
+            ]) : null,
+            st.do === "skill" && st.target === "ally"
+              ? buildAllyMultiPicker(st.allyNames || [], next => {
+                  if (next.length) st.allyNames = next;
+                  else delete st.allyNames;
+                  render();
+                }, "指定隊友：")
+              : null,
             st.do === "item" ? el("input", {
               type: "number", min: "1", class: "tower-id-input", placeholder: "道具ID",
               value: String(st.itemId ?? ""),
