@@ -1,4 +1,5 @@
-import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec8";
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec9";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261207-rec9";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
@@ -326,6 +327,7 @@ export function createTowerController(ctx) {
   let logActorFilter = "";
   let logSearchText = "";
   let expandedMembers = new Set();
+  let aiPreviewOpen = false;
 
   const configEditor = createTowerConfigEditor({
     $: ctx.$,
@@ -977,6 +979,70 @@ export function createTowerController(ctx) {
       ]),
     ]);
 
+    const downloadTextFile = (content, filename, mime) => {
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    };
+
+    const getAiMarkdown = () => buildTowerAiMarkdown(lastResult, {
+      trialIndex: selectedTrialIdx,
+      towerInfo,
+      getJobName: jobName,
+      focusFloor: selectedLogFloor,
+    });
+
+    const aiCopyBtn = el("button", {
+      class: "btn btn-sm btn-primary",
+      type: "button",
+      title: "產生含止步原因、陣亡時間軸、怪物屬性、裝備面板、補給耗盡與掛機規則的 Markdown 報告，直接貼給 ChatGPT／Claude／Gemini 分析",
+      onClick: async () => {
+        const md = getAiMarkdown();
+        try {
+          await navigator.clipboard.writeText(md);
+          aiCopyBtn.textContent = "已複製 AI 報告 ✓";
+          setTimeout(() => { aiCopyBtn.textContent = "複製 AI 診斷報告"; }, 2000);
+        } catch {
+          aiPreviewOpen = true;
+          renderResults();
+          const ta = ctx.$("tower-ai-preview-text");
+          if (ta) { ta.focus(); ta.select(); }
+          setTowerStatus("瀏覽器不允許自動複製，已展開報告預覽框，請按 Ctrl/Cmd+C 複製。", "ok");
+        }
+      },
+    }, ["複製 AI 診斷報告"]);
+
+    const aiPreviewBtn = el("button", {
+      class: `btn btn-sm ${aiPreviewOpen ? "btn-primary" : "btn-outline"}`,
+      type: "button",
+      onClick: () => { aiPreviewOpen = !aiPreviewOpen; renderResults(); },
+    }, [aiPreviewOpen ? "收合預覽" : "預覽報告"]);
+
+    const aiDownloadMdBtn = el("button", {
+      class: "btn btn-sm btn-outline",
+      type: "button",
+      title: "下載 Markdown 診斷報告，可直接上傳檔案給 AI 分析",
+      onClick: () => {
+        const md = getAiMarkdown();
+        const tag = run.outcome === "cleared" ? `clear_${startFloor}-${endFloor}F` : `stop_${run.stoppedAtFloor}F`;
+        downloadTextFile(md, `RO-idle_tower_AI_${tag}.md`, "text/markdown;charset=utf-8");
+      },
+    }, ["下載 .md"]);
+
+    const aiDownloadJsonBtn = el("button", {
+      class: "btn btn-sm btn-outline",
+      type: "button",
+      title: "下載完整結構化 JSON（含各層完整戰鬥步驟與設定），適合進階 AI 解析",
+      onClick: () => {
+        const data = buildTowerAiJson(lastResult, { trialIndex: selectedTrialIdx, towerInfo });
+        const tag = run.outcome === "cleared" ? `clear_${startFloor}-${endFloor}F` : `stop_${run.stoppedAtFloor}F`;
+        downloadTextFile(JSON.stringify(data, null, 2), `RO-idle_tower_AI_${tag}.json`, "application/json;charset=utf-8");
+      },
+    }, ["下載完整 .json"]);
+
     const parts = [
       el("div", { class: "panel-head" }, [
         el("div", {}, [
@@ -985,9 +1051,42 @@ export function createTowerController(ctx) {
             infiniteSupplies ? "已開啟「無限補給試算」模式。" : "依各隊員實際背包與設定的藥水／藍礦／葉子／箭矢數量計算。",
           ]),
         ]),
+        el("div", { class: "panel-head-actions tower-ai-export-bar" }, [
+          aiCopyBtn,
+          aiPreviewBtn,
+          aiDownloadMdBtn,
+          aiDownloadJsonBtn,
+        ]),
       ]),
-      kpiGrid,
     ];
+
+    if (aiPreviewOpen) {
+      const md = getAiMarkdown();
+      const lineCount = md.split("\n").length;
+      parts.push(el("div", { class: "tower-ai-preview" }, [
+        el("div", { class: "tower-ai-preview-head" }, [
+          el("span", { class: "hint" }, [
+            `AI 診斷報告（Markdown · ${fmtNum(md.length)} 字元 / ${fmtNum(lineCount)} 行）— 可直接全選貼給 ChatGPT／Claude／Gemini 解析卡關或陣亡原因`,
+          ]),
+          el("button", {
+            class: "btn btn-xs btn-outline",
+            type: "button",
+            onClick: () => {
+              const ta = ctx.$("tower-ai-preview-text");
+              if (ta) { ta.focus(); ta.select(); }
+            },
+          }, ["全選文字"]),
+        ]),
+        el("textarea", {
+          id: "tower-ai-preview-text",
+          class: "tower-ai-preview-text",
+          readonly: true,
+          rows: "14",
+        }, [md]),
+      ]));
+    }
+
+    parts.push(kpiGrid);
 
     // Multi-trial stop hotspot distribution
     if (trials > 1 && summary.stopDistribution.length) {
@@ -1255,12 +1354,34 @@ export function createTowerController(ctx) {
         },
       }, ["複製本層紀錄"]);
 
+      const copyAiFloorBtn = el("button", {
+        class: "btn btn-sm btn-outline",
+        type: "button",
+        title: "複製本層怪物資訊、陣亡紀錄、戰鬥步驟與隊伍設定，直接貼給 AI 分析單層問題",
+        onClick: async () => {
+          const md = buildTowerFloorAiMarkdown(lastResult, {
+            trialIndex: selectedTrialIdx,
+            floorNumber: activeFloor.floor,
+            towerInfo,
+            getJobName: jobName,
+          });
+          try {
+            await navigator.clipboard.writeText(md);
+            copyAiFloorBtn.textContent = "已複製本層 AI 報告 ✓";
+            setTimeout(() => { copyAiFloorBtn.textContent = "複製本層給 AI"; }, 1800);
+          } catch {
+            setTowerStatus("瀏覽器不允許自動複製，請改用上方「預覽報告」或「下載 .md」。", "error");
+          }
+        },
+      }, ["複製本層給 AI"]);
+
       parts.push(el("section", { id: "tower-log-panel", class: "tower-log-panel" }, [
         el("div", { class: "tower-log-head" }, [
           el("div", { class: "tower-log-title-row" }, [
             el("h3", { class: "tower-subhead" }, ["逐層模擬步驟紀錄"]),
             floorSel,
             copyBtn,
+            copyAiFloorBtn,
           ]),
           el("p", { id: "tower-log-count", class: "hint" }, [
             `引擎共 ${fmtNum(activeFloor.steps ?? 0)} 步 · 顯示 ${fmtNum(visibleLogs.length)} 筆紀錄${truncNote}`,

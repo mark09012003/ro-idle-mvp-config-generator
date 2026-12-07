@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261207-rec8";
+import {createTowerController} from "./tower-ui.js?v=20261207-rec9";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-rec8";
+const ASSET_VER = "20261207-rec9";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},

@@ -269,8 +269,35 @@ export interface TowerMemberReport {
   name: string;
   job: string;
   baseLv: number;
+  jobLv: number;
+  mode: "auto" | "tower" | "idle";
   maxHp: number;
   maxSp: number;
+  baseStats: { str: number; agi: number; vit: number; int: number; dex: number; luk: number };
+  combatStats: {
+    atk: number;
+    matkMin: number;
+    matkMax: number;
+    hit: number;
+    flee: number;
+    crit: number;
+    aspd: number;
+    hardDef: number;
+    softDef: number;
+    hardMdef: number;
+    softMdef: number;
+    attackElement: string;
+    armorElement: string;
+  };
+  equipment: {
+    slot: string;
+    slotName: string;
+    itemId: number;
+    name: string;
+    refine: number;
+    cards: string[];
+    qty?: number;
+  }[];
   damageDealt: number;
   dps: number;
   damageShare: number;
@@ -280,6 +307,13 @@ export interface TowerMemberReport {
   deaths: number;
   revivesGiven: number;
   consumablesUsed: { itemId: number; name: string; qty: number }[];
+  supplyAudit: { itemId: number; name: string; startQty: number; endQty: number; usedQty: number; depleted: boolean }[];
+  effectiveSettings: TowerMemberSettings;
+  resolvedNames: {
+    skills: Record<string, string>;
+    items: Record<number, string>;
+    monsters: Record<number, string>;
+  };
   endingHp: number;
   endingSp: number;
   aliveAtEnd: boolean;
@@ -864,6 +898,9 @@ interface TowerActor {
   state: GameState;
   idleConfig: AutoConfig;
   towerSettings: TowerMemberSettings;
+  effectiveMode: "auto" | "tower" | "idle";
+  startCombatStats: TowerMemberReport["combatStats"];
+  startEquipment: TowerMemberReport["equipment"];
   emit: (ev: Record<string, unknown>) => void;
   damageDealt: number;
   damageTaken: number;
@@ -878,6 +915,89 @@ interface TowerActor {
   ammoItemId?: number;
   startWeightPercent: number;
   initialItemCounts: Map<number, number>;
+}
+
+const REPORT_EQUIP_SLOTS: readonly EquipSlot[] = [
+  "weapon", "shield", "armor", "garment", "shoes",
+  "headTop", "headMid", "headLow", "acc1", "acc2", "ammo",
+];
+
+function snapshotMemberEquipment(state: GameState): TowerMemberReport["equipment"] {
+  const out: TowerMemberReport["equipment"] = [];
+  for (const slot of REPORT_EQUIP_SLOTS) {
+    const uid = state.equipment[slot];
+    if (uid === undefined) continue;
+    const st = state.inventory.items.find(i => i.uid === uid);
+    if (!st) continue;
+    const def = ITEMS.get(st.itemId);
+    const cards = (st.cards ?? [])
+      .filter((c): c is number => typeof c === "number" && c > 0)
+      .map(cid => ITEMS.get(cid)?.name ?? `#${cid}`);
+    out.push({
+      slot,
+      slotName: SLOT_NAMES[slot] ?? slot,
+      itemId: st.itemId,
+      name: def?.name ?? `#${st.itemId}`,
+      refine: st.refine ?? 0,
+      cards,
+      ...(slot === "ammo" ? { qty: st.qty } : {}),
+    });
+  }
+  return out;
+}
+
+function collectResolvedNamesForSettings(
+  state: GameState,
+  settings: TowerMemberSettings,
+): TowerMemberReport["resolvedNames"] {
+  const skills: Record<string, string> = {};
+  const items: Record<number, string> = {};
+  const monsters: Record<number, string> = {};
+  const addSkill = (id?: string) => {
+    if (id && !skills[id]) skills[id] = SKILLS.get(id)?.name ?? id;
+  };
+  const addItem = (id?: number) => {
+    if (typeof id === "number" && id > 0 && !items[id]) items[id] = ITEMS.get(id)?.name ?? `#${id}`;
+  };
+  const addMob = (id?: number) => {
+    if (typeof id === "number" && id > 0 && !monsters[id]) monsters[id] = MONSTERS.get(id)?.name ?? `#${id}`;
+  };
+  const addUidItem = (uid?: number) => {
+    if (typeof uid !== "number") return;
+    const st = state.inventory.items.find(i => i.uid === uid);
+    if (st) addItem(st.itemId);
+  };
+
+  for (const s of settings.skills ?? []) {
+    addSkill(s.skill);
+    if (s.targetMonsterId) addMob(s.targetMonsterId);
+  }
+  for (const id of settings.hpPotion?.items ?? []) addItem(id);
+  for (const id of settings.spPotion?.items ?? []) addItem(id);
+  for (const id of settings.buffPotion?.items ?? []) addItem(id);
+  for (const id of settings.cureItems ?? []) addItem(id);
+  for (const id of settings.targetFirst ?? []) addMob(id);
+  for (const id of settings.ignoreMonsters ?? []) addMob(id);
+  for (const r of settings.equipRules ?? []) {
+    for (const mid of r.monsterIds ?? []) addMob(mid);
+    for (const uid of r.gear ?? []) addUidItem(uid);
+    for (const itemId of ((r as unknown as { gearItemIds?: number[] }).gearItemIds ?? [])) addItem(itemId);
+    if (r.ammo !== undefined) addUidItem(r.ammo);
+    const ammoId = (r as unknown as { ammoId?: number }).ammoId;
+    if (ammoId !== undefined) addItem(ammoId);
+  }
+  for (const m of settings.macros ?? []) {
+    for (const st of m.steps ?? []) {
+      if (st.do === "skill") addSkill(st.skill);
+      else if (st.do === "item") addItem(st.itemId);
+      else if (st.do === "equip") {
+        addUidItem(st.uid);
+        const itemId = (st as unknown as { itemId?: number }).itemId;
+        if (itemId !== undefined) addItem(itemId);
+      }
+    }
+  }
+  return { skills, items, monsters };
 }
 
 function setupActor(member: TowerMemberInput, seed: number, partySize: number): TowerActor {
@@ -1025,6 +1145,25 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
 
   const startWeightPercent = Math.round(weightPercent(state, d) * 10) / 10;
 
+  const effectiveMode: "auto" | "tower" | "idle" =
+    member.mode ?? (member.towerSettings ? "tower" : (idleConfig.skills?.length ? "idle" : "auto"));
+  const startCombatStats: TowerMemberReport["combatStats"] = {
+    atk: Math.round(d.statusAtk + d.weaponAtk + d.atkBonus + d.refineAtk),
+    matkMin: Math.round(d.matkMin),
+    matkMax: Math.round(d.matkMax),
+    hit: Math.round(d.hit),
+    flee: Math.round(d.flee),
+    crit: Math.round(d.crit),
+    aspd: Math.round(d.aspd * 10) / 10,
+    hardDef: Math.round(d.hardDefShown),
+    softDef: Math.round(d.def2),
+    hardMdef: Math.round(d.hardMdef),
+    softMdef: Math.round(d.softMdef),
+    attackElement: d.attackElement ?? "neutral",
+    armorElement: d.bonuses.armorElement ?? "neutral",
+  };
+  const startEquipment = snapshotMemberEquipment(state);
+
   return {
     id: member.id,
     name,
@@ -1032,6 +1171,9 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
     state,
     idleConfig,
     towerSettings,
+    effectiveMode,
+    startCombatStats,
+    startEquipment,
     emit: () => {},
     damageDealt: 0,
     damageTaken: 0,
@@ -2002,13 +2144,46 @@ function runSingleTrial(
         }
       }
     }
+    const trackedSupplyIds = new Set<number>([
+      ...usedMap.keys(),
+      ...(a.towerSettings.hpPotion?.items ?? []),
+      ...(a.towerSettings.spPotion?.items ?? []),
+      ...(a.towerSettings.buffPotion?.items ?? []),
+      ...(a.towerSettings.cureItems ?? []),
+      ...(a.ammoItemId ? [a.ammoItemId] : []),
+      ...(a.initialItemCounts.has(BLUE_GEM_ID) ? [BLUE_GEM_ID] : []),
+      ...(a.initialItemCounts.has(YGG_LEAF_ID) ? [YGG_LEAF_ID] : []),
+    ]);
+    const supplyAudit = [...trackedSupplyIds]
+      .filter(id => id > 0)
+      .map(itemId => {
+        const startQty = a.initialItemCounts.get(itemId) ?? 0;
+        const endQty = countItem(a.state.inventory, itemId);
+        const usedQty = usedMap.get(itemId) ?? Math.max(0, startQty - endQty);
+        return {
+          itemId,
+          name: ITEMS.get(itemId)?.name ?? `#${itemId}`,
+          startQty,
+          endQty,
+          usedQty,
+          depleted: !options.infiniteSupplies && startQty > 0 && endQty === 0,
+        };
+      })
+      .filter(x => x.startQty > 0 || x.usedQty > 0)
+      .sort((x, y) => Number(y.depleted) - Number(x.depleted) || y.usedQty - x.usedQty);
+
     return {
       id: a.id,
       name: a.name,
       job: a.state.character.job,
       baseLv: a.state.character.baseLv,
+      jobLv: a.state.character.jobLv,
+      mode: a.effectiveMode,
       maxHp: d.maxHp,
       maxSp: d.maxSp,
+      baseStats: { ...a.state.character.stats },
+      combatStats: a.startCombatStats,
+      equipment: a.startEquipment,
       damageDealt: a.damageDealt,
       dps: a.damageDealt / elapsedSec,
       damageShare: totalDamageDealt > 0 ? a.damageDealt / totalDamageDealt : 0,
@@ -2020,6 +2195,9 @@ function runSingleTrial(
       consumablesUsed: [...usedMap.entries()]
         .map(([itemId, qty]) => ({ itemId, name: ITEMS.get(itemId)?.name ?? `#${itemId}`, qty }))
         .sort((x, y) => y.qty - x.qty),
+      supplyAudit,
+      effectiveSettings: structuredClone(a.towerSettings),
+      resolvedNames: collectResolvedNamesForSettings(a.state, a.towerSettings),
       endingHp: Math.max(0, a.state.character.hp),
       endingSp: Math.max(0, a.state.character.sp),
       aliveAtEnd: a.state.activity.kind !== "dead",
@@ -2092,7 +2270,10 @@ export function simulateTower(
     endFloor,
     trials,
     partySize: partyMembers.length,
+    minAlive: resolvedOpts.minAlive,
     infiniteSupplies: resolvedOpts.infiniteSupplies,
+    floor100Thorns: resolvedOpts.floor100Thorns,
+    logMode: resolvedOpts.logMode,
     summary: {
       clearRate: clearedCount / trials,
       clearedCount,
