@@ -1,10 +1,26 @@
-import {attackSkills, builderCatalog, equipmentCatalog, monsterSkills, previewCharacter, scenarioCatalog, simulate, targets, testMonsterSkill, testPlayerSkill} from "../RO-idle-dps/engine.js?v=20261203-7";
+import {attackSkills, builderCatalog, copyTowerFromIdle, equipmentCatalog, monsterSkills, previewCharacter, recommendOneStep, scenarioCatalog, simulate, simulateTower, suggestTowerSettings, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=20261207-rec12";
 
 self.onmessage = ({data: {id, action, snapshot, options}}) => {
   try {
+    if (action === "simulateTower") {
+      let lastReportAt = 0;
+      const result = simulateTower(options.members, options.simOptions, progress => {
+        const now = Date.now();
+        if (now - lastReportAt >= 120 || progress.floor === options.simOptions?.endFloor) {
+          lastReportAt = now;
+          self.postMessage({id, progress});
+        }
+      });
+      self.postMessage({id, result});
+      return;
+    }
     const result = {
       targets: () => targets,
       builder: () => builderCatalog(),
+      towerCatalog: () => towerCatalog(),
+      suggestTowerSettings: () => suggestTowerSettings(options.snapshot, options.partySize),
+      copyTowerFromIdle: () => copyTowerFromIdle(options.snapshot),
+      recommendOneStep: () => recommendOneStep(snapshot, options),
       mobSkills: () => monsterSkills(options.monsterId),
       testMobSkill: () => testMonsterSkill(snapshot, options),
       testSkill: () => testPlayerSkill(snapshot, options),

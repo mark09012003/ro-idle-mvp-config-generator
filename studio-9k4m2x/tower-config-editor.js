@@ -1,0 +1,1853 @@
+// Studio Endless Tower per-member config editor modeled directly after ro-idle.app in-game UI:
+// TowerSettingsPage + AutoSkillConfig (Attack list + Buff checklist + Heal checklist) + ConditionBlocks + EquipRuleTable
+
+const ELEMENTS = [
+  ["neutral", "無"], ["water", "水"], ["earth", "地"], ["fire", "火"], ["wind", "風"],
+  ["poison", "毒"], ["holy", "聖"], ["dark", "暗"], ["ghost", "念"], ["undead", "不死"],
+];
+const ELEMENT_NAME = Object.fromEntries(ELEMENTS);
+
+const RACES = [
+  ["formless", "無形"], ["undead", "不死"], ["brute", "動物"], ["plant", "植物"], ["insect", "昆蟲"],
+  ["fish", "魚貝"], ["demon", "惡魔"], ["demihuman", "人形"], ["angel", "天使"], ["dragon", "龍族"],
+];
+const RACE_NAME = Object.fromEntries(RACES);
+
+const SIZES = [
+  ["small", "小"], ["medium", "中"], ["large", "大"],
+];
+const SIZE_NAME = Object.fromEntries(SIZES);
+
+const ELEMENT_LEVELS = [1, 2, 3, 4];
+
+const ORDER_OPTIONS = [
+  ["arrival", "最先遇到的"],
+  ["exp", "經驗多的"],
+  ["loot", "掉寶好的"],
+];
+
+const MONSTER_ACTION_OPTIONS = [
+  ["ignore", "不打這隻"],
+  ["defend", "被打才還手"],
+];
+
+const MACRO_STEP_OPTIONS = [
+  ["skill", "放技能"],
+  ["item", "用道具"],
+  ["equip", "換裝（UID）"],
+  ["unequip", "卸下部位"],
+  ["wait", "等待（秒）"],
+  ["log", "在紀錄顯示"],
+];
+
+const UNEQUIP_SLOT_OPTIONS = [
+  ["weapon", "武器"], ["shield", "盾牌"], ["ammo", "箭矢"],
+  ["armor", "鎧甲"], ["garment", "披肩"], ["shoes", "鞋子"],
+  ["headTop", "頭上"], ["headMid", "頭中"], ["headLow", "頭下"],
+  ["accessory1", "飾品 1"], ["accessory2", "飾品 2"],
+];
+
+// Official HEAL_TOO from AutoSkillConfig.tsx
+const HEAL_TOO = {
+  AL_BLESSING: "（解詛咒、石化）",
+  SA_DISPELL: "（對隊友解異常，最後手段）",
+  MO_ABSORBSPIRITS: "（自己的氣彈換 SP）",
+};
+
+const AUTO_SKILL_MAX = 30;
+const DEFAULT_PERCENT = { attack: 10, buff: 0, heal: 50 };
+
+// In-game ConditionBlocks definitions (grouped identically to ConditionBlocks.tsx)
+const COND_BLOCKS = [
+  // 自己
+  { key: "floors", label: "在塔的第幾樓", group: "自己", type: "floors" },
+  { key: "hpAbove", label: "自己 HP 至少 (%)", group: "自己", type: "num", min: 0, max: 100, def: 50 },
+  { key: "hpBelow", label: "自己 HP 低於 (%)", group: "自己", type: "num", min: 1, max: 100, def: 50 },
+  { key: "spAbove", label: "自己 SP 至少 (%)", group: "自己", type: "num", min: 0, max: 100, def: 30 },
+  { key: "spBelow", label: "自己 SP 低於 (%)", group: "自己", type: "num", min: 1, max: 100, def: 50 },
+  { key: "engaged", label: "交戰狀態", group: "自己", type: "bool", trueText: "交戰中", falseText: "非交戰", def: true },
+  { key: "minIntervalSec", label: "兩次至少間隔 (秒)", group: "自己", type: "num", min: 1, max: 600, def: 5 },
+  { key: "spheresAtLeast", label: "氣彈至少 (顆)", group: "自己", type: "num", min: 1, max: 5, def: 5 },
+  { key: "spheresBelow", label: "氣彈少於 (顆)", group: "自己", type: "num", min: 1, max: 5, def: 5 },
+  { key: "performingSec", label: "演奏已超過 (秒)", group: "自己", type: "num", min: 1, max: 300, def: 25 },
+  // 隊友
+  { key: "allyHpBelow", label: "有隊友 HP 低於 (%)", group: "隊友", type: "num", min: 1, max: 100, def: 50 },
+  { key: "allyDead", label: "有隊友死亡", group: "隊友", type: "bool", trueText: "有隊友死亡", falseText: "全員存活", def: true },
+  { key: "allyTargetHpBelow", label: "要給的隊友 HP 低於 (%)", group: "隊友", type: "num", min: 1, max: 100, def: 60 },
+  { key: "allyTargetSpBelow", label: "要給的隊友 SP 低於 (%)", group: "隊友", type: "num", min: 1, max: 100, def: 30 },
+  { key: "partyAttackersMin", label: "打隊伍的怪至少 (隻)", group: "隊友", type: "num", min: 1, max: 30, def: 3 },
+  { key: "partyAttackersMax", label: "打隊伍的怪最多 (隻)", group: "隊友", type: "num", min: 0, max: 30, def: 0 },
+  { key: "allyTargetAttackersMin", label: "要給的隊友被圍攻至少 (隻)", group: "隊友", type: "num", min: 1, max: 20, def: 2 },
+  // 正在打的怪
+  { key: "monsters", label: "正在打的怪是這些怪物", group: "正在打的怪", type: "monsters" },
+  { key: "elements", label: "正在打的怪屬性", group: "正在打的怪", type: "elements" },
+  { key: "elementLevels", label: "正在打的怪屬性等級", group: "正在打的怪", type: "elementLevels" },
+  { key: "races", label: "正在打的怪種族", group: "正在打的怪", type: "races" },
+  { key: "sizes", label: "正在打的怪體型", group: "正在打的怪", type: "sizes" },
+  { key: "boss", label: "正在打的怪階級", group: "正在打的怪", type: "bool", trueText: "只對 Boss／MVP", falseText: "只對一般怪", def: true },
+  { key: "targetHpAbove", label: "目標 HP 至少 (%)", group: "正在打的怪", type: "num", min: 0, max: 100, def: 50 },
+  { key: "targetHpBelow", label: "目標 HP 低於 (%)", group: "正在打的怪", type: "num", min: 1, max: 100, def: 30 },
+  { key: "targetOnAlly", label: "目標正在打隊友", group: "正在打的怪", type: "bool", trueText: "正在打隊友", falseText: "沒在打隊友", def: true },
+  { key: "targetMisses", label: "對目標打空至少 (次)", group: "正在打的怪", type: "num", min: 1, max: 20, def: 3 },
+  // 周圍
+  { key: "minEnemies", label: "正在打我的怪至少 (隻)", group: "周圍", type: "num", min: 1, max: 20, def: 2 },
+  { key: "maxEnemies", label: "正在打我的怪最多 (隻)", group: "周圍", type: "num", min: 0, max: 20, def: 0 },
+];
+const COND_BY_KEY = new Map(COND_BLOCKS.map(b => [b.key, b]));
+const COND_GROUPS = ["自己", "隊友", "正在打的怪", "周圍"];
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) node.setAttribute(k, "");
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of Array.isArray(children) ? children : [children]) {
+    if (child == null || child === false) continue;
+    node.append(typeof child === "string" ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+/** Parse "5, 10, 76-99, 101" into [[5,5],[10,10],[76,99],[101,101]] */
+export function parseFloorsText(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return undefined;
+  const out = [];
+  for (const part of raw.split(/[,，、\s]+/).filter(Boolean)) {
+    const m = /^(\d+)(?:\s*[-~～]\s*(\d+))?$/.exec(part);
+    if (!m) continue;
+    let a = Math.max(1, Math.min(101, Number(m[1])));
+    let b = m[2] != null ? Math.max(1, Math.min(101, Number(m[2]))) : a;
+    if (a > b) [a, b] = [b, a];
+    if (!out.some(([x, y]) => x === a && y === b)) out.push([a, b]);
+  }
+  return out.length ? out.slice(0, 10) : undefined;
+}
+
+export function formatFloorsText(floors) {
+  if (!Array.isArray(floors) || !floors.length) return "";
+  return floors.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(", ");
+}
+
+function appendFloorRange(current, range) {
+  const list = Array.isArray(current) ? current.map(r => [...r]) : [];
+  if (!list.some(([x, y]) => x === range[0] && y === range[1])) {
+    list.push([range[0], range[1]]);
+  }
+  return list.slice(0, 10);
+}
+
+function migrateCondObj(cond) {
+  if (!cond || typeof cond !== "object") return undefined;
+  const next = structuredClone(cond);
+  if (next.towerFloors && !next.floors) {
+    next.floors = next.towerFloors;
+    delete next.towerFloors;
+  }
+  if (next.cooldownSec !== undefined && next.minIntervalSec === undefined) {
+    next.minIntervalSec = next.cooldownSec;
+    delete next.cooldownSec;
+  }
+  return Object.keys(next).length ? next : undefined;
+}
+
+function defaultEmptyTowerSettings(defaultLootItems = []) {
+  return {
+    skills: [],
+    skillOnly: false,
+    hpPotion: { enabled: true, belowPercent: 55, items: [547] },
+    spPotion: { enabled: true, belowPercent: 20, items: [505] },
+    buffPotion: { enabled: false, belowPercent: 0, items: [] },
+    cureItems: [],
+    recovery: { order: "itemFirst", hysteresis: 5 },
+    sit: { enabled: false, hpBelow: 40, spBelow: 20, hpUntil: 90, spUntil: 90 },
+    partyAssist: true,
+    partySupport: true,
+    equipRules: [],
+    loot: defaultLootItems.length
+      ? { auto: true, filter: { mode: "only", items: [...defaultLootItems] } }
+      : { auto: true },
+    targetFirst: [],
+    bossFirst: true,
+    targetOrder: "arrival",
+    fountain: { hpBelow: 100, spBelow: 100 },
+  };
+}
+
+function normalizeDraft(raw, defaultLootItems = []) {
+  const base = defaultEmptyTowerSettings(defaultLootItems);
+  const d = { ...base, ...structuredClone(raw || {}) };
+  d.skills = Array.isArray(d.skills)
+    ? d.skills.map(rawRule => {
+        const r = { ...rawRule };
+        if (r.target === "ally") r.target = "allies";
+        else if (r.target === "both" || r.target === "enemy") delete r.target;
+        if (r.percent === undefined) r.percent = DEFAULT_PERCENT[r.use] ?? 0;
+        const c = migrateCondObj(r.cond);
+        if (c) r.cond = c; else delete r.cond;
+        return r;
+      })
+    : [];
+  d.equipRules = Array.isArray(d.equipRules)
+    ? d.equipRules.map(rawRule => {
+        const r = { ...rawRule };
+        const c = migrateCondObj(r.cond);
+        if (c) r.cond = c; else delete r.cond;
+        return r;
+      })
+    : [];
+  if (Array.isArray(d.macros)) {
+    d.macros = d.macros.map(m => ({ ...m, ...(migrateCondObj(m.cond) ? { cond: migrateCondObj(m.cond) } : { cond: undefined }) }));
+  }
+  d.targetFirst = Array.isArray(d.targetFirst) ? d.targetFirst : [];
+  d.cureItems = Array.isArray(d.cureItems) ? d.cureItems : [];
+  const normPot = (p, def) => {
+    const o = { ...def, ...(p || {}) };
+    const c = migrateCondObj(o.cond);
+    if (c) o.cond = c; else delete o.cond;
+    return o;
+  };
+  d.hpPotion = normPot(d.hpPotion, { enabled: false, belowPercent: 55, items: [547] });
+  d.spPotion = normPot(d.spPotion, { enabled: false, belowPercent: 20, items: [505] });
+  d.buffPotion = normPot(d.buffPotion, { enabled: false, belowPercent: 0, items: [] });
+  const sitRaw = d.sit || {};
+  const sitCond = migrateCondObj(sitRaw.cond);
+  d.sit = {
+    enabled: Boolean(sitRaw.enabled),
+    hpBelow: sitRaw.hpBelow ?? 40,
+    spBelow: sitRaw.spBelow ?? 20,
+    hpUntil: sitRaw.hpUntil ?? sitRaw.hpTo ?? 90,
+    spUntil: sitRaw.spUntil ?? sitRaw.spTo ?? 90,
+    ...(sitCond ? { cond: sitCond } : {}),
+  };
+  const recRaw = d.recovery || {};
+  d.recovery = {
+    order: recRaw.order === "skillFirst" ? "skillFirst" : "itemFirst",
+    hysteresis: Number.isFinite(Number(recRaw.hysteresis)) ? Math.max(0, Math.min(50, Number(recRaw.hysteresis))) : 5,
+  };
+  d.fountain = { hpBelow: 100, spBelow: 100, ...(d.fountain || {}) };
+  if (!d.loot || typeof d.loot !== "object") d.loot = base.loot;
+  return d;
+}
+
+export function createTowerConfigEditor(ctx) {
+  let activeMemberId = null;
+  let draft = null;
+  let savedSnapshotJson = "";
+  let draftSupplies = null;
+  let carryNotes = [];
+  let inlineMsg = null;
+  let showJsonImport = false;
+  // Persistent "add attack skill" form state (matches AutoSkillConfig.tsx)
+  let addingAtkSkill = "";
+  let addingAtkMonster = "";
+  let addingAtkLv = 1;
+  let addingAtkRepeat = "continuous";
+
+  function learnedSkillsFor(snapshot) {
+    const bInfo = ctx.getBuilderInfo();
+    const learned = { ...(snapshot?.character?.skills ?? {}) };
+    const copy = snapshot?.character?.plagiarized;
+    if (copy?.skill && copy.lv > 0) {
+      learned[copy.skill] = Math.max(learned[copy.skill] ?? 0, Math.min(copy.lv, learned.RG_PLAGIARISM ?? 0));
+    }
+    const meta = new Map();
+    for (const j of bInfo?.jobs ?? []) {
+      for (const s of j.skillTree ?? []) {
+        if (!meta.has(s.id)) meta.set(s.id, { name: s.name, kind: s.kind, attack: s.attack });
+      }
+    }
+    for (const s of bInfo?.copyableSkills ?? []) {
+      if (!meta.has(s.id)) meta.set(s.id, { name: s.name, kind: "active", attack: s.attack });
+    }
+    const out = [];
+    for (const [id, lv] of Object.entries(learned)) {
+      if (lv <= 0) continue;
+      const m = meta.get(id);
+      if (m?.kind === "passive") continue;
+      out.push({ id, name: m?.name || id, maxLv: lv, attack: Boolean(m?.attack) });
+    }
+    out.sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
+    return out;
+  }
+
+  function purposeOfSkill(skillObj, towerInfo) {
+    const map = towerInfo?.skillPurposes;
+    if (map && skillObj.id in map) return map[skillObj.id];
+    if (["AL_HEAL", "PR_SANCTUARY", "ALL_RESURRECTION", "AM_POTIONPITCHER", "CR_SLIMPITCHER", "AL_CURE", "PR_STRECOVERY", "TF_DETOXIFY"].includes(skillObj.id)) return "heal";
+    return skillObj.attack ? "attack" : "buff";
+  }
+
+  function bagEquipChoices(snapshot) {
+    const out = [];
+    const seen = new Set();
+    for (const st of snapshot?.inventory ?? []) {
+      if (!st || seen.has(st.uid)) continue;
+      if (st.qty === 1 && st.itemId >= 1100 && st.itemId < 30000) {
+        seen.add(st.uid);
+        const label = `${st.refine ? `+${st.refine} ` : ""}#${st.itemId}${st.cards?.length ? ` [${st.cards.length}卡]` : ""} (UID ${st.uid})`;
+        out.push({ uid: st.uid, itemId: st.itemId, label });
+      }
+    }
+    return out;
+  }
+
+  function buildMonsterLookup(towerInfo) {
+    const map = new Map();
+    for (const g of towerInfo?.monsterGroups ?? []) {
+      for (const m of g.monsters ?? []) map.set(m.id, m);
+    }
+    return map;
+  }
+
+  function buildItemNameLookup(towerInfo) {
+    const map = new Map();
+    for (const list of [towerInfo?.hpPotions, towerInfo?.spPotions, towerInfo?.buffPotions, towerInfo?.cureItems, towerInfo?.arrows]) {
+      for (const it of list ?? []) map.set(it.id, it.name);
+    }
+    for (const q of towerInfo?.quivers ?? []) {
+      map.set(q.arrowId, q.arrowName);
+      map.set(q.quiverId, q.quiverName);
+    }
+    return map;
+  }
+
+  function buildMonsterGroupSelect(towerInfo, { placeholder, excludeIds = [], onPick, value = "" }) {
+    const ex = new Set(excludeIds);
+    const groups = towerInfo?.monsterGroups ?? [];
+    return el("select", {
+      class: "tower-mini-select",
+      onChange: e => {
+        const val = e.target.value;
+        onPick(val ? Number(val) : null);
+        if (!value) e.target.value = "";
+      },
+    }, [
+      el("option", { value: "", selected: !value }, [placeholder]),
+      ...groups.map(g => {
+        const opts = g.monsters.filter(m => !ex.has(m.id));
+        if (!opts.length) return null;
+        return el("optgroup", { label: g.label }, opts.map(m =>
+          el("option", { value: String(m.id), selected: String(value) === String(m.id) }, [`${m.name} Lv.${m.lv}${m.boss ? " ★" : ""}`]),
+        ));
+      }),
+    ]);
+  }
+
+  function buildFloorQuickPicker(towerInfo, currentFloors, onUpdate) {
+    const fOpts = towerInfo?.floorOptions;
+    const input = el("input", {
+      type: "text",
+      class: "tower-floors-input",
+      placeholder: "例 5, 76-99, 100",
+      value: formatFloorsText(currentFloors),
+      onChange: e => onUpdate(parseFloorsText(e.target.value)),
+    });
+    if (!fOpts) return el("span", { class: "tower-floor-picker" }, [input]);
+    const quickSel = el("select", {
+      class: "tower-mini-select tower-floor-quick",
+      onChange: e => {
+        const val = e.target.value;
+        e.target.value = "";
+        if (!val) return;
+        const [a, b] = val.split("-").map(Number);
+        if (!Number.isFinite(a)) return;
+        const next = appendFloorRange(parseFloorsText(input.value), [a, Number.isFinite(b) ? b : a]);
+        input.value = formatFloorsText(next);
+        onUpdate(next);
+      },
+    }, [
+      el("option", { value: "" }, ["＋ 選段／Boss樓層…"]),
+      el("optgroup", { label: "整段樓層" }, (fOpts.groups ?? []).map(g =>
+        el("option", { value: `${g.range[0]}-${g.range[1]}` }, [g.label]),
+      )),
+      el("optgroup", { label: "Boss／MVP 樓層" }, (fOpts.bosses ?? []).map(b =>
+        el("option", { value: `${b.floor}-${b.floor}` }, [b.label]),
+      )),
+    ]);
+    return el("span", { class: "tower-floor-picker" }, [input, quickSel]);
+  }
+
+  function summarizeCond(cond, monsterMap, excludeKeys = []) {
+    if (!cond || typeof cond !== "object") return [];
+    const ex = new Set(["refreshBeforeSec", "or", ...excludeKeys]);
+    const parts = [];
+    for (const [k, v] of Object.entries(cond)) {
+      if (ex.has(k) || v === undefined || v === null || (Array.isArray(v) && !v.length)) continue;
+      const def = COND_BY_KEY.get(k);
+      if (k === "floors") parts.push(`第 ${formatFloorsText(v)} 樓`);
+      else if (k === "monsters") parts.push(`怪物：${v.map(id => monsterMap.get(id)?.name ?? `#${id}`).join("、")}`);
+      else if (k === "elements") parts.push(`屬性：${v.map(e => ELEMENT_NAME[e] ?? e).join("、")}`);
+      else if (k === "elementLevels") parts.push(`屬等：${v.join("、")}`);
+      else if (k === "races") parts.push(`種族：${v.map(r => RACE_NAME[r] ?? r).join("、")}`);
+      else if (k === "sizes") parts.push(`體型：${v.map(s => SIZE_NAME[s] ?? s).join("、")}`);
+      else if (def?.type === "bool") parts.push(v ? def.trueText : def.falseText);
+      else if (def) parts.push(`${def.label.replace(/\s*\([^)]*\)/, "")} ${v}`);
+      else parts.push(`${k}=${Array.isArray(v) ? v.join(",") : v}`);
+    }
+    return parts;
+  }
+
+  /** In-game style collapsible ConditionBlocks editor (matches ConditionBlocks.tsx) */
+  function buildConditionBlocksEditor({ cond, onChange, towerInfo, monsterMap, verb = "施放", excludeKeys = [] }) {
+    const exSet = new Set(["refreshBeforeSec", "or", ...excludeKeys]);
+    const cur = cond ? structuredClone(cond) : {};
+    const activeKeys = Object.keys(cur).filter(k => !exSet.has(k) && cur[k] != null);
+
+    const summary = el("summary", { class: "tower-cblocks-summary" });
+    const updateSummary = () => {
+      const parts = summarizeCond(cur, monsterMap, excludeKeys);
+      summary.textContent = parts.length
+        ? `條件（全部成立才${verb}）：${parts.join(" · ")}`
+        : "條件（沒設）";
+      details.classList.toggle("has-cond", parts.length > 0);
+    };
+    const refreshBlocks = () => {
+      const replacement = buildConditionBlocksEditor({ cond: cur, onChange, towerInfo, monsterMap, verb, excludeKeys });
+      replacement.open = details.open;
+      details.replaceWith(replacement);
+    };
+    const emit = () => {
+      const cleaned = {};
+      for (const [k, v] of Object.entries(cur)) {
+        if (v === undefined || v === null || (Array.isArray(v) && !v.length)) continue;
+        cleaned[k] = v;
+      }
+      onChange(Object.keys(cleaned).length ? cleaned : undefined);
+    };
+
+    const setKey = (k, v, rerender = false) => {
+      if (v === undefined || v === "") delete cur[k];
+      else cur[k] = v;
+      emit();
+      if (rerender) refreshBlocks();
+      else updateSummary();
+    };
+
+    const renderBlock = key => {
+      const def = COND_BY_KEY.get(key);
+      const val = cur[key];
+      let control = null;
+      if (!def) {
+        control = el("span", { class: "hint" }, [JSON.stringify(val)]);
+      } else if (def.type === "floors") {
+        control = buildFloorQuickPicker(towerInfo, val, v => setKey(key, v, false));
+      } else if (def.type === "num") {
+        control = el("input", {
+          type: "number", min: String(def.min ?? 0), max: String(def.max ?? 999),
+          class: "tower-xs-num", value: String(val ?? def.def ?? 0),
+          onChange: e => setKey(key, e.target.value === "" ? undefined : Number(e.target.value), false),
+        });
+      } else if (def.type === "bool") {
+        control = el("select", {
+          class: "tower-mini-select",
+          onChange: e => setKey(key, e.target.value === "1", false),
+        }, [
+          el("option", { value: "1", selected: val === true }, [def.trueText]),
+          el("option", { value: "0", selected: val === false }, [def.falseText]),
+        ]);
+      } else if (def.type === "monsters") {
+        const list = Array.isArray(val) ? val : [];
+        control = el("span", { class: "tower-inline-field" }, [
+          ...list.map(mid => el("span", { class: "tower-tag-chip" }, [
+            monsterMap.get(mid)?.name ?? `#${mid}`,
+            el("button", { type: "button", class: "tower-tag-x", onClick: () => setKey(key, list.filter(x => x !== mid), true) }, ["×"]),
+          ])),
+          buildMonsterGroupSelect(towerInfo, {
+            placeholder: "＋ 選怪…",
+            excludeIds: list,
+            onPick: mid => { if (mid) setKey(key, [...list, mid], true); },
+          }),
+        ]);
+      } else if (def.type === "elements" || def.type === "races" || def.type === "sizes") {
+        const pairs = def.type === "elements" ? ELEMENTS : (def.type === "races" ? RACES : SIZES);
+        const list = Array.isArray(val) ? val : [];
+        control = el("span", { class: "tower-check-strip" }, pairs.map(([v, label]) =>
+          el("label", { class: "check-chip" }, [
+            el("input", {
+              type: "checkbox", checked: list.includes(v),
+              onChange: e => {
+                const next = e.target.checked ? [...new Set([...list, v])] : list.filter(x => x !== v);
+                setKey(key, next, true);
+              },
+            }),
+            label,
+          ]),
+        ));
+      } else if (def.type === "elementLevels") {
+        const list = Array.isArray(val) ? val : [];
+        control = el("span", { class: "tower-check-strip" }, ELEMENT_LEVELS.map(lv =>
+          el("label", { class: "check-chip" }, [
+            el("input", {
+              type: "checkbox", checked: list.includes(lv),
+              onChange: e => {
+                const next = e.target.checked ? [...new Set([...list, lv])].sort((a, b) => a - b) : list.filter(x => x !== lv);
+                setKey(key, next, true);
+              },
+            }),
+            `Lv.${lv}`,
+          ]),
+        ));
+      }
+
+      return el("div", { class: "tower-cblock-row" }, [
+        el("span", { class: "tower-cblock-label" }, [def ? def.label : key]),
+        control,
+        el("button", {
+          type: "button", class: "btn btn-sm btn-ghost tower-cblock-del", title: "移除此條件",
+          onClick: () => setKey(key, undefined, true),
+        }, ["✕"]),
+      ]);
+    };
+
+    const availDefs = COND_BLOCKS.filter(b => !exSet.has(b.key) && !activeKeys.includes(b.key));
+    const addSelect = availDefs.length
+      ? el("select", {
+          class: "tower-mini-select",
+          onChange: e => {
+            const k = e.target.value;
+            e.target.value = "";
+            if (!k) return;
+            const def = COND_BY_KEY.get(k);
+            let initVal;
+            if (def.type === "floors") initVal = [[1, 101]];
+            else if (def.type === "num" || def.type === "bool") initVal = def.def;
+            else initVal = [];
+            setKey(k, initVal, true);
+          },
+        }, [
+          el("option", { value: "" }, ["＋ 新增條件…"]),
+          ...COND_GROUPS.map(g => {
+            const items = availDefs.filter(b => b.group === g);
+            if (!items.length) return null;
+            return el("optgroup", { label: g }, items.map(b => el("option", { value: b.key }, [b.label])));
+          }),
+        ])
+      : null;
+
+    const details = el("details", { class: "tower-cblocks" }, [
+      summary,
+      el("div", { class: "tower-cblocks-body" }, [
+        ...activeKeys.map(renderBlock),
+        el("div", { class: "tower-cblocks-add" }, [
+          addSelect,
+          activeKeys.length
+            ? el("button", {
+                type: "button", class: "btn btn-sm btn-ghost",
+                onClick: () => {
+                  for (const k of activeKeys) delete cur[k];
+                  emit();
+                  refreshBlocks();
+                },
+              }, ["清除全部條件"])
+            : null,
+        ]),
+      ]),
+    ]);
+    updateSummary();
+    return details;
+  }
+
+  function close() {
+    activeMemberId = null;
+    draft = null;
+    draftSupplies = null;
+    carryNotes = [];
+    inlineMsg = null;
+    showJsonImport = false;
+    const host = ctx.$("tower-config-editor");
+    if (host) {
+      host.hidden = true;
+      host.replaceChildren();
+    }
+  }
+
+  async function open(member) {
+    activeMemberId = member.id;
+    carryNotes = [];
+    inlineMsg = null;
+    showJsonImport = false;
+    addingAtkSkill = "";
+    addingAtkMonster = "";
+    addingAtkLv = 1;
+    addingAtkRepeat = "continuous";
+    draftSupplies = structuredClone(member.supplies || {});
+    const defaultLoot = ctx.getTowerInfo()?.defaultLootItems || [];
+    if (member.towerSettings) {
+      draft = normalizeDraft(member.towerSettings, defaultLoot);
+    } else {
+      try {
+        const suggested = await ctx.suggestSettings(member.snapshot);
+        draft = normalizeDraft(suggested, defaultLoot);
+      } catch {
+        draft = defaultEmptyTowerSettings(defaultLoot);
+      }
+    }
+    savedSnapshotJson = JSON.stringify(draft);
+    render();
+    ctx.$("tower-config-editor")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }
+
+  function currentLootMode(loot) {
+    if (!loot?.auto) return "off";
+    if (!loot.filter) return "all";
+    if (loot.filter.mode === "only") {
+      if (!loot.filter.items?.length) return "rare";
+      return "default";
+    }
+    return "idle";
+  }
+
+  function render() {
+    const host = ctx.$("tower-config-editor");
+    if (!host) return;
+    const member = activeMemberId ? ctx.getMember(activeMemberId) : null;
+    if (!member || !draft) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    host.hidden = false;
+
+    const towerInfo = ctx.getTowerInfo() || {};
+    const defaultLootItems = towerInfo.defaultLootItems || [];
+    const monsterMap = buildMonsterLookup(towerInfo);
+    const itemNames = buildItemNameLookup(towerInfo);
+    const itemLabel = id => itemNames.get(id) || `#${id}`;
+    const learned = learnedSkillsFor(member.snapshot);
+    const learnedById = new Map(learned.map(s => [s.id, s]));
+    const bagEquips = bagEquipChoices(member.snapshot);
+    const heldItemIds = new Set((member.snapshot?.inventory ?? []).map(s => s.itemId));
+    const teammates = ctx.getParty().filter(m => m.id !== member.id).map(m => m.name);
+    const supportScope = towerInfo.supportScope || {};
+
+    const hpPots = towerInfo.hpPotions || [{ id: 547, name: "白色纖細藥水" }, { id: 504, name: "白色藥水" }, { id: 607, name: "天地樹果實" }];
+    const spPots = towerInfo.spPotions || [{ id: 505, name: "藍色藥水" }, { id: 526, name: "蜂王乳" }, { id: 607, name: "天地樹果實" }];
+    const buffPots = towerInfo.buffPotions || [
+      { id: 645, name: "集中藥水" }, { id: 656, name: "覺醒藥水" }, { id: 657, name: "菠色克藥水" },
+      { id: 12118, name: "火抵抗藥" }, { id: 12119, name: "水抵抗藥" }, { id: 12120, name: "地抵抗藥" }, { id: 12121, name: "風抵抗藥" },
+    ];
+    const cureList = towerInfo.cureItems || [{ id: 506, name: "綠色藥水" }, { id: 525, name: "萬能藥" }];
+    const arrowList = towerInfo.arrows || [
+      { id: 1751, name: "銀箭矢" }, { id: 1752, name: "火箭矢" }, { id: 1754, name: "水靈箭矢" },
+      { id: 1755, name: "風靈箭矢" }, { id: 1756, name: "地靈箭矢" }, { id: 1757, name: "無形箭矢" },
+      { id: 1765, name: "神之金屬箭矢" }, { id: 1767, name: "影子箭矢" }, { id: 1750, name: "箭矢" },
+    ];
+    const quiverList = towerInfo.quivers || [];
+
+    const hasSaved = Boolean(member.towerSettings);
+    const isDirty = JSON.stringify(draft) !== savedSnapshotJson;
+
+    // Reusable multi-select teammate picker (matches AllyPicker in AutoSkillConfig.tsx)
+    const buildAllyMultiPicker = (selectedNames, onChange, labelText = "給哪些隊友（不勾＝全部）：") => {
+      const chosen = Array.isArray(selectedNames) ? selectedNames.filter(Boolean) : [];
+      const allChoices = [...new Set([...teammates, ...chosen])];
+      const addInput = el("input", {
+        type: "text", class: "tower-id-input", placeholder: "手動加隊友",
+        onKeydown: e => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          const name = e.target.value.trim();
+          if (!name) return;
+          e.target.value = "";
+          if (!chosen.includes(name)) onChange([...chosen, name]);
+        },
+      });
+      return el("div", { class: "tower-ally-picker" }, [
+        el("span", { class: "hint" }, [labelText]),
+        ...allChoices.map(tName => el("label", { class: "check-chip" }, [
+          el("input", {
+            type: "checkbox", checked: chosen.includes(tName),
+            onChange: e => {
+              const next = e.target.checked
+                ? [...new Set([...chosen, tName])]
+                : chosen.filter(n => n !== tName);
+              onChange(next);
+            },
+          }),
+          teammates.includes(tName) ? tName : `${tName}（不在隊伍）`,
+        ])),
+        addInput,
+        el("button", {
+          type: "button", class: "btn btn-sm btn-ghost",
+          onClick: () => {
+            const name = addInput.value.trim();
+            if (!name) return;
+            addInput.value = "";
+            if (!chosen.includes(name)) onChange([...chosen, name]);
+          },
+        }, ["＋"]),
+      ]);
+    };
+
+    // ─── Top Card: 塔的設定：<角色名> ───
+    const jsonImportBox = showJsonImport
+      ? el("div", { class: "tower-json-import-box" }, [
+          el("textarea", {
+            id: "tower-cfg-json-input", rows: "4",
+            placeholder: "貼上從遊戲匯出或複製的塔設定 JSON（TowerMemberSettings 格式）…",
+          }),
+          el("div", { class: "btn-row" }, [
+            el("button", {
+              class: "btn btn-sm btn-primary", type: "button",
+              onClick: () => {
+                const raw = host.querySelector("#tower-cfg-json-input")?.value?.trim();
+                if (!raw) return;
+                try {
+                  const parsed = JSON.parse(raw);
+                  const obj = parsed?.settings && typeof parsed.settings === "object" ? parsed.settings : parsed;
+                  draft = normalizeDraft(obj, defaultLootItems);
+                  showJsonImport = false;
+                  inlineMsg = { ok: true, text: "已匯入 JSON（尚未儲存）。" };
+                  render();
+                } catch (err) {
+                  inlineMsg = { ok: false, text: `JSON 格式錯誤：${err.message}` };
+                  render();
+                }
+              },
+            }, ["載入 JSON"]),
+            el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => { showJsonImport = false; render(); } }, ["取消"]),
+          ]),
+        ])
+      : null;
+
+    const carryNotesBox = carryNotes.length
+      ? el("div", { class: "tower-carry-notes", role: "note" }, [
+          el("strong", {}, ["這些沒有帶過來（或帶過來了但塔裡不會用）："]),
+          el("ul", {}, carryNotes.map(n => el("li", {}, [n]))),
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => { carryNotes = []; render(); } }, ["知道了"]),
+        ])
+      : null;
+
+    const header = el("div", { class: "tower-cfg-top" }, [
+      el("div", { class: "panel-head tower-cfg-head" }, [
+        el("div", {}, [
+          el("h2", {}, [`塔的設定：${member.name}`]),
+          el("p", { class: "hint" }, [
+            `${ctx.getJobName(member.snapshot.character.job)} Lv.${member.snapshot.character.baseLv}/${member.snapshot.character.jobLv} · 和掛機設定分開；${hasSaved ? "這是你存過的塔設定。" : "還沒存過，下面是預設配置。"}`,
+          ]),
+        ]),
+        el("div", { class: "btn-row" }, [
+          el("button", {
+            class: "btn btn-sm btn-outline", type: "button",
+            onClick: async () => {
+              try {
+                const copied = await ctx.copyFromIdle(member.snapshot);
+                draft = normalizeDraft(copied.settings, defaultLootItems);
+                carryNotes = Array.isArray(copied.notes) ? copied.notes : [];
+                inlineMsg = { ok: true, text: "已從掛機設定複製（還沒儲存）。" };
+                render();
+              } catch (err) {
+                inlineMsg = { ok: false, text: err.message || String(err) };
+                render();
+              }
+            },
+          }, ["從掛機設定複製"]),
+          el("button", {
+            class: "btn btn-sm btn-outline", type: "button",
+            onClick: async () => {
+              try {
+                const sug = await ctx.suggestSettings(member.snapshot);
+                draft = normalizeDraft({ ...sug, equipRules: draft.equipRules || [] }, defaultLootItems);
+                carryNotes = [];
+                inlineMsg = { ok: true, text: "已依職業產生建議規則（還沒儲存）。" };
+                render();
+              } catch (err) {
+                inlineMsg = { ok: false, text: err.message || String(err) };
+                render();
+              }
+            },
+          }, ["自動產生建議規則"]),
+          el("button", { class: "btn btn-sm btn-outline", type: "button", onClick: () => { showJsonImport = !showJsonImport; render(); } }, ["匯入 JSON"]),
+          el("button", {
+            class: "btn btn-sm btn-outline", type: "button",
+            onClick: async () => {
+              try {
+                await navigator.clipboard.writeText(JSON.stringify(draft, null, 2));
+                inlineMsg = { ok: true, text: `已複製「${member.name}」的塔設定 JSON。` };
+                render();
+              } catch {
+                inlineMsg = { ok: false, text: "無法自動複製到剪貼簿。" };
+                render();
+              }
+            },
+          }, ["複製 JSON"]),
+          el("button", {
+            class: "btn btn-sm btn-primary", type: "button",
+            onClick: () => {
+              ctx.saveMemberTowerSettings(member.id, structuredClone(draft), structuredClone(draftSupplies));
+              savedSnapshotJson = JSON.stringify(draft);
+              close();
+            },
+          }, ["儲存"]),
+          isDirty
+            ? el("button", {
+                class: "btn btn-sm btn-ghost", type: "button",
+                onClick: () => {
+                  draft = normalizeDraft(JSON.parse(savedSnapshotJson), defaultLootItems);
+                  inlineMsg = { ok: true, text: "已放棄修改。" };
+                  render();
+                },
+              }, ["放棄修改"])
+            : null,
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: close }, ["關閉"]),
+        ]),
+      ]),
+      inlineMsg ? el("div", { class: `tower-cfg-msg ${inlineMsg.ok ? "is-ok" : "is-err"}`, role: "status" }, [inlineMsg.text]) : null,
+      carryNotesBox,
+      jsonImportBox,
+    ]);
+
+    // ─── Card 1: 打怪順序與撤退 ───
+    const targetOrderSection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, ["打怪順序與撤退"]),
+      el("label", { class: "check-chip" }, [
+        el("input", {
+          type: "checkbox", checked: draft.bossFirst !== false,
+          onChange: e => { draft.bossFirst = e.target.checked; draftSupplies.bossFirst = e.target.checked; },
+        }),
+        "每層的 Boss、MVP 先打",
+      ]),
+      el("div", { class: "tower-cfg-subrow" }, [
+        el("label", { class: "tower-inline-field" }, [
+          "其他的先打",
+          el("select", {
+            class: "tower-mini-select",
+            onChange: e => { draft.targetOrder = e.target.value; },
+          }, ORDER_OPTIONS.map(([v, label]) =>
+            el("option", { value: v, selected: (draft.targetOrder || "arrival") === v }, [label]),
+          )),
+        ]),
+      ]),
+      el("div", { class: "tower-cfg-subrow" }, [
+        el("span", { class: "hint" }, ["最先打："]),
+        ...(draft.targetFirst || []).map(id => {
+          const m = monsterMap.get(id);
+          return el("span", { class: "tower-tag-chip" }, [
+            m ? `${m.name} Lv.${m.lv}` : `#${id}`,
+            el("button", {
+              type: "button", class: "tower-tag-x",
+              onClick: () => { draft.targetFirst = draft.targetFirst.filter(x => x !== id); render(); },
+            }, ["×"]),
+          ]);
+        }),
+        buildMonsterGroupSelect(towerInfo, {
+          placeholder: "＋ 最先打…",
+          excludeIds: draft.targetFirst || [],
+          onPick: id => { if (id) { draft.targetFirst = [...(draft.targetFirst || []), id]; render(); } },
+        }),
+      ]),
+    ]);
+
+    // ─── Card 2: 怪物控制（不打這隻、被打才還手） ───
+    const monRules = Array.isArray(draft.monsters) ? draft.monsters : [];
+    const setMonRules = next => {
+      if (next.length) draft.monsters = next; else delete draft.monsters;
+      render();
+    };
+    const monsterControlSection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, [`怪物控制（不打這隻、被打才還手）${monRules.length ? `（${monRules.length}）` : ""}`]),
+      monRules.length
+        ? el("div", { class: "tower-rule-list" }, monRules.map(r => {
+            const m = monsterMap.get(r.monsterId);
+            const flText = m?.floors?.length ? `第 ${m.floors.join("、")} 樓` : "";
+            return el("div", { class: "tower-rule-row" }, [
+              el("div", { class: "tower-rule-main" }, [
+                el("strong", {}, [m ? `${m.name} Lv.${m.lv}` : `#${r.monsterId}`]),
+                el("select", {
+                  class: "tower-mini-select",
+                  onChange: e => setMonRules(monRules.map(x => (x.monsterId === r.monsterId ? { ...x, action: e.target.value } : x))),
+                }, MONSTER_ACTION_OPTIONS.map(([v, label]) =>
+                  el("option", { value: v, selected: r.action === v }, [label]),
+                )),
+                el("button", {
+                  class: "btn btn-sm btn-danger-ghost", type: "button",
+                  onClick: () => setMonRules(monRules.filter(x => x.monsterId !== r.monsterId)),
+                }, ["✕"]),
+              ]),
+              flText ? el("p", { class: "hint tower-warn-text" }, [`${flText}要打倒牠才能上樓，全隊都不打會卡住。`]) : null,
+            ]);
+          }))
+        : null,
+      el("div", { class: "tower-cfg-subrow" }, [
+        buildMonsterGroupSelect(towerInfo, {
+          placeholder: "＋ 加入怪物（不打／被打才還手）…",
+          excludeIds: monRules.map(r => r.monsterId),
+          onPick: id => { if (id) setMonRules([...monRules, { monsterId: id, action: "ignore" }]); },
+        }),
+      ]),
+    ]);
+
+    // ─── Card 3: 藥水、坐下、泉水 ───
+    const namesText = items => (items?.length ? items.map(itemLabel).join("、") : "（沒有）");
+    const hasCondOnPotions = Boolean(draft.hpPotion.cond || draft.spPotion.cond || draft.buffPotion.cond || draft.sit.cond);
+    const potionSection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, ["藥水、坐下、泉水"]),
+      el("div", { class: "tower-potion-lines" }, [
+        el("div", { class: "tower-potion-row" }, [
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: Boolean(draft.hpPotion.enabled), onChange: e => { draft.hpPotion.enabled = e.target.checked; } }),
+            "HP 低於",
+          ]),
+          el("input", {
+            type: "number", min: "1", max: "99", class: "tower-xs-num",
+            value: String(draft.hpPotion.belowPercent ?? 55),
+            onChange: e => {
+              const v = Math.max(1, Math.min(99, Number(e.target.value) || 55));
+              draft.hpPotion.belowPercent = v;
+              draftSupplies.hpBelow = v;
+            },
+          }),
+          el("span", {}, [`% 喝：${namesText(draft.hpPotion.items)}`]),
+          el("label", { class: "tower-inline-field tower-sim-qty" }, [
+            "（補帶",
+            el("input", {
+              type: "number", min: "0", max: "2000", class: "tower-xs-num",
+              value: String(draftSupplies.hpPotionQty ?? 50),
+              onChange: e => { draftSupplies.hpPotionQty = Math.max(0, Number(e.target.value) || 0); },
+            }),
+            "）",
+          ]),
+        ]),
+        el("div", { class: "tower-potion-row" }, [
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: Boolean(draft.spPotion.enabled), onChange: e => { draft.spPotion.enabled = e.target.checked; } }),
+            "SP 低於",
+          ]),
+          el("input", {
+            type: "number", min: "1", max: "99", class: "tower-xs-num",
+            value: String(draft.spPotion.belowPercent ?? 20),
+            onChange: e => {
+              const v = Math.max(1, Math.min(99, Number(e.target.value) || 20));
+              draft.spPotion.belowPercent = v;
+              draftSupplies.spBelow = v;
+            },
+          }),
+          el("span", {}, [`% 喝：${namesText(draft.spPotion.items)}`]),
+          el("label", { class: "tower-inline-field tower-sim-qty" }, [
+            "（補帶",
+            el("input", {
+              type: "number", min: "0", max: "2000", class: "tower-xs-num",
+              value: String(draftSupplies.spPotionQty ?? 25),
+              onChange: e => { draftSupplies.spPotionQty = Math.max(0, Number(e.target.value) || 0); },
+            }),
+            "）",
+          ]),
+        ]),
+        el("div", { class: "tower-potion-row" }, [
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: Boolean(draft.buffPotion.enabled), onChange: e => { draft.buffPotion.enabled = e.target.checked; } }),
+            `增益藥水效果不在身上時就喝：${namesText(draft.buffPotion.items)}`,
+          ]),
+        ]),
+        el("div", { class: "tower-potion-row" }, [
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: Boolean(draft.sit.enabled), onChange: e => { draft.sit.enabled = e.target.checked; } }),
+            "無怪時 HP <",
+          ]),
+          el("input", {
+            type: "number", min: "0", max: "99", class: "tower-xs-num",
+            value: String(draft.sit.hpBelow ?? 40),
+            onChange: e => { draft.sit.hpBelow = Math.max(0, Math.min(99, Number(e.target.value) || 0)); },
+          }),
+          el("span", {}, ["% 或 SP <"]),
+          el("input", {
+            type: "number", min: "0", max: "99", class: "tower-xs-num",
+            value: String(draft.sit.spBelow ?? 20),
+            onChange: e => { draft.sit.spBelow = Math.max(0, Math.min(99, Number(e.target.value) || 0)); },
+          }),
+          el("span", {}, ["% 坐下，回到 HP"]),
+          el("input", {
+            type: "number", min: "1", max: "100", class: "tower-xs-num",
+            value: String(draft.sit.hpUntil ?? 90),
+            onChange: e => { draft.sit.hpUntil = Math.max(1, Math.min(100, Number(e.target.value) || 90)); },
+          }),
+          el("span", {}, ["%／SP"]),
+          el("input", {
+            type: "number", min: "0", max: "100", class: "tower-xs-num",
+            value: String(draft.sit.spUntil ?? 90),
+            onChange: e => { draft.sit.spUntil = Math.max(0, Math.min(100, Number(e.target.value) || 90)); },
+          }),
+          el("span", {}, ["% 站起"]),
+        ]),
+        el("div", { class: "tower-potion-row" }, [
+          el("span", {}, ["101 樓泉水：HP <"]),
+          el("input", {
+            type: "number", min: "0", max: "100", class: "tower-xs-num",
+            value: String(draft.fountain.hpBelow ?? 100),
+            onChange: e => { draft.fountain.hpBelow = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
+          }),
+          el("span", {}, ["% 或 SP <"]),
+          el("input", {
+            type: "number", min: "0", max: "100", class: "tower-xs-num",
+            value: String(draft.fountain.spBelow ?? 100),
+            onChange: e => { draft.fountain.spBelow = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
+          }),
+          el("span", {}, ["% 就喝（100 = 一定喝）"]),
+        ]),
+        el("details", { class: "tower-cfg-subdetails", open: hasCondOnPotions }, [
+          el("summary", {}, ["喝藥水、坐下的條件（例如只在第 85 樓、隊友倒下時才喝）"]),
+          el("div", { class: "tower-cfg-details-body" }, [
+            el("div", { class: "tower-cond-block" }, [
+              el("div", { class: "tower-cond-title" }, ["喝 HP 藥水"]),
+              buildConditionBlocksEditor({ cond: draft.hpPotion.cond, onChange: c => { draft.hpPotion.cond = c; }, towerInfo, monsterMap, verb: "喝 HP 藥水" }),
+            ]),
+            el("div", { class: "tower-cond-block" }, [
+              el("div", { class: "tower-cond-title" }, ["喝 SP 藥水"]),
+              buildConditionBlocksEditor({ cond: draft.spPotion.cond, onChange: c => { draft.spPotion.cond = c; }, towerInfo, monsterMap, verb: "喝 SP 藥水" }),
+            ]),
+            el("div", { class: "tower-cond-block" }, [
+              el("div", { class: "tower-cond-title" }, ["用增益藥水"]),
+              buildConditionBlocksEditor({ cond: draft.buffPotion.cond, onChange: c => { draft.buffPotion.cond = c; }, towerInfo, monsterMap, verb: "用增益藥水" }),
+            ]),
+            el("div", { class: "tower-cond-block" }, [
+              el("div", { class: "tower-cond-title" }, ["坐下"]),
+              buildConditionBlocksEditor({ cond: draft.sit.cond, onChange: c => { draft.sit.cond = c; }, towerInfo, monsterMap, verb: "坐下" }),
+            ]),
+          ]),
+        ]),
+      ]),
+    ]);
+
+    // ─── Card 4: 藥水清單與回復 ───
+    const renderOrderedItemList = (label, key, catalogList, onSyncSupply) => {
+      const list = draft[key].items || [];
+      const avail = catalogList.filter(p => !list.includes(p.id));
+      return el("div", { class: "tower-cfg-subrow" }, [
+        el("span", { class: "tower-list-label" }, [`${label}：`]),
+        ...list.map(id => el("button", {
+          type: "button", class: "btn btn-sm btn-outline",
+          onClick: () => {
+            draft[key].items = list.filter(x => x !== id);
+            onSyncSupply?.(draft[key].items);
+            render();
+          },
+        }, [`${itemLabel(id)} ✕`])),
+        !list.length ? el("span", { class: "hint" }, ["（沒有）"]) : null,
+        avail.length
+          ? el("select", {
+              class: "tower-mini-select",
+              onChange: e => {
+                const id = Number(e.target.value);
+                if (!id) return;
+                draft[key].items = [...list, id];
+                if (key === "buffPotion") draft[key].enabled = true;
+                onSyncSupply?.(draft[key].items);
+                render();
+              },
+            }, [
+              el("option", { value: "" }, [`＋ 加入${label}…`]),
+              ...avail.map(p => el("option", { value: String(p.id) }, [`${p.name}${heldItemIds.has(p.id) ? "（身上有）" : ""}`])),
+            ])
+          : null,
+      ]);
+    };
+
+    const hasAutoBerserkSkill = (member.snapshot?.character?.skills?.SM_AUTOBERSERK ?? 0) > 0 || draft.autoBerserk !== undefined;
+    const supplySection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, ["藥水清單與回復"]),
+      renderOrderedItemList("HP 藥水", "hpPotion", hpPots, items => { if (items[0]) draftSupplies.hpPotionId = items[0]; }),
+      renderOrderedItemList("SP 藥水", "spPotion", spPots, items => { if (items[0]) draftSupplies.spPotionId = items[0]; }),
+      renderOrderedItemList("增益藥水", "buffPotion", buffPots),
+      el("div", { class: "tower-cfg-subrow" }, [
+        el("span", {}, ["先用"]),
+        el("select", {
+          class: "tower-mini-select",
+          onChange: e => { draft.recovery.order = e.target.value; },
+        }, [
+          el("option", { value: "itemFirst", selected: draft.recovery.order !== "skillFirst" }, ["藥水"]),
+          el("option", { value: "skillFirst", selected: draft.recovery.order === "skillFirst" }, ["回復技能"]),
+        ]),
+        el("span", {}, ["；回升"]),
+        el("input", {
+          type: "number", min: "0", max: "50", class: "tower-xs-num",
+          value: String(draft.recovery.hysteresis ?? 5),
+          onChange: e => { draft.recovery.hysteresis = Math.max(0, Math.min(50, Number(e.target.value) || 0)); },
+        }),
+        el("span", {}, ["% 再重啟"]),
+      ]),
+      hasAutoBerserkSkill
+        ? el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: draft.autoBerserk !== false, onChange: e => { draft.autoBerserk = e.target.checked; } }),
+            "狂暴狀態：HP 25% 以下自動進入",
+          ])
+        : null,
+    ]);
+
+    // ─── Card 5: 撿東西 ───
+    const lMode = currentLootMode(draft.loot);
+    const setLootMode = mode => {
+      if (mode === "off") draft.loot = { auto: false };
+      else if (mode === "all") draft.loot = { auto: true };
+      else if (mode === "rare") draft.loot = { auto: true, filter: { mode: "only", items: [] } };
+      else if (mode === "default") draft.loot = { auto: true, filter: { mode: "only", items: [...defaultLootItems] } };
+      else if (mode === "idle") {
+        const idleFilter = member.snapshot?.config?.lootFilter;
+        draft.loot = { auto: true, ...(idleFilter ? { filter: structuredClone(idleFilter) } : {}) };
+      }
+      render();
+    };
+    const lootRadio = (val, label) => el("label", { class: "check-chip" }, [
+      el("input", { type: "radio", name: `tower-loot-${member.id}`, checked: lMode === val, onChange: () => setLootMode(val) }),
+      label,
+    ]);
+    const lootSection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, ["撿東西"]),
+      el("div", { class: "tower-radio-col" }, [
+        lootRadio("default", "卡片、稀有掉落與塔限定道具（預設）"),
+        lootRadio("rare", "只撿卡片與稀有掉落"),
+        lootRadio("idle", "照掛機設定的撿取清單"),
+        lootRadio("all", "全部都撿"),
+        lootRadio("off", "不撿"),
+      ]),
+    ]);
+
+    // ─── Card 6: 解異常狀態道具與箭矢筒 ───
+    const ownQuivers = draft.quivers !== undefined || draft.quiverBelow !== undefined;
+    const activeQuivers = draft.quivers ?? member.snapshot?.config?.autoBuy?.quivers ?? [];
+    const activeQuiverBelow = draft.quiverBelow ?? member.snapshot?.config?.autoBuy?.quiverBelow ?? 100;
+    const quiverSection = quiverList.length
+      ? el("details", { class: "tower-cfg-subdetails", open: ownQuivers }, [
+          el("summary", {}, [`箭矢筒（箭矢少了就打開）${activeQuivers.length ? `（已勾 ${activeQuivers.length} 種）` : ""}`]),
+          el("div", { class: "tower-cfg-details-body" }, [
+            el("div", { class: "tower-cfg-subrow" }, [
+              el("span", {}, ["少於"]),
+              el("input", {
+                type: "number", min: "0", max: "5000", class: "tower-id-input",
+                value: String(activeQuiverBelow),
+                onChange: e => {
+                  draft.quivers = [...activeQuivers];
+                  draft.quiverBelow = Math.max(0, Number(e.target.value) || 0);
+                },
+              }),
+              el("span", {}, ["支就打開"]),
+              ownQuivers
+                ? el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => { delete draft.quivers; delete draft.quiverBelow; render(); } }, ["改回照掛機"])
+                : null,
+            ]),
+            el("div", { class: "tower-check-strip" }, quiverList.map(q =>
+              el("label", { class: "check-chip" }, [
+                el("input", {
+                  type: "checkbox", checked: activeQuivers.includes(q.arrowId),
+                  onChange: e => {
+                    const set = new Set(activeQuivers);
+                    if (e.target.checked) set.add(q.arrowId); else set.delete(q.arrowId);
+                    draft.quivers = [...set];
+                    draft.quiverBelow = activeQuiverBelow;
+                    render();
+                  },
+                }),
+                q.quiverName,
+              ]),
+            )),
+          ]),
+        ])
+      : null;
+
+    const cureSection = el("section", { class: "tower-cfg-card" }, [
+      el("h3", {}, ["解異常狀態道具與箭矢筒"]),
+      el("div", { class: "tower-check-strip" }, cureList.slice(0, 8).map(c =>
+        el("label", { class: "check-chip" }, [
+          el("input", {
+            type: "checkbox", checked: (draft.cureItems || []).includes(c.id),
+            onChange: e => {
+              const set = new Set(draft.cureItems || []);
+              if (e.target.checked) set.add(c.id); else set.delete(c.id);
+              draft.cureItems = [...set];
+            },
+          }),
+          `${c.name}${heldItemIds.has(c.id) ? "（有）" : ""}`,
+        ]),
+      )),
+      quiverSection,
+    ]);
+
+    // ─── Section: 掛機技能 (exact in-game AutoSkillConfig layout!) ───
+    const fullSkills = draft.skills.length >= AUTO_SKILL_MAX;
+    const indicesOfUse = use => draft.skills.map((s, i) => (s.use === use ? i : -1)).filter(i => i >= 0);
+    const moveSkillSameUse = (idx, dir) => {
+      const same = indicesOfUse(draft.skills[idx].use);
+      const pos = same.indexOf(idx);
+      const swapPos = pos + dir;
+      if (swapPos < 0 || swapPos >= same.length) return;
+      const j = same[swapPos];
+      [draft.skills[idx], draft.skills[j]] = [draft.skills[j], draft.skills[idx]];
+      render();
+    };
+
+    const renderSkillRow = (idx, { ordered = false }) => {
+      const rule = draft.skills[idx];
+      const skInfo = learnedById.get(rule.skill);
+      const maxLv = skInfo?.maxLv ?? Math.max(10, rule.lv || 1);
+      const skName = skInfo?.name || rule.skill;
+      const scope = supportScope[rule.skill] || null;
+      const normTarget = rule.target === "self" ? "self" : (rule.target === "allies" ? "allies" : "");
+
+      let scopeControl = null;
+      if (rule.use === "buff" || rule.use === "heal") {
+        if (!scope) {
+          scopeControl = el("span", { class: "pill pill-soft" }, ["僅限自己"]);
+        } else if (scope === "party") {
+          scopeControl = el("span", { class: "pill pill-accent" }, ["全隊生效"]);
+        } else if (scope === "others") {
+          scopeControl = el("span", { class: "pill pill-accent" }, ["只對隊友"]);
+        } else if (rule.use === "buff" && scope === "single") {
+          const targetOpts = rule.skill === "PR_SUFFRAGIUM"
+            ? [["", "只對隊友"], ["self", "只對自己"]]
+            : rule.skill === "AS_ENCHANTPOISON"
+              ? [["", "只對自己"], ["allies", "只對隊友"]]
+              : [["", "自己優先，再給隊友"], ["allies", "只對隊友"], ["self", "只對自己"]];
+          scopeControl = el("label", { class: "tower-inline-field" }, [
+            "給誰",
+            el("select", {
+              class: "tower-mini-select",
+              onChange: e => {
+                const v = e.target.value;
+                if (v === "self" || v === "allies") rule.target = v;
+                else delete rule.target;
+                if (v === "self" || (rule.skill === "AS_ENCHANTPOISON" && v !== "allies")) {
+                  delete rule.allyNames;
+                  delete rule.allyName;
+                }
+                render();
+              },
+            }, targetOpts.map(([v, label]) => el("option", { value: v, selected: normTarget === v }, [label]))),
+          ]);
+        }
+      }
+
+      const showAllyLv = rule.use === "buff" && Boolean(scope) && normTarget !== "self"
+        && !(rule.skill === "AS_ENCHANTPOISON" && normTarget !== "allies");
+      const showAllyPicker = (rule.use === "buff" || rule.use === "heal")
+        && (scope === "single" || scope === "others")
+        && normTarget !== "self"
+        && !(rule.skill === "AS_ENCHANTPOISON" && normTarget !== "allies");
+      const curAllyNames = rule.allyNames ?? (rule.allyName ? [rule.allyName] : []);
+
+      // Threshold inline input matching AutoSkillConfig.tsx
+      let thresholdEl = null;
+      if (rule.use === "attack") {
+        thresholdEl = el("label", { class: "tower-inline-field" }, [
+          "SP ≥",
+          el("input", {
+            type: "number", min: "0", max: "100", class: "tower-xs-num",
+            value: String(rule.percent ?? 10),
+            onChange: e => { rule.percent = Math.max(0, Math.min(100, Number(e.target.value) || 0)); },
+          }),
+          "%",
+        ]);
+      } else if (rule.use === "heal") {
+        thresholdEl = el("label", { class: "tower-inline-field" }, [
+          rule.skill === "MO_ABSORBSPIRITS" ? "SP <" : "HP <",
+          el("input", {
+            type: "number", min: "1", max: "100", class: "tower-xs-num",
+            value: String(rule.percent ?? 50),
+            onChange: e => { rule.percent = Math.max(1, Math.min(100, Number(e.target.value) || 50)); },
+          }),
+          "%",
+        ]);
+      } else if (rule.use === "buff") {
+        thresholdEl = el("label", { class: "tower-inline-field", title: "效果剩不到這麼多秒就提早補放；0 = 消失後才補" }, [
+          "剩",
+          el("input", {
+            type: "number", min: "0", max: "600", class: "tower-xs-num",
+            value: String(rule.cond?.refreshBeforeSec ?? 0),
+            onChange: e => {
+              const v = Math.max(0, Number(e.target.value) || 0);
+              rule.cond = { ...(rule.cond || {}) };
+              if (v > 0) rule.cond.refreshBeforeSec = v;
+              else delete rule.cond.refreshBeforeSec;
+              if (!Object.keys(rule.cond).length) delete rule.cond;
+            },
+          }),
+          "秒補放",
+        ]);
+      }
+
+      const selfSpEl = rule.use !== "attack"
+        ? el("label", { class: "tower-inline-field", title: "自己 SP 至少此比例才放（留空不限）" }, [
+            "自己 SP ≥",
+            el("input", {
+              type: "number", min: "0", max: "100", class: "tower-xs-num", placeholder: "0",
+              value: rule.cond?.spAbove != null ? String(rule.cond.spAbove) : "",
+              onChange: e => {
+                rule.cond = { ...(rule.cond || {}) };
+                if (e.target.value !== "") rule.cond.spAbove = Number(e.target.value);
+                else delete rule.cond.spAbove;
+                if (!Object.keys(rule.cond).length) delete rule.cond;
+              },
+            }),
+            "%",
+          ])
+        : null;
+
+      const sameAttack = ordered ? indicesOfUse("attack") : [];
+      const atkPos = ordered ? sameAttack.indexOf(idx) : -1;
+
+      return el("div", { class: `tower-sk-item${rule.enabled === false ? " is-disabled" : ""}` }, [
+        el("div", { class: "tower-rule-main" }, [
+          el("input", {
+            type: "checkbox", checked: rule.enabled !== false, title: "啟用此規則",
+            onChange: e => { rule.enabled = e.target.checked; render(); },
+          }),
+          el("strong", { class: "tower-sk-name" }, [skName]),
+          el("label", { class: "tower-inline-field" }, [
+            "Lv",
+            el("input", {
+              type: "number", min: "1", max: String(maxLv), class: "tower-xs-num",
+              value: String(rule.lv ?? maxLv),
+              onChange: e => { rule.lv = Math.max(1, Math.min(maxLv, Number(e.target.value) || 1)); },
+            }),
+          ]),
+          scopeControl,
+          showAllyLv
+            ? el("label", { class: "tower-inline-field" }, [
+                scope === "party" ? "全隊Lv" : "隊友Lv",
+                el("select", {
+                  class: "tower-mini-select",
+                  onChange: e => {
+                    if (e.target.value === "") delete rule.allyLv;
+                    else rule.allyLv = Number(e.target.value);
+                  },
+                }, [
+                  el("option", { value: "", selected: rule.allyLv == null }, [`沿用 Lv ${rule.lv}`]),
+                  ...Array.from({ length: maxLv }, (_, k) =>
+                    el("option", { value: String(k + 1), selected: rule.allyLv === k + 1 }, [`Lv ${k + 1}`]),
+                  ),
+                ]),
+              ])
+            : null,
+          thresholdEl,
+          selfSpEl,
+          rule.use === "attack"
+            ? el("select", {
+                class: "tower-mini-select",
+                onChange: e => {
+                  if (e.target.value === "once") rule.repeat = "once";
+                  else delete rule.repeat;
+                  render();
+                },
+              }, [
+                el("option", { value: "continuous", selected: rule.repeat !== "once" }, ["持續施放"]),
+                el("option", { value: "once", selected: rule.repeat === "once" }, ["每隻怪只放一次"]),
+              ])
+            : null,
+          rule.use === "attack" && rule.repeat !== "once"
+            ? el("label", { class: "tower-inline-field", title: "同一隻怪最多嘗試施放幾次（留空不限）" }, [
+                "最多試",
+                el("input", {
+                  type: "number", min: "1", max: "99", class: "tower-xs-num", placeholder: "不限",
+                  value: rule.maxAttempts != null ? String(rule.maxAttempts) : "",
+                  onChange: e => {
+                    if (e.target.value) rule.maxAttempts = Math.max(1, Number(e.target.value));
+                    else delete rule.maxAttempts;
+                  },
+                }),
+                "次",
+              ])
+            : null,
+          el("div", { class: "tower-rule-ops" }, [
+            ordered
+              ? el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: atkPos <= 0, onClick: () => moveSkillSameUse(idx, -1) }, ["▲"])
+              : null,
+            ordered
+              ? el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: atkPos >= sameAttack.length - 1, onClick: () => moveSkillSameUse(idx, 1) }, ["▼"])
+              : null,
+            el("button", {
+              class: "btn btn-sm btn-danger-ghost", type: "button", title: "移除規則",
+              onClick: () => { draft.skills.splice(idx, 1); render(); },
+            }, ["✕"]),
+          ]),
+        ]),
+        showAllyPicker
+          ? buildAllyMultiPicker(curAllyNames, next => {
+              if (next.length) rule.allyNames = next;
+              else delete rule.allyNames;
+              delete rule.allyName;
+              render();
+            })
+          : null,
+        buildConditionBlocksEditor({
+          cond: rule.cond,
+          onChange: nextCond => {
+            const preserved = {};
+            if (rule.cond?.refreshBeforeSec != null) preserved.refreshBeforeSec = rule.cond.refreshBeforeSec;
+            if (rule.use !== "attack" && rule.cond?.spAbove != null) preserved.spAbove = rule.cond.spAbove;
+            const merged = { ...preserved, ...(nextCond || {}) };
+            if (Object.keys(merged).length) rule.cond = merged;
+            else delete rule.cond;
+          },
+          towerInfo,
+          monsterMap,
+          verb: "施放",
+          excludeKeys: rule.use === "attack" ? [] : ["spAbove"],
+        }),
+      ]);
+    };
+
+    // Sub-section 1: 攻擊技能（依順序）+ 新增攻擊技能列
+    const atkIndices = indicesOfUse("attack");
+    const attackLearned = learned.filter(s => purposeOfSkill(s, towerInfo) === "attack" || s.attack);
+    const attackSubsection = el("div", { class: "tower-sk-sub tower-sk-attack" }, [
+      el("h4", {}, ["攻擊技能（依順序）"]),
+      atkIndices.length
+        ? el("div", { class: "tower-sk-list" }, atkIndices.map(i => renderSkillRow(i, { ordered: true })))
+        : el("p", { class: "hint" }, [draft.skillOnly ? "只用技能模式必須加入並啟用攻擊技能。" : "沒有選擇：只用普通攻擊。"]),
+      el("div", { class: "tower-sk-addbar" }, [
+        el("span", { class: "hint" }, ["對"]),
+        buildMonsterGroupSelect(towerInfo, {
+          placeholder: "所有怪物（通用設定）",
+          value: addingAtkMonster,
+          onPick: id => { addingAtkMonster = id ? String(id) : ""; },
+        }),
+        el("select", {
+          class: "tower-mini-select",
+          onChange: e => {
+            addingAtkSkill = e.target.value;
+            addingAtkLv = learnedById.get(addingAtkSkill)?.maxLv ?? 1;
+            render();
+          },
+        }, [
+          el("option", { value: "", selected: !addingAtkSkill }, ["— 選擇攻擊技能 —"]),
+          ...attackLearned.map(s => el("option", { value: s.id, selected: addingAtkSkill === s.id }, [`${s.name} (Lv.${s.maxLv})`])),
+        ]),
+        el("label", { class: "tower-inline-field" }, [
+          "Lv",
+          el("input", {
+            type: "number", min: "1", max: String(learnedById.get(addingAtkSkill)?.maxLv ?? 10),
+            class: "tower-xs-num", disabled: !addingAtkSkill,
+            value: String(addingAtkLv),
+            onChange: e => { addingAtkLv = Math.max(1, Number(e.target.value) || 1); },
+          }),
+        ]),
+        el("select", {
+          class: "tower-mini-select",
+          onChange: e => { addingAtkRepeat = e.target.value; },
+        }, [
+          el("option", { value: "continuous", selected: addingAtkRepeat !== "once" }, ["持續施放"]),
+          el("option", { value: "once", selected: addingAtkRepeat === "once" }, ["每隻怪只放一次"]),
+        ]),
+        el("button", {
+          type: "button", class: "btn btn-sm btn-primary",
+          disabled: !addingAtkSkill || fullSkills,
+          onClick: () => {
+            if (!addingAtkSkill || fullSkills) return;
+            const maxL = learnedById.get(addingAtkSkill)?.maxLv ?? 10;
+            draft.skills.push({
+              skill: addingAtkSkill,
+              lv: Math.max(1, Math.min(maxL, addingAtkLv || maxL)),
+              use: "attack",
+              percent: DEFAULT_PERCENT.attack,
+              ...(addingAtkRepeat === "once" ? { repeat: "once" } : {}),
+              ...(addingAtkMonster ? { cond: { monsters: [Number(addingAtkMonster)] } } : {}),
+              enabled: true,
+            });
+            addingAtkSkill = "";
+            addingAtkMonster = "";
+            render();
+          },
+        }, ["＋ 新增規則"]),
+      ]),
+    ]);
+
+    // Sub-section 2 & 3: 輔助與設置技能（勾選清單）｜ 回復技能（勾選清單）
+    const renderCheckSkillSection = (use, title, hintText) => {
+      const candidates = learned.filter(s => purposeOfSkill(s, towerInfo) === use || (use === "heal" && s.id in HEAL_TOO));
+      // Include any already-configured skill rules of this `use` even if not in learned list
+      const extraIds = [...new Set(draft.skills.filter(r => r.use === use && !candidates.some(c => c.id === r.skill)).map(r => r.skill))];
+      const allCand = [
+        ...candidates,
+        ...extraIds.map(id => ({ id, name: id, maxLv: 10 })),
+      ];
+
+      return el("div", { class: "tower-sk-sub" }, [
+        el("h4", {}, [title]),
+        el("p", { class: "hint" }, [hintText]),
+        allCand.length
+          ? el("div", { class: "tower-sk-checklist" }, allCand.map(s => {
+              const idxs = draft.skills.map((r, i) => (r.skill === s.id && r.use === use ? i : -1)).filter(i => i >= 0);
+              if (!idxs.length) {
+                return el("div", { class: "tower-sk-unchecked" }, [
+                  el("label", { class: "check-chip" }, [
+                    el("input", {
+                      type: "checkbox", checked: false, disabled: fullSkills,
+                      onChange: () => {
+                        draft.skills.push({
+                          skill: s.id,
+                          lv: s.maxLv,
+                          use,
+                          percent: DEFAULT_PERCENT[use],
+                          enabled: true,
+                        });
+                        render();
+                      },
+                    }),
+                    `${s.name}${use === "heal" && HEAL_TOO[s.id] ? HEAL_TOO[s.id] : ""}`,
+                  ]),
+                ]);
+              }
+              const canAddMore = use === "buff" && supportScope[s.id] === "single" && !fullSkills;
+              return el("div", { class: "tower-sk-checked-group" }, [
+                ...idxs.map(i => renderSkillRow(i, { ordered: false })),
+                canAddMore
+                  ? el("button", {
+                      type: "button", class: "btn btn-sm btn-ghost tower-sk-more-btn",
+                      onClick: () => {
+                        const same = idxs.map(i => draft.skills[i]);
+                        const nextTarget = s.id === "PR_SUFFRAGIUM"
+                          ? (same.some(r => r.target === "self") ? undefined : "self")
+                          : "allies";
+                        draft.skills.push({
+                          skill: s.id,
+                          lv: s.maxLv,
+                          use: "buff",
+                          percent: 0,
+                          ...(nextTarget ? { target: nextTarget } : {}),
+                          enabled: true,
+                        });
+                        render();
+                      },
+                    }, [`＋ 再加一條 ${s.name} 規則（給不同對象）`])
+                  : null,
+              ]);
+            }))
+          : el("p", { class: "hint" }, ["沒有已學會的技能。"]),
+      ]);
+    };
+
+    const skillsSection = el("section", { class: "tower-cfg-card tower-cfg-wide" }, [
+      el("div", { class: "tower-cfg-section-head" }, [
+        el("h3", {}, [`掛機技能（已設定 ${draft.skills.length} / ${AUTO_SKILL_MAX} 筆）`]),
+        el("div", { class: "tower-cfg-subrow" }, [
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: Boolean(draft.skillOnly), onChange: e => { draft.skillOnly = e.target.checked; draftSupplies.skillOnly = e.target.checked; render(); } }),
+            "只用技能（不普攻）",
+          ]),
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: draft.partyAssist !== false, onChange: e => { draft.partyAssist = e.target.checked; draftSupplies.partyAssist = e.target.checked; render(); } }),
+            "協助隊友打同一隻",
+          ]),
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: draft.partySupport !== false, onChange: e => { draft.partySupport = e.target.checked; draftSupplies.partySupport = e.target.checked; } }),
+            "幫隊友補血、加狀態",
+          ]),
+        ]),
+      ]),
+      draft.partyAssist !== false && teammates.length
+        ? buildAllyMultiPicker(draft.partyAssistNames || [], next => {
+            if (next.length) draft.partyAssistNames = next;
+            else delete draft.partyAssistNames;
+            render();
+          }, "只幫這些隊友打（不勾＝全部）：")
+        : null,
+      attackSubsection,
+      el("div", { class: "tower-sk-2col" }, [
+        renderCheckSkillSection("buff", "輔助與設置技能（自動維持）", "勾選即可啟用；效果快結束或消失時自動補放。"),
+        renderCheckSkillSection("heal", "回復技能", "HP 低於門檻時自動補血或解異常（支援組隊隊友）。"),
+      ]),
+    ]);
+
+    // ─── Section: 自動換裝 (matches EquipRuleTable.tsx) ───
+    const toggleArrVal = (arr, v) => (arr?.includes(v) ? arr.filter(x => x !== v) : [...(arr ?? []), v]);
+    const equipRows = draft.equipRules.map((rule, idx) => {
+      const noCond = !rule.whileSitting && !rule.monsters?.length && !rule.elements?.length && !rule.elementLevels?.length && !rule.races?.length && !rule.sizes?.length;
+      const bagSelect = (prop, placeholder) => el("select", {
+        class: "tower-mini-select",
+        onChange: e => {
+          const uid = Number(e.target.value);
+          if (uid > 0) {
+            rule[prop] = uid;
+            if (prop === "weapon") delete rule.weaponItem;
+            if (prop === "shield") delete rule.shieldItem;
+          } else delete rule[prop];
+        },
+      }, [
+        el("option", { value: "", selected: !rule[prop] }, [placeholder]),
+        ...bagEquips.map(b => el("option", { value: String(b.uid), selected: rule[prop] === b.uid }, [b.label])),
+      ]);
+
+      return el("div", { class: `tower-rule-row${rule.enabled === false ? " is-disabled" : ""}` }, [
+        el("div", { class: "tower-rule-main" }, [
+          el("strong", {}, [`第 ${idx + 1} 條`]),
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: rule.enabled !== false, onChange: e => { rule.enabled = e.target.checked; render(); } }),
+            "啟用",
+          ]),
+          el("label", { class: "check-chip" }, [
+            el("input", { type: "checkbox", checked: Boolean(rule.whileSitting), onChange: e => { if (e.target.checked) rule.whileSitting = true; else delete rule.whileSitting; render(); } }),
+            "坐下時",
+          ]),
+          el("span", { class: "hint" }, [rule.whileSitting ? "（坐下時套用，不看怪物）" : (noCond ? "（無條件：所有怪物／預設裝備）" : "")]),
+          el("div", { class: "tower-rule-ops" }, [
+            el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: idx === 0, onClick: () => { [draft.equipRules[idx - 1], draft.equipRules[idx]] = [draft.equipRules[idx], draft.equipRules[idx - 1]]; render(); } }, ["▲"]),
+            el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: idx === draft.equipRules.length - 1, onClick: () => { [draft.equipRules[idx + 1], draft.equipRules[idx]] = [draft.equipRules[idx], draft.equipRules[idx + 1]]; render(); } }, ["▼"]),
+            el("button", { class: "btn btn-sm btn-danger-ghost", type: "button", onClick: () => { draft.equipRules.splice(idx, 1); render(); } }, ["✕"]),
+          ]),
+        ]),
+        !rule.whileSitting
+          ? el("div", { class: "tower-eq-conds" }, [
+              el("div", { class: "tower-cfg-subrow" }, [
+                el("span", { class: "hint" }, ["怪物："]),
+                ...(rule.monsters || []).map(mid => el("span", { class: "tower-tag-chip" }, [
+                  monsterMap.get(mid)?.name ?? `#${mid}`,
+                  el("button", { type: "button", class: "tower-tag-x", onClick: () => { rule.monsters = rule.monsters.filter(x => x !== mid); if (!rule.monsters.length) delete rule.monsters; render(); } }, ["×"]),
+                ])),
+                buildMonsterGroupSelect(towerInfo, {
+                  placeholder: "＋ 怪物…",
+                  excludeIds: rule.monsters || [],
+                  onPick: mid => { if (mid) { rule.monsters = [...(rule.monsters || []), mid]; render(); } },
+                }),
+              ]),
+              el("div", { class: "tower-check-strip" }, [
+                el("span", { class: "hint" }, ["屬性："]),
+                ...ELEMENTS.map(([v, label]) => el("label", { class: "check-chip" }, [
+                  el("input", {
+                    type: "checkbox", checked: Boolean(rule.elements?.includes(v)),
+                    onChange: () => {
+                      const next = toggleArrVal(rule.elements, v);
+                      if (next.length) rule.elements = next; else delete rule.elements;
+                      render();
+                    },
+                  }),
+                  label,
+                ])),
+                el("span", { class: "hint" }, ["｜屬等："]),
+                ...ELEMENT_LEVELS.map(lv => el("label", { class: "check-chip" }, [
+                  el("input", {
+                    type: "checkbox", checked: Boolean(rule.elementLevels?.includes(lv)),
+                    onChange: () => {
+                      const next = toggleArrVal(rule.elementLevels, lv).sort((a, b) => a - b);
+                      if (next.length) rule.elementLevels = next; else delete rule.elementLevels;
+                      render();
+                    },
+                  }),
+                  String(lv),
+                ])),
+              ]),
+              el("div", { class: "tower-check-strip" }, [
+                el("span", { class: "hint" }, ["種族："]),
+                ...RACES.map(([v, label]) => el("label", { class: "check-chip" }, [
+                  el("input", {
+                    type: "checkbox", checked: Boolean(rule.races?.includes(v)),
+                    onChange: () => {
+                      const next = toggleArrVal(rule.races, v);
+                      if (next.length) rule.races = next; else delete rule.races;
+                      render();
+                    },
+                  }),
+                  label,
+                ])),
+                el("span", { class: "hint" }, ["｜體型："]),
+                ...SIZES.map(([v, label]) => el("label", { class: "check-chip" }, [
+                  el("input", {
+                    type: "checkbox", checked: Boolean(rule.sizes?.includes(v)),
+                    onChange: () => {
+                      const next = toggleArrVal(rule.sizes, v);
+                      if (next.length) rule.sizes = next; else delete rule.sizes;
+                      render();
+                    },
+                  }),
+                  label,
+                ])),
+              ]),
+            ])
+          : null,
+        el("div", { class: "tower-rule-conds" }, [
+          el("label", { class: "tower-inline-field" }, [
+            "箭矢",
+            el("select", {
+              class: "tower-mini-select",
+              onChange: e => {
+                const id = Number(e.target.value);
+                if (id > 0) rule.ammoId = id;
+                else { delete rule.ammoId; delete rule.ammo; }
+              },
+            }, [
+              el("option", { value: "", selected: !rule.ammoId }, ["不換"]),
+              ...arrowList.map(a => el("option", { value: String(a.id), selected: rule.ammoId === a.id }, [a.name])),
+            ]),
+          ]),
+          bagEquips.length ? el("label", { class: "tower-inline-field" }, ["武器", bagSelect("weapon", "不換")]) : null,
+          bagEquips.length ? el("label", { class: "tower-inline-field" }, ["副手", bagSelect("shield", "不換")]) : null,
+          el("label", { class: "tower-inline-field" }, [
+            "指定武器ID",
+            el("input", {
+              type: "number", min: "0", class: "tower-id-input", placeholder: "例 1720",
+              value: rule.weaponItem?.itemId ? String(rule.weaponItem.itemId) : "",
+              onChange: e => {
+                const id = Number(e.target.value);
+                if (id > 0) { rule.weaponItem = { itemId: id, refine: rule.weaponItem?.refine ?? 7 }; delete rule.weapon; }
+                else delete rule.weaponItem;
+              },
+            }),
+            "+",
+            el("input", {
+              type: "number", min: "0", max: "10", class: "tower-xs-num",
+              value: String(rule.weaponItem?.refine ?? 7),
+              onChange: e => { if (rule.weaponItem) rule.weaponItem.refine = Math.max(0, Math.min(10, Number(e.target.value) || 0)); },
+            }),
+          ]),
+        ]),
+        buildConditionBlocksEditor({
+          cond: rule.cond,
+          onChange: c => { if (c) rule.cond = c; else delete rule.cond; },
+          towerInfo,
+          monsterMap,
+          verb: "換裝",
+        }),
+      ]);
+    });
+
+    const addQuickArrowRule = (elements, ammoId) => {
+      draft.equipRules.push({ enabled: true, elements, ammoId });
+      render();
+    };
+    const equipSection = el("details", { class: "tower-cfg-details", open: draft.equipRules.length > 0 }, [
+      el("summary", { class: "tower-cfg-summary" }, [`換裝規則（換武器、盾牌、箭矢、其他裝備）${draft.equipRules.length ? `（${draft.equipRules.length} 條）` : ""}`]),
+      el("div", { class: "tower-cfg-details-body" }, [
+        el("p", { class: "hint" }, ["一次只會套用第一條符合的規則：要同時換弓和箭請寫在同一條；放一條無條件規則在最下面當平常裝備。"]),
+        el("div", { class: "btn-row" }, [
+          el("button", { class: "btn btn-sm btn-outline", type: "button", onClick: () => { draft.equipRules.push({ enabled: true }); render(); } }, ["＋ 新增換裝規則"]),
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addQuickArrowRule(["fire"], 1754) }, ["＋ 火屬換水箭"]),
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addQuickArrowRule(["wind"], 1756) }, ["＋ 風屬換地箭"]),
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addQuickArrowRule(["dark", "undead", "ghost"], 1751) }, ["＋ 暗/不死/念換銀箭"]),
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => { draft.equipRules.push({ enabled: true, ammoId: 1750 }); render(); } }, ["＋ 預設換回一般箭矢"]),
+        ]),
+        equipRows.length
+          ? el("div", { class: "tower-rule-list" }, equipRows)
+          : el("p", { class: "hint" }, ["尚無換裝規則。"]),
+      ]),
+    ]);
+
+    // ─── Section: 事件巨集 ───
+    const macros = Array.isArray(draft.macros) ? draft.macros : [];
+    const setMacros = next => {
+      if (next.length) draft.macros = next; else delete draft.macros;
+      render();
+    };
+    const macroRows = macros.map((m, idx) => {
+      const steps = Array.isArray(m.steps) ? m.steps : [];
+      return el("div", { class: `tower-rule-row${m.enabled === false ? " is-disabled" : ""}` }, [
+        el("div", { class: "tower-rule-main" }, [
+          el("span", { class: "tower-rule-idx" }, [`#${idx + 1}`]),
+          el("input", { type: "checkbox", checked: m.enabled !== false, onChange: e => { m.enabled = e.target.checked; render(); } }),
+          el("input", {
+            type: "text", class: "tower-floors-input", placeholder: "巨集名稱",
+            value: m.name || "", onChange: e => { m.name = e.target.value; },
+          }),
+          el("label", { class: "tower-inline-field" }, [
+            "冷卻",
+            el("input", {
+              type: "number", min: "0", max: "3600", class: "tower-xs-num",
+              value: String(m.cooldownSec ?? 10),
+              onChange: e => { m.cooldownSec = Math.max(0, Number(e.target.value) || 0); },
+            }),
+            "秒",
+          ]),
+          el("div", { class: "tower-rule-ops" }, [
+            el("button", { class: "btn btn-sm btn-danger-ghost", type: "button", onClick: () => setMacros(macros.filter((_, i) => i !== idx)) }, ["✕"]),
+          ]),
+        ]),
+        buildConditionBlocksEditor({
+          cond: m.cond,
+          onChange: c => { if (c) m.cond = c; else delete m.cond; },
+          towerInfo,
+          monsterMap,
+          verb: "執行巨集",
+        }),
+        el("div", { class: "tower-macro-steps" }, [
+          ...steps.map((st, sIdx) => el("div", { class: "tower-rule-conds" }, [
+            el("span", { class: "hint" }, [`步驟 ${sIdx + 1}`]),
+            el("select", {
+              class: "tower-mini-select",
+              onChange: e => {
+                const nextDo = e.target.value;
+                if (nextDo === "skill") steps[sIdx] = { do: "skill", skill: learned[0]?.id || "AL_BLESSING", lv: learned[0]?.maxLv || 1, target: "self" };
+                else if (nextDo === "item") steps[sIdx] = { do: "item", itemId: 547 };
+                else if (nextDo === "equip") steps[sIdx] = { do: "equip", uid: bagEquips[0]?.uid || 0 };
+                else if (nextDo === "unequip") steps[sIdx] = { do: "unequip", slot: "shield" };
+                else if (nextDo === "wait") steps[sIdx] = { do: "wait", sec: 1 };
+                else steps[sIdx] = { do: "log", text: "" };
+                render();
+              },
+            }, MACRO_STEP_OPTIONS.map(([v, label]) => el("option", { value: v, selected: st.do === v }, [label]))),
+            st.do === "skill" ? el("select", {
+              class: "tower-mini-select",
+              onChange: e => { st.skill = e.target.value; st.lv = learnedById.get(st.skill)?.maxLv || 1; },
+            }, [
+              ...learned.map(s => el("option", { value: s.id, selected: st.skill === s.id }, [`${s.name} Lv.${s.maxLv}`])),
+              ...(st.skill && !learnedById.has(st.skill) ? [el("option", { value: st.skill, selected: true }, [st.skill])] : []),
+            ]) : null,
+            st.do === "skill" ? el("select", {
+              class: "tower-mini-select",
+              onChange: e => { st.target = e.target.value; if (st.target !== "ally") delete st.allyNames; render(); },
+            }, [
+              el("option", { value: "self", selected: (st.target || "self") === "self" }, ["對自己"]),
+              el("option", { value: "ally", selected: st.target === "ally" }, ["對隊友"]),
+              el("option", { value: "enemy", selected: st.target === "enemy" }, ["對敵人"]),
+            ]) : null,
+            st.do === "skill" && st.target === "ally"
+              ? buildAllyMultiPicker(st.allyNames || [], next => { if (next.length) st.allyNames = next; else delete st.allyNames; render(); }, "指定隊友：")
+              : null,
+            st.do === "item" ? el("input", { type: "number", min: "1", class: "tower-id-input", placeholder: "道具ID", value: String(st.itemId ?? ""), onChange: e => { st.itemId = Number(e.target.value) || 0; } }) : null,
+            st.do === "equip" ? el("input", { type: "number", min: "1", class: "tower-id-input", placeholder: "裝備UID", value: String(st.uid ?? ""), onChange: e => { st.uid = Number(e.target.value) || 0; } }) : null,
+            st.do === "unequip" ? el("select", { class: "tower-mini-select", onChange: e => { st.slot = e.target.value; } }, UNEQUIP_SLOT_OPTIONS.map(([v, label]) => el("option", { value: v, selected: st.slot === v }, [label]))) : null,
+            st.do === "wait" ? el("input", { type: "number", min: "0.1", max: "60", step: "0.5", class: "tower-xs-num", value: String(st.sec ?? 1), onChange: e => { st.sec = Math.max(0.1, Number(e.target.value) || 1); } }) : null,
+            st.do === "log" ? el("input", { type: "text", class: "tower-floors-input", placeholder: "紀錄文字", value: st.text || "", onChange: e => { st.text = e.target.value; } }) : null,
+            el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => { steps.splice(sIdx, 1); render(); } }, ["✕"]),
+          ])),
+          el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => { steps.push({ do: "item", itemId: 547 }); m.steps = steps; render(); } }, ["＋ 新增步驟"]),
+        ]),
+      ]);
+    });
+
+    const macroSection = el("details", { class: "tower-cfg-details", open: macros.length > 0 }, [
+      el("summary", { class: "tower-cfg-summary" }, [`事件巨集（塔裡可用步驟）${macros.length ? `（${macros.length} 條）` : ""}`]),
+      el("div", { class: "tower-cfg-details-body" }, [
+        el("div", { class: "btn-row" }, [
+          el("button", { class: "btn btn-sm btn-outline", type: "button", onClick: () => setMacros([...macros, { name: `巨集 ${macros.length + 1}`, enabled: true, cooldownSec: 15, cond: {}, steps: [{ do: "item", itemId: 547 }] }]) }, ["＋ 新增事件巨集"]),
+        ]),
+        macroRows.length
+          ? el("div", { class: "tower-rule-list" }, macroRows)
+          : el("p", { class: "hint" }, ["條件成立時依序執行動作（放技能、用道具、換裝、卸下、等待、紀錄）。"]),
+      ]),
+    ]);
+
+    const footer = el("div", { class: "tower-cfg-footer" }, [
+      el("button", {
+        class: "btn btn-primary", type: "button",
+        onClick: () => {
+          ctx.saveMemberTowerSettings(member.id, structuredClone(draft), structuredClone(draftSupplies));
+          savedSnapshotJson = JSON.stringify(draft);
+          close();
+        },
+      }, [`✓ 儲存並套用至「${member.name}」`]),
+      el("button", { class: "btn btn-ghost", type: "button", onClick: close }, ["取消"]),
+    ]);
+
+    const cardsGrid = el("div", { class: "tower-cfg-grid" }, [
+      targetOrderSection,
+      monsterControlSection,
+      potionSection,
+      supplySection,
+      lootSection,
+      cureSection,
+    ]);
+
+    host.replaceChildren(
+      header,
+      cardsGrid,
+      skillsSection,
+      equipSection,
+      macroSection,
+      footer,
+    );
+  }
+
+  return { open, close, isOpenFor: id => activeMemberId === id };
+}

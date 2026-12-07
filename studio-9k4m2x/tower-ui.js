@@ -1,0 +1,1739 @@
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-rec13";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261207-rec13";
+
+const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
+const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
+const MAX_PARTY_SIZE = 12;
+
+const ELEMENT_ZH = {
+  neutral: "無", water: "水", earth: "地", fire: "火", wind: "風",
+  poison: "毒", holy: "聖", dark: "暗", ghost: "念", undead: "不死",
+};
+const RACE_ZH = {
+  formless: "無形", undead: "不死", brute: "動物", plant: "植物", insect: "昆蟲",
+  fish: "魚貝", demon: "惡魔", demihuman: "人形", angel: "天使", dragon: "龍族",
+};
+const SIZE_ZH = { small: "小", medium: "中", large: "大" };
+
+const PURE_SUPPORT_JOBS = new Set([
+  "acolyte", "priest", "high_priest", "bard", "clown", "dancer", "gypsy",
+]);
+
+const RANGED_AMMO_JOBS = new Set([
+  "archer", "archer_high", "hunter", "sniper", "bard", "clown", "dancer", "gypsy",
+]);
+
+const REVIVE_METHOD_ZH = {
+  "combat-resurrection": "戰鬥復活術",
+  "door-resurrection": "門後復活術",
+  "door-leaf": "門後天地樹葉子",
+  "segment-reset": "分段檢查點回歸",
+  "unrevived": "未能復活",
+};
+
+const TOWER_PRESET_TEMPLATES = [
+  {
+    key: "high_priest",
+    label: "神官（補血／復活／天賜加速霸邪）",
+    name: "神官隊友",
+    job: "high_priest",
+    stats: { str: 20, agi: 1, vit: 90, int: 99, dex: 75, luk: 1 },
+    skills: {
+      AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10, AL_ANGELUS: 10,
+      PR_MAGNIFICAT: 5, PR_IMPOSITIO: 5, PR_KYRIE: 10, PR_GLORIA: 5,
+      PR_SUFFRAGIUM: 3, PR_SANCTUARY: 7, ALL_RESURRECTION: 4,
+      HP_ASSUMPTIO: 5, HP_MEDITATIO: 10,
+    },
+    equip: [
+      { slot: "weapon", id: 1617, refine: 7 },
+      { slot: "shield", id: 2115, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 60, hpBelow: 55,
+      spPotionId: 505, spPotionQty: 40, spBelow: 25,
+      blueGemQty: 60, yggLeafQty: 5, autoResurrect: true,
+      partyAssist: false, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "paladin",
+    label: "聖殿十字軍（坦／犧牲／防禦）",
+    name: "十字軍坦",
+    job: "paladin",
+    stats: { str: 60, agi: 1, vit: 99, int: 40, dex: 75, luk: 1 },
+    skills: {
+      SM_RECOVERY: 10, SM_PROVOKE: 10, SM_ENDURE: 10,
+      CR_AUTOGUARD: 10, CR_DEFENDER: 5, CR_REFLECTSHIELD: 10,
+      CR_DEVOTION: 5, CR_HOLYCROSS: 10, CR_TRUST: 10,
+      PA_SHIELDCHAIN: 5,
+    },
+    equip: [
+      { slot: "weapon", id: 1405, refine: 7 },
+      { slot: "shield", id: 2115, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 120, hpBelow: 65,
+      spPotionId: 505, spPotionQty: 40, spBelow: 20,
+      blueGemQty: 0, yggLeafQty: 5, autoResurrect: false,
+      partyAssist: true, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "clown",
+    label: "搞笑藝人（布萊奇之詩）",
+    name: "布萊奇詩人",
+    job: "clown",
+    stats: { str: 10, agi: 50, vit: 70, int: 99, dex: 90, luk: 1 },
+    skills: {
+      AC_OWL: 10, AC_VULTURE: 10, AC_CONCENTRATION: 10,
+      BA_MUSICALLESSON: 10, BA_POEMBRAGI: 10, BA_APPLEIDUN: 10,
+      CG_ARROWVULCAN: 10,
+    },
+    equip: [
+      { slot: "weapon", id: 1905, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    ammoItemId: 1751,
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 50, hpBelow: 55,
+      spPotionId: 505, spPotionQty: 40, spBelow: 25,
+      blueGemQty: 0, yggLeafQty: 5, ammoQty: 3000, autoResurrect: false,
+      partyAssist: false, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "gypsy",
+    label: "冷豔舞姬（為您服務 SP 歌）",
+    name: "服務舞姬",
+    job: "gypsy",
+    stats: { str: 10, agi: 50, vit: 70, int: 99, dex: 90, luk: 1 },
+    skills: {
+      AC_OWL: 10, AC_VULTURE: 10, AC_CONCENTRATION: 10,
+      DC_DANCINGLESSON: 10, DC_SERVICEFORYOU: 10, DC_FORTUNEKISS: 10,
+      CG_ARROWVULCAN: 10,
+    },
+    equip: [
+      { slot: "weapon", id: 1962, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    ammoItemId: 1751,
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 50, hpBelow: 55,
+      spPotionId: 505, spPotionQty: 40, spBelow: 25,
+      blueGemQty: 0, yggLeafQty: 5, ammoQty: 3000, autoResurrect: false,
+      partyAssist: false, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "sniper",
+    label: "神射手（二連矢遠程輸出）",
+    name: "神射手輸出",
+    job: "sniper",
+    stats: { str: 10, agi: 99, vit: 40, int: 20, dex: 99, luk: 1 },
+    skills: {
+      AC_OWL: 10, AC_VULTURE: 10, AC_CONCENTRATION: 10, AC_DOUBLE: 10,
+      HT_BLITZBEAT: 5, HT_STEELCROW: 10,
+      SN_SIGHT: 10, SN_WINDWALK: 10, SN_SHARPSHOOTING: 5,
+    },
+    equip: [
+      { slot: "weapon", id: 1720, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    ammoItemId: 1751,
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 60, hpBelow: 55,
+      spPotionId: 505, spPotionQty: 40, spBelow: 20,
+      blueGemQty: 0, yggLeafQty: 3, ammoQty: 5000, autoResurrect: false,
+      partyAssist: true, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "whitesmith",
+    label: "神工匠（手推車終結技＋工匠Buff）",
+    name: "神工匠輸出",
+    job: "whitesmith",
+    stats: { str: 99, agi: 75, vit: 65, int: 10, dex: 55, luk: 1 },
+    skills: {
+      MC_PUSHCART: 10, MC_MAMMONITE: 10,
+      BS_HILT: 1, BS_WEAPONRESEARCH: 10, BS_ADRENALINE: 5,
+      BS_WEAPONPERFECT: 5, BS_OVERTHRUST: 5, BS_MAXIMIZE: 5,
+      WS_OVERTHRUSTMAX: 5, WS_CARTBOOST: 1, WS_CARTTERMINATION: 10, WS_MELTDOWN: 10,
+    },
+    equip: [
+      { slot: "weapon", id: 1304, refine: 7 },
+      { slot: "shield", id: 2115, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 100, hpBelow: 60,
+      spPotionId: 505, spPotionQty: 40, spBelow: 20,
+      blueGemQty: 0, yggLeafQty: 5, autoResurrect: false,
+      partyAssist: true, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "high_wizard",
+    label: "超魔導師（暴風雪控場／魔增輸出）",
+    name: "超魔導師",
+    job: "high_wizard",
+    stats: { str: 1, agi: 1, vit: 65, int: 99, dex: 99, luk: 1 },
+    skills: {
+      MG_SRECOVERY: 10, MG_COLDBOLT: 10, MG_FIREBOLT: 10, MG_LIGHTNINGBOLT: 10,
+      MG_ENERGYCOAT: 1, WZ_STORMGUST: 10, WZ_VERMILION: 10, WZ_JUPITEL: 10,
+      WZ_METEOR: 10, HW_MAGICPOWER: 10, HW_NAPALMVULCAN: 5,
+    },
+    equip: [
+      { slot: "weapon", id: 1617, refine: 7 },
+      { slot: "shield", id: 2115, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 50, hpBelow: 55,
+      spPotionId: 505, spPotionQty: 40, spBelow: 25,
+      blueGemQty: 0, yggLeafQty: 3, autoResurrect: false,
+      partyAssist: true, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+  {
+    key: "assassin_cross",
+    label: "十字刺客（致命塗毒＋音速投擲）",
+    name: "十字刺客",
+    job: "assassin_cross",
+    stats: { str: 99, agi: 85, vit: 50, int: 1, dex: 60, luk: 1 },
+    skills: {
+      TF_DOUBLE: 10, TF_MISS: 10,
+      AS_KATAR: 10, AS_SONICBLOW: 10, AS_SONICACCEL: 1,
+      ASC_KATAR: 5, ASC_EDP: 5, ASC_BREAKER: 10, ASC_METEORASSAULT: 10,
+    },
+    equip: [
+      { slot: "weapon", id: 1253, refine: 7 },
+      { slot: "armor", id: 2357, refine: 7 },
+      { slot: "garment", id: 2524, refine: 7 },
+      { slot: "shoes", id: 2421, refine: 7 },
+    ],
+    supplies: {
+      hpPotionId: 547, hpPotionQty: 90, hpBelow: 60,
+      spPotionId: 505, spPotionQty: 40, spBelow: 20,
+      blueGemQty: 0, yggLeafQty: 3, autoResurrect: false,
+      partyAssist: true, partySupport: true, bossFirst: true, skillOnly: false,
+    },
+  },
+];
+
+function uid() {
+  return `tm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function fmtNum(n) {
+  return Math.round(Number(n) || 0).toLocaleString("zh-TW");
+}
+
+function fmtTime(ms) {
+  const sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m >= 60
+    ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+    : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) node.setAttribute(k, "");
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of Array.isArray(children) ? children : [children]) {
+    if (child == null || child === false) continue;
+    node.append(typeof child === "string" ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function defaultSuppliesForJob(job, snapshot) {
+  const isSupport = PURE_SUPPORT_JOBS.has(job);
+  const hasRes = (snapshot?.character?.skills?.ALL_RESURRECTION ?? 0) > 0;
+  const isRanged = RANGED_AMMO_JOBS.has(job);
+  const equippedUids = new Set(Object.values(snapshot?.equipment || {}).filter(v => v != null));
+  const hasOwnBagItems = (snapshot?.inventory || []).some(it => !equippedUids.has(it.uid) && it.qty > 0);
+  if (hasOwnBagItems) {
+    // Imported character already carries their own real backpack: do not dump extra weight by default
+    return {
+      hpPotionId: 0,
+      hpPotionQty: 0,
+      hpBelow: 55,
+      spPotionId: 0,
+      spPotionQty: 0,
+      spBelow: 20,
+      blueGemQty: 0,
+      yggLeafQty: 0,
+      ammoQty: 0,
+      autoResurrect: hasRes,
+      partyAssist: !isSupport,
+      partySupport: true,
+      bossFirst: true,
+      skillOnly: false,
+    };
+  }
+  return {
+    hpPotionId: 547,
+    hpPotionQty: isSupport ? 40 : 50,
+    hpBelow: 55,
+    spPotionId: 505,
+    spPotionQty: 25,
+    spBelow: 20,
+    blueGemQty: hasRes ? 40 : 0,
+    yggLeafQty: 3,
+    ammoQty: isRanged ? 1500 : 0,
+    autoResurrect: hasRes,
+    partyAssist: !isSupport,
+    partySupport: true,
+    bossFirst: true,
+    skillOnly: false,
+  };
+}
+
+export function createTowerController(ctx) {
+  let towerInfo = null;
+  let towerCatalogPromise = null;
+  let party = loadParty();
+  let editingMemberId = null;
+  let running = false;
+  let lastResult = null;
+  let selectedTrialIdx = 0;
+  let floorFilter = "all"; // all | boss | issues
+  let selectedLogFloor = null;
+  let logKindFilter = "all"; // all | key | player | incoming | support | equip
+  let logActorFilter = "";
+  let logSearchText = "";
+  let expandedMembers = new Set();
+  let aiPreviewOpen = false;
+
+  const configEditor = createTowerConfigEditor({
+    $: ctx.$,
+    getBuilderInfo: ctx.getBuilderInfo,
+    getJobName: jobName,
+    getTowerInfo: () => towerInfo,
+    getParty: () => party,
+    getMember: id => party.find(m => m.id === id) || null,
+    suggestSettings: snap => ctx.callEngine("suggestTowerSettings", { snapshot: snap, partySize: Math.max(1, party.length) }),
+    copyFromIdle: snap => ctx.callEngine("copyTowerFromIdle", { snapshot: snap }),
+    setStatus: setTowerStatus,
+    saveMemberTowerSettings: (memberId, nextSettings, nextSupplies) => {
+      const m = party.find(x => x.id === memberId);
+      if (!m) return;
+      m.towerSettings = nextSettings;
+      m.mode = "tower";
+      if (nextSupplies) m.supplies = { ...(m.supplies || {}), ...nextSupplies };
+      saveParty();
+      renderParty();
+      setTowerStatus(
+        `已儲存「${m.name}」的專屬終結塔掛機設定（${nextSettings.skills?.length ?? 0} 條技能、${nextSettings.equipRules?.length ?? 0} 條換裝／換箭）。`,
+        "ok",
+      );
+    },
+  });
+
+  function loadParty() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TOWER_PARTY_STORAGE_KEY) || "[]");
+      if (Array.isArray(raw)) return raw.filter(m => m && m.id && m.snapshot?.character).slice(0, MAX_PARTY_SIZE);
+    } catch {}
+    return [];
+  }
+
+  function saveParty() {
+    try {
+      localStorage.setItem(TOWER_PARTY_STORAGE_KEY, JSON.stringify(party.slice(0, MAX_PARTY_SIZE)));
+    } catch {}
+  }
+
+  function importPartyDocuments(documents) {
+    if (running) throw new Error("請等模擬結束再匯入隊伍。");
+    const entries = documents.flatMap(doc => {
+      if (Array.isArray(doc)) return doc;
+      if (Array.isArray(doc?.party)) return doc.party;
+      return [doc];
+    });
+    if (entries.length < 1 || entries.length > MAX_PARTY_SIZE) {
+      throw new Error(`匯入隊伍須包含 1～${MAX_PARTY_SIZE} 名角色，目前有 ${entries.length} 名。`);
+    }
+
+    const ids = new Set();
+    const imported = entries.map((entry, index) => {
+      const snapshot = entry?.snapshot ?? entry;
+      const ch = snapshot?.character;
+      if (typeof ch?.job !== "string" || !ch.job || !ch.stats || typeof ch.stats !== "object"
+        || (snapshot.inventory != null && !Array.isArray(snapshot.inventory))) {
+        throw new Error(`第 ${index + 1} 名角色缺少有效的角色快照，請使用 Studio 角色或終結塔隊伍匯出的 JSON。`);
+      }
+      let id = typeof entry.id === "string" && entry.id.trim() ? entry.id : uid();
+      while (ids.has(id)) id = uid();
+      ids.add(id);
+      const towerSettings = entry.towerSettings ?? snapshot.towerSettings ?? null;
+      const scenario = { ...(entry.scenario ?? {}) };
+      if (entry.equipOverrides && !scenario.equipOverrides) scenario.equipOverrides = entry.equipOverrides;
+      const mode = ["tower", "idle", "auto"].includes(entry.mode) ? entry.mode
+        : towerSettings ? "tower" : snapshot.config?.skills?.length ? "idle" : "auto";
+      const name = [entry.name, entry.label, ch.name].find(value => typeof value === "string" && value.trim());
+      return {
+        id,
+        name: name ?? `隊員 ${index + 1}`,
+        snapshot,
+        scenario,
+        towerSettings,
+        mode,
+        mainSkill: entry.mainSkill ?? null,
+        supplies: entry.supplies ?? defaultSuppliesForJob(ch.job, snapshot),
+      };
+    });
+
+    if (party.length && !confirm(`要用匯入的 ${imported.length} 人取代目前的 ${party.length} 人隊伍嗎？`)) return false;
+    try {
+      localStorage.setItem(TOWER_PARTY_STORAGE_KEY, JSON.stringify(imported));
+    } catch {
+      throw new Error("無法儲存匯入的隊伍，請確認瀏覽器儲存空間。");
+    }
+    party = imported;
+    editingMemberId = null;
+    configEditor.close();
+    expandedMembers.clear();
+    lastResult = null;
+    selectedTrialIdx = 0;
+    selectedLogFloor = null;
+    logActorFilter = "";
+    aiPreviewOpen = false;
+    renderEditingBanner();
+    renderParty();
+    renderResults();
+    setTowerStatus(`已匯入 ${party.length} 名角色的終結塔配置。`, "ok");
+    return true;
+  }
+
+  function parsePartyJson(text, label) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`${label}不是有效的 JSON。`);
+    }
+  }
+
+  function loadOpts() {
+    try {
+      return JSON.parse(localStorage.getItem(TOWER_OPTS_STORAGE_KEY) || "{}") || {};
+    } catch { return {}; }
+  }
+
+  function saveOpts() {
+    const startFloor = Math.max(1, Math.min(101, Number(ctx.$("tower-start-floor")?.value) || 1));
+    const endFloor = Math.max(startFloor, Math.min(101, Number(ctx.$("tower-end-floor")?.value) || 101));
+    const trials = Math.max(1, Math.min(10, Number(ctx.$("tower-trials")?.value) || 1));
+    const minAlive = Math.max(1, Math.min(12, Number(ctx.$("tower-min-alive")?.value) || 1));
+    const infiniteSupplies = Boolean(ctx.$("tower-infinite-supplies")?.checked);
+    const floor100Thorns = Boolean(ctx.$("tower-f100-thorns")?.checked);
+    const logMode = ctx.$("tower-log-mode")?.value || "standard";
+    try {
+      localStorage.setItem(TOWER_OPTS_STORAGE_KEY, JSON.stringify({
+        startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns, logMode,
+      }));
+    } catch {}
+    return { startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns, logMode };
+  }
+
+  async function ensureTowerCatalog() {
+    if (towerInfo) return towerInfo;
+    if (!towerCatalogPromise) {
+      towerCatalogPromise = ctx.callEngine("towerCatalog")
+        .then(info => { towerInfo = info; return info; })
+        .catch(err => { towerCatalogPromise = null; throw err; });
+    }
+    return towerCatalogPromise;
+  }
+
+  function jobName(jobId) {
+    return ctx.getJobName(jobId) || jobId;
+  }
+
+  function memberAttackSkills(snap) {
+    const bInfo = ctx.getBuilderInfo();
+    const learned = { ...(snap?.character?.skills ?? {}) };
+    const copy = snap?.character?.plagiarized;
+    if (copy?.skill && copy.lv > 0) {
+      learned[copy.skill] = Math.max(learned[copy.skill] ?? 0, Math.min(copy.lv, learned.RG_PLAGIARISM ?? 0));
+    }
+    const skillMeta = new Map();
+    for (const j of bInfo?.jobs ?? []) {
+      for (const s of j.skillTree ?? []) {
+        if (s.attack && !skillMeta.has(s.id)) skillMeta.set(s.id, s.name);
+      }
+    }
+    for (const s of bInfo?.copyableSkills ?? []) {
+      if (s.attack && !skillMeta.has(s.id)) skillMeta.set(s.id, s.name);
+    }
+    const out = [];
+    for (const [id, lv] of Object.entries(learned)) {
+      if (lv > 0 && skillMeta.has(id)) {
+        out.push({ id, name: skillMeta.get(id), lv });
+      }
+    }
+    return out;
+  }
+
+  function makePresetSnapshot(tpl) {
+    const bInfo = ctx.getBuilderInfo();
+    const inv = tpl.equip.map((it, idx) => ({
+      uid: idx + 1, itemId: it.id, qty: 1, ...(it.refine ? { refine: it.refine } : {}),
+    }));
+    const equipment = {};
+    tpl.equip.forEach((it, idx) => { equipment[it.slot] = idx + 1; });
+    return {
+      character: {
+        name: tpl.name,
+        job: tpl.job,
+        baseLv: 99,
+        jobLv: 70,
+        baseExp: 0,
+        jobExp: 0,
+        hp: 15000,
+        sp: 2000,
+        statPoints: 0,
+        skillPoints: 0,
+        zeny: 2000000,
+        stats: { ...tpl.stats },
+        skills: { ...tpl.skills },
+        rebirth: 1,
+      },
+      inventory: inv,
+      equipment,
+      buffs: [],
+      ailments: [],
+      config: structuredClone(bInfo?.defaultConfig ?? {}),
+      mapId: "prt_fild08",
+    };
+  }
+
+  function buildMemberFromStudioState(labelOverride) {
+    const current = ctx.captureStudioMember();
+    if (!current?.snapshot?.character) throw new Error("目前 Studio 尚未載入角色。");
+    const snap = structuredClone(current.snapshot);
+    const towerSettings = snap.towerSettings ? structuredClone(snap.towerSettings) : null;
+    const hasTower = Boolean(towerSettings);
+    const hasIdleSkills = Boolean(snap.config?.skills?.length);
+    return {
+      id: uid(),
+      name: labelOverride || snap.character.name || "自訂隊員",
+      snapshot: snap,
+      scenario: current.scenario ? structuredClone(current.scenario) : {},
+      towerSettings,
+      mode: hasTower ? "tower" : (hasIdleSkills ? "idle" : "auto"),
+      mainSkill: null,
+      supplies: defaultSuppliesForJob(snap.character.job, snap),
+    };
+  }
+
+  function setTowerStatus(msg, tone = "") {
+    const box = ctx.$("tower-status");
+    if (!box) return;
+    box.textContent = msg || "";
+    box.dataset.tone = tone;
+    box.hidden = !msg;
+  }
+
+  function updateTabBadge() {
+    const badge = ctx.$("tab-badge-tower");
+    if (!badge) return;
+    if (party.length > 0) {
+      badge.textContent = `${party.length}人`;
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  }
+
+  function renderEditingBanner() {
+    const banner = ctx.$("tower-editing-banner");
+    if (!banner) return;
+    const member = editingMemberId ? party.find(m => m.id === editingMemberId) : null;
+    if (!member) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    const label = ctx.$("tower-editing-label");
+    if (label) label.textContent = `正在 Studio 編輯終結塔隊友「${member.name}」（調整配點、技能或裝備卡片後，按右側按鈕套用回隊伍）`;
+  }
+
+  function syncSavedSelect() {
+    const sel = ctx.$("tower-saved-select");
+    if (!sel) return;
+    const list = ctx.getSavedCharacters() || [];
+    const prev = sel.value;
+    sel.replaceChildren(
+      el("option", { value: "" }, [list.length ? "從已存配點／匯入角色選擇…" : "尚無已存角色（可先在配點頁按儲存）"]),
+      ...list.map(entry => {
+        const ch = entry.snapshot?.character;
+        const cap = ch ? `${entry.label || ch.name}（${jobName(ch.job)} Lv.${ch.baseLv}）` : entry.label;
+        return el("option", { value: entry.key }, [cap]);
+      }),
+    );
+    if (prev && list.some(e => e.key === prev)) sel.value = prev;
+  }
+
+  function renderPresetSelect() {
+    const sel = ctx.$("tower-preset-select");
+    if (!sel || sel.options.length > 1) return;
+    sel.replaceChildren(
+      el("option", { value: "" }, ["＋ 快速新增 99 轉生隊友範本…"]),
+      ...TOWER_PRESET_TEMPLATES.map(tpl => el("option", { value: tpl.key }, [tpl.label])),
+    );
+  }
+
+  function renderFloorPreview() {
+    const host = ctx.$("tower-floor-preview-body");
+    const floorInput = ctx.$("tower-preview-floor");
+    if (!host || !floorInput || !towerInfo) return;
+    const f = Math.max(1, Math.min(101, Number(floorInput.value) || 85));
+    floorInput.value = String(f);
+    const info = towerInfo.floors[f - 1];
+    if (!info) return;
+
+    const head = el("div", { class: "tower-preview-meta" }, [
+      el("strong", {}, [`第 ${info.floor} 樓`]),
+      el("span", { class: "pill" }, [`分段 ${info.segment.from}–${info.segment.to}F`]),
+      info.isBossFloor ? el("span", { class: "pill pill-warn" }, [info.bossNames.join("、")]) : el("span", { class: "pill" }, ["普通樓層"]),
+      el("span", { class: "hint" }, [info.randomDraws ? `每次進場從以下池中隨機抽 ${info.randomDraws} 隻` : `共 ${info.totalCount} 隻必打怪`]),
+    ]);
+
+    const rows = [];
+    if (info.waves) {
+      for (const w of info.waves) {
+        rows.push(el("tr", { class: "tower-wave-sep" }, [
+          el("td", { colspan: "5" }, [`第 ${w.wave} 波（間隔 ${(w.delayMs / 1000).toFixed(1)} 秒）`]),
+        ]));
+        for (const m of w.mobs) {
+          rows.push(renderMobPreviewRow(m));
+        }
+      }
+    } else {
+      for (const m of info.mobs) rows.push(renderMobPreviewRow(m));
+    }
+
+    const table = el("div", { class: "table-scroll tower-preview-table" }, [
+      el("table", {}, [
+        el("thead", {}, [el("tr", {}, [
+          el("th", {}, ["怪物"]),
+          el("th", {}, ["數量"]),
+          el("th", {}, ["等級 / HP"]),
+          el("th", {}, ["屬性"]),
+          el("th", {}, ["種族 / 體型"]),
+        ])]),
+        el("tbody", {}, rows),
+      ]),
+    ]);
+    host.replaceChildren(head, table);
+  }
+
+  function renderMobPreviewRow(m) {
+    const tag = m.mvp ? " [MVP]" : m.boss ? " [BOSS]" : "";
+    return el("tr", { class: (m.mvp || m.boss) ? "is-boss-row" : "" }, [
+      el("td", {}, [el("strong", {}, [m.name]), tag ? el("span", { class: "tower-boss-tag" }, [tag]) : ""]),
+      el("td", {}, [`×${m.count}`]),
+      el("td", {}, [`Lv.${m.lv} / ${fmtNum(m.hp)}`]),
+      el("td", {}, [`${ELEMENT_ZH[m.element] || m.element} ${m.elementLv}`]),
+      el("td", {}, [`${RACE_ZH[m.race] || m.race} · ${SIZE_ZH[m.size] || m.size}`]),
+    ]);
+  }
+
+  function renderParty() {
+    const listEl = ctx.$("tower-party-list");
+    const countEl = ctx.$("tower-party-count");
+    if (!listEl) return;
+    if (countEl) countEl.textContent = `目前 ${party.length} / ${MAX_PARTY_SIZE} 人`;
+    updateTabBadge();
+
+    if (!party.length) {
+      listEl.replaceChildren(el("div", { class: "tower-empty-box" }, [
+        el("p", {}, ["尚未加入隊伍成員。"]),
+        el("p", { class: "hint" }, [
+          "你可以點上方「＋ 加入目前 Studio 角色」把自己加進隊伍，再點「快速新增 99 轉生範本」或自己在 Studio 捏好隊友後一隻隻加入（最多 12 人）。",
+        ]),
+      ]));
+      return;
+    }
+
+    const hpPots = towerInfo?.hpPotions ?? [{ id: 547, name: "白色纖細藥水" }, { id: 504, name: "白色藥水" }, { id: 607, name: "天地樹果實" }];
+    const spPots = towerInfo?.spPotions ?? [{ id: 505, name: "藍色藥水" }, { id: 526, name: "蜂王乳" }, { id: 607, name: "天地樹果實" }];
+
+    listEl.replaceChildren(...party.map((member, idx) => {
+      const ch = member.snapshot.character;
+      const sup = member.supplies || (member.supplies = defaultSuppliesForJob(ch.job, member.snapshot));
+      const isExpanded = expandedMembers.has(member.id);
+      const isEditing = editingMemberId === member.id;
+      const atkSkills = memberAttackSkills(member.snapshot);
+      const hasTowerSettings = Boolean(member.towerSettings);
+      const hasIdleSkills = Boolean(member.snapshot.config?.skills?.length);
+      const modeLabel = member.mode === "tower" ? "終結塔設定" : member.mode === "idle" ? "掛機轉塔" : "自動職業規則";
+      const isRanged = RANGED_AMMO_JOBS.has(ch.job) || Boolean(member.scenario?.ammoItemId);
+
+      const header = el("div", { class: "tower-member-head" }, [
+        el("div", { class: "tower-member-ident" }, [
+          el("span", { class: "tower-member-idx" }, [`#${idx + 1}`]),
+          el("input", {
+            class: "tower-member-name-input",
+            type: "text",
+            value: member.name,
+            "aria-label": "隊友名稱",
+            onChange: e => {
+              member.name = e.target.value.trim() || ch.name || `隊員${idx + 1}`;
+              member.snapshot.character.name = member.name;
+              saveParty();
+              renderEditingBanner();
+            },
+          }),
+          el("span", { class: "pill" }, [`${jobName(ch.job)} Lv.${ch.baseLv}/${ch.jobLv}`]),
+          el("span", { class: "pill pill-soft" }, [modeLabel]),
+          isEditing ? el("span", { class: "pill pill-accent" }, ["編輯中"]) : null,
+        ]),
+        el("div", { class: "tower-member-actions" }, [
+          el("button", {
+            class: `btn btn-sm ${configEditor.isOpenFor(member.id) ? "btn-primary" : "btn-outline"}`,
+            type: "button",
+            title: "視覺化編輯此角色專屬的終結塔技能規則、樓層／屬性換裝與換箭、喝水、增益藥劑與隊伍行為",
+            onClick: () => {
+              if (configEditor.isOpenFor(member.id)) {
+                configEditor.close();
+                renderParty();
+              } else {
+                configEditor.open(member).then(() => renderParty());
+              }
+            },
+          }, [hasTowerSettings ? "⚙ 塔掛機設定 ✓" : "⚙ 塔掛機設定"]),
+          el("button", {
+            class: "btn btn-sm btn-outline",
+            type: "button",
+            title: "載入到 Studio 配點／技能／裝備頁微調，改完可一鍵存回此隊友",
+            onClick: () => startEditingMember(member.id),
+          }, ["在 Studio 編輯"]),
+          el("button", {
+            class: "btn btn-sm btn-ghost",
+            type: "button",
+            title: "展開或收合補給數量與快速貼上設定",
+            onClick: () => {
+              if (expandedMembers.has(member.id)) expandedMembers.delete(member.id);
+              else expandedMembers.add(member.id);
+              renderParty();
+            },
+          }, [isExpanded ? "收合補給" : "補給／匯入"]),
+          el("button", {
+            class: "btn btn-sm btn-ghost",
+            type: "button",
+            title: "複製這位隊友成新欄位",
+            disabled: party.length >= MAX_PARTY_SIZE,
+            onClick: () => {
+              if (party.length >= MAX_PARTY_SIZE) return;
+              const clone = structuredClone(member);
+              clone.id = uid();
+              clone.name = `${member.name} (2)`;
+              clone.snapshot.character.name = clone.name;
+              party.splice(idx + 1, 0, clone);
+              saveParty();
+              renderParty();
+            },
+          }, ["複製"]),
+          el("button", {
+            class: "btn btn-sm btn-danger-ghost",
+            type: "button",
+            title: "移出隊伍",
+            onClick: () => {
+              party = party.filter(m => m.id !== member.id);
+              if (editingMemberId === member.id) editingMemberId = null;
+              if (configEditor.isOpenFor(member.id)) configEditor.close();
+              expandedMembers.delete(member.id);
+              saveParty();
+              renderEditingBanner();
+              renderParty();
+            },
+          }, ["移除"]),
+        ]),
+      ]);
+
+      // Quick inline summary bar
+      const modeSel = el("select", {
+        class: "tower-mini-select",
+        "aria-label": "戰鬥規則模式",
+        onChange: e => {
+          member.mode = e.target.value;
+          saveParty();
+          renderParty();
+        },
+      }, [
+        el("option", { value: "auto", selected: member.mode === "auto" }, ["自動依職業／技能產生"]),
+        el("option", { value: "tower", selected: member.mode === "tower", disabled: !hasTowerSettings }, [
+          hasTowerSettings ? "使用已匯入終結塔設定" : "終結塔設定（未匯入）",
+        ]),
+        el("option", { value: "idle", selected: member.mode === "idle", disabled: !hasIdleSkills }, [
+          hasIdleSkills ? "使用掛機設定轉塔" : "掛機設定轉塔（無技能規則）",
+        ]),
+      ]);
+
+      const skillSel = el("select", {
+        class: "tower-mini-select",
+        "aria-label": "主力攻擊技能",
+        disabled: member.mode !== "auto",
+        onChange: e => {
+          const val = e.target.value;
+          if (!val) member.mainSkill = null;
+          else if (val === "__normal__") member.mainSkill = { skill: "__normal__", lv: 1 };
+          else {
+            const found = atkSkills.find(s => s.id === val);
+            member.mainSkill = found ? { skill: found.id, lv: found.lv } : null;
+          }
+          saveParty();
+        },
+      }, [
+        el("option", { value: "", selected: !member.mainSkill }, ["自動挑選主力技"]),
+        el("option", { value: "__normal__", selected: member.mainSkill?.skill === "__normal__" }, ["純普攻（不放攻擊技）"]),
+        ...atkSkills.map(s => el("option", {
+          value: s.id,
+          selected: member.mainSkill?.skill === s.id,
+        }, [`${s.name} Lv.${s.lv}`])),
+      ]);
+
+      const quickRow = el("div", { class: "tower-member-quick" }, [
+        el("label", { class: "tower-inline-field" }, [el("span", {}, ["規則"]), modeSel]),
+        member.mode === "auto" ? el("label", { class: "tower-inline-field" }, [el("span", {}, ["主攻"]), skillSel]) : null,
+        el("label", { class: "check-chip" }, [
+          el("input", {
+            type: "checkbox",
+            checked: sup.partyAssist !== false,
+            onChange: e => { sup.partyAssist = e.target.checked; saveParty(); },
+          }),
+          "參與打怪",
+        ]),
+        el("label", { class: "check-chip" }, [
+          el("input", {
+            type: "checkbox",
+            checked: sup.bossFirst !== false,
+            onChange: e => { sup.bossFirst = e.target.checked; saveParty(); },
+          }),
+          "優先打王",
+        ]),
+        (ch.skills?.ALL_RESURRECTION ?? 0) > 0 ? el("label", { class: "check-chip" }, [
+          el("input", {
+            type: "checkbox",
+            checked: sup.autoResurrect !== false,
+            onChange: e => { sup.autoResurrect = e.target.checked; saveParty(); },
+          }),
+          "自動復活",
+        ]) : null,
+      ]);
+
+      const cardChildren = [header, quickRow];
+
+      if (isExpanded) {
+        const hpSel = el("select", {
+          onChange: e => { sup.hpPotionId = Number(e.target.value) || 0; saveParty(); },
+        }, [
+          el("option", { value: "0", selected: !sup.hpPotionId }, ["不喝 HP 水"]),
+          ...hpPots.map(p => el("option", { value: String(p.id), selected: sup.hpPotionId === p.id }, [p.name])),
+        ]);
+        const spSel = el("select", {
+          onChange: e => { sup.spPotionId = Number(e.target.value) || 0; saveParty(); },
+        }, [
+          el("option", { value: "0", selected: !sup.spPotionId }, ["不喝 SP 水"]),
+          ...spPots.map(p => el("option", { value: String(p.id), selected: sup.spPotionId === p.id }, [p.name])),
+        ]);
+
+        const jsonInput = el("textarea", {
+          rows: "2",
+          placeholder: "選填：貼上遊戲 /api/tower/settings/ID 的 JSON（或 .ro-idle.json），可套用樓層換裝（floors）與塔巨集",
+        });
+
+        const detailGrid = el("div", { class: "tower-member-details" }, [
+          el("div", { class: "tower-supply-grid" }, [
+            el("label", {}, ["HP 藥水", hpSel]),
+            el("label", {}, ["HP 低於 % 喝", el("input", {
+              type: "number", min: "0", max: "99", value: String(sup.hpBelow ?? 55),
+              onChange: e => { sup.hpBelow = Math.max(0, Math.min(99, Number(e.target.value) || 0)); saveParty(); },
+            })]),
+            el("label", {}, ["攜帶數量", el("input", {
+              type: "number", min: "0", max: "5000", value: String(sup.hpPotionQty ?? 80),
+              onChange: e => { sup.hpPotionQty = Math.max(0, Number(e.target.value) || 0); saveParty(); },
+            })]),
+            el("label", {}, ["SP 藥水", spSel]),
+            el("label", {}, ["SP 低於 % 喝", el("input", {
+              type: "number", min: "0", max: "99", value: String(sup.spBelow ?? 20),
+              onChange: e => { sup.spBelow = Math.max(0, Math.min(99, Number(e.target.value) || 0)); saveParty(); },
+            })]),
+            el("label", {}, ["攜帶數量", el("input", {
+              type: "number", min: "0", max: "5000", value: String(sup.spPotionQty ?? 40),
+              onChange: e => { sup.spPotionQty = Math.max(0, Number(e.target.value) || 0); saveParty(); },
+            })]),
+            el("label", {}, ["藍色魔力礦石", el("input", {
+              type: "number", min: "0", max: "2000", value: String(sup.blueGemQty ?? 0),
+              onChange: e => { sup.blueGemQty = Math.max(0, Number(e.target.value) || 0); saveParty(); },
+            })]),
+            el("label", {}, ["天地樹葉子", el("input", {
+              type: "number", min: "0", max: "500", value: String(sup.yggLeafQty ?? 5),
+              onChange: e => { sup.yggLeafQty = Math.max(0, Number(e.target.value) || 0); saveParty(); },
+            })]),
+            isRanged ? el("label", {}, ["箭矢攜帶量", el("input", {
+              type: "number", min: "0", max: "30000", value: String(sup.ammoQty ?? 5000),
+              onChange: e => { sup.ammoQty = Math.max(0, Number(e.target.value) || 0); saveParty(); },
+            })]) : null,
+          ]),
+          el("div", { class: "tower-member-toggles" }, [
+            el("label", { class: "check-chip" }, [
+              el("input", {
+                type: "checkbox",
+                checked: sup.partySupport !== false,
+                onChange: e => { sup.partySupport = e.target.checked; saveParty(); },
+              }),
+              "對隊友施放輔助／補血",
+            ]),
+            el("label", { class: "check-chip" }, [
+              el("input", {
+                type: "checkbox",
+                checked: Boolean(sup.skillOnly),
+                onChange: e => { sup.skillOnly = e.target.checked; saveParty(); },
+              }),
+              "只用技能（不普攻）",
+            ]),
+          ]),
+          el("div", { class: "tower-settings-import" }, [
+            jsonInput,
+            el("div", { class: "btn-row" }, [
+              el("button", {
+                class: "btn btn-sm btn-outline",
+                type: "button",
+                onClick: () => {
+                  try {
+                    const parsed = JSON.parse(jsonInput.value.trim());
+                    const ts = parsed.settings ?? parsed.towerSettings ?? (parsed.format === "ro-idle-autoconfig" ? null : parsed);
+                    if (ts && Array.isArray(ts.skills)) {
+                      member.towerSettings = ts;
+                      member.mode = "tower";
+                      saveParty();
+                      renderParty();
+                      setTowerStatus(`已套用「${member.name}」的終結塔設定（${ts.skills.length} 條技能、${ts.equipRules?.length ?? 0} 條換裝、${ts.macros?.length ?? 0} 條巨集）。`, "ok");
+                    } else if (parsed.format === "ro-idle-autoconfig" && parsed.config) {
+                      member.snapshot.config = { ...(member.snapshot.config ?? {}), ...parsed.config };
+                      member.mode = "idle";
+                      saveParty();
+                      renderParty();
+                      setTowerStatus(`已套用「${member.name}」的掛機設定檔（轉為終結塔規則）。`, "ok");
+                    } else {
+                      throw new Error("無法識別終結塔設定格式，請貼上 /api/tower/settings/ID 或 .ro-idle.json 內容。");
+                    }
+                  } catch (err) {
+                    setTowerStatus(err.message || "JSON 解析失敗。", "error");
+                  }
+                },
+              }, ["套用貼上的塔設定"]),
+              hasTowerSettings ? el("button", {
+                class: "btn btn-sm btn-ghost",
+                type: "button",
+                onClick: () => {
+                  member.towerSettings = null;
+                  if (member.mode === "tower") member.mode = "auto";
+                  saveParty();
+                  renderParty();
+                },
+              }, ["清除終結塔設定"]) : null,
+            ]),
+          ]),
+        ]);
+        cardChildren.push(detailGrid);
+      }
+
+      return el("article", { class: `tower-member-card${isEditing ? " is-editing" : ""}` }, cardChildren);
+    }));
+  }
+
+  async function startEditingMember(memberId) {
+    const member = party.find(m => m.id === memberId);
+    if (!member) return;
+    editingMemberId = member.id;
+    renderEditingBanner();
+    renderParty();
+    await ctx.loadMemberIntoStudio(structuredClone(member.snapshot), structuredClone(member.scenario || {}));
+    ctx.switchTab("build");
+  }
+
+  function applyEditedMemberBack() {
+    if (!editingMemberId) return;
+    const member = party.find(m => m.id === editingMemberId);
+    if (!member) {
+      editingMemberId = null;
+      renderEditingBanner();
+      return;
+    }
+    const captured = ctx.captureStudioMember();
+    if (!captured?.snapshot?.character) return;
+    member.snapshot = structuredClone(captured.snapshot);
+    member.scenario = captured.scenario ? structuredClone(captured.scenario) : {};
+    member.name = member.snapshot.character.name || member.name;
+    if (member.snapshot.towerSettings) {
+      member.towerSettings = structuredClone(member.snapshot.towerSettings);
+    }
+    editingMemberId = null;
+    saveParty();
+    renderEditingBanner();
+    renderParty();
+    ctx.switchTab("tower");
+    setTowerStatus(`已將 Studio 的配點與裝備更新回隊友「${member.name}」。`, "ok");
+  }
+
+  function cancelEditingMember() {
+    editingMemberId = null;
+    renderEditingBanner();
+    renderParty();
+  }
+
+  function renderResults() {
+    const host = ctx.$("tower-result");
+    if (!host) return;
+    if (!lastResult) {
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    const { summary, runs, startFloor, endFloor, trials, infiniteSupplies } = lastResult;
+    selectedTrialIdx = Math.max(0, Math.min(runs.length - 1, selectedTrialIdx));
+    const run = runs[selectedTrialIdx];
+
+    const outcomeLabel = trials > 1
+      ? `通關率 ${Math.round(summary.clearRate * 100)}%（${summary.clearedCount}/${trials}）`
+      : (run.outcome === "cleared" ? `✓ 通關 ${startFloor}–${endFloor}F` : `止步第 ${run.stoppedAtFloor} 樓`);
+
+    const highestLabel = trials > 1
+      ? `均 ${summary.avgHighestFloor.toFixed(1)}F（${summary.minHighestFloor}～${summary.maxHighestFloor}F）`
+      : (run.highestClearedFloor >= startFloor ? `第 ${run.highestClearedFloor} 樓` : "尚未通關");
+
+    const kpiGrid = el("div", { class: "kpi-grid" }, [
+      el("div", { class: `kpi-card ${run.outcome === "cleared" ? "kpi-primary" : ""}` }, [
+        el("span", { class: "kpi-label" }, [trials > 1 ? "多輪通關率" : "本輪結果"]),
+        el("strong", { class: "kpi-val kpi-val-sm" }, [outcomeLabel]),
+      ]),
+      el("div", { class: "kpi-card" }, [
+        el("span", { class: "kpi-label" }, ["最高通關樓層"]),
+        el("strong", { class: "kpi-val kpi-val-sm" }, [highestLabel]),
+      ]),
+      el("div", { class: "kpi-card" }, [
+        el("span", { class: "kpi-label" }, [trials > 1 ? "平均模擬耗時" : "模擬耗時"]),
+        el("strong", { class: "kpi-val" }, [fmtTime(trials > 1 ? summary.avgElapsedMs : run.totalElapsedMs)]),
+      ]),
+      el("div", { class: "kpi-card" }, [
+        el("span", { class: "kpi-label" }, [trials > 1 ? "平均陣亡次數" : "累計陣亡次數"]),
+        el("strong", { class: "kpi-val" }, [trials > 1 ? `${summary.avgDeaths.toFixed(1)} 次` : `${run.totalDeaths} 次`]),
+      ]),
+    ]);
+
+    const downloadTextFile = (content, filename, mime) => {
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    };
+
+    const getAiMarkdown = () => buildTowerAiMarkdown(lastResult, {
+      trialIndex: selectedTrialIdx,
+      towerInfo,
+      getJobName: jobName,
+      focusFloor: selectedLogFloor,
+    });
+
+    const aiCopyBtn = el("button", {
+      class: "btn btn-sm btn-primary",
+      type: "button",
+      title: "產生含止步原因、陣亡時間軸、怪物屬性、裝備面板、補給耗盡與掛機規則的 Markdown 報告，直接貼給 ChatGPT／Claude／Gemini 分析",
+      onClick: async () => {
+        const md = getAiMarkdown();
+        try {
+          await navigator.clipboard.writeText(md);
+          aiCopyBtn.textContent = "已複製 AI 報告 ✓";
+          setTimeout(() => { aiCopyBtn.textContent = "複製 AI 診斷報告"; }, 2000);
+        } catch {
+          aiPreviewOpen = true;
+          renderResults();
+          const ta = ctx.$("tower-ai-preview-text");
+          if (ta) { ta.focus(); ta.select(); }
+          setTowerStatus("瀏覽器不允許自動複製，已展開報告預覽框，請按 Ctrl/Cmd+C 複製。", "ok");
+        }
+      },
+    }, ["複製 AI 診斷報告"]);
+
+    const aiPreviewBtn = el("button", {
+      class: `btn btn-sm ${aiPreviewOpen ? "btn-primary" : "btn-outline"}`,
+      type: "button",
+      onClick: () => { aiPreviewOpen = !aiPreviewOpen; renderResults(); },
+    }, [aiPreviewOpen ? "收合預覽" : "預覽報告"]);
+
+    const aiDownloadMdBtn = el("button", {
+      class: "btn btn-sm btn-outline",
+      type: "button",
+      title: "下載 Markdown 診斷報告，可直接上傳檔案給 AI 分析",
+      onClick: () => {
+        const md = getAiMarkdown();
+        const tag = run.outcome === "cleared" ? `clear_${startFloor}-${endFloor}F` : `stop_${run.stoppedAtFloor}F`;
+        downloadTextFile(md, `RO-idle_tower_AI_${tag}.md`, "text/markdown;charset=utf-8");
+      },
+    }, ["下載 .md"]);
+
+    const aiDownloadJsonBtn = el("button", {
+      class: "btn btn-sm btn-outline",
+      type: "button",
+      title: "下載完整結構化 JSON（含各層完整戰鬥步驟與設定），適合進階 AI 解析",
+      onClick: () => {
+        const data = buildTowerAiJson(lastResult, { trialIndex: selectedTrialIdx, towerInfo });
+        const tag = run.outcome === "cleared" ? `clear_${startFloor}-${endFloor}F` : `stop_${run.stoppedAtFloor}F`;
+        downloadTextFile(JSON.stringify(data, null, 2), `RO-idle_tower_AI_${tag}.json`, "application/json;charset=utf-8");
+      },
+    }, ["下載完整 .json"]);
+
+    const parts = [
+      el("div", { class: "panel-head" }, [
+        el("div", {}, [
+          el("h2", {}, [`終結塔模擬結果（${startFloor}～${endFloor}F · ${lastResult.partySize} 人隊伍）`]),
+          el("p", { class: "hint" }, [
+            infiniteSupplies ? "已開啟「無限補給試算」模式。" : "依各隊員實際背包與設定的藥水／藍礦／葉子／箭矢數量計算。",
+          ]),
+        ]),
+        el("div", { class: "panel-head-actions tower-ai-export-bar" }, [
+          aiCopyBtn,
+          aiPreviewBtn,
+          aiDownloadMdBtn,
+          aiDownloadJsonBtn,
+        ]),
+      ]),
+    ];
+
+    if (aiPreviewOpen) {
+      const md = getAiMarkdown();
+      const lineCount = md.split("\n").length;
+      parts.push(el("div", { class: "tower-ai-preview" }, [
+        el("div", { class: "tower-ai-preview-head" }, [
+          el("span", { class: "hint" }, [
+            `AI 診斷報告（Markdown · ${fmtNum(md.length)} 字元 / ${fmtNum(lineCount)} 行）— 可直接全選貼給 ChatGPT／Claude／Gemini 解析卡關或陣亡原因`,
+          ]),
+          el("button", {
+            class: "btn btn-xs btn-outline",
+            type: "button",
+            onClick: () => {
+              const ta = ctx.$("tower-ai-preview-text");
+              if (ta) { ta.focus(); ta.select(); }
+            },
+          }, ["全選文字"]),
+        ]),
+        el("textarea", {
+          id: "tower-ai-preview-text",
+          class: "tower-ai-preview-text",
+          readonly: true,
+          rows: "14",
+        }, [md]),
+      ]));
+    }
+
+    parts.push(kpiGrid);
+
+    // Multi-trial stop hotspot distribution
+    if (trials > 1 && summary.stopDistribution.length) {
+      parts.push(el("div", { class: "tower-hotspot-box" }, [
+        el("strong", {}, ["多輪止步熱點樓層："]),
+        ...summary.stopDistribution.map(item => el("span", { class: "pill pill-warn" }, [
+          `第 ${item.floor} 樓 ×${item.count}`,
+        ])),
+      ]));
+    }
+
+    // Trial switcher
+    if (trials > 1) {
+      parts.push(el("div", { class: "tower-trial-tabs" }, runs.map((r, i) => el("button", {
+        class: `btn btn-sm ${i === selectedTrialIdx ? "btn-primary" : "btn-outline"}`,
+        type: "button",
+        onClick: () => { selectedTrialIdx = i; renderResults(); },
+      }, [`第 ${i + 1} 輪（${r.outcome === "cleared" ? "通關" : `止步 ${r.stoppedAtFloor}F`}）`]))));
+    }
+
+    // Stop reason / official stall diagnosis banner
+    const stopFloor = run.floors.find(f => f.status !== "cleared");
+    const bannerClass = run.outcome === "cleared" ? "tower-outcome-banner is-ok" : "tower-outcome-banner is-fail";
+    const bannerNodes = [el("strong", {}, [run.stopReasonText])];
+    if (stopFloor?.stallCounts) {
+      const sc = stopFloor.stallCounts;
+      bannerNodes.push(el("div", { class: "hint" }, [
+        `卡關期間統計：命中 ${sc.hits}、落空 ${sc.miss}、格擋 ${sc.guard}、屬性無效 ${sc.immune}、對必打怪傷害 ${fmtNum(sc.dmg)}、怪物補血 ${fmtNum(sc.heal)}`,
+      ]));
+    }
+    if (stopFloor?.remainingMobs?.length) {
+      bannerNodes.push(el("div", { class: "hint" }, [
+        "剩餘必打怪：",
+        stopFloor.remainingMobs.map(m => `${m.name} ×${m.count}${m.hpPct != null && m.hpPct < 100 ? `（剩 ${m.hpPct}%）` : ""}`).join("、"),
+      ]));
+    }
+    parts.push(el("div", { class: bannerClass }, bannerNodes));
+
+    // Party member stats table
+    parts.push(el("h3", { class: "tower-subhead" }, ["隊伍成員統計"]));
+    parts.push(el("div", { class: "table-scroll" }, [
+      el("table", {}, [
+        el("thead", {}, [el("tr", {}, [
+          el("th", {}, ["隊員"]),
+          el("th", {}, ["總輸出 / DPS（佔比）"]),
+          el("th", {}, ["承受傷害"]),
+          el("th", {}, ["治療量"]),
+          el("th", {}, ["擊殺 / 陣亡 / 復活"]),
+          el("th", {}, ["消耗品"]),
+        ])]),
+        el("tbody", {}, run.members.map(m => el("tr", {}, [
+          el("td", {}, [
+            el("strong", {}, [m.name]),
+            el("div", { class: "hint" }, [
+              `${jobName(m.job)} Lv.${m.baseLv} · ${m.aliveAtEnd ? "存活" : "陣亡"}`,
+              m.startWeightPercent != null ? ` · 負重 ${m.startWeightPercent}%` : "",
+            ]),
+            m.startWeightPercent >= 90 ? el("span", { class: "pill pill-danger" }, ["⚠ 負重 ≥90% 無法攻擊"]) : null,
+          ]),
+          el("td", {}, [
+            el("div", {}, [`${fmtNum(m.damageDealt)} (${fmtNum(m.dps)}/s)`]),
+            el("div", { class: "share-bar-wrap" }, [
+              el("div", { class: "share-bar" }, [el("div", { class: "share-bar-fill", style: `width:${(m.damageShare * 100).toFixed(1)}%` })]),
+              el("span", {}, [`${(m.damageShare * 100).toFixed(1)}%`]),
+            ]),
+          ]),
+          el("td", {}, [fmtNum(m.damageTaken)]),
+          el("td", {}, [fmtNum(m.healingDone)]),
+          el("td", {}, [`${m.kills} 殺 / ${m.deaths} 死 / ${m.revivesGiven} 救`]),
+          el("td", { class: "tower-used-cell" }, [
+            m.consumablesUsed.length
+              ? m.consumablesUsed.slice(0, 5).map(u => `${u.name}×${fmtNum(u.qty)}`).join("、")
+              : "—",
+          ]),
+        ]))),
+      ]),
+    ]));
+
+    // Floor-by-floor report
+    const filteredFloors = run.floors.filter(f => {
+      if (floorFilter === "boss") return f.isBossFloor || f.status !== "cleared";
+      if (floorFilter === "issues") return f.deaths.length > 0 || f.status !== "cleared";
+      return true;
+    });
+
+    parts.push(el("div", { class: "tower-floors-head" }, [
+      el("h3", { class: "tower-subhead" }, [`逐層戰報（顯示 ${filteredFloors.length} / ${run.floors.length} 層）`]),
+      el("div", { class: "btn-row" }, [
+        ["all", "全部樓層"],
+        ["boss", "Boss 層"],
+        ["issues", "陣亡／卡關層"],
+      ].map(([key, label]) => el("button", {
+        class: `btn btn-sm ${floorFilter === key ? "btn-primary" : "btn-outline"}`,
+        type: "button",
+        onClick: () => { floorFilter = key; renderResults(); },
+      }, [label]))),
+    ]));
+
+    parts.push(el("div", { class: "table-scroll tower-floors-table" }, [
+      el("table", {}, [
+        el("thead", {}, [el("tr", {}, [
+          el("th", {}, ["樓層"]),
+          el("th", {}, ["Boss / 怪數"]),
+          el("th", {}, ["狀態"]),
+          el("th", {}, ["耗時"]),
+          el("th", {}, ["輸出 / 承傷 / 治療"]),
+          el("th", {}, ["陣亡與復活紀錄"]),
+          el("th", {}, ["步數 / 步驟紀錄"]),
+        ])]),
+        el("tbody", {}, filteredFloors.length ? filteredFloors.map(f => {
+          const statusMap = {
+            cleared: f.deaths.length ? ["通關（有陣亡）", "pill-warn"] : ["通關", "pill-ok"],
+            wipe: ["團滅", "pill-danger"],
+            stuck: ["卡關", "pill-danger"],
+            floorCap: ["超時", "pill-danger"],
+            retreat: ["撤退", "pill-warn"],
+          };
+          const [stLabel, stCls] = statusMap[f.status] || [f.status, ""];
+          const eventNotes = [];
+          for (const d of f.deaths) {
+            const detail = d.skill ? `${d.monsterName}（${d.skill}${d.damage ? ` ${fmtNum(d.damage)}` : ""}）` : `${d.monsterName}${d.damage ? `（${fmtNum(d.damage)}）` : ""}`;
+            eventNotes.push(`☠ ${d.memberName} 遭 ${detail} 擊倒`);
+          }
+          for (const r of f.revives) {
+            const how = REVIVE_METHOD_ZH[r.method] || r.method;
+            eventNotes.push(`✚ ${r.memberName} ${how}${r.byName ? `（${r.byName}）` : ""}`);
+          }
+          if (f.stallReasons?.length) {
+            eventNotes.push(`⚠ ${f.stallReasons.join("；")}`);
+          }
+          const isPickedLog = selectedLogFloor === f.floor;
+          return el("tr", { class: `${f.isBossFloor ? "is-boss-row" : ""}${isPickedLog ? " is-selected-floor" : ""}` }, [
+            el("td", {}, [el("strong", {}, [`${f.floor}F`])]),
+            el("td", {}, [
+              f.bossNames.length ? el("div", { class: "tower-boss-name" }, [f.bossNames.join("、")]) : null,
+              el("span", { class: "hint" }, [`${f.mobTotal} 隻`]),
+            ]),
+            el("td", {}, [el("span", { class: `pill ${stCls}` }, [stLabel])]),
+            el("td", {}, [fmtTime(f.elapsedMs)]),
+            el("td", { class: "tower-num-cell" }, [`${fmtNum(f.damageDealt)} / ${fmtNum(f.damageTaken)} / ${fmtNum(f.healingDone)}`]),
+            el("td", { class: "tower-events-cell" }, [eventNotes.length ? eventNotes.join("；") : "—"]),
+            el("td", { class: "tower-num-cell" }, [
+              el("button", {
+                class: `btn btn-sm ${isPickedLog ? "btn-primary" : "btn-outline"}`,
+                type: "button",
+                onClick: () => {
+                  selectedLogFloor = f.floor;
+                  renderResults();
+                  ctx.$("tower-log-panel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+                },
+              }, [`${fmtNum(f.steps ?? 0)} 步 · 查看`]),
+            ]),
+          ]);
+        }) : [el("tr", {}, [el("td", { colspan: "7", class: "hint" }, ["此篩選條件下沒有符合的樓層。"])])]),
+      ]),
+    ]));
+
+    // Interactive Step-by-Step Battle Log Viewer
+    if (run.floors.length) {
+      if (!run.floors.some(f => f.floor === selectedLogFloor)) {
+        selectedLogFloor = run.floors[run.floors.length - 1].floor;
+      }
+      const activeFloor = run.floors.find(f => f.floor === selectedLogFloor) || run.floors[run.floors.length - 1];
+      const allLogs = activeFloor.logs || [];
+      const q = logSearchText.trim().toLowerCase();
+      const visibleLogs = allLogs.filter(entry => {
+        if (logKindFilter === "key" && !entry.key) return false;
+        if (logKindFilter === "player" && entry.kind !== "player") return false;
+        if (logKindFilter === "incoming" && entry.kind !== "incoming" && entry.kind !== "monster" && entry.kind !== "death") return false;
+        if (logKindFilter === "support" && entry.kind !== "heal" && entry.kind !== "buff") return false;
+        if (logKindFilter === "equip" && entry.kind !== "equip") return false;
+        if (logActorFilter && entry.actor !== logActorFilter) return false;
+        if (q && !entry.text.toLowerCase().includes(q) && !(entry.actor || "").toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const floorSel = el("select", {
+        class: "tower-mini-select",
+        "aria-label": "選擇要檢視步驟紀錄的樓層",
+        onChange: e => { selectedLogFloor = Number(e.target.value); renderResults(); },
+      }, run.floors.map(f => el("option", {
+        value: String(f.floor),
+        selected: f.floor === activeFloor.floor,
+      }, [
+        `第 ${f.floor} 樓${f.bossNames.length ? `（${f.bossNames.join("、")}）` : ""} · ${fmtNum(f.steps ?? 0)} 步${f.status !== "cleared" ? " [未通關]" : ""}`,
+      ])));
+
+      const actorSel = el("select", {
+        class: "tower-mini-select",
+        "aria-label": "依隊員篩選步驟",
+        onChange: e => { logActorFilter = e.target.value; renderResults(); },
+      }, [
+        el("option", { value: "", selected: !logActorFilter }, ["全部隊員"]),
+        ...run.members.map(m => el("option", { value: m.name, selected: logActorFilter === m.name }, [m.name])),
+      ]);
+
+      const searchInput = el("input", {
+        type: "search",
+        class: "tower-log-search",
+        placeholder: "搜尋技能／怪物／關鍵字…",
+        value: logSearchText,
+        onInput: e => { logSearchText = e.target.value; renderLogListOnly(activeFloor); },
+      });
+
+      const fmtStepTime = ms => {
+        const totalSec = (Number(ms) || 0) / 1000;
+        const m = Math.floor(totalSec / 60);
+        const s = (totalSec % 60).toFixed(1).padStart(4, "0");
+        return `${m}:${s}`;
+      };
+
+      const renderLogLines = entries => entries.length
+        ? entries.map(entry => el("li", { "data-kind": entry.kind, ...(entry.key ? { "data-key": "1" } : {}) }, [
+          el("span", { class: "tower-log-step" }, [`#${entry.step}`]),
+          el("time", {}, [fmtStepTime(entry.atMs)]),
+          el("span", { class: "tower-log-text" }, [entry.text]),
+          el("span", { class: "tower-log-vitals" }, [
+            entry.hp != null ? `HP ${fmtNum(entry.hp)} / SP ${fmtNum(entry.sp ?? 0)}` : "",
+          ]),
+        ]))
+        : [el("li", { "data-kind": "system" }, ["", "", "沒有符合篩選條件的步驟紀錄。", ""])];
+
+      function renderLogListOnly(floorObj) {
+        const ol = ctx.$("tower-log-list");
+        const meta = ctx.$("tower-log-count");
+        if (!ol) return;
+        const ql = logSearchText.trim().toLowerCase();
+        const filtered = (floorObj.logs || []).filter(entry => {
+          if (logKindFilter === "key" && !entry.key) return false;
+          if (logKindFilter === "player" && entry.kind !== "player") return false;
+          if (logKindFilter === "incoming" && entry.kind !== "incoming" && entry.kind !== "monster" && entry.kind !== "death") return false;
+          if (logKindFilter === "support" && entry.kind !== "heal" && entry.kind !== "buff") return false;
+          if (logKindFilter === "equip" && entry.kind !== "equip") return false;
+          if (logActorFilter && entry.actor !== logActorFilter) return false;
+          if (ql && !entry.text.toLowerCase().includes(ql) && !(entry.actor || "").toLowerCase().includes(ql)) return false;
+          return true;
+        });
+        ol.replaceChildren(...renderLogLines(filtered));
+        if (meta) {
+          const trunc = (floorObj.logTotal ?? 0) > (floorObj.logs?.length ?? 0)
+            ? `（本層共 ${fmtNum(floorObj.logTotal)} 筆，受上限保留 ${fmtNum(floorObj.logs.length)} 筆，可切「完整詳細」查看全部）`
+            : "";
+          meta.textContent = `引擎共 ${fmtNum(floorObj.steps ?? 0)} 步 · 顯示 ${fmtNum(filtered.length)} 筆紀錄${trunc}`;
+        }
+      }
+
+      const truncNote = (activeFloor.logTotal ?? 0) > allLogs.length
+        ? `（本層共 ${fmtNum(activeFloor.logTotal)} 筆，受上限保留 ${fmtNum(allLogs.length)} 筆，可切「完整詳細」查看全部）`
+        : "";
+
+      const copyBtn = el("button", {
+        class: "btn btn-sm btn-outline",
+        type: "button",
+        onClick: async () => {
+          const lines = visibleLogs.map(e =>
+            `[步#${e.step} ${fmtStepTime(e.atMs)}] ${e.text}${e.hp != null ? ` (HP ${e.hp} / SP ${e.sp ?? 0})` : ""}`
+          ).join("\n");
+          try {
+            await navigator.clipboard.writeText(`=== 魔物終結塔 第 ${activeFloor.floor} 樓戰鬥紀錄（${visibleLogs.length} 筆）===\n${lines}`);
+            copyBtn.textContent = "已複製 ✓";
+            setTimeout(() => { copyBtn.textContent = "複製本層紀錄"; }, 1800);
+          } catch {
+            setTowerStatus("瀏覽器不允許自動複製，請手動選取複製。", "error");
+          }
+        },
+      }, ["複製本層紀錄"]);
+
+      const copyAiFloorBtn = el("button", {
+        class: "btn btn-sm btn-outline",
+        type: "button",
+        title: "複製本層怪物資訊、陣亡紀錄、戰鬥步驟與隊伍設定，直接貼給 AI 分析單層問題",
+        onClick: async () => {
+          const md = buildTowerFloorAiMarkdown(lastResult, {
+            trialIndex: selectedTrialIdx,
+            floorNumber: activeFloor.floor,
+            towerInfo,
+            getJobName: jobName,
+          });
+          try {
+            await navigator.clipboard.writeText(md);
+            copyAiFloorBtn.textContent = "已複製本層 AI 報告 ✓";
+            setTimeout(() => { copyAiFloorBtn.textContent = "複製本層給 AI"; }, 1800);
+          } catch {
+            setTowerStatus("瀏覽器不允許自動複製，請改用上方「預覽報告」或「下載 .md」。", "error");
+          }
+        },
+      }, ["複製本層給 AI"]);
+
+      parts.push(el("section", { id: "tower-log-panel", class: "tower-log-panel" }, [
+        el("div", { class: "tower-log-head" }, [
+          el("div", { class: "tower-log-title-row" }, [
+            el("h3", { class: "tower-subhead" }, ["逐層模擬步驟紀錄"]),
+            floorSel,
+            copyBtn,
+            copyAiFloorBtn,
+          ]),
+          el("p", { id: "tower-log-count", class: "hint" }, [
+            `引擎共 ${fmtNum(activeFloor.steps ?? 0)} 步 · 顯示 ${fmtNum(visibleLogs.length)} 筆紀錄${truncNote}`,
+          ]),
+        ]),
+        el("div", { class: "tower-log-filters" }, [
+          el("div", { class: "btn-row" }, [
+            ["all", "全部"],
+            ["key", "關鍵事件"],
+            ["player", "輸出"],
+            ["incoming", "承傷／怪物技"],
+            ["support", "補血／Buff／喝水"],
+            ["equip", "換裝"],
+          ].map(([k, label]) => el("button", {
+            class: `btn btn-sm ${logKindFilter === k ? "btn-primary" : "btn-outline"}`,
+            type: "button",
+            onClick: () => { logKindFilter = k; renderResults(); },
+          }, [label]))),
+          actorSel,
+          searchInput,
+        ]),
+        el("ol", { id: "tower-log-list", class: "tower-log-list" }, renderLogLines(visibleLogs)),
+      ]));
+    }
+
+    host.replaceChildren(...parts);
+  }
+
+  async function runSimulation() {
+    if (running) return;
+    if (!party.length) {
+      setTowerStatus("請先加入至少 1 位隊伍成員再開始模擬。", "error");
+      return;
+    }
+    const opts = saveOpts();
+    running = true;
+    const runBtn = ctx.$("tower-run");
+    const stopBtn = ctx.$("tower-stop");
+    const progWrap = ctx.$("tower-progress-wrap");
+    const progBar = ctx.$("tower-progress-bar");
+    const progText = ctx.$("tower-progress-text");
+    if (runBtn) runBtn.disabled = true;
+    if (stopBtn) stopBtn.hidden = false;
+    if (progWrap) progWrap.hidden = false;
+    if (progBar) progBar.style.width = "2%";
+    if (progText) progText.textContent = "正在啟動魔物終結塔模擬引擎…";
+    setTowerStatus("");
+
+    try {
+      const membersPayload = party.map(m => ({
+        id: m.id,
+        name: m.name,
+        snapshot: m.snapshot,
+        scenario: m.scenario || {},
+        towerSettings: m.towerSettings || null,
+        mode: m.mode || "auto",
+        mainSkill: m.mainSkill || null,
+        supplies: m.supplies || {},
+      }));
+      const totalSpan = Math.max(1, (opts.endFloor - opts.startFloor + 1) * opts.trials);
+      const result = await ctx.callEngine(
+        "simulateTower",
+        { members: membersPayload, simOptions: opts },
+        {
+          timeoutMs: 180000,
+          onProgress: p => {
+            const done = (p.trial - 1) * (opts.endFloor - opts.startFloor + 1) + (p.floor - opts.startFloor);
+            const pct = Math.max(3, Math.min(99, Math.round((done * 100) / totalSpan)));
+            if (progBar) progBar.style.width = `${pct}%`;
+            if (progText) progText.textContent = `第 ${p.trial}/${p.trials} 輪 · 正在模擬${p.stageLabel}…`;
+          },
+        },
+      );
+      lastResult = result;
+      selectedTrialIdx = 0;
+      const firstRunFloors = result.runs?.[0]?.floors ?? [];
+      selectedLogFloor = firstRunFloors.length ? firstRunFloors[firstRunFloors.length - 1].floor : null;
+      if (progBar) progBar.style.width = "100%";
+      if (progText) progText.textContent = "模擬完成！";
+      renderResults();
+      ctx.$("tower-result")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    } catch (err) {
+      setTowerStatus(`模擬中止：${err?.message || err}`, "error");
+    } finally {
+      running = false;
+      if (runBtn) runBtn.disabled = false;
+      if (stopBtn) stopBtn.hidden = true;
+      if (progWrap) setTimeout(() => { if (!running) progWrap.hidden = true; }, 800);
+    }
+  }
+
+  function bindEvents() {
+    const savedOpts = loadOpts();
+    if (ctx.$("tower-start-floor") && savedOpts.startFloor) ctx.$("tower-start-floor").value = String(savedOpts.startFloor);
+    if (ctx.$("tower-end-floor") && savedOpts.endFloor) ctx.$("tower-end-floor").value = String(savedOpts.endFloor);
+    if (ctx.$("tower-trials") && savedOpts.trials) ctx.$("tower-trials").value = String(savedOpts.trials);
+    if (ctx.$("tower-min-alive") && savedOpts.minAlive) ctx.$("tower-min-alive").value = String(savedOpts.minAlive);
+    if (ctx.$("tower-infinite-supplies")) ctx.$("tower-infinite-supplies").checked = Boolean(savedOpts.infiniteSupplies);
+    if (ctx.$("tower-f100-thorns")) ctx.$("tower-f100-thorns").checked = Boolean(savedOpts.floor100Thorns);
+    if (ctx.$("tower-log-mode") && savedOpts.logMode) ctx.$("tower-log-mode").value = savedOpts.logMode;
+
+    ctx.$("tower-add-current")?.addEventListener("click", () => {
+      if (party.length >= MAX_PARTY_SIZE) {
+        setTowerStatus(`隊伍已達 ${MAX_PARTY_SIZE} 人上限。`, "error");
+        return;
+      }
+      try {
+        const next = buildMemberFromStudioState();
+        const existingIdx = party.findIndex(m => m.name === next.name);
+        if (existingIdx >= 0 && confirm(`隊伍裡已經有「${next.name}」，要更新這位隊友的快照與配裝嗎？（按「取消」會另增一個新欄位）`)) {
+          party[existingIdx] = {
+            ...party[existingIdx],
+            snapshot: next.snapshot,
+            scenario: next.scenario,
+            towerSettings: next.towerSettings ?? party[existingIdx].towerSettings,
+          };
+          setTowerStatus(`已更新隊友「${next.name}」的快照與配裝。`, "ok");
+        } else {
+          party.push(next);
+          setTowerStatus(`已加入「${next.name}」至終結塔隊伍。`, "ok");
+        }
+        saveParty();
+        renderParty();
+      } catch (err) {
+        setTowerStatus(err.message || String(err), "error");
+      }
+    });
+
+    ctx.$("tower-add-saved")?.addEventListener("click", () => {
+      const sel = ctx.$("tower-saved-select");
+      const key = sel?.value;
+      if (!key) return;
+      if (party.length >= MAX_PARTY_SIZE) {
+        setTowerStatus(`隊伍已達 ${MAX_PARTY_SIZE} 人上限。`, "error");
+        return;
+      }
+      const entry = (ctx.getSavedCharacters() || []).find(e => e.key === key);
+      if (!entry?.snapshot?.character) return;
+      const snap = structuredClone(entry.snapshot);
+      const towerSettings = snap.towerSettings ? structuredClone(snap.towerSettings) : null;
+      party.push({
+        id: uid(),
+        name: entry.label || snap.character.name || "隊員",
+        snapshot: snap,
+        scenario: entry.scenario ? structuredClone(entry.scenario) : {},
+        towerSettings,
+        mode: towerSettings ? "tower" : (snap.config?.skills?.length ? "idle" : "auto"),
+        mainSkill: null,
+        supplies: defaultSuppliesForJob(snap.character.job, snap),
+      });
+      saveParty();
+      renderParty();
+      setTowerStatus(`已加入「${entry.label || snap.character.name}」。`, "ok");
+    });
+
+    ctx.$("tower-preset-select")?.addEventListener("change", e => {
+      const key = e.target.value;
+      e.target.value = "";
+      if (!key) return;
+      if (party.length >= MAX_PARTY_SIZE) {
+        setTowerStatus(`隊伍已達 ${MAX_PARTY_SIZE} 人上限。`, "error");
+        return;
+      }
+      const tpl = TOWER_PRESET_TEMPLATES.find(t => t.key === key);
+      if (!tpl) return;
+      const snap = makePresetSnapshot(tpl);
+      const countSame = party.filter(m => m.name.startsWith(tpl.name)).length;
+      const name = countSame ? `${tpl.name} ${countSame + 1}` : tpl.name;
+      snap.character.name = name;
+      party.push({
+        id: uid(),
+        name,
+        snapshot: snap,
+        scenario: tpl.ammoItemId ? { ammoItemId: tpl.ammoItemId } : {},
+        towerSettings: null,
+        mode: "auto",
+        mainSkill: null,
+        supplies: structuredClone(tpl.supplies),
+      });
+      saveParty();
+      renderParty();
+      setTowerStatus(`已新增 99 轉生範本「${name}」，可按「在 Studio 編輯」自由調整配點、技能與神裝卡片！`, "ok");
+    });
+
+    ctx.$("tower-clear-party")?.addEventListener("click", () => {
+      if (!party.length) return;
+      if (!confirm("確定清空整個終結塔模擬隊伍？")) return;
+      party = [];
+      editingMemberId = null;
+      configEditor.close();
+      expandedMembers.clear();
+      saveParty();
+      renderEditingBanner();
+      renderParty();
+    });
+
+    ctx.$("tower-export-party")?.addEventListener("click", () => {
+      if (!party.length) {
+        setTowerStatus("隊伍是空的，無法匯出。", "error");
+        return;
+      }
+      const blob = new Blob([JSON.stringify({ format: "ro-idle-tower-party", version: 1, party }, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `RO-idle_tower_party_${party.length}p.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
+
+    ctx.$("tower-import-party")?.addEventListener("change", async e => {
+      const files = Array.from(e.target.files ?? []);
+      e.target.value = "";
+      if (!files.length) return;
+      try {
+        const documents = await Promise.all(files.map(async file => parsePartyJson(await file.text(), `「${file.name}」`)));
+        importPartyDocuments(documents);
+      } catch (err) {
+        setTowerStatus(err.message || "匯入失敗。", "error");
+      }
+    });
+
+    ctx.$("tower-import-party-paste")?.addEventListener("click", () => {
+      const input = ctx.$("tower-import-party-json");
+      if (!input) return;
+      try {
+        if (importPartyDocuments([parsePartyJson(input.value, "貼上的內容")])) {
+          input.value = "";
+          const panel = ctx.$("tower-import-party-panel");
+          if (panel) panel.open = false;
+        }
+      } catch (err) {
+        setTowerStatus(err.message || "匯入失敗。", "error");
+      }
+    });
+
+    ctx.$("tower-editing-save")?.addEventListener("click", applyEditedMemberBack);
+    ctx.$("tower-editing-cancel")?.addEventListener("click", cancelEditingMember);
+
+    for (const btn of document.querySelectorAll("[data-tower-range]")) {
+      btn.addEventListener("click", () => {
+        const [a, b] = btn.dataset.towerRange.split("-").map(Number);
+        if (ctx.$("tower-start-floor")) ctx.$("tower-start-floor").value = String(a);
+        if (ctx.$("tower-end-floor")) ctx.$("tower-end-floor").value = String(b);
+        if (ctx.$("tower-preview-floor")) {
+          ctx.$("tower-preview-floor").value = String(b === a ? a : b);
+          renderFloorPreview();
+        }
+        saveOpts();
+      });
+    }
+
+    ctx.$("tower-preview-floor")?.addEventListener("change", renderFloorPreview);
+    ctx.$("tower-preview-floor")?.addEventListener("input", renderFloorPreview);
+
+    ctx.$("tower-run")?.addEventListener("click", runSimulation);
+    ctx.$("tower-stop")?.addEventListener("click", () => {
+      ctx.cancelWorker("使用者手動中止終結塔模擬。");
+    });
+  }
+
+  return {
+    init() {
+      bindEvents();
+      renderPresetSelect();
+      syncSavedSelect();
+      renderEditingBanner();
+      renderParty();
+    },
+    async onTabOpen() {
+      syncSavedSelect();
+      renderPresetSelect();
+      renderParty();
+      try {
+        await ensureTowerCatalog();
+        renderParty();
+        renderFloorPreview();
+      } catch (err) {
+        setTowerStatus(`載入終結塔資料失敗：${err?.message || err}`, "error");
+      }
+    },
+    onSavedCharactersChanged() {
+      syncSavedSelect();
+    },
+  };
+}

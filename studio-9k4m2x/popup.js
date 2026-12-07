@@ -1,7 +1,8 @@
-import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261203-7";
+import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
+import {createTowerController} from "./tower-ui.js?v=20261207-rec14";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261203-7";
+const ASSET_VER = "20261207-rec12";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -173,6 +174,7 @@ let skillViewMode = (() => {
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
 let lastPreview = null;
+let towerCtrl = null;
 let useDirectEngine = false;
 let directEnginePromise = null;
 let targetsPromise = null;
@@ -183,7 +185,7 @@ const requests = new Map();
 // Engine Worker + Direct Main-Thread Fallback
 // =========================================================================
 
-async function runDirectEngine(action, options) {
+async function runDirectEngine(action, options, extra) {
   if (!directEnginePromise) {
     directEnginePromise = import(`../RO-idle-dps/engine.js?v=${ASSET_VER}`);
   }
@@ -191,6 +193,10 @@ async function runDirectEngine(action, options) {
   return {
     targets: () => eng.targets,
     builder: () => eng.builderCatalog(),
+    towerCatalog: () => eng.towerCatalog(),
+    suggestTowerSettings: () => eng.suggestTowerSettings(options.snapshot, options.partySize),
+    copyTowerFromIdle: () => eng.copyTowerFromIdle(options.snapshot),
+    simulateTower: () => eng.simulateTower(options.members, options.simOptions, extra?.onProgress),
     skills: () => eng.attackSkills(snapshot),
     scenario: () => eng.scenarioCatalog(snapshot),
     equipment: () => eng.equipmentCatalog(snapshot),
@@ -198,6 +204,7 @@ async function runDirectEngine(action, options) {
     mobSkills: () => eng.monsterSkills(options.monsterId),
     testMobSkill: () => eng.testMonsterSkill(snapshot, options),
     testSkill: () => eng.testPlayerSkill(snapshot, options),
+    recommendOneStep: () => eng.recommendOneStep(snapshot, options),
     simulate: () => eng.simulate(snapshot, options),
   }[action]();
 }
@@ -210,7 +217,7 @@ function fallbackToDirectEngine() {
   requests.clear();
   for (const task of pending) {
     clearTimeout(task.timeout);
-    runDirectEngine(task.action, task.options).then(task.resolve, task.reject);
+    runDirectEngine(task.action, task.options, task.extra).then(task.resolve, task.reject);
   }
 }
 
@@ -220,6 +227,10 @@ function getWorker() {
   worker.onmessage = ({data}) => {
     const task = requests.get(data.id);
     if (!task) return;
+    if (data.progress) {
+      task.extra?.onProgress?.(data.progress);
+      return;
+    }
     requests.delete(data.id);
     clearTimeout(task.timeout);
     if (data.error) task.reject(new Error(data.error));
@@ -239,21 +250,22 @@ function resetWorker(message) {
   requests.clear();
 }
 
-function engine(action, options) {
-  if (useDirectEngine) return runDirectEngine(action, options);
+function engine(action, options, extra) {
+  if (useDirectEngine) return runDirectEngine(action, options, extra);
   return new Promise((resolve, reject) => {
     let thread;
     try {
       thread = getWorker();
     } catch {
       useDirectEngine = true;
-      runDirectEngine(action, options).then(resolve, reject);
+      runDirectEngine(action, options, extra).then(resolve, reject);
       return;
     }
     const id = ++sequence;
-    const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), 25000);
-    requests.set(id, {resolve, reject, timeout, action, options});
-    const noSnap = action === "targets" || action === "builder" || action === "mobSkills";
+    const timeoutMs = extra?.timeoutMs ?? 25000;
+    const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), timeoutMs);
+    requests.set(id, {resolve, reject, timeout, action, options, extra});
+    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower" || action === "suggestTowerSettings" || action === "copyTowerFromIdle";
     thread.postMessage({id, action, snapshot: noSnap ? undefined : snapshot, options});
   });
 }
@@ -327,6 +339,90 @@ function spentSkillPoints(jobDef, skillMap) {
   return total;
 }
 
+function getSkillTierBreakdown(jobDef, skillMap, jobLv, firstJobLv) {
+  const fromJob = jobDef?.tier === 2 && jobDef.from ? jobMap.get(jobDef.from) : null;
+  const fromIds = fromJob ? new Set(fromJob.skillTree.map(s => s.id)) : null;
+  const firstJobIds = new Set();
+  const secondJobIds = new Set();
+  let noviceSpent = 0;
+  let firstSpent = 0;
+  let secondSpent = 0;
+  let hasNoviceBasic = false;
+
+  for (const entry of jobDef?.skillTree ?? []) {
+    if (entry.id === "NV_BASIC") {
+      hasNoviceBasic = true;
+      noviceSpent = Math.max(0, Math.min(entry.maxLv, Math.trunc(skillMap[entry.id] ?? 0)));
+      continue;
+    }
+    if (entry.questJobLv != null) continue;
+    const lv = Math.max(0, Math.min(entry.maxLv, Math.trunc(skillMap[entry.id] ?? 0)));
+    if (jobDef.tier === 2 && fromIds) {
+      if (fromIds.has(entry.id)) {
+        firstJobIds.add(entry.id);
+        firstSpent += lv;
+      } else {
+        secondJobIds.add(entry.id);
+        secondSpent += lv;
+      }
+    } else if (jobDef.tier === 1) {
+      firstJobIds.add(entry.id);
+      firstSpent += lv;
+    }
+  }
+
+  const isSecondJob = Boolean(jobDef?.tier === 2 && fromJob);
+  const noviceReq = jobDef?.tier >= 1 && hasNoviceBasic ? 9 : 0;
+  const fLv = Math.max(40, Math.min(50, Math.trunc(firstJobLv || 50)));
+  const firstReq = isSecondJob ? (fLv - 1) : 0;
+  const jlv = Math.max(1, Math.min(jobDef?.maxJobLv ?? 70, Math.trunc(jobLv || 1)));
+  const secondCap = isSecondJob ? (jlv - 1) : 0;
+  const firstMissing = Math.max(0, firstReq - firstSpent);
+  const totalUsed = noviceSpent + firstSpent + secondSpent;
+  const totalMax = totalSkillPointsFor(jobDef, jlv, fLv);
+
+  return {
+    isSecondJob,
+    firstJobIds,
+    secondJobIds,
+    noviceReq,
+    noviceSpent,
+    firstReq,
+    firstSpent,
+    firstMissing,
+    secondCap,
+    secondSpent,
+    secondLocked: isSecondJob && firstSpent < firstReq,
+    totalUsed,
+    totalMax,
+    remain: totalMax - totalUsed,
+  };
+}
+
+function getSkillTierTag(entry, breakdown) {
+  if (!entry || entry.questJobLv != null) return null;
+  if (entry.id === "NV_BASIC") return "初心";
+  if (breakdown.firstJobIds.has(entry.id)) return "一轉";
+  if (breakdown.secondJobIds.has(entry.id)) return "二轉";
+  return null;
+}
+
+function getSkillTierLockReason(entry, breakdown, jobLv, freeSkills) {
+  if (freeSkills || !entry || entry.questJobLv != null) return null;
+  if (entry.minJobLv != null && jobLv < entry.minJobLv) {
+    return `需要 Job Lv ${entry.minJobLv}（目前 ${jobLv}）`;
+  }
+  if (breakdown.secondJobIds.has(entry.id)) {
+    if (breakdown.firstSpent < breakdown.firstReq) {
+      return `需先於一轉技能投入 ${breakdown.firstReq} 點（目前 ${breakdown.firstSpent}，尚差 ${breakdown.firstMissing} 點）`;
+    }
+    if (breakdown.secondSpent >= breakdown.secondCap) {
+      return `二轉技能點已達上限 ${breakdown.secondCap} 點（Job Lv ${jobLv}）`;
+    }
+  }
+  return null;
+}
+
 function createCustomSnapshot({
   name = "自訂角色",
   job = "lord_knight",
@@ -390,8 +486,8 @@ function normalizeSnapshot(raw) {
   if (!s || typeof s !== "object" || !s.character?.name || !s.config || !Array.isArray(s.inventory) || !s.equipment) {
     throw new Error("角色快照格式不完整，請確認複製的是 /api/characters/ID?deferCatchup=1 的完整 JSON，或是本工具匯出的配點檔。");
   }
-  const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet} = s;
-  return {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet};
+  const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet, towerSettings} = s;
+  return {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet, ...(towerSettings ? {towerSettings} : {})};
 }
 
 function charStorageKey(snap, isCustom) {
@@ -438,6 +534,7 @@ function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, ove
   activeSavedKey = key;
   persistSavedList();
   renderSavedBar();
+  towerCtrl?.onSavedCharactersChanged();
   return entry;
 }
 
@@ -511,7 +608,7 @@ async function copyTextToClipboard(text) {
 }
 
 function buildBookmarklet(targetUrl) {
-  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="studio",W="ro_idle_dps_studio";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){try{window.focus();}catch{}t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet};const toB64=u8=>{let bin="";for(let i=0;i<u8.length;i+=4096)bin+=String.fromCharCode(...u8.subarray(i,i+4096));return btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const enc=async obj=>{const u8=new TextEncoder().encode(JSON.stringify(obj));if(typeof CompressionStream==="function"&&typeof Blob==="function"){try{const gzP=new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();const b=new Uint8Array(await Promise.race([gzP,new Promise((_,rj)=>setTimeout(()=>rj(new Error("timeout")),2500))]));return "#gz="+toB64(b);}catch{}}return "#b64="+toB64(u8);};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));const cfgStr=JSON.stringify(sp.config||{});return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||cfgStr.includes(String(it.itemId)))};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<25&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){try{w.focus();}catch{}say("已傳送「"+t.name+"」到工作室！");setTimeout(()=>box.remove(),3000);return;}say("正在打包「"+t.name+"」快照…");let h=await enc(snap);if(h.length>24000)h=await enc(trim(snap));const dest=U+h;const showJump=msg=>{box.innerHTML="";const d=document.createElement("div");d.textContent=msg;d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=dest;if(!mob){a.target=W;a.rel="noopener";}a.textContent="點此立即開啟工作室";a.style.cssText="display:inline-block;margin:4px;padding:9px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";const cp=document.createElement("button");cp.textContent="複製連結";cp.style.cssText="margin:4px;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";cp.onclick=async()=>{try{await navigator.clipboard.writeText(dest);cp.textContent="已複製";}catch{prompt("請複製連結：",dest);}};const cl=document.createElement("button");cl.textContent="關閉";cl.style.cssText="margin:4px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";cl.onclick=()=>box.remove();box.append(d,a,cp,cl);};if(mob){showJump("已取得「"+t.name+"」（"+(h.length/1024).toFixed(1)+" KB），正在跳轉…");location.href=dest;return;}if(w&&!w.closed&&h.length<60000){w.location.href=dest;try{w.focus();}catch{}showJump("已傳送「"+t.name+"」，若未切換分頁請點下方：");setTimeout(()=>{if(document.body.contains(box))box.remove();},6000);return;}if(h.length<60000){showJump("已取得「"+t.name+"」，請點下方開啟：");return;}box.remove();await navigator.clipboard?.writeText(JSON.stringify(snap)).catch(()=>{});alert("角色資料過大，已嘗試複製 JSON，請切回工作室貼上載入。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
+  const code = `(async()=>{const U=${JSON.stringify(targetUrl)},C="studio",W="ro_idle_dps_studio";if(location.origin!=="https://ro-idle.app"){alert("請先切換到 https://ro-idle.app 遊戲分頁再執行此書籤。");return;}const mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(/Safari/i.test(navigator.userAgent)&&!/Chrome|Chromium|Edg/i.test(navigator.userAgent));const box=document.getElementById("__ro_dps_bmk")||document.body.appendChild(Object.assign(document.createElement("div"),{id:"__ro_dps_bmk"}));box.style.cssText="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#f8fafc;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.38);max-width:92vw;text-align:center";const say=t=>{box.textContent=t;};say("正在讀取角色資料…");const w=!mob?window.open(U+"#waiting",W):null;try{const g=async p=>{const r=await fetch(p,{credentials:"same-origin"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();};const {characters}=await g("/api/characters");if(!characters?.length)throw new Error("找不到角色，請確認已登入遊戲。");const c=[...document.querySelectorAll(".xp-title .caption")].map(n=>n.textContent.trim().match(/^RO放置仙境 - \\[(.+)\\] .+ Lv\\.\\d+ \\/ Job \\d+$/)?.[1]).find(Boolean);const m=document.querySelector('.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child');const mt=m&&[...m.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();const cur=c||mt;const hit=cur?characters.filter(x=>x.name===cur):[];let t=hit.length===1?hit[0]:characters.length===1?characters[0]:null;if(!t){try{window.focus();}catch{}t=await new Promise(res=>{box.innerHTML="";const h=document.createElement("div");h.textContent="請點選要匯入的角色：";h.style.cssText="font-weight:700;margin-bottom:8px";box.append(h);for(const ch of characters){const b=document.createElement("button");b.textContent=ch.name+" (Lv."+(ch.baseLv??"?")+")";b.style.cssText="display:block;width:100%;margin:5px 0;padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";b.onclick=()=>res(ch);box.append(b);}const x=document.createElement("button");x.textContent="取消";x.style.cssText="margin-top:6px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";x.onclick=()=>res(null);box.append(x);});if(!t){w?.close();box.remove();return;}}say("正在讀取「"+t.name+"」快照…");const v=await g("/api/characters/"+t.id+"?deferCatchup=1");const s=v.snapshot;if(!s?.character)throw new Error("角色快照不完整。");const tw=await g("/api/tower/settings/"+t.id).then(x=>x?.settings||null,()=>null);const snap={character:s.character,inventory:s.inventory,equipment:s.equipment,buffs:s.buffs,ailments:s.ailments,cart:s.cart,config:s.config,mapId:s.mapId,heldItems:s.heldItems,pet:s.pet,...(tw?{towerSettings:tw}:{})};const toB64=u8=>{let bin="";for(let i=0;i<u8.length;i+=4096)bin+=String.fromCharCode(...u8.subarray(i,i+4096));return btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};const enc=async obj=>{const u8=new TextEncoder().encode(JSON.stringify(obj));if(typeof CompressionStream==="function"&&typeof Blob==="function"){try{const gzP=new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();const b=new Uint8Array(await Promise.race([gzP,new Promise((_,rj)=>setTimeout(()=>rj(new Error("timeout")),2500))]));return "#gz="+toB64(b);}catch{}}return "#b64="+toB64(u8);};const trim=sp=>{const eq=new Set(Object.values(sp.equipment||{}).filter(Boolean));const cfgStr=JSON.stringify(sp.config||{});return {...sp,inventory:(sp.inventory||[]).filter(it=>eq.has(it.uid)||it.refine||it.cards?.length||cfgStr.includes(String(it.itemId)))};};const o=new URL(U).origin;let ok=false;if(!mob&&w&&!w.closed){const onM=e=>{if(e.origin!==o)return;if(e.data?.type==="ro-dps-ready"&&e.data?.channel===C)w?.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);if(e.data?.type==="ro-dps-ack"&&e.data?.channel===C){ok=true;removeEventListener("message",onM);}};addEventListener("message",onM);w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);for(let i=0;i<25&&!ok;i++){await new Promise(r=>setTimeout(r,200));if(!ok&&!w.closed)w.postMessage({type:"ro-dps-snapshot",channel:C,snapshot:snap},o);}removeEventListener("message",onM);}if(ok){try{w.focus();}catch{}say("已傳送「"+t.name+"」到工作室！");setTimeout(()=>box.remove(),3000);return;}say("正在打包「"+t.name+"」快照…");let h=await enc(snap);if(h.length>24000)h=await enc(trim(snap));const dest=U+h;const showJump=msg=>{box.innerHTML="";const d=document.createElement("div");d.textContent=msg;d.style.cssText="font-weight:700;margin-bottom:8px";const a=document.createElement("a");a.href=dest;if(!mob){a.target=W;a.rel="noopener";}a.textContent="點此立即開啟工作室";a.style.cssText="display:inline-block;margin:4px;padding:9px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700";const cp=document.createElement("button");cp.textContent="複製連結";cp.style.cssText="margin:4px;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font:inherit;cursor:pointer";cp.onclick=async()=>{try{await navigator.clipboard.writeText(dest);cp.textContent="已複製";}catch{prompt("請複製連結：",dest);}};const cl=document.createElement("button");cl.textContent="關閉";cl.style.cssText="margin:4px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:inherit;cursor:pointer";cl.onclick=()=>box.remove();box.append(d,a,cp,cl);};if(mob){showJump("已取得「"+t.name+"」（"+(h.length/1024).toFixed(1)+" KB），正在跳轉…");location.href=dest;return;}if(w&&!w.closed&&h.length<60000){w.location.href=dest;try{w.focus();}catch{}showJump("已傳送「"+t.name+"」，若未切換分頁請點下方：");setTimeout(()=>{if(document.body.contains(box))box.remove();},6000);return;}if(h.length<60000){showJump("已取得「"+t.name+"」，請點下方開啟：");return;}box.remove();await navigator.clipboard?.writeText(JSON.stringify(snap)).catch(()=>{});alert("角色資料過大，已嘗試複製 JSON，請切回工作室貼上載入。");}catch(e){box.remove();alert("讀取角色失敗："+(e?.message||e));}})();`;
   return `javascript:${asciiEscape(code)}`;
 }
 
@@ -650,6 +747,9 @@ function switchTab(tabId) {
   }
   if (tabId === "simulate" && simDirty && $("auto-sim-toggle")?.checked && snapshot && !batchSimRunning) {
     scheduleAutoSim(90);
+  }
+  if (tabId === "tower") {
+    towerCtrl?.onTabOpen();
   }
 }
 
@@ -1033,13 +1133,32 @@ function setSkillLevel(skillId, targetLv) {
     }
     nextMap[skillId] = clamped;
     if (!freeSkills && entry.questJobLv == null) {
-      const needed = spentSkillPoints(jobDef, nextMap);
-      if (needed > maxPts) {
-        $("status").textContent = `技能點數不足（需要 ${needed} 點，目前可用 ${maxPts} 點）。可提高 Job Lv 或勾選「不限技能點」。`;
+      if (entry.minJobLv != null && c.jobLv < entry.minJobLv) {
+        $("status").textContent = `「${entry.name}」需要 Job Lv ${entry.minJobLv}（目前 ${c.jobLv}），可提高 Job Lv 或勾選「不限技能點」。`;
+        return;
+      }
+      const nextBd = getSkillTierBreakdown(jobDef, nextMap, c.jobLv, currentFirstJobLv);
+      const touchesSecondJob = nextBd.secondJobIds.has(skillId) || prereqs.some(p => nextBd.secondJobIds.has(p.id));
+      if (nextBd.isSecondJob && touchesSecondJob) {
+        if (nextBd.firstSpent < nextBd.firstReq) {
+          $("status").textContent = `二轉技能需先在一轉技能投入 ${nextBd.firstReq} 點（目前 ${nextBd.firstSpent} 點，尚差 ${nextBd.firstReq - nextBd.firstSpent} 點；以一轉 Job ${currentFirstJobLv} 轉職計算）。可先配完一轉技能，或勾選「不限技能點」。`;
+          return;
+        }
+        if (nextBd.secondSpent > nextBd.secondCap) {
+          $("status").textContent = `二轉技能點數上限為 ${nextBd.secondCap} 點（目前需要 ${nextBd.secondSpent} 點，Job Lv ${c.jobLv}）。可提高 Job Lv 或勾選「不限技能點」。`;
+          return;
+        }
+      }
+      if (nextBd.totalUsed > maxPts) {
+        $("status").textContent = `技能點數不足（需要 ${nextBd.totalUsed} 點，目前可用 ${maxPts} 點）。可提高 Job Lv 或勾選「不限技能點」。`;
         return;
       }
     }
   } else {
+    if (!freeSkills && skillId === "NV_BASIC" && jobDef.tier >= 1 && clamped < 9) {
+      $("status").textContent = "已轉職角色的基本技能（NV_BASIC）須維持 Lv 9；若需自由調整請勾選「不限技能點」。";
+      return;
+    }
     nextMap[skillId] = clamped;
     if (clamped === 0) delete nextMap[skillId];
     // Cascade-lower skills that require this skill above its new level
@@ -1055,6 +1174,13 @@ function setSkillLevel(skillId, targetLv) {
             break;
           }
         }
+      }
+    }
+    if (!freeSkills) {
+      const nextBd = getSkillTierBreakdown(jobDef, nextMap, c.jobLv, currentFirstJobLv);
+      if (nextBd.isSecondJob && nextBd.secondSpent > 0 && nextBd.firstSpent < nextBd.firstReq) {
+        $("status").textContent = `目前已配置二轉技能（${nextBd.secondSpent} 點），一轉技能投入不可低於 ${nextBd.firstReq} 點（降低後為 ${nextBd.firstSpent} 點）。請先減少二轉技能，或勾選「不限技能點」。`;
+        return;
       }
     }
   }
@@ -1152,7 +1278,7 @@ function skillDescriptionAt(entry, level) {
   return text ? `Lv.${shownLevel} · ${text}` : entry.desc || "遊戲資料未提供技能描述。";
 }
 
-function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
+function renderSkillInspector(jobDef, autoCastSet, skillNameById, breakdown) {
   const box = $("skill-inspector");
   if (!box) return;
   const entry = selectedSkillId ? jobDef.skillTree.find(s => s.id === selectedSkillId) : null;
@@ -1162,6 +1288,9 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
   }
   const c = snapshot.character;
   const lv = c.skills?.[entry.id] ?? 0;
+  const freeSkills = $("build-free-skills").checked;
+  const tierTag = getSkillTierTag(entry, breakdown);
+  const lockReason = lv < entry.maxLv ? getSkillTierLockReason(entry, breakdown, c.jobLv, freeSkills) : null;
   box.hidden = false;
 
   const main = document.createElement("div");
@@ -1171,6 +1300,12 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
   const title = document.createElement("strong");
   title.textContent = `${entry.name}（Lv ${lv} / ${entry.maxLv}）`;
   head.append(title);
+  if (tierTag && breakdown.isSecondJob) {
+    const b = document.createElement("span");
+    b.className = `mini-tag ${tierTag === "二轉" ? "tag-tier2" : "tag-tier1"}`;
+    b.textContent = `${tierTag}技能`;
+    head.append(b);
+  }
   if (entry.attack) {
     const b = document.createElement("span");
     b.className = "mini-tag tag-attack";
@@ -1181,6 +1316,12 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
     const b = document.createElement("span");
     b.className = "mini-tag tag-quest";
     b.textContent = "任務技能（免技能點）";
+    head.append(b);
+  }
+  if (lockReason) {
+    const b = document.createElement("span");
+    b.className = "mini-tag tag-tier-lock";
+    b.textContent = `🔒 ${lockReason}`;
     head.append(b);
   }
   if (entry.requires) {
@@ -1230,24 +1371,35 @@ function renderSkillInspector(jobDef, autoCastSet, skillNameById) {
   box.replaceChildren(main, actions);
 }
 
-function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHover}) {
+function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHover, breakdown, freeSkills = false}) {
   const lv = c.skills?.[entry.id] ?? 0;
   const reqsMet = !entry.requires || Object.entries(entry.requires).every(([rid, rlv]) => (c.skills?.[rid] ?? 0) >= rlv);
+  const tierTag = breakdown ? getSkillTierTag(entry, breakdown) : null;
+  const tierLockReason = breakdown && lv < entry.maxLv
+    ? getSkillTierLockReason(entry, breakdown, c.jobLv, freeSkills)
+    : null;
   const node = document.createElement("div");
   node.className = `skill-node${isStatic ? " skill-node-static" : ""}`;
   node.dataset.skillId = entry.id;
   if (lv > 0) node.classList.add("is-learned");
   if (lv >= entry.maxLv) node.classList.add("is-maxed");
   if (!reqsMet && lv === 0) node.classList.add("is-locked");
+  if (tierLockReason && lv === 0) node.classList.add("is-tier-locked");
   if (selectedSkillId === entry.id) node.classList.add("is-selected");
   if (!matchesFilter) node.classList.add("is-dimmed");
-  node.title = `${entry.name} (Lv ${lv}/${entry.maxLv})\n${skillDescriptionAt(entry, lv)}\n左鍵升級、右鍵降級`;
+  node.title = `${entry.name}${tierTag ? ` [${tierTag}]` : ""} (Lv ${lv}/${entry.maxLv})${tierLockReason ? `\n🔒 ${tierLockReason}` : ""}\n${skillDescriptionAt(entry, lv)}\n左鍵升級、右鍵降級`;
 
   const top = document.createElement("div");
   top.className = "skill-node-top";
   const title = document.createElement("div");
   title.className = "skill-node-title";
   title.textContent = entry.name;
+  if (tierTag && breakdown?.isSecondJob) {
+    const tBadge = document.createElement("span");
+    tBadge.className = `skill-tier-pill ${tierTag === "二轉" ? "is-t2" : "is-t1"}`;
+    tBadge.textContent = tierTag;
+    title.append(" ", tBadge);
+  }
   const info = document.createElement("button");
   info.type = "button";
   info.className = "skill-node-info";
@@ -1308,7 +1460,7 @@ function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHo
   return node;
 }
 
-function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
+function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById, breakdown, freeSkills) {
   const c = snapshot.character;
   const questSkills = jobDef.skillTree.filter(s => s.questJobLv != null);
   const regularSkills = jobDef.skillTree.filter(s => s.questJobLv == null);
@@ -1336,7 +1488,7 @@ function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
   if (selectedSkillId && !jobDef.skillTree.some(s => s.id === selectedSkillId)) {
     selectedSkillId = null;
   }
-  renderSkillInspector(jobDef, autoCastSet, skillNameById);
+  renderSkillInspector(jobDef, autoCastSet, skillNameById, breakdown);
 
   // Connected DAG Layout (longest-path depth + barycenter column order)
   const connSec = $("skill-graph-connected-sec");
@@ -1493,6 +1645,8 @@ function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
         matchesFilter: matchSet.has(entry.id),
         isStatic: false,
         onHover: highlightEdges,
+        breakdown,
+        freeSkills,
       });
       const p = pos.get(entry.id);
       node.style.left = `${p.x}px`;
@@ -1506,13 +1660,13 @@ function renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById) {
   // Standalone skills section
   $("skill-graph-standalone-sec").hidden = standalone.length === 0;
   $("skill-graph-standalone").replaceChildren(...standalone.map(entry =>
-    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true})
+    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true, breakdown, freeSkills})
   ));
 
   // Quest skills section
   $("skill-graph-quests-sec").hidden = questSkills.length === 0;
   $("skill-graph-quests").replaceChildren(...questSkills.map(entry =>
-    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true})
+    createSkillNodeElement(entry, {c, matchesFilter: matchSet.has(entry.id), isStatic: true, breakdown, freeSkills})
   ));
 }
 
@@ -1562,15 +1716,27 @@ function renderSkillTree() {
   const jobDef = jobMap.get(c.job);
   if (!jobDef) return;
   renderPlagiarismSettings(c);
-  const used = spentSkillPoints(jobDef, c.skills ?? {});
-  const maxPts = totalSkillPointsFor(jobDef, c.jobLv, currentFirstJobLv);
-  const remain = maxPts - used;
+  const freeSkills = $("build-free-skills").checked;
+  const breakdown = getSkillTierBreakdown(jobDef, c.skills ?? {}, c.jobLv, currentFirstJobLv);
+  const used = breakdown.totalUsed;
+  const maxPts = breakdown.totalMax;
+  const remain = breakdown.remain;
 
   const pill = $("skill-points-summary");
-  pill.textContent = remain >= 0
-    ? `已配技能點：${used} ／ ${maxPts}（剩餘 ${remain} 點）`
-    : `超出技能點：${Math.abs(remain)} 點（已配 ${used} ／ ${maxPts}）`;
-  pill.classList.toggle("is-over", remain < 0);
+  if (breakdown.isSecondJob) {
+    const t1Text = breakdown.firstMissing > 0
+      ? `一轉 ${breakdown.firstSpent}／${breakdown.firstReq}（尚差 ${breakdown.firstMissing} 點解鎖二轉）`
+      : `一轉 ${breakdown.firstSpent}／${breakdown.firstReq} ✓`;
+    const t2Text = `二轉 ${breakdown.secondSpent}／${breakdown.secondCap}`;
+    pill.textContent = remain >= 0
+      ? `已配 ${used}／${maxPts}（${t1Text} · ${t2Text} · 剩 ${remain} 點）`
+      : `超出 ${Math.abs(remain)} 點（已配 ${used}／${maxPts} · ${t1Text} · ${t2Text}）`;
+  } else {
+    pill.textContent = remain >= 0
+      ? `已配技能點：${used} ／ ${maxPts}（剩餘 ${remain} 點）`
+      : `超出技能點：${Math.abs(remain)} 點（已配 ${used} ／ ${maxPts}）`;
+  }
+  pill.classList.toggle("is-over", remain < 0 || (!freeSkills && breakdown.secondSpent > breakdown.secondCap));
   $("tab-badge-skills").textContent = `${used}/${maxPts}`;
 
   const term = $("skill-tree-search").value.trim().normalize("NFKC").toLowerCase();
@@ -1583,6 +1749,8 @@ function renderSkillTree() {
 
   const filtered = jobDef.skillTree.filter(entry => {
     const lv = c.skills?.[entry.id] ?? 0;
+    if (skillFilterMode === "tier1" && !breakdown.firstJobIds.has(entry.id) && entry.id !== "NV_BASIC") return false;
+    if (skillFilterMode === "tier2" && !breakdown.secondJobIds.has(entry.id)) return false;
     if (skillFilterMode === "attack" && !entry.attack) return false;
     if (skillFilterMode === "learned" && lv <= 0) return false;
     if (!term) return true;
@@ -1596,13 +1764,13 @@ function renderSkillTree() {
   }
   if ($("skill-view-hint")) {
     $("skill-view-hint").textContent = isTree
-      ? "點擊技能或「＋」會自動補足前置等級（綠色實線箭頭＝已達成，虛線箭頭＝未達成）；右鍵或「−」降級。"
-      : "清單模式：點擊「＋／滿」同樣會自動補足前置技能等級；已學的主動攻擊技能可勾選「掛機施放」。";
+      ? "點擊技能或「＋」會自動補足前置等級（綠色實線箭頭＝已達成，虛線箭頭＝未達成）；二轉技能須先在一轉投入達標點數（依一轉轉職 Job Lv）；右鍵或「−」降級。"
+      : "清單模式：點擊「＋／滿」會自動補足前置技能等級並依一轉／二轉點數規則檢核；已學的主動攻擊技能可勾選「掛機施放」。";
   }
   $("skill-tree-graph-wrap").hidden = !isTree;
   $("skill-tree-list").hidden = isTree;
   if (isTree) {
-    renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById);
+    renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById, breakdown, freeSkills);
     return;
   }
 
@@ -1616,9 +1784,12 @@ function renderSkillTree() {
 
   $("skill-tree-list").replaceChildren(...filtered.map(entry => {
     const lv = c.skills?.[entry.id] ?? 0;
+    const tierTag = getSkillTierTag(entry, breakdown);
+    const tierLockReason = lv < entry.maxLv ? getSkillTierLockReason(entry, breakdown, c.jobLv, freeSkills) : null;
     const card = document.createElement("div");
     card.className = "skill-card";
     if (lv > 0) card.classList.add("is-learned");
+    if (tierLockReason && lv === 0) card.classList.add("is-tier-locked");
 
     const head = document.createElement("div");
     head.className = "skill-card-head";
@@ -1631,6 +1802,18 @@ function renderSkillTree() {
 
     const badges = document.createElement("div");
     badges.className = "skill-badges";
+    if (tierTag && breakdown.isSecondJob) {
+      const b = document.createElement("span");
+      b.className = `mini-tag ${tierTag === "二轉" ? "tag-tier2" : "tag-tier1"}`;
+      b.textContent = `${tierTag}技能`;
+      badges.append(b);
+    }
+    if (tierLockReason) {
+      const b = document.createElement("span");
+      b.className = "mini-tag tag-tier-lock";
+      b.textContent = `🔒 ${tierLockReason}`;
+      badges.append(b);
+    }
     if (entry.attack) {
       const b = document.createElement("span");
       b.className = "mini-tag tag-attack";
@@ -2480,13 +2663,21 @@ function buildComboCardElement(combo, evalInfo, {showApplyButton = false, clicka
   const piecesRow = document.createElement("div");
   piecesRow.className = "gear-set-pieces";
   for (const piece of evalInfo.pieces) {
-    const el = clickableCards && piece.isCard ? document.createElement("button") : document.createElement("span");
+    const equipDef = !piece.isCard ? itemMap.get(piece.id) : null;
+    const canQuickEquip = Boolean(equipDef && equipCatalog?.slots?.some(s => itemMatchesSlot(equipDef, s.id, true)));
+    const isClickable = (clickableCards && piece.isCard) || canQuickEquip;
+    const el = isClickable ? document.createElement("button") : document.createElement("span");
     if (el.tagName === "BUTTON") {
       el.type = "button";
-      el.title = `點擊前往編輯「${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? ""}」並篩選此套卡`;
-      el.onclick = () => jumpToCardSlotWithFilter(piece.id, combo.id);
+      if (piece.isCard) {
+        el.title = `點擊前往編輯「${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? ""}」並篩選此套卡`;
+        el.onclick = () => jumpToCardSlotWithFilter(piece.id, combo.id);
+      } else {
+        el.title = piece.owned ? `已裝備「${piece.name}」（點擊跳至該部位）` : `點擊立即穿戴此套裝套件「${piece.name}」`;
+        el.onclick = () => quickEquipComboPiece(piece.id, combo);
+      }
     }
-    el.className = `set-piece-chip${piece.owned ? " is-owned" : ""}`;
+    el.className = `set-piece-chip${piece.owned ? " is-owned" : ""}${canQuickEquip && !piece.owned ? " is-equip-pick" : ""}`;
     const prefix = piece.slotType ? `${CARD_SLOT_TYPE_LABEL[piece.slotType] ?? piece.slotType}：` : "";
     el.textContent = `${prefix}${piece.name}${piece.owned ? " ✓" : ""}`;
     piecesRow.append(el);
@@ -2775,7 +2966,212 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   renderSlotRefineAndCards(slot, entry, currentDef);
 }
 
+function applySlotEquipmentChoice(slot, itemId, {preferOwned = false} = {}) {
+  if (!slot || !itemId) return;
+  if (preferOwned && equipCatalog?.owned?.length) {
+    const ownedCopies = equipCatalog.owned
+      .filter(st => st.itemId === itemId)
+      .sort((a, b) => (b.refine ?? 0) - (a.refine ?? 0) || (b.cards?.length ?? 0) - (a.cards?.length ?? 0));
+    if (ownedCopies.length) {
+      const st = ownedCopies[0];
+      setSlotOverride(slot, {itemId: st.itemId, refine: st.refine ?? 0, cards: [...(st.cards ?? [])]}, {immediateMemory: true});
+      return;
+    }
+  }
+  const def = itemMap.get(itemId);
+  const prev = effectiveSlotEntry(slot);
+  const prevDef = prev ? itemMap.get(prev.itemId) : null;
+  const sameCardType = prevDef && def && cardSlotTypeFor(slot, prevDef) === cardSlotTypeFor(slot, def);
+  const refine = def?.refineable ? Math.min(10, prev?.refine ?? 0) : 0;
+  const cards = sameCardType ? (prev?.cards ?? []).slice(0, def?.cardSlots ?? 0) : [];
+  setSlotOverride(slot, {itemId, refine, cards}, {immediateMemory: true});
+}
+
+function chooseSlotForEquipItem(itemId, combo) {
+  const def = itemMap.get(itemId);
+  if (!def || !equipCatalog) return null;
+  const validSlots = equipCatalog.slots.map(s => s.id).filter(s => itemMatchesSlot(def, s, true));
+  if (!validSlots.length) return null;
+  // Already wearing this exact item? Focus that slot.
+  const already = validSlots.find(s => effectiveSlotEntry(s)?.itemId === itemId);
+  if (already) return already;
+  // Prefer an empty slot or a slot not already occupied by another piece of the same combo.
+  const comboSet = new Set(combo?.items ?? []);
+  const empty = validSlots.find(s => !effectiveSlotEntry(s));
+  if (empty) return empty;
+  const nonCombo = validSlots.find(s => !comboSet.has(effectiveSlotEntry(s)?.itemId));
+  return nonCombo ?? validSlots[0];
+}
+
+function quickEquipComboPiece(itemId, combo) {
+  const targetSlot = chooseSlotForEquipItem(itemId, combo);
+  if (!targetSlot) return;
+  const alreadyEquipped = effectiveSlotEntry(targetSlot)?.itemId === itemId;
+  selectedSlot = targetSlot;
+  if (!alreadyEquipped) {
+    applySlotEquipmentChoice(targetSlot, itemId, {preferOwned: true});
+  } else {
+    renderGearGrid();
+    renderSlotEditor(targetSlot, {preserveSearch: false});
+  }
+  $("slot-editor")?.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+
+function getEquippedItemCountsExcluding(excludeSlot) {
+  const counts = new Map();
+  if (!equipCatalog) return counts;
+  const inc = id => { if (id) counts.set(id, (counts.get(id) ?? 0) + 1); };
+  for (const {id: slot} of equipCatalog.slots) {
+    if (slot === excludeSlot) continue;
+    const entry = effectiveSlotEntry(slot);
+    if (!entry) continue;
+    inc(entry.itemId);
+    for (const cid of (entry.cards ?? []).filter(Boolean)) inc(cid);
+  }
+  if (excludeSlot !== "weapon") {
+    const weapon = effectiveSlotEntry("weapon");
+    const wDef = weapon ? itemMap.get(weapon.itemId) : null;
+    if (wDef?.weaponType === "bow") {
+      const ammoId = Number($("ammo-choice")?.value || lastPreview?.ammo?.id || 0);
+      if (ammoId) inc(ammoId);
+    }
+  }
+  return counts;
+}
+
+function renderSlotEquipSets(slot, entry) {
+  const block = $("slot-equip-sets-block");
+  const titleEl = $("slot-sets-title");
+  const matchedWrap = $("slot-sets-matched");
+  const selectEl = $("slot-sets-select");
+  if (!block || !matchedWrap || !selectEl || !equipCatalog) return;
+
+  const equippableOnly = $("slot-equippable-only")?.checked ?? true;
+  const otherCounts = getEquippedItemCountsExcluding(slot);
+  const ownedIds = new Set((equipCatalog.owned ?? []).map(st => st.itemId));
+  const curItemId = entry?.itemId ?? null;
+
+  const slotSetEntries = [];
+  for (const item of equipCatalog.items) {
+    if (!itemMatchesSlot(item, slot, !equippableOnly)) continue;
+    if (equippableOnly && !item.equippable && item.id !== curItemId) continue;
+    const combos = (COMBOS_BY_ITEM_ID.get(item.id) ?? []).filter(c => c.kind === "equip" || c.kind === "mixed");
+    if (!combos.length) continue;
+
+    // Evaluate each combo assuming we put `item` into `slot`
+    let bestMatch = null;
+    for (const combo of combos) {
+      let otherMatched = 0;
+      const used = new Map();
+      let selfSkipped = false;
+      for (const cid of combo.items) {
+        if (!selfSkipped && cid === item.id) {
+          selfSkipped = true;
+          continue;
+        }
+        const prev = used.get(cid) ?? 0;
+        if ((otherCounts.get(cid) ?? 0) > prev) {
+          otherMatched++;
+          used.set(cid, prev + 1);
+        }
+      }
+      const total = combo.items.length;
+      const afterCount = otherMatched + 1;
+      const completes = otherMatched > 0 && afterCount >= total;
+      const rank = (completes ? 1000 : 0) + (otherMatched > 0 ? 100 + (afterCount / total) * 50 + otherMatched * 10 : 0);
+      if (!bestMatch || rank > bestMatch.rank) {
+        bestMatch = {combo, otherMatched, afterCount, total, completes, rank};
+      }
+    }
+    const partnerNames = [...new Set(bestMatch.combo.items.filter(id => id !== item.id))].map(getComboItemName);
+    slotSetEntries.push({
+      item,
+      owned: ownedIds.has(item.id),
+      isEquipped: item.id === curItemId,
+      partnerNames,
+      ...bestMatch,
+    });
+  }
+
+  if (!slotSetEntries.length) {
+    block.hidden = true;
+    matchedWrap.hidden = true;
+    matchedWrap.replaceChildren();
+    selectEl.replaceChildren();
+    return;
+  }
+
+  block.hidden = false;
+  const matched = slotSetEntries
+    .filter(x => x.otherMatched > 0)
+    .sort((a, b) => b.rank - a.rank || Number(b.owned) - Number(a.owned) || a.item.name.localeCompare(b.item.name, "zh-TW"));
+  const others = slotSetEntries
+    .filter(x => x.otherMatched === 0)
+    .sort((a, b) => Number(b.owned) - Number(a.owned) || a.item.name.localeCompare(b.item.name, "zh-TW"));
+
+  if (matched.length) {
+    titleEl.textContent = `此部位套裝快速選擇（偵測到 ${matched.length} 件與身上套裝連動，點選秒換）`;
+    matchedWrap.hidden = false;
+    matchedWrap.replaceChildren(...matched.map(m => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `slot-set-chip${m.isEquipped ? " is-active" : ""}${m.completes && !m.isEquipped ? " is-complete" : ""}`;
+      const badgeText = m.isEquipped
+        ? `已裝備 ${m.afterCount}/${m.total}`
+        : (m.completes ? `湊齊發動 ${m.afterCount}/${m.total} ★` : `連動 ${m.otherMatched}/${m.total}→${m.afterCount}/${m.total}`);
+      btn.title = `搭配：${m.partnerNames.join("、")}\n效果：${m.combo.desc}`;
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "slot-set-name";
+      nameSpan.textContent = `${m.isEquipped ? "✓ " : ""}${m.item.name}`;
+
+      const badge = document.createElement("span");
+      badge.className = "slot-set-badge";
+      badge.textContent = badgeText;
+
+      btn.append(nameSpan, badge);
+      if (m.owned && !m.isEquipped) {
+        const bag = document.createElement("span");
+        bag.className = "slot-set-bag";
+        bag.textContent = "背包";
+        btn.append(bag);
+      }
+      btn.onclick = () => applySlotEquipmentChoice(slot, m.item.id, {preferOwned: true});
+      return btn;
+    }));
+  } else {
+    titleEl.textContent = `此部位套裝快速選擇（共 ${slotSetEntries.length} 件套裝裝備）`;
+    matchedWrap.hidden = true;
+    matchedWrap.replaceChildren();
+  }
+
+  const mkOpt = m => {
+    const tag = m.otherMatched > 0
+      ? (m.completes ? `[湊齊 ${m.afterCount}/${m.total}★] ` : `[連動 ${m.otherMatched}→${m.afterCount}/${m.total}] `)
+      : "";
+    const bag = m.owned ? " · 背包" : "";
+    const partners = m.partnerNames.slice(0, 3).join("＋");
+    return new Option(`${tag}${m.item.name}（搭 ${partners}）${bag}`, String(m.item.id));
+  };
+  const opts = [new Option(`— 快速選擇此部位套裝裝備（共 ${slotSetEntries.length} 件）—`, "")];
+  if (matched.length) {
+    const grp = document.createElement("optgroup");
+    grp.label = "★ 身上已穿套裝連動";
+    for (const m of matched) grp.append(mkOpt(m));
+    opts.push(grp);
+  }
+  if (others.length) {
+    const grp = document.createElement("optgroup");
+    grp.label = "此部位其他套裝裝備";
+    for (const m of others) grp.append(mkOpt(m));
+    opts.push(grp);
+  }
+  selectEl.replaceChildren(...opts);
+  selectEl.value = "";
+}
+
 function renderSlotItemOptions(slot, entry) {
+  renderSlotEquipSets(slot, entry);
   const term = $("slot-item-search").value.trim().normalize("NFKC").toLowerCase();
   const equippableOnly = $("slot-equippable-only").checked;
   const candidates = equipCatalog.items.filter(item => {
@@ -4341,6 +4737,9 @@ async function applyLoadedSnapshot(nextSnapshot, {
   statsVersion++;
   lastSimContext = null;
   $("result").hidden = true;
+  if ($("rec-results")) { $("rec-results").hidden = true; $("rec-results").replaceChildren(); }
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = true;
+  if ($("rec-status")) $("rec-status").textContent = "";
   if ($("compare-record-feedback")) $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在載入角色與配點資料…";
   try {
@@ -4408,6 +4807,9 @@ async function loadFromExtension() {
   statsVersion++;
   lastSimContext = null;
   $("result").hidden = true;
+  if ($("rec-results")) { $("rec-results").hidden = true; $("rec-results").replaceChildren(); }
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = true;
+  if ($("rec-status")) $("rec-status").textContent = "";
   if ($("compare-record-feedback")) $("compare-record-feedback").textContent = "";
   $("status").textContent = "正在讀取遊戲分頁角色資料…";
   try {
@@ -5573,6 +5975,12 @@ $("slot-item-search").oninput = () => {
 $("slot-equippable-only").onchange = () => {
   if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot));
 };
+$("slot-sets-select")?.addEventListener("change", () => {
+  if (!selectedSlot || !$("slot-sets-select").value) return;
+  const itemId = Number($("slot-sets-select").value);
+  $("slot-sets-select").value = "";
+  applySlotEquipmentChoice(selectedSlot, itemId, {preferOwned: true});
+});
 $("slot-item-select").onchange = () => {
   if (!selectedSlot) return;
   const val = $("slot-item-select").value;
@@ -5580,14 +5988,7 @@ $("slot-item-select").onchange = () => {
     setSlotOverride(selectedSlot, {itemId: null});
     return;
   }
-  const itemId = Number(val);
-  const def = itemMap.get(itemId);
-  const prev = effectiveSlotEntry(selectedSlot);
-  const prevDef = prev ? itemMap.get(prev.itemId) : null;
-  const sameCardType = prevDef && cardSlotTypeFor(selectedSlot, prevDef) === cardSlotTypeFor(selectedSlot, def);
-  const refine = def?.refineable ? Math.min(10, prev?.refine ?? 0) : 0;
-  const cards = sameCardType ? (prev?.cards ?? []).slice(0, def?.cardSlots ?? 0) : [];
-  setSlotOverride(selectedSlot, {itemId, refine, cards});
+  applySlotEquipmentChoice(selectedSlot, Number(val), {preferOwned: false});
 };
 
 function updateRefine(nextRefine) {
@@ -5921,6 +6322,208 @@ $("compare-clear-btn").onclick = () => {
   renderComparePanel();
   updateLiveDpsBar();
 };
+
+// =========================================================================
+// Single-Step Gear / Card / Ammo Recommender (against target monster)
+// =========================================================================
+
+let recRequestSeq = 0;
+
+function syncRecControls() {
+  const scope = $("rec-scope")?.value || "all";
+  const source = $("rec-source")?.value || "catalog";
+  if ($("rec-slot")) $("rec-slot").disabled = scope === "ammo";
+  if ($("rec-source")) $("rec-source").disabled = scope === "cards" || scope === "ammo";
+  if ($("rec-refine")) $("rec-refine").disabled = scope === "cards" || scope === "ammo" || source === "owned";
+  if ($("rec-include-mvp")) $("rec-include-mvp").disabled = scope === "gear" || scope === "ammo";
+}
+
+function applyOneStepRecommendation(rec, btn) {
+  if (!rec?.applyPatch) return;
+  if ("ammoItemId" in rec.applyPatch) {
+    const ammoSel = $("ammo-choice");
+    if (ammoSel) {
+      const val = String(rec.applyPatch.ammoItemId);
+      if (![...ammoSel.options].some(o => o.value === val)) {
+        ammoSel.append(new Option(rec.title.replace(/^換箭矢：/, ""), val));
+      }
+      ammoSel.value = val;
+      ammoSel.disabled = false;
+      renderGearSetsPanel();
+      renderDpsQuickGear();
+      scheduleStats();
+      scheduleSaveDpsSettings();
+      scheduleAutoSim(120);
+    }
+  } else if (rec.applyPatch.slot && rec.applyPatch.override) {
+    setSlotOverride(rec.applyPatch.slot, structuredClone(rec.applyPatch.override), {immediateMemory: true});
+    if (!pinnedSlots.has(rec.applyPatch.slot)) {
+      pinnedSlots.add(rec.applyPatch.slot);
+      savePinnedSlots();
+      renderDpsQuickGear();
+    }
+  }
+  if (btn) {
+    btn.textContent = "已試穿 ✓";
+    btn.classList.remove("btn-outline");
+    btn.classList.add("btn-primary");
+  }
+  if ($("rec-status")) {
+    $("rec-status").textContent = `已試穿「${rec.title}」（已更新配裝並自動重算 DPS），點「計算單步推薦」可再往後算一步。`;
+  }
+}
+
+function buildRecGroupSection(title, items) {
+  const wrap = document.createElement("div");
+  wrap.className = "rec-group";
+  const head = document.createElement("div");
+  head.className = "rec-group-head";
+  head.textContent = `${title}（前 ${items.length} 名）`;
+  wrap.append(head);
+
+  const list = document.createElement("div");
+  list.className = "rec-list";
+  items.forEach((rec, idx) => {
+    const row = document.createElement("div");
+    row.className = "rec-row";
+
+    const info = document.createElement("div");
+    info.className = "rec-row-info";
+
+    const titleLine = document.createElement("div");
+    titleLine.className = "rec-row-title";
+    const rank = document.createElement("span");
+    rank.className = "rec-rank";
+    rank.textContent = `#${idx + 1}`;
+    const name = document.createElement("strong");
+    name.textContent = rec.title;
+    titleLine.append(rank, name);
+    if (rec.mvp) {
+      const mvpBadge = document.createElement("span");
+      mvpBadge.className = "pill pill-warn";
+      mvpBadge.textContent = "MVP";
+      titleLine.append(mvpBadge);
+    }
+
+    const sub = document.createElement("div");
+    sub.className = "rec-row-sub";
+    sub.textContent = rec.subtitle || "";
+    info.append(titleLine, sub);
+
+    if (rec.detail) {
+      const desc = document.createElement("div");
+      desc.className = "rec-row-desc";
+      desc.textContent = rec.detail.replace(/\n+/g, " · ");
+      desc.title = rec.detail;
+      info.append(desc);
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "rec-row-metrics";
+    const pct = document.createElement("span");
+    pct.className = "pill pill-ok rec-pct";
+    pct.textContent = `+${rec.deltaPct.toFixed(1)}%`;
+    const delta = document.createElement("span");
+    delta.className = "rec-dps-sub";
+    delta.textContent = `+${format(Math.round(rec.deltaDps))} DPS（${format(Math.round(rec.dps))}）`;
+    metrics.append(pct, delta);
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "btn btn-outline btn-sm rec-apply-btn";
+    applyBtn.textContent = "試穿";
+    applyBtn.onclick = () => applyOneStepRecommendation(rec, applyBtn);
+
+    row.append(info, metrics, applyBtn);
+    list.append(row);
+  });
+  wrap.append(list);
+  return wrap;
+}
+
+function renderOneStepRecommendations(result) {
+  const box = $("rec-results");
+  if (!box) return;
+  const groups = [];
+  if (result.ammoRecommendations?.length) {
+    groups.push(buildRecGroupSection("箭矢推薦", result.ammoRecommendations));
+  }
+  if (result.cardRecommendations?.length) {
+    groups.push(buildRecGroupSection("單張換卡推薦", result.cardRecommendations));
+  }
+  if (result.gearRecommendations?.length) {
+    groups.push(buildRecGroupSection("單件換裝推薦", result.gearRecommendations));
+  }
+  const m = result.monster;
+  const mTag = m
+    ? `${m.name} Lv.${m.lv}（${element[m.element] ?? m.element}${m.elementLv ?? ""}／${race[m.race] ?? m.race}／${size[m.size] ?? m.size}${m.boss ? "／Boss" : ""}）`
+    : "目前目標";
+  const summary = document.createElement("div");
+  summary.className = "rec-summary-bar";
+  summary.textContent = `目標：${mTag} · 基準實算 DPS ${format(Math.round(result.baselineDps))} · 篩選並精算 ${result.evaluatedCount} 種單步變動（${result.elapsedMs} ms）`;
+
+  if (!groups.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "在目前篩選條件下，沒有找到單步就能提升對目標怪 DPS 的更換項目（可以試著切換「裝備來源：全遊戲」、開啟「含 MVP 卡片」或改看其他部位）。";
+    box.replaceChildren(summary, empty);
+  } else {
+    box.replaceChildren(summary, ...groups);
+  }
+  box.hidden = false;
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = false;
+}
+
+async function runOneStepRecommender() {
+  if (!snapshot) return;
+  const monsterId = Number($("monster")?.value);
+  if (!monsterId) {
+    if ($("rec-status")) $("rec-status").textContent = "請先在左側選擇目標怪物。";
+    return;
+  }
+  const reqId = ++recRequestSeq;
+  const btn = $("rec-run-btn");
+  const statusEl = $("rec-status");
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = "正在針對目標怪試算單步最佳換裝／換卡…";
+  try {
+    const simBase = buildCurrentSimOptions({reroll: false});
+    const options = {
+      ...simBase,
+      monsterId,
+      scope: $("rec-scope")?.value || "all",
+      slotFilter: $("rec-slot")?.value || "all",
+      source: $("rec-source")?.value || "catalog",
+      refineForNewGear: Number($("rec-refine")?.value ?? -1),
+      includeMvpCards: Boolean($("rec-include-mvp")?.checked),
+      topN: 10,
+      seed: simBase.seed ?? 91237,
+    };
+    const result = await engine("recommendOneStep", options, {timeoutMs: 30000});
+    if (reqId !== recRequestSeq) return;
+    renderOneStepRecommendations(result);
+    if (statusEl) statusEl.textContent = "";
+  } catch (error) {
+    if (reqId === recRequestSeq && statusEl) {
+      statusEl.textContent = `推薦計算失敗：${error.message}`;
+    }
+  } finally {
+    if (reqId === recRequestSeq && btn) btn.disabled = false;
+  }
+}
+
+$("rec-scope")?.addEventListener("change", syncRecControls);
+$("rec-source")?.addEventListener("change", syncRecControls);
+$("rec-run-btn")?.addEventListener("click", () => { void runOneStepRecommender(); });
+$("rec-clear-btn")?.addEventListener("click", () => {
+  if ($("rec-results")) {
+    $("rec-results").hidden = true;
+    $("rec-results").replaceChildren();
+  }
+  if ($("rec-clear-btn")) $("rec-clear-btn").hidden = true;
+  if ($("rec-status")) $("rec-status").textContent = "";
+});
+syncRecControls();
 
 // =========================================================================
 // Web Mode Setup & Character Management
@@ -6298,6 +6901,40 @@ async function init() {
     setupWebMode();
     savedCharacters = loadSavedList();
     renderSavedBar();
+    towerCtrl = createTowerController({
+      $,
+      callEngine: engine,
+      cancelWorker: resetWorker,
+      switchTab,
+      getBuilderInfo: () => builderInfo,
+      getJobName: id => jobMap.get(id)?.name || id,
+      getSavedCharacters: () => savedCharacters.map(entry => ({
+        key: entry.key,
+        label: entry.name,
+        snapshot: entry.snapshot,
+        scenario: {equipOverrides: entry.equipOverrides || {}},
+      })),
+      captureStudioMember: () => ({
+        snapshot: snapshot ? structuredClone(snapshot) : null,
+        scenario: {
+          ammoItemId: $("ammo-choice")?.value ? Number($("ammo-choice").value) : undefined,
+          equipOverrides: cleanEquipOverrides(equipOverrides),
+          simOverrides: readSimOverrides(),
+        },
+      }),
+      loadMemberIntoStudio: async (snap, scen) => {
+        await applyLoadedSnapshot(snap, {
+          save: false,
+          isCustom: true,
+          overrides: scen?.equipOverrides || {},
+        });
+        if (scen?.ammoItemId && $("ammo-choice")) {
+          $("ammo-choice").value = String(scen.ammoItemId);
+          schedulePreview();
+        }
+      },
+    });
+    towerCtrl.init();
     $("role").textContent = "正在載入職業與戰鬥引擎…";
 
     await Promise.all([ensureTargets(), ensureBuilder()]);

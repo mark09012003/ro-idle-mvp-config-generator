@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-source_root=ro-idle-client-src-8ceac7399
+source_root=ro-idle-client-src-eee14928e
 build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 curl -fsSL "https://ro-idle.app/source/$source_root.tar.gz" -o "$build_dir/client.tar.gz"
 tar -xzf "$build_dir/client.tar.gz" -C "$build_dir"
 cp simulator.ts "$build_dir/$source_root/dps-entry.ts"
+cp tower-sim.ts "$build_dir/$source_root/tower-sim.ts"
 python3 instrument-engine.py "$build_dir/$source_root/src/game/sim/engine.ts"
 npx --yes esbuild@0.25.12 "$build_dir/$source_root/dps-entry.ts" \
   --bundle --minify --format=esm --platform=browser \

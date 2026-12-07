@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261203-7">
-  <script type="module" src="popup.js?v=20261203-7"></script>
+  <link rel="stylesheet" href="popup.css?v=20261207-rec13">
+  <script type="module" src="popup.js?v=20261207-rec14"></script>
 </head>
 <body>
   <div class="shell">
@@ -146,12 +146,20 @@
 
       <!-- Tabbed Editor & Simulator Workspace -->
       <main class="workspace">
+        <div id="tower-editing-banner" class="tower-editing-banner" hidden role="status">
+          <span id="tower-editing-label">正在編輯終結塔隊友</span>
+          <div class="btn-row">
+            <button id="tower-editing-save" class="btn btn-sm btn-primary" type="button">套用更新回隊友</button>
+            <button id="tower-editing-cancel" class="btn btn-sm btn-ghost" type="button">取消</button>
+          </div>
+        </div>
         <nav class="tab-nav" role="tablist" aria-label="功能分頁">
           <button class="tab-btn is-active" type="button" role="tab" data-tab="build" aria-selected="true">角色配點</button>
           <button class="tab-btn" type="button" role="tab" data-tab="skills" aria-selected="false">技能配點 <span id="tab-badge-skills" class="tab-badge"></span></button>
           <button class="tab-btn" type="button" role="tab" data-tab="gear" aria-selected="false">裝備／卡片 <span id="tab-badge-gear" class="tab-badge" hidden></span></button>
           <button class="tab-btn" type="button" role="tab" data-tab="buffs" aria-selected="false">角色 Buff <span id="tab-badge-buffs" class="tab-badge" hidden></span></button>
           <button class="tab-btn tab-btn-sim" type="button" role="tab" data-tab="simulate" aria-selected="false">DPS 試算</button>
+          <button class="tab-btn tab-btn-tower" type="button" role="tab" data-tab="tower" aria-selected="false">魔物終結塔 <span id="tab-badge-tower" class="tab-badge" hidden></span></button>
         </nav>
 
         <!-- TAB 1: Character Identity, Rebirth, Levels & Stats -->
@@ -295,6 +303,8 @@
               <input id="skill-tree-search" type="search" placeholder="搜尋技能名稱或說明…" autocomplete="off">
               <div class="filter-pills" id="skill-filter-pills">
                 <button class="pill is-active" type="button" data-skill-filter="all">全部</button>
+                <button class="pill" type="button" data-skill-filter="tier1">一轉技能</button>
+                <button class="pill" type="button" data-skill-filter="tier2">二轉技能</button>
                 <button class="pill" type="button" data-skill-filter="attack">主動攻擊</button>
                 <button class="pill" type="button" data-skill-filter="learned">已學習</button>
               </div>
@@ -385,6 +395,13 @@
               <div id="slot-owned-row" class="slot-block" hidden>
                 <label for="slot-owned-select">從角色背包快速套用（含原精煉與卡片）</label>
                 <select id="slot-owned-select"></select>
+              </div>
+              <div id="slot-equip-sets-block" class="slot-block slot-equip-sets-block" hidden>
+                <div class="slot-sets-head">
+                  <span id="slot-sets-title" class="slot-memory-title">此部位套裝快速選擇</span>
+                </div>
+                <div id="slot-sets-matched" class="slot-set-matched-list" hidden></div>
+                <select id="slot-sets-select" class="slot-set-select" aria-label="快速選擇此部位套裝裝備"></select>
               </div>
               <div class="slot-block">
                 <div class="slot-filter-row">
@@ -740,6 +757,71 @@
           </div>
 
           <div class="sim-col-right">
+          <section id="dps-recommender-panel" class="panel rec-panel" aria-label="單步裝備與卡片推薦">
+            <div class="panel-head rec-head">
+              <div>
+                <h2>單步換裝／換卡推薦（針對目標怪）</h2>
+                <p class="hint">以目前配點、裝備、Buff 與目標怪物為基準，只往外算 1 步（換 1 張卡、換 1 件裝或換箭矢），點「試穿」直接套用並可續算下一步。</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="rec-clear-btn" class="btn btn-ghost btn-sm" type="button" hidden>清除結果</button>
+              </div>
+            </div>
+            <div class="rec-controls">
+              <label class="field">
+                <span>推薦類型</span>
+                <select id="rec-scope">
+                  <option value="all" selected>全部（箭矢／換卡／換裝）</option>
+                  <option value="cards">只看單張換卡</option>
+                  <option value="gear">只看單件換裝</option>
+                  <option value="ammo">只看箭矢</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>指定部位</span>
+                <select id="rec-slot">
+                  <option value="all" selected>全部部位</option>
+                  <option value="weapon">武器</option>
+                  <option value="shield">盾牌／左手</option>
+                  <option value="armor">鎧甲</option>
+                  <option value="garment">披肩</option>
+                  <option value="shoes">鞋子</option>
+                  <option value="headTop">頭上</option>
+                  <option value="headMid">頭中</option>
+                  <option value="headLow">頭下</option>
+                  <option value="accessory1">飾品 1</option>
+                  <option value="accessory2">飾品 2</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>裝備來源</span>
+                <select id="rec-source">
+                  <option value="catalog" selected>全遊戲可穿裝備</option>
+                  <option value="owned">僅背包現有裝備</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>新裝試算精煉</span>
+                <select id="rec-refine">
+                  <option value="-1" selected>同目前部位精煉（空位+7）</option>
+                  <option value="0">+0</option>
+                  <option value="4">+4</option>
+                  <option value="7">+7</option>
+                  <option value="9">+9</option>
+                  <option value="10">+10</option>
+                </select>
+              </label>
+            </div>
+            <div class="rec-actions-row">
+              <label class="check inline-check">
+                <input id="rec-include-mvp" type="checkbox"> 含 MVP 卡片
+              </label>
+              <button id="rec-run-btn" class="btn btn-primary btn-sm" type="button">✨ 計算單步推薦</button>
+              <span id="rec-status" class="rec-status" aria-live="polite"></span>
+            </div>
+            <div id="rec-results" class="rec-results" hidden></div>
+          </section>
+
           <section id="dps-compare-panel" class="panel compare-panel" hidden aria-label="裝備 DPS 比較">
             <div class="panel-head compare-head">
               <div>
@@ -852,6 +934,126 @@
             </details>
           </section>
           </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: Endless Tower Multi-Character Party Simulator -->
+        <section id="tab-tower" class="tab-panel" role="tabpanel" hidden>
+          <div class="tower-workspace">
+            <section class="panel tower-party-panel">
+              <div class="panel-head">
+                <div>
+                  <h2>魔物終結塔 · 模擬隊伍（1～12 人）</h2>
+                  <p class="hint">使用官方完整 1～101 樓怪物資料與多人戰鬥引擎。可加入目前角色、套用 99 轉生隊友範本，並隨時按「在 Studio 編輯」自由捏配點、技能與神裝卡片。</p>
+                </div>
+                <span id="tower-party-count" class="pill">目前 0 / 12 人</span>
+              </div>
+
+              <div class="tower-toolbar">
+                <button id="tower-add-current" class="btn btn-primary" type="button">＋ 加入目前 Studio 角色</button>
+                <div class="tower-saved-adder">
+                  <select id="tower-saved-select" aria-label="從已存角色選擇"></select>
+                  <button id="tower-add-saved" class="btn btn-outline" type="button">加入</button>
+                </div>
+                <select id="tower-preset-select" aria-label="快速新增 99 轉生隊友範本"></select>
+                <button id="tower-export-party" class="btn btn-ghost" type="button">匯出隊伍</button>
+                <label class="btn btn-ghost file-label">匯入隊伍 JSON<input id="tower-import-party" type="file" accept=".json,application/json" multiple hidden></label>
+                <button id="tower-clear-party" class="btn btn-danger-ghost" type="button">清空</button>
+              </div>
+
+              <details id="tower-import-party-panel">
+                <summary>貼上隊伍 JSON</summary>
+                <div class="tower-json-import-box">
+                  <p class="hint">可貼上終結塔隊伍 JSON 或角色 JSON 陣列，也可從上方一次選取多個 Studio 角色檔。</p>
+                  <textarea id="tower-import-party-json" rows="5" aria-label="隊伍 JSON" spellcheck="false"></textarea>
+                  <button id="tower-import-party-paste" class="btn btn-outline" type="button">匯入整隊</button>
+                </div>
+              </details>
+
+              <p id="tower-status" class="tower-status-msg" role="status" hidden></p>
+              <div id="tower-party-list" class="tower-party-list"></div>
+            </section>
+
+            <section id="tower-config-editor" class="panel tower-config-editor" hidden aria-label="角色專屬終結塔掛機設定"></section>
+
+            <section class="panel tower-config-panel">
+              <div class="panel-head">
+                <div>
+                  <h2>樓層與模擬條件</h2>
+                  <p class="hint">支援完整 1～101F 或指定單層／區間測試；多輪模擬可看出通關率與最常團滅／卡關樓層。</p>
+                </div>
+              </div>
+
+              <div class="tower-quick-ranges" role="group" aria-label="常用樓層區間">
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="1-101">完整 1–101F</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="1-50">1–50F</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="51-75">51–75F</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="76-99">76–99F</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="85-85">85F 伊夫利特</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="90-90">90F 巴基力</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="95-95">95F 貝爾澤布</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="100-100">100F 觸角魔</button>
+                <button class="btn btn-sm btn-outline" type="button" data-tower-range="101-101">101F 納格西格</button>
+              </div>
+
+              <div class="tower-opts-grid">
+                <label>起點樓層
+                  <input id="tower-start-floor" type="number" min="1" max="101" value="1">
+                </label>
+                <label>終點樓層
+                  <input id="tower-end-floor" type="number" min="1" max="101" value="101">
+                </label>
+                <label>模擬輪數
+                  <select id="tower-trials">
+                    <option value="1" selected>1 次（詳細逐層戰報）</option>
+                    <option value="3">3 次（看穩定度）</option>
+                    <option value="5">5 次（看通關率與熱點）</option>
+                    <option value="10">10 次（多輪統計）</option>
+                  </select>
+                </label>
+                <label>撤退人數門檻（存活低於）
+                  <input id="tower-min-alive" type="number" min="1" max="12" value="1">
+                </label>
+                <label>戰鬥步驟紀錄
+                  <select id="tower-log-mode">
+                    <option value="standard" selected>標準（短區間 2000／長區間 600 筆/層）</option>
+                    <option value="full">完整詳細（每層最多 4000 筆，適合看每一步）</option>
+                    <option value="compact">精簡（僅關鍵事件：Boss／擊殺／死亡／換裝）</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="tower-opts-checks">
+                <label class="check-chip">
+                  <input id="tower-infinite-supplies" type="checkbox">
+                  無限補給試算（自動補水／藍礦／葉子／箭矢，專測輸出與坦度）
+                </label>
+                <label class="check-chip">
+                  <input id="tower-f100-thorns" type="checkbox">
+                  100F 加入荊棘怪（正式服目前為不放荊棘，預設關閉）
+                </label>
+              </div>
+
+              <div class="tower-run-row">
+                <button id="tower-run" class="btn btn-primary btn-lg" type="button">▶ 開始魔物終結塔模擬</button>
+                <button id="tower-stop" class="btn btn-danger-ghost" type="button" hidden>⏹ 停止模擬</button>
+              </div>
+
+              <div id="tower-progress-wrap" class="tower-progress-wrap" hidden>
+                <div class="tower-progress-track"><div id="tower-progress-bar" class="tower-progress-bar"></div></div>
+                <span id="tower-progress-text" class="hint"></span>
+              </div>
+
+              <details class="mini-details tower-preview-details">
+                <summary>查看各樓層怪物與 Boss 屬性表（1～101F）</summary>
+                <div class="tower-preview-controls">
+                  <label>查詢樓層 <input id="tower-preview-floor" type="number" min="1" max="101" value="85"></label>
+                </div>
+                <div id="tower-floor-preview-body"></div>
+              </details>
+            </section>
+
+            <section id="tower-result" class="panel tower-result-panel" hidden aria-live="polite"></section>
           </div>
         </section>
       </main>
