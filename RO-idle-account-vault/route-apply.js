@@ -24,7 +24,7 @@
     skills: ["skills", "duel"],
     recovery: ["hpPotion", "spPotion", "buffPotion", "cureItems", "recovery", "sit"],
     escape: ["escape", "siegeThreshold", "autoReturnAfterWing"],
-    map: ["lockMap", "mapRotation", "targets", "monsterRules", "lureCount"],
+    map: ["lockMap", "mapRotation", "mapOverrides", "targets", "monsterRules", "lureCount"],
     equip: ["equipRules"],
     items: [
       "autoLoot",
@@ -420,6 +420,41 @@
           mergedEscape.conds = mergedConds;
         }
         next.escape = mergedEscape;
+      } else if (key === "autoStorage" && value && typeof value === "object" && !Array.isArray(value)) {
+        const baseStorage = next.autoStorage && typeof next.autoStorage === "object" && !Array.isArray(next.autoStorage)
+          ? structuredClone(next.autoStorage)
+          : null;
+        const incoming = structuredClone(value);
+        if (baseStorage) {
+          // Preserve per-character return-to-storage trigger settings (enabled, abovePercent, onReturn, keep)
+          // while allowing route item lists to update autoStorage.items.
+          const mergedStorage = { ...baseStorage };
+          if (typeof mergedStorage.enabled !== "boolean" && typeof incoming.enabled === "boolean") {
+            mergedStorage.enabled = incoming.enabled;
+          }
+          if (typeof mergedStorage.abovePercent !== "number" && typeof incoming.abovePercent === "number") {
+            mergedStorage.abovePercent = incoming.abovePercent;
+          }
+          if (Array.isArray(incoming.items)) {
+            mergedStorage.items = incoming.items;
+          }
+          const itemSet = new Set(Array.isArray(mergedStorage.items) ? mergedStorage.items : []);
+          const mergedKeep = {
+            ...(incoming.keep && typeof incoming.keep === "object" && !Array.isArray(incoming.keep) ? incoming.keep : {}),
+            ...(baseStorage.keep && typeof baseStorage.keep === "object" && !Array.isArray(baseStorage.keep) ? baseStorage.keep : {}),
+          };
+          const filteredKeep = Object.fromEntries(
+            Object.entries(mergedKeep).filter(([id]) => itemSet.has(Number(id)))
+          );
+          if (Object.keys(filteredKeep).length > 0) {
+            mergedStorage.keep = filteredKeep;
+          } else {
+            delete mergedStorage.keep;
+          }
+          next.autoStorage = mergedStorage;
+        } else {
+          next.autoStorage = incoming;
+        }
       } else {
         next[key] = structuredClone(value);
       }

@@ -368,3 +368,59 @@ test("mergeAutoconfigOntoBase performs granular escape merge and preserves untou
   assert.equal(mergedButterfly.escape.siege, "butterfly");
   assert.deepEqual(mergedButterfly.escape.conds.siege.notNearMonsters, [1087, 1038]);
 });
+
+test("mergeAutoconfigOntoBase preserves per-character autoStorage settings and supports mapOverrides", () => {
+  const baseConfig = {
+    lockMap: "prt_fild08",
+    autoStorage: {
+      enabled: true,
+      abovePercent: 49,
+      onReturn: true,
+      items: [504, 601, 969],
+      keep: { 601: 50, 969: 5 },
+    },
+    mapOverrides: [{ maps: ["prt_fild08"], targets: { priority: "nearest" } }],
+  };
+
+  const incoming = makeProfile("01", "gef_fild10", {
+    sections: ["map", "macros", "party", "items"],
+    extraConfig: {
+      autoStorage: {
+        enabled: false,
+        abovePercent: 70,
+        items: [601, 984, 985],
+        keep: { 601: 10, 984: 2 },
+      },
+      mapOverrides: [{ maps: ["gef_fild10"], lureCount: 3 }],
+    },
+  });
+
+  const merged = RouteApply.mergeAutoconfigOntoBase(baseConfig, incoming);
+  assert.equal(merged.autoStorage.enabled, true);
+  assert.equal(merged.autoStorage.abovePercent, 49);
+  assert.equal(merged.autoStorage.onReturn, true);
+  assert.deepEqual(merged.autoStorage.items, [601, 984, 985]);
+  assert.deepEqual(merged.autoStorage.keep, { 601: 50, 984: 2 });
+  assert.deepEqual(merged.mapOverrides, [{ maps: ["gef_fild10"], lureCount: 3 }]);
+
+  // Character with autoStorage intentionally disabled keeps enabled: false and unchecked onReturn
+  const baseDisabled = {
+    ...baseConfig,
+    autoStorage: { enabled: false, abovePercent: 60, items: [969] },
+  };
+  const incomingEnabled = makeProfile("01", "gef_fild10", {
+    sections: ["map", "items"],
+    extraConfig: {
+      autoStorage: { enabled: true, abovePercent: 70, onReturn: true, items: [969, 984] },
+    },
+  });
+  const mergedDisabled = RouteApply.mergeAutoconfigOntoBase(baseDisabled, incomingEnabled);
+  assert.equal(mergedDisabled.autoStorage.enabled, false);
+  assert.equal(mergedDisabled.autoStorage.abovePercent, 60);
+  assert.equal(mergedDisabled.autoStorage.onReturn, undefined);
+  assert.deepEqual(mergedDisabled.autoStorage.items, [969, 984]);
+
+  // Brand-new character without autoStorage uses incoming autoStorage directly
+  const mergedNew = RouteApply.mergeAutoconfigOntoBase({ lockMap: "prt_fild08" }, incomingEnabled);
+  assert.deepEqual(mergedNew.autoStorage, incomingEnabled.config.autoStorage);
+});
