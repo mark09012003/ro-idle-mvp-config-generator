@@ -1,3 +1,5 @@
+import { createTowerConfigEditor } from "./tower-config-editor.js?v=20261207-tower4";
+
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
 const MAX_PARTY_SIZE = 12;
@@ -325,6 +327,30 @@ export function createTowerController(ctx) {
   let logSearchText = "";
   let expandedMembers = new Set();
 
+  const configEditor = createTowerConfigEditor({
+    $: ctx.$,
+    getBuilderInfo: ctx.getBuilderInfo,
+    getJobName: jobName,
+    getTowerInfo: () => towerInfo,
+    getParty: () => party,
+    getMember: id => party.find(m => m.id === id) || null,
+    suggestSettings: snap => ctx.callEngine("suggestTowerSettings", { snapshot: snap, partySize: Math.max(1, party.length) }),
+    setStatus: setTowerStatus,
+    saveMemberTowerSettings: (memberId, nextSettings, nextSupplies) => {
+      const m = party.find(x => x.id === memberId);
+      if (!m) return;
+      m.towerSettings = nextSettings;
+      m.mode = "tower";
+      if (nextSupplies) m.supplies = { ...(m.supplies || {}), ...nextSupplies };
+      saveParty();
+      renderParty();
+      setTowerStatus(
+        `已儲存「${m.name}」的專屬終結塔掛機設定（${nextSettings.skills?.length ?? 0} 條技能、${nextSettings.equipRules?.length ?? 0} 條換裝／換箭）。`,
+        "ok",
+      );
+    },
+  });
+
   function loadParty() {
     try {
       const raw = JSON.parse(localStorage.getItem(TOWER_PARTY_STORAGE_KEY) || "[]");
@@ -617,6 +643,19 @@ export function createTowerController(ctx) {
         ]),
         el("div", { class: "tower-member-actions" }, [
           el("button", {
+            class: `btn btn-sm ${configEditor.isOpenFor(member.id) ? "btn-primary" : "btn-outline"}`,
+            type: "button",
+            title: "視覺化編輯此角色專屬的終結塔技能規則、樓層／屬性換裝與換箭、喝水、增益藥劑與隊伍行為",
+            onClick: () => {
+              if (configEditor.isOpenFor(member.id)) {
+                configEditor.close();
+                renderParty();
+              } else {
+                configEditor.open(member).then(() => renderParty());
+              }
+            },
+          }, [hasTowerSettings ? "⚙ 塔掛機設定 ✓" : "⚙ 塔掛機設定"]),
+          el("button", {
             class: "btn btn-sm btn-outline",
             type: "button",
             title: "載入到 Studio 配點／技能／裝備頁微調，改完可一鍵存回此隊友",
@@ -625,13 +664,13 @@ export function createTowerController(ctx) {
           el("button", {
             class: "btn btn-sm btn-ghost",
             type: "button",
-            title: "展開或收合詳細藥水／技能／終結塔設定",
+            title: "展開或收合補給數量與快速貼上設定",
             onClick: () => {
               if (expandedMembers.has(member.id)) expandedMembers.delete(member.id);
               else expandedMembers.add(member.id);
               renderParty();
             },
-          }, [isExpanded ? "收合設定" : "詳細設定"]),
+          }, [isExpanded ? "收合補給" : "補給／匯入"]),
           el("button", {
             class: "btn btn-sm btn-ghost",
             type: "button",
@@ -655,6 +694,7 @@ export function createTowerController(ctx) {
             onClick: () => {
               party = party.filter(m => m.id !== member.id);
               if (editingMemberId === member.id) editingMemberId = null;
+              if (configEditor.isOpenFor(member.id)) configEditor.close();
               expandedMembers.delete(member.id);
               saveParty();
               renderEditingBanner();
@@ -1409,6 +1449,7 @@ export function createTowerController(ctx) {
       if (!confirm("確定清空整個終結塔模擬隊伍？")) return;
       party = [];
       editingMemberId = null;
+      configEditor.close();
       expandedMembers.clear();
       saveParty();
       renderEditingBanner();

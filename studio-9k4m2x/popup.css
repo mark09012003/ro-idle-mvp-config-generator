@@ -2115,3 +2115,58 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   .tower-log-vitals { grid-column: 3; }
 }
 
+/* Per-Member Tower Settings Visual Editor */
+.tower-config-editor {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.tower-cfg-head { flex-wrap: wrap; gap: 8px; }
+.tower-cfg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.tower-cfg-section h3 { font-size: 13px; font-weight: 700; margin: 0; }
+.tower-cfg-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tower-rule-list { display: flex; flex-direction: column; gap: 6px; }
+.tower-rule-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tower-rule-row.is-disabled { opacity: 0.55; }
+.tower-rule-main, .tower-rule-conds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tower-rule-idx { font-size: 11.5px; font-weight: 700; color: var(--muted); min-width: 22px; }
+.tower-rule-ops { margin-left: auto; display: inline-flex; gap: 3px; }
+.tower-xs-num { width: 54px; padding: 3px 6px; font-size: 12px; }
+.tower-id-input { width: 84px; padding: 3px 6px; font-size: 12px; }
+.tower-floors-input { width: 135px; padding: 3px 7px; font-size: 12px; }
+.tower-cfg-subrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tower-cfg-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+

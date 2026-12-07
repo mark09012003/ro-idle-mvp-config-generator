@@ -22,7 +22,7 @@ import { randInt } from "./src/game/core/rng";
 import { HP_REGEN_INTERVAL_MS, SP_REGEN_INTERVAL_MS } from "./src/game/character/stats";
 import { NEVER } from "./src/game/config/gameplay";
 import type { GameSnapshot } from "./src/game/view";
-export { towerCatalog, simulateTower } from "./tower-sim";
+export { towerCatalog, simulateTower, suggestTowerSettings } from "./tower-sim";
 
 const PURE_MOB_DEFENSE_SKILLS = new Set([
   "NPC_STONESKIN", "HP_ASSUMPTIO", "CR_AUTOGUARD", "NPC_DEFENDER",

@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261207-tower3";
+import {createTowerController} from "./tower-ui.js?v=20261207-tower4";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-tower3";
+const ASSET_VER = "20261207-tower4";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -194,6 +194,7 @@ async function runDirectEngine(action, options, extra) {
     targets: () => eng.targets,
     builder: () => eng.builderCatalog(),
     towerCatalog: () => eng.towerCatalog(),
+    suggestTowerSettings: () => eng.suggestTowerSettings(options.snapshot, options.partySize),
     simulateTower: () => eng.simulateTower(options.members, options.simOptions, extra?.onProgress),
     skills: () => eng.attackSkills(snapshot),
     scenario: () => eng.scenarioCatalog(snapshot),
@@ -262,7 +263,7 @@ function engine(action, options, extra) {
     const timeoutMs = extra?.timeoutMs ?? 25000;
     const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), timeoutMs);
     requests.set(id, {resolve, reject, timeout, action, options, extra});
-    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower";
+    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower" || action === "suggestTowerSettings";
     thread.postMessage({id, action, snapshot: noSnap ? undefined : snapshot, options});
   });
 }

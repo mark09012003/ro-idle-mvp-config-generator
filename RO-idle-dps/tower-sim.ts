@@ -390,6 +390,9 @@ export function towerCatalog() {
     floors,
     hpPotions: [547, 504, 522, 608, 607, 503, 502, 501].map(pickItem).filter(Boolean),
     spPotions: [505, 526, 608, 607, 522].map(pickItem).filter(Boolean),
+    buffPotions: [645, 656, 657, 12118, 12119, 12120, 12121].map(pickItem).filter(Boolean),
+    cureItems: [506, 525].map(pickItem).filter(Boolean),
+    arrows: [1751, 1752, 1754, 1755, 1756, 1757, 1765, 1767, 1753, 1750].map(pickItem).filter(Boolean),
     blueGemId: BLUE_GEM_ID,
     yggLeafId: YGG_LEAF_ID,
   };
@@ -606,6 +609,90 @@ function buildAutoTowerSettings(
   };
 }
 
+function materializeTowerEquipRules(state: GameState, settings: TowerMemberSettings) {
+  if (!Array.isArray(settings.equipRules) || !settings.equipRules.length) return;
+  type PortableSpec = { itemId: number; refine?: number; cards?: number[] };
+  type PortableEquipRule = NonNullable<TowerMemberSettings["equipRules"]>[number] & {
+    weaponItem?: PortableSpec;
+    shieldItem?: PortableSpec;
+    gearItems?: PortableSpec[];
+  };
+  const ensureEquipCopy = (spec: PortableSpec): number | undefined => {
+    if (!spec || !Number.isInteger(spec.itemId)) return undefined;
+    const def = ITEMS.get(spec.itemId);
+    if (!def || def.category !== "equipment") return undefined;
+    const refine = def.refineable ? Math.max(0, Math.min(10, Math.trunc(spec.refine ?? 0))) : 0;
+    const cards = (spec.cards ?? []).filter(id => Number.isInteger(id) && ITEMS.get(id)?.category === "card").slice(0, def.cardSlots ?? 0);
+    const existing = state.inventory.items.find(it =>
+      it.itemId === spec.itemId &&
+      (it.refine ?? 0) === refine &&
+      JSON.stringify(it.cards ?? []) === JSON.stringify(cards),
+    );
+    if (existing) return existing.uid;
+    const uid = state.inventory.nextUid++;
+    state.inventory.items.push({
+      uid,
+      itemId: spec.itemId,
+      qty: 1,
+      ...(refine > 0 ? { refine } : {}),
+      ...(cards.length > 0 ? { cards } : {}),
+    });
+    return uid;
+  };
+
+  settings.equipRules = (settings.equipRules as PortableEquipRule[]).map(rawRule => {
+    const { weaponItem, shieldItem, gearItems, ...rule } = rawRule;
+    const next = { ...rule };
+    if (weaponItem && (next.weapon === undefined || !state.inventory.items.some(i => i.uid === next.weapon))) {
+      const uid = ensureEquipCopy(weaponItem);
+      if (uid !== undefined) next.weapon = uid;
+    }
+    if (shieldItem && (next.shield === undefined || !state.inventory.items.some(i => i.uid === next.shield))) {
+      const uid = ensureEquipCopy(shieldItem);
+      if (uid !== undefined) next.shield = uid;
+    }
+    if (Array.isArray(gearItems) && gearItems.length) {
+      const uids: number[] = Array.isArray(next.gear) ? [...next.gear] : [];
+      for (const spec of gearItems) {
+        const uid = ensureEquipCopy(spec);
+        if (uid !== undefined && !uids.includes(uid)) uids.push(uid);
+      }
+      if (uids.length) next.gear = uids;
+    }
+    if (next.ammoId !== undefined && ITEMS.get(next.ammoId)?.category === "ammo") {
+      let st = next.ammo !== undefined ? state.inventory.items.find(i => i.uid === next.ammo && i.qty > 0) : undefined;
+      if (!st) st = state.inventory.items.find(i => i.itemId === next.ammoId && i.qty > 0);
+      if (!st) {
+        ensureInventoryItemWithinWeight(state, next.ammoId, 500, 86);
+        st = state.inventory.items.find(i => i.itemId === next.ammoId && i.qty > 0);
+      }
+      if (st) next.ammo = st.uid;
+    }
+    return next;
+  });
+}
+
+export function suggestTowerSettings(snapshot: GameSnapshot, partySize = 4): TowerMemberSettings {
+  registerItemDefs(snapshot.heldItems ?? []);
+  const state = createGameState(snapshot.character.name || "隊員", 1, { exp: 0, drop: 0 });
+  state.character = structuredClone(snapshot.character);
+  const member: TowerMemberInput = {
+    id: "preview",
+    name: snapshot.character.name,
+    snapshot,
+    mode: "auto",
+    supplies: {
+      hpPotionId: 547,
+      hpBelow: 55,
+      spPotionId: 505,
+      spBelow: 20,
+      autoResurrect: true,
+      bossFirst: true,
+    },
+  };
+  return buildAutoTowerSettings(state, member, Math.max(1, partySize));
+}
+
 function resolveMemberTowerSettings(
   state: GameState,
   member: TowerMemberInput,
@@ -622,30 +709,34 @@ function resolveMemberTowerSettings(
   } else {
     settings = buildAutoTowerSettings(state, member, partySize);
   }
-  // Apply optional per-member supply/behavior overrides on top cleanly
-  if (sup.hpPotionId && (sup.hpBelow ?? 0) > 0) {
-    settings.hpPotion = {
-      ...(settings.hpPotion?.cond ? { cond: settings.hpPotion.cond } : {}),
-      enabled: true,
-      belowPercent: Math.max(1, Math.min(99, Math.trunc(sup.hpBelow!))),
-      items: [sup.hpPotionId, ...(settings.hpPotion?.items ?? []).filter(id => id !== sup.hpPotionId)],
-    };
+  // When not using an explicit custom towerSettings profile, apply quick-bar supply/toggle overrides
+  if (mode !== "tower") {
+    if (sup.hpPotionId && (sup.hpBelow ?? 0) > 0) {
+      settings.hpPotion = {
+        ...(settings.hpPotion?.cond ? { cond: settings.hpPotion.cond } : {}),
+        enabled: true,
+        belowPercent: Math.max(1, Math.min(99, Math.trunc(sup.hpBelow!))),
+        items: [sup.hpPotionId, ...(settings.hpPotion?.items ?? []).filter(id => id !== sup.hpPotionId)],
+      };
+    }
+    if (sup.spPotionId && (sup.spBelow ?? 0) > 0) {
+      settings.spPotion = {
+        ...(settings.spPotion?.cond ? { cond: settings.spPotion.cond } : {}),
+        enabled: true,
+        belowPercent: Math.max(1, Math.min(99, Math.trunc(sup.spBelow!))),
+        items: [sup.spPotionId, ...(settings.spPotion?.items ?? []).filter(id => id !== sup.spPotionId)],
+      };
+    }
+    if (sup.bossFirst !== undefined) settings.bossFirst = sup.bossFirst;
+    if (sup.partyAssist !== undefined) settings.partyAssist = sup.partyAssist;
+    if (sup.partySupport !== undefined) settings.partySupport = sup.partySupport;
+    if (sup.skillOnly !== undefined) {
+      settings.skillOnly = sup.skillOnly && settings.skills.some(s => s.use === "attack");
+    }
+  } else if (settings.skillOnly && !settings.skills.some(s => s.use === "attack" && s.enabled !== false)) {
+    settings.skillOnly = false;
   }
-  if (sup.spPotionId && (sup.spBelow ?? 0) > 0) {
-    settings.spPotion = {
-      ...(settings.spPotion?.cond ? { cond: settings.spPotion.cond } : {}),
-      enabled: true,
-      belowPercent: Math.max(1, Math.min(99, Math.trunc(sup.spBelow!))),
-      items: [sup.spPotionId, ...(settings.spPotion?.items ?? []).filter(id => id !== sup.spPotionId)],
-    };
-  }
-  if (sup.bossFirst !== undefined) settings.bossFirst = sup.bossFirst;
-  if (sup.partyAssist !== undefined) settings.partyAssist = sup.partyAssist;
-  if (sup.partySupport !== undefined) settings.partySupport = sup.partySupport;
-  if (sup.skillOnly !== undefined) {
-    // Only allow skillOnly when the member actually has an attack skill, otherwise engine stops immediately on first mob
-    settings.skillOnly = sup.skillOnly && settings.skills.some(s => s.use === "attack");
-  } else if (settings.skillOnly && !settings.skills.some(s => s.use === "attack")) {
+  if (settings.skillOnly && !settings.skills.some(s => s.use === "attack" && s.enabled !== false)) {
     settings.skillOnly = false;
   }
   // Keep loot off during simulation to avoid pointless ground pickup animation stalls when noIncome = true
@@ -776,6 +867,29 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number): 
     ...(snap.config ? structuredClone(snap.config) : {}),
   };
   const towerSettings = resolveMemberTowerSettings(state, member, idleConfig, partySize);
+  materializeTowerEquipRules(state, towerSettings);
+  // Ensure configured buff potions & cure items have starter stock (within 88% weight)
+  if (towerSettings.buffPotion?.enabled) {
+    for (const pid of towerSettings.buffPotion.items ?? []) {
+      if (countItem(state.inventory, pid) === 0) ensureInventoryItemWithinWeight(state, pid, 10, 88);
+    }
+  }
+  for (const cid of towerSettings.cureItems ?? []) {
+    if (countItem(state.inventory, cid) === 0) ensureInventoryItemWithinWeight(state, cid, 15, 88);
+  }
+  // If towerSettings specifies HP/SP potions that aren't in bag yet for a custom char, seed them safely
+  if (towerSettings.hpPotion?.enabled && (towerSettings.hpPotion.items?.length ?? 0) > 0) {
+    const p0 = towerSettings.hpPotion.items[0];
+    if (countItem(state.inventory, p0) === 0 && (sup.hpPotionQty ?? 0) > 0) {
+      ensureInventoryItemWithinWeight(state, p0, sup.hpPotionQty!, 88);
+    }
+  }
+  if (towerSettings.spPotion?.enabled && (towerSettings.spPotion.items?.length ?? 0) > 0) {
+    const p0 = towerSettings.spPotion.items[0];
+    if (countItem(state.inventory, p0) === 0 && (sup.spPotionQty ?? 0) > 0) {
+      ensureInventoryItemWithinWeight(state, p0, sup.spPotionQty!, 88);
+    }
+  }
 
   state.party = { id: 1, self: member.id, expShare: "even", itemShare: "each" };
   state.entitlement.noIncome = true;
