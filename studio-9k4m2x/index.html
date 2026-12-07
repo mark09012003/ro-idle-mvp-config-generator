@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261207-rec2">
-  <script type="module" src="popup.js?v=20261207-rec2"></script>
+  <link rel="stylesheet" href="popup.css?v=20261207-rec3">
+  <script type="module" src="popup.js?v=20261207-rec3"></script>
 </head>
 <body>
   <div class="shell">
@@ -801,9 +801,10 @@
               <label class="field">
                 <span>新裝試算精煉</span>
                 <select id="rec-refine">
+                  <option value="-1" selected>同目前部位精煉（空位+7）</option>
                   <option value="0">+0</option>
                   <option value="4">+4</option>
-                  <option value="7" selected>+7</option>
+                  <option value="7">+7</option>
                   <option value="9">+9</option>
                   <option value="10">+10</option>
                 </select>

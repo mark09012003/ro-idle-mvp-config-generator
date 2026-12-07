@@ -2,7 +2,7 @@ import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2
 import {createTowerController} from "./tower-ui.js?v=20261207-rec2";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261207-rec2";
+const ASSET_VER = "20261207-rec3";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -6293,7 +6293,7 @@ function renderOneStepRecommendations(result) {
     : "目前目標";
   const summary = document.createElement("div");
   summary.className = "rec-summary-bar";
-  summary.textContent = `目標：${mTag} · 基準快算 DPS ${format(Math.round(result.baselineDps))} · 測試 ${result.evaluatedCount} 種單步變動（${result.elapsedMs} ms）`;
+  summary.textContent = `目標：${mTag} · 基準實算 DPS ${format(Math.round(result.baselineDps))} · 篩選並精算 ${result.evaluatedCount} 種單步變動（${result.elapsedMs} ms）`;
 
   if (!groups.length) {
     const empty = document.createElement("p");
@@ -6320,19 +6320,17 @@ async function runOneStepRecommender() {
   if (btn) btn.disabled = true;
   if (statusEl) statusEl.textContent = "正在針對目標怪試算單步最佳換裝／換卡…";
   try {
-    const mode = $("mode").value;
+    const simBase = buildCurrentSimOptions({reroll: false});
     const options = {
+      ...simBase,
       monsterId,
-      mode,
-      ...(mode === "skill" ? {skill: $("skill").value, level: Number($("skill-level").value)} : {}),
-      scenario: readScenario(),
       scope: $("rec-scope")?.value || "all",
       slotFilter: $("rec-slot")?.value || "all",
       source: $("rec-source")?.value || "catalog",
-      refineForNewGear: Number($("rec-refine")?.value ?? 7),
+      refineForNewGear: Number($("rec-refine")?.value ?? -1),
       includeMvpCards: Boolean($("rec-include-mvp")?.checked),
-      topN: 8,
-      seed: simulationSeed ?? 91237,
+      topN: 10,
+      seed: simBase.seed ?? 91237,
     };
     const result = await engine("recommendOneStep", options, {timeoutMs: 30000});
     if (reqId !== recRequestSeq) return;

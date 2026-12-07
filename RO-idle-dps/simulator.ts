@@ -563,7 +563,7 @@ function initialStatuses(effects: Effect[], time: number): MobStatuses {
   return status;
 }
 
-type Options = {monsterId: number; mode: "normal" | "skill" | "auto"; skill?: string; level?: number; seconds: number; seed?: number; counterattack?: boolean; invincible?: boolean; mobDefense?: boolean; noSummons?: boolean; soulChange?: ({interval: number; spBelow?: never} | {spBelow: number; interval?: never}) & {casterDex: number; casterMaxHp: number; casterMaxSp: number; casterMinSp: number; healAmount?: number; healInterval?: number}; scenario?: Scenario};
+type Options = {monsterId: number; mode: "normal" | "skill" | "auto"; skill?: string; level?: number; seconds: number; trials?: number; seed?: number; counterattack?: boolean; invincible?: boolean; mobDefense?: boolean; noSummons?: boolean; soulChange?: ({interval: number; spBelow?: never} | {spBelow: number; interval?: never}) & {casterDex: number; casterMaxHp: number; casterMaxSp: number; casterMinSp: number; healAmount?: number; healInterval?: number}; scenario?: Scenario};
 type HitRange = {min: number; max: number; count: number};
 type AttackDetails = {doubleAttack?: true; dualBeforeDefense?: {right: number; left: number}};
 type BreakerDetails = {breaker?: {physical: number; intelligence: number; missed: boolean}};
@@ -1301,7 +1301,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
   if (!monster || ![30, 60, 120].includes(options.seconds)) throw new Error("請選擇有效怪物與試算時間。");
   registerItemDefs(snapshot.heldItems ?? []);
   const duration = options.seconds * 1000;
-  const trials = 16;
+  const trials = options.trials ? Math.max(1, Math.min(32, Math.trunc(options.trials))) : 16;
   const seed = (options.seed ?? 91237) >>> 0;
   const songs = (options.scenario?.buffs ?? []).filter(effect => songIds.includes(effect.id)).map(effect => {
     effectTime(effect, maximumBuffLevel(effect.id));
@@ -1822,46 +1822,57 @@ const REC_ELEMENT_NAMES: Record<string, string> = {
   poison: "毒", holy: "聖", dark: "暗", ghost: "念", undead: "不死",
 };
 
-function cardSlotTypeFor(slot: EditableSlot): string {
+function cardSlotTypeFor(slot: EditableSlot, def?: ReturnType<typeof getItem>): string {
   if (slot === "headTop" || slot === "headMid" || slot === "headLow") return "headgear";
   if (slot === "accessory1" || slot === "accessory2") return "accessory";
+  if (slot === "shield" && def?.category === "equipment" && def.weaponType) return "weapon";
   return slot;
 }
 
-function offensiveRelevanceScore(bonuses: Record<string, unknown> | undefined, monster: MonsterDef, depth = 0): number {
+interface RelevanceCtx {
+  isMagic: boolean;
+  chosenSkill?: string;
+}
+
+function offensiveRelevanceScore(bonuses: Record<string, unknown> | undefined, monster: MonsterDef, ctx: RelevanceCtx, depth = 0): number {
   if (!bonuses) return 0;
   let score = 0;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  score += Math.max(0, num(bonuses.atk)) * 0.45;
-  score += Math.max(0, num(bonuses.watk)) * 0.5;
-  score += Math.max(0, num(bonuses.masteryAtk)) * 0.5;
-  score += Math.max(0, num(bonuses.weaponLv4Atk)) * 0.45;
-  score += Math.max(0, num(bonuses.matk)) * 0.5;
-  score += Math.max(0, num(bonuses.equipMatk)) * 0.5;
-  score += Math.max(0, num(bonuses.atkRate)) * 2.5;
-  score += Math.max(0, num(bonuses.matkRate)) * 2.5;
-  score += Math.max(0, num(bonuses.longAtkRate)) * 2.5;
-  score += Math.max(0, num(bonuses.crit)) * 1.2;
-  score += Math.max(0, num(bonuses.critLong)) * 1.1;
-  score += Math.max(0, num(bonuses.critAtkRate)) * 2.2;
-  score += Math.max(0, num(bonuses.aspdRate)) * 3.0;
-  score += Math.max(0, num(bonuses.aspdAdd)) * 3.5;
-  score += Math.max(0, num(bonuses.hit)) * 0.35;
-  score += Math.max(0, num(bonuses.hitRate)) * 0.5;
-  score += Math.max(0, num(bonuses.perfectHit)) * 0.25;
-  score += Math.max(0, num(bonuses.perfectHitAdd)) * 0.35;
-  score += num(bonuses.castRate) < 0 ? Math.abs(num(bonuses.castRate)) * 2.0 : 0;
-  score += num(bonuses.delayRate) < 0 ? Math.abs(num(bonuses.delayRate)) * 2.2 : 0;
-  if (bonuses.noSizePenalty) score += 28;
-  if (bonuses.maximize) score += 20;
-  if (bonuses.attackElement && bonuses.attackElement !== "neutral") score += 10;
+  const physW = ctx.isMagic ? 0.15 : 1.0;
+  const magW = ctx.isMagic ? 1.5 : 0.15;
+
+  score += Math.max(0, num(bonuses.atk)) * 0.45 * physW;
+  score += Math.max(0, num(bonuses.watk)) * 0.5 * physW;
+  score += Math.max(0, num(bonuses.masteryAtk)) * 0.5 * physW;
+  score += Math.max(0, num(bonuses.weaponLv4Atk)) * 0.45 * physW;
+  score += Math.max(0, num(bonuses.atkRate)) * 2.5 * physW;
+  score += Math.max(0, num(bonuses.longAtkRate)) * 2.5 * physW;
+  score += Math.max(0, num(bonuses.crit)) * 1.2 * physW;
+  score += Math.max(0, num(bonuses.critLong)) * 1.1 * physW;
+  score += Math.max(0, num(bonuses.critAtkRate)) * 2.2 * physW;
+  score += Math.max(0, num(bonuses.aspdRate)) * 3.0 * physW;
+  score += Math.max(0, num(bonuses.aspdAdd)) * 3.5 * physW;
+  score += Math.max(0, num(bonuses.hit)) * 0.35 * physW;
+  score += Math.max(0, num(bonuses.hitRate)) * 0.5 * physW;
+  score += Math.max(0, num(bonuses.perfectHit)) * 0.25 * physW;
+  score += Math.max(0, num(bonuses.perfectHitAdd)) * 0.35 * physW;
+
+  score += Math.max(0, num(bonuses.matk)) * 0.8 * magW;
+  score += Math.max(0, num(bonuses.equipMatk)) * 0.8 * magW;
+  score += Math.max(0, num(bonuses.matkRate)) * 3.2 * magW;
+  score += num(bonuses.castRate) < 0 ? Math.abs(num(bonuses.castRate)) * (ctx.isMagic ? 3.0 : 0.8) : 0;
+  score += num(bonuses.delayRate) < 0 ? Math.abs(num(bonuses.delayRate)) * (ctx.isMagic ? 2.8 : 1.5) : 0;
+
+  if (bonuses.noSizePenalty) score += 28 * physW;
+  if (bonuses.maximize) score += 20 * physW;
+  if (bonuses.attackElement && bonuses.attackElement !== "neutral") score += 10 * physW;
   const stats = bonuses.stats as Record<string, number> | undefined;
   if (stats) {
-    score += Math.max(0, num(stats.str)) * 1.1;
-    score += Math.max(0, num(stats.agi)) * 1.0;
-    score += Math.max(0, num(stats.int)) * 1.1;
-    score += Math.max(0, num(stats.dex)) * 1.1;
-    score += Math.max(0, num(stats.luk)) * 0.7;
+    score += Math.max(0, num(stats.str)) * 1.1 * physW;
+    score += Math.max(0, num(stats.agi)) * 1.0 * physW;
+    score += Math.max(0, num(stats.int)) * 1.4 * magW;
+    score += Math.max(0, num(stats.dex)) * (ctx.isMagic ? 1.2 : 1.1);
+    score += Math.max(0, num(stats.luk)) * 0.7 * physW;
   }
   const mapHit = (obj: unknown, key: string, mult: number) => {
     if (!obj || typeof obj !== "object") return 0;
@@ -1869,42 +1880,52 @@ function offensiveRelevanceScore(bonuses: Record<string, unknown> | undefined, m
     return (Math.max(0, num(rec[key])) + Math.max(0, num(rec.all))) * mult;
   };
   const clsKey = monster.boss ? "boss" : "normal";
-  score += mapHit(bonuses.raceDamage, monster.race, 3.2);
-  score += mapHit(bonuses.targetElementDamage, monster.element, 3.2);
-  score += mapHit(bonuses.sizeDamage, monster.size, 3.2);
-  score += mapHit(bonuses.addClass, clsKey, 3.5);
-  score += mapHit(bonuses.magicRaceDamage, monster.race, 3.2);
-  score += mapHit(bonuses.critAddRace, monster.race, 1.5);
+  score += mapHit(bonuses.raceDamage, monster.race, 3.2 * physW);
+  score += mapHit(bonuses.targetElementDamage, monster.element, 3.2 * physW);
+  score += mapHit(bonuses.sizeDamage, monster.size, 3.2 * physW);
+  score += mapHit(bonuses.addClass, clsKey, 3.5 * physW);
+  score += mapHit(bonuses.magicRaceDamage, monster.race, 3.5 * magW);
+  score += mapHit(bonuses.critAddRace, monster.race, 1.5 * physW);
   if (bonuses.addRace2 && typeof bonuses.addRace2 === "object" && Array.isArray(monster.raceGroups)) {
     const rec = bonuses.addRace2 as Record<string, number>;
-    for (const g of monster.raceGroups) score += Math.max(0, num(rec[g])) * 3.2;
+    for (const g of monster.raceGroups) score += Math.max(0, num(rec[g])) * 3.2 * physW;
   }
   if (bonuses.addDamageClass && typeof bonuses.addDamageClass === "object") {
     const rec = bonuses.addDamageClass as Record<string, number>;
-    score += Math.max(0, num(rec[String(monster.id)])) * 3.5;
+    score += Math.max(0, num(rec[String(monster.id)])) * 3.5 * physW;
   }
-  if (mapHit(bonuses.ignoreDefClass, clsKey, 1) > 0 || mapHit(bonuses.ignoreDefRace, monster.race, 1) > 0) score += 32;
-  if (mapHit(bonuses.ignoreMdefClass, clsKey, 1) > 0) score += 28;
-  if (mapHit(bonuses.defRatioAtkClass, clsKey, 1) > 0) score += 45;
+  if (mapHit(bonuses.ignoreDefClass, clsKey, 1) > 0 || mapHit(bonuses.ignoreDefRace, monster.race, 1) > 0) score += 32 * physW;
+  if (mapHit(bonuses.ignoreMdefClass, clsKey, 1) > 0) score += 34 * magW;
+  if (mapHit(bonuses.defRatioAtkClass, clsKey, 1) > 0) score += 45 * physW;
   if (bonuses.elementAtkRate && typeof bonuses.elementAtkRate === "object") {
     const vals = Object.values(bonuses.elementAtkRate as Record<string, number>);
     score += vals.reduce((a, b) => a + Math.max(0, num(b)), 0) * 1.2;
   }
   if (bonuses.skillAtk && typeof bonuses.skillAtk === "object") {
-    const vals = Object.values(bonuses.skillAtk as Record<string, number>);
-    score += vals.reduce((a, b) => a + Math.max(0, num(b)), 0) * 1.5;
+    const rec = bonuses.skillAtk as Record<string, number>;
+    if (ctx.chosenSkill && num(rec[ctx.chosenSkill]) > 0) {
+      score += num(rec[ctx.chosenSkill]) * 4.5;
+    } else {
+      const vals = Object.values(rec);
+      score += vals.reduce((a, b) => a + Math.max(0, num(b)), 0) * 1.0;
+    }
   }
   if (bonuses.skillCastRate && typeof bonuses.skillCastRate === "object") {
-    const vals = Object.values(bonuses.skillCastRate as Record<string, number>);
-    score += vals.reduce((a, b) => a + (num(b) < 0 ? Math.abs(num(b)) : 0), 0) * 1.2;
+    const rec = bonuses.skillCastRate as Record<string, number>;
+    if (ctx.chosenSkill && num(rec[ctx.chosenSkill]) < 0) {
+      score += Math.abs(num(rec[ctx.chosenSkill])) * 3.5;
+    } else {
+      const vals = Object.values(rec);
+      score += vals.reduce((a, b) => a + (num(b) < 0 ? Math.abs(num(b)) : 0), 0) * 0.8;
+    }
   }
-  if (Array.isArray(bonuses.autoSpell) && bonuses.autoSpell.length) score += 10;
+  if (Array.isArray(bonuses.autoSpell) && bonuses.autoSpell.length) score += 8;
   if (Array.isArray(bonuses.autoSpellOnSkill) && bonuses.autoSpellOnSkill.length) score += 10;
-  if (Array.isArray(bonuses.autoBonus) && bonuses.autoBonus.length) score += 16;
+  if (Array.isArray(bonuses.autoBonus) && bonuses.autoBonus.length) score += 14;
   if (Array.isArray(bonuses.scaled) && bonuses.scaled.length) score += 12;
   if (depth < 2 && Array.isArray(bonuses.cond)) {
     for (const c of bonuses.cond as { bonuses?: Record<string, unknown> }[]) {
-      if (c?.bonuses) score += offensiveRelevanceScore(c.bonuses, monster, depth + 1) * 0.85;
+      if (c?.bonuses) score += offensiveRelevanceScore(c.bonuses, monster, ctx, depth + 1) * 0.85;
     }
   }
   return score;
@@ -1912,7 +1933,7 @@ function offensiveRelevanceScore(bonuses: Record<string, unknown> | undefined, m
 
 function evalFastDps(snapshot: GameSnapshot, options: Options, seed: number): number {
   const duration = 12_000;
-  const trials = 3;
+  const trials = 2;
   const monster = MONSTERS.get(options.monsterId);
   if (!monster) return 0;
   const fastOpts: Options = {
@@ -1957,10 +1978,17 @@ export interface RecommendOneStepOptions {
   mode: Options["mode"];
   skill?: string;
   level?: number;
+  seconds?: number;
+  mobDefense?: boolean;
+  counterattack?: boolean;
+  noSummons?: boolean;
+  invincible?: boolean;
+  soulChange?: Options["soulChange"];
   scenario?: Scenario;
   scope?: "all" | "cards" | "gear" | "ammo";
   slotFilter?: EditableSlot | "all";
   source?: "catalog" | "owned";
+  /** -1 = match current slot refine (default +7 for empty slot); 0..10 = fixed refine */
   refineForNewGear?: number;
   includeMvpCards?: boolean;
   topN?: number;
@@ -1993,24 +2021,42 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
   const scope = options.scope ?? "all";
   const slotFilter = options.slotFilter ?? "all";
   const source = options.source ?? "catalog";
-  const refineForNewGear = Math.max(0, Math.min(10, Math.trunc(options.refineForNewGear ?? 7)));
+  const rawRefine = options.refineForNewGear ?? -1;
+  const refineForNewGear = rawRefine < 0 ? -1 : Math.max(0, Math.min(10, Math.trunc(rawRefine)));
   const includeMvpCards = Boolean(options.includeMvpCards);
-  const topN = Math.max(3, Math.min(30, Math.trunc(options.topN ?? 12)));
+  const topN = Math.max(3, Math.min(30, Math.trunc(options.topN ?? 10)));
+  const simSeconds = [30, 60, 120].includes(options.seconds ?? 60) ? (options.seconds ?? 60) : 60;
+  const verifySeconds = simSeconds === 120 ? 60 : simSeconds;
 
   const baseScenario: Scenario = structuredClone(options.scenario ?? {});
   const baseSimOpts: Options = {
     monsterId: options.monsterId,
     mode: options.mode,
     ...(options.mode === "skill" ? { skill: options.skill, level: options.level } : {}),
-    seconds: 30,
+    seconds: verifySeconds,
+    seed,
+    mobDefense: options.mobDefense ?? true,
+    counterattack: Boolean(options.counterattack),
+    noSummons: Boolean(options.noSummons),
+    invincible: Boolean(options.invincible),
+    ...(options.soulChange ? { soulChange: options.soulChange } : {}),
     scenario: baseScenario,
   };
+
+  // Determine build characteristics (magic vs physical, skill weapon constraint)
+  const chosenSkillDef = options.mode === "skill" && options.skill ? SKILLS.get(options.skill) : undefined;
+  const magicJobs = new Set(["mage", "mage_high", "wizard", "high_wizard", "sage", "professor", "priest", "high_priest"]);
+  const isMagic = chosenSkillDef?.attackType === "magic"
+    || (options.mode !== "normal" && !chosenSkillDef?.attackType && magicJobs.has(snapshot.character.job) && (snapshot.character.stats.int ?? 1) > (snapshot.character.stats.str ?? 1));
+  const relCtx: RelevanceCtx = { isMagic, chosenSkill: options.mode === "skill" ? options.skill : undefined };
 
   // Build baseline state to inspect currently equipped items, cards, weapon type, and active combo items
   const baseState = setup(snapshot, baseSimOpts, seed);
   prepareEncounter(baseState, baseSimOpts);
   const baseDerived = derived(baseState);
-  const baselineDps = evalFastDps(snapshot, baseSimOpts, seed);
+  const fastBaselineDps = evalFastDps(snapshot, baseSimOpts, seed);
+  // Accurate baseline with exact user simulation settings (matches main DPS bar!)
+  const baselineDps = simulate(snapshot, { ...baseSimOpts, seconds: simSeconds, trials: 16, seed }).dps;
   let evaluatedCount = 1;
 
   const currentBySlot = new Map<EditableSlot, { itemId: number; refine: number; cards: number[]; cardSlots: number; def: ReturnType<typeof getItem> }>();
@@ -2033,7 +2079,11 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
     return false;
   };
 
-  const evalWithOverride = (slot: EditableSlot, override: EquipOverride): number => {
+  // Skill weapon requirement filter: if user explicitly chose a weapon-restricted skill (e.g. Spiral Pierce / Sonic Blow / Double Strafe),
+  // keep weapon recommendations compatible with that skill!
+  const skillReqWeapons = chosenSkillDef?.weapons?.length ? new Set<string>(chosenSkillDef.weapons) : null;
+
+  const evalFastWithOverride = (slot: EditableSlot, override: EquipOverride): number => {
     evaluatedCount++;
     const nextScenario: Scenario = {
       ...baseScenario,
@@ -2042,23 +2092,98 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
     return evalFastDps(snapshot, { ...baseSimOpts, scenario: nextScenario }, seed);
   };
 
+  const evalAccuratePatch = (patch: OneStepRecommendation["applyPatch"]): number => {
+    evaluatedCount++;
+    const nextScenario: Scenario = "ammoItemId" in patch
+      ? { ...baseScenario, ammoItemId: patch.ammoItemId }
+      : { ...baseScenario, equipOverrides: { ...(baseScenario.equipOverrides ?? {}), [patch.slot]: patch.override } };
+    return simulate(snapshot, { ...baseSimOpts, trials: 10, seed, scenario: nextScenario }).dps;
+  };
+
   const makeDelta = (dps: number) => ({
     dps,
     deltaDps: dps - baselineDps,
     deltaPct: baselineDps > 0 ? ((dps - baselineDps) / baselineDps) * 100 : (dps > 0 ? 100 : 0),
   });
 
+  type DraftCandidate = Omit<OneStepRecommendation, "dps" | "deltaDps" | "deltaPct"> & { fastDps: number };
+
+  // Deduplicate accessory1/accessory2 duplicates and select balanced finalists for Stage 2 accurate verification
+  const selectFinalists = (drafts: DraftCandidate[], maxTotal: number, perSlotGuarantee: number): DraftCandidate[] => {
+    // Dedup same itemId across accessory1 & accessory2 (keep higher fastDps)
+    const accBest = new Map<number, DraftCandidate>();
+    const nonAcc: DraftCandidate[] = [];
+    for (const d of drafts) {
+      if (d.slot === "accessory1" || d.slot === "accessory2") {
+        const prev = accBest.get(d.itemId);
+        if (!prev || d.fastDps > prev.fastDps) accBest.set(d.itemId, d);
+      } else {
+        nonAcc.push(d);
+      }
+    }
+    const deduped = [...nonAcc, ...accBest.values()].sort((a, b) => b.fastDps - a.fastDps);
+    if (slotFilter !== "all") return deduped.slice(0, maxTotal);
+
+    const chosen: DraftCandidate[] = [];
+    const chosenSet = new Set<DraftCandidate>();
+    const perSlotCount = new Map<string, number>();
+    // First pass: guarantee top candidates per slot so weapons don't hide armor/headgear/acc/garment/shoes
+    for (const d of deduped) {
+      const cnt = perSlotCount.get(d.slot) ?? 0;
+      if (cnt < perSlotGuarantee) {
+        chosen.push(d);
+        chosenSet.add(d);
+        perSlotCount.set(d.slot, cnt + 1);
+      }
+      if (chosen.length >= maxTotal) break;
+    }
+    // Second pass: fill remaining slots by raw fastDps
+    for (const d of deduped) {
+      if (chosen.length >= maxTotal) break;
+      if (!chosenSet.has(d)) {
+        chosen.push(d);
+        chosenSet.add(d);
+      }
+    }
+    return chosen;
+  };
+
+  const verifyFinalists = (finalists: DraftCandidate[], limit: number, maxPerSlotWhenAll: number): OneStepRecommendation[] => {
+    const verified: OneStepRecommendation[] = [];
+    for (const f of finalists) {
+      const dps = evalAccuratePatch(f.applyPatch);
+      const d = makeDelta(dps);
+      if (d.deltaDps > 0.5 && (baselineDps <= 0 || d.deltaPct >= 0.4)) {
+        const { fastDps: _ignored, ...rest } = f;
+        verified.push({ ...rest, ...d });
+      }
+    }
+    verified.sort((a, b) => b.deltaDps - a.deltaDps);
+    if (slotFilter !== "all") return verified.slice(0, limit);
+    // Cap per slot when viewing all slots so one slot doesn't crowd out every other slot
+    const out: OneStepRecommendation[] = [];
+    const slotCount = new Map<string, number>();
+    for (const item of verified) {
+      const c = slotCount.get(item.slot) ?? 0;
+      if (c >= maxPerSlotWhenAll) continue;
+      out.push(item);
+      slotCount.set(item.slot, c + 1);
+      if (out.length >= limit) break;
+    }
+    return out;
+  };
+
   // 1. Ammo recommendations (bow / instrument / whip)
-  const ammoRecommendations: OneStepRecommendation[] = [];
+  let ammoRecommendations: OneStepRecommendation[] = [];
   if ((scope === "all" || scope === "ammo") && ["bow", "instrument", "whip"].includes(baseDerived.weaponType)) {
     const currentAmmoId = getAmmo(baseState.inventory, baseState.equipment)?.def.id;
+    const ammoDrafts: DraftCandidate[] = [];
     for (const def of ITEMS.values()) {
       if (def.category !== "ammo" || def.id === currentAmmoId) continue;
       evaluatedCount++;
-      const dps = evalFastDps(snapshot, { ...baseSimOpts, scenario: { ...baseScenario, ammoItemId: def.id } }, seed);
-      const d = makeDelta(dps);
-      if (d.deltaDps > 0.2) {
-        ammoRecommendations.push({
+      const fastDps = evalFastDps(snapshot, { ...baseSimOpts, scenario: { ...baseScenario, ammoItemId: def.id } }, seed);
+      if (fastDps > fastBaselineDps * 0.99) {
+        ammoDrafts.push({
           kind: "ammo",
           slot: "ammo",
           slotName: "箭矢",
@@ -2066,16 +2191,17 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
           title: `換箭矢：${def.name}`,
           subtitle: `ATK ${def.atk ?? 0} · ${REC_ELEMENT_NAMES[def.element ?? "neutral"] ?? (def.element ?? "無")}屬性`,
           detail: def.desc ?? "",
-          ...d,
           applyPatch: { ammoItemId: def.id },
+          fastDps,
         });
       }
     }
-    ammoRecommendations.sort((a, b) => b.deltaDps - a.deltaDps);
+    ammoDrafts.sort((a, b) => b.fastDps - a.fastDps);
+    ammoRecommendations = verifyFinalists(ammoDrafts.slice(0, 6), 5, 5);
   }
 
   // 2. Single-Card recommendations
-  const cardRecommendations: OneStepRecommendation[] = [];
+  let cardRecommendations: OneStepRecommendation[] = [];
   if (scope === "all" || scope === "cards") {
     const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
     const cardsBySlotType = new Map<string, (typeof ITEMS extends Map<number, infer V> ? V : never)[]>();
@@ -2087,19 +2213,20 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
       cardsBySlotType.set(def.slotType, list);
     }
 
+    const cardDrafts: DraftCandidate[] = [];
     for (const slot of targetSlots) {
       const cur = currentBySlot.get(slot);
       if (!cur || cur.cardSlots <= 0) continue;
-      const stype = cardSlotTypeFor(slot);
+      const stype = cardSlotTypeFor(slot, cur.def);
       const pool = cardsBySlotType.get(stype) ?? [];
       const rankedPool = pool
         .map(card => ({
           card,
-          score: offensiveRelevanceScore(card.bonuses as Record<string, unknown> | undefined, monster) + (hasComboWithWorn(card.id) ? 14 : 0),
+          score: offensiveRelevanceScore(card.bonuses as Record<string, unknown> | undefined, monster, relCtx) + (hasComboWithWorn(card.id) ? 14 : 0),
         }))
         .filter(x => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, slotFilter === "all" ? 22 : 45);
+        .slice(0, slotFilter === "all" ? 20 : 40);
 
       const hasEmptySlot = cur.cards.length < cur.cardSlots;
       const distinctExistingIndices: number[] = [];
@@ -2111,32 +2238,31 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
       }
 
       for (const { card } of rankedPool) {
-        let bestDps = -1;
+        let bestFast = -1;
         let bestCards: number[] | null = null;
         let replacedId: number | null = null;
 
         if (hasEmptySlot) {
           const nextCards = [...cur.cards, card.id];
-          bestDps = evalWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
+          bestFast = evalFastWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
           bestCards = nextCards;
         } else {
           for (const repIdx of distinctExistingIndices) {
             if (cur.cards[repIdx] === card.id) continue;
             const nextCards = [...cur.cards];
             nextCards[repIdx] = card.id;
-            const dps = evalWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
-            if (dps > bestDps) {
-              bestDps = dps;
+            const dps = evalFastWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
+            if (dps > bestFast) {
+              bestFast = dps;
               bestCards = nextCards;
               replacedId = cur.cards[repIdx];
             }
           }
         }
 
-        if (bestCards && bestDps > baselineDps + 0.2) {
-          const d = makeDelta(bestDps);
+        if (bestCards && bestFast > fastBaselineDps * 0.995) {
           const replacedName = replacedId != null ? (ITEMS.get(replacedId)?.name ?? `#${replacedId}`) : null;
-          cardRecommendations.push({
+          cardDrafts.push({
             kind: "card",
             slot,
             slotName: SLOT_NAMES[slot],
@@ -2146,18 +2272,19 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
               ? `插入 ${cur.def.name}（取代 ${replacedName}）`
               : `插入 ${cur.def.name} 空插槽`,
             detail: card.desc ?? "",
-            ...d,
             mvp: MVP_CARD_IDS.has(card.id),
             applyPatch: { slot, override: { itemId: cur.itemId, refine: cur.refine, cards: bestCards } },
+            fastDps: bestFast,
           });
         }
       }
     }
-    cardRecommendations.sort((a, b) => b.deltaDps - a.deltaDps);
+    const cardFinalists = selectFinalists(cardDrafts, slotFilter === "all" ? 16 : Math.min(20, topN + 6), 3);
+    cardRecommendations = verifyFinalists(cardFinalists, topN, 3);
   }
 
   // 3. Single-Slot Gear recommendations
-  const gearRecommendations: OneStepRecommendation[] = [];
+  let gearRecommendations: OneStepRecommendation[] = [];
   if (scope === "all" || scope === "gear") {
     const job = snapshot.character.job;
     const baseLv = snapshot.character.baseLv;
@@ -2173,10 +2300,15 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
 
     const curWeaponDef = currentBySlot.get("weapon")?.def;
     const wearingTwoHanded = Boolean(curWeaponDef?.category === "equipment" && curWeaponDef.weaponType && TWO_HANDED_WEAPON_TYPES.has(curWeaponDef.weaponType));
+    const curWeaponMatchesSkill = !skillReqWeapons || !curWeaponDef || (curWeaponDef.category === "equipment" && Boolean(curWeaponDef.weaponType && skillReqWeapons.has(curWeaponDef.weaponType)));
+    const isSpiralPierce = options.mode === "skill" && options.skill === "LK_SPIRALPIERCE";
 
+    const gearDrafts: DraftCandidate[] = [];
     for (const slot of targetSlots) {
       if (slot === "shield" && slotFilter === "all" && wearingTwoHanded) continue;
       const cur = currentBySlot.get(slot);
+      const curCardSlotType = cur ? cardSlotTypeFor(slot, cur.def) : null;
+
       if (source === "owned") {
         const seen = new Set<string>();
         for (const st of snapshot.inventory) {
@@ -2184,16 +2316,16 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
           if (!def || def.category !== "equipment") continue;
           if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
           if (!fitsSlot(def, slot)) continue;
+          if (slot === "weapon" && skillReqWeapons && curWeaponMatchesSkill && (!def.weaponType || !skillReqWeapons.has(def.weaponType))) continue;
           const cards = (st.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
           const refine = st.refine ?? 0;
           if (cur && cur.itemId === st.itemId && cur.refine === refine && JSON.stringify(cur.cards) === JSON.stringify(cards)) continue;
           const sig = `${st.itemId}:${refine}:${cards.join(",")}`;
           if (seen.has(sig)) continue;
           seen.add(sig);
-          const dps = evalWithOverride(slot, { itemId: st.itemId, refine, cards });
-          const d = makeDelta(dps);
-          if (d.deltaDps > 0.2) {
-            gearRecommendations.push({
+          const fastDps = evalFastWithOverride(slot, { itemId: st.itemId, refine, cards });
+          if (fastDps > fastBaselineDps * 0.99) {
+            gearDrafts.push({
               kind: "gear",
               slot,
               slotName: SLOT_NAMES[slot],
@@ -2201,53 +2333,67 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
               title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}`,
               subtitle: cards.length ? `背包現有（含 ${cards.map(id => ITEMS.get(id)?.name ?? `#${id}`).join("、")}）` : "背包現有裝備",
               detail: def.desc ?? "",
-              ...d,
               applyPatch: { slot, override: { itemId: st.itemId, refine, cards } },
+              fastDps,
             });
           }
         }
       } else {
         const candidates: { def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>; score: number }[] = [];
+        const seenNameSlots = new Set<string>();
         for (const def of ITEMS.values()) {
           if (def.category !== "equipment") continue;
           if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
           if (!fitsSlot(def, slot)) continue;
           if (cur && cur.itemId === def.id) continue;
-          let sc = offensiveRelevanceScore(def.bonuses as Record<string, unknown> | undefined, monster);
+          if (slot === "weapon" && skillReqWeapons && curWeaponMatchesSkill && (!def.weaponType || !skillReqWeapons.has(def.weaponType))) continue;
+          const dupKey = `${def.name}|${def.cardSlots ?? 0}|${def.atk ?? 0}`;
+          if (seenNameSlots.has(dupKey)) continue;
+          seenNameSlots.add(dupKey);
+
+          let sc = offensiveRelevanceScore(def.bonuses as Record<string, unknown> | undefined, monster, relCtx);
           if (slot === "weapon" || (slot === "shield" && def.weaponType)) {
-            sc += (def.atk ?? 0) * 0.5 + (def.weaponLevel ?? 1) * 6 + (def.cardSlots ?? 0) * 14;
+            if (isMagic) {
+              sc += (def.weaponLevel ?? 1) * 8 + (def.cardSlots ?? 0) * 6;
+            } else {
+              sc += (def.atk ?? 0) * 0.5 + (def.weaponLevel ?? 1) * 6 + (def.cardSlots ?? 0) * 12;
+              if (isSpiralPierce) sc += (def.weight ?? 0) * 0.25;
+            }
           } else {
             sc += (def.cardSlots ?? 0) * 4;
           }
-          if (hasComboWithWorn(def.id)) sc += 15;
+          if (hasComboWithWorn(def.id)) sc += 18;
           if (sc > 0) candidates.push({ def, score: sc });
         }
         candidates.sort((a, b) => b.score - a.score);
-        const perSlotCap = slotFilter === "all" ? (slot === "weapon" ? 20 : 10) : 35;
+        const perSlotCap = slotFilter === "all" ? (slot === "weapon" ? 22 : 10) : 35;
         for (const { def } of candidates.slice(0, perSlotCap)) {
-          const refine = def.refineable ? refineForNewGear : 0;
-          const carriedCards = cur ? cur.cards.slice(0, def.cardSlots ?? 0) : [];
-          const dps = evalWithOverride(slot, { itemId: def.id, refine, cards: carriedCards });
-          const d = makeDelta(dps);
-          if (d.deltaDps > 0.2) {
-            gearRecommendations.push({
+          const targetRefine = refineForNewGear >= 0 ? refineForNewGear : (cur ? cur.refine : 7);
+          const refine = def.refineable ? targetRefine : 0;
+          const sameCardSlot = cur && curCardSlotType === cardSlotTypeFor(slot, def);
+          const carriedCards = sameCardSlot ? cur.cards.slice(0, def.cardSlots ?? 0) : [];
+          const fastDps = evalFastWithOverride(slot, { itemId: def.id, refine, cards: carriedCards });
+          if (fastDps > fastBaselineDps * 0.99) {
+            const refNote = def.refineable && cur && refine !== cur.refine ? ` · 以 +${refine} 試算（原 +${cur.refine}）` : "";
+            gearDrafts.push({
               kind: "gear",
               slot,
               slotName: SLOT_NAMES[slot],
               itemId: def.id,
               title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}${def.cardSlots ? ` [${def.cardSlots}]` : ""}`,
-              subtitle: carriedCards.length
-                ? `沿用原部位 ${carriedCards.length} 張卡試算`
-                : (cur ? `替換 ${cur.def.name}` : "空部位穿戴"),
+              subtitle: (carriedCards.length
+                ? `替換 ${cur!.def.name}（沿用 ${carriedCards.length} 張卡）`
+                : (cur ? `替換 ${cur.def.name}` : "空部位穿戴")) + refNote,
               detail: def.desc ?? "",
-              ...d,
               applyPatch: { slot, override: { itemId: def.id, refine, cards: carriedCards } },
+              fastDps,
             });
           }
         }
       }
     }
-    gearRecommendations.sort((a, b) => b.deltaDps - a.deltaDps);
+    const gearFinalists = selectFinalists(gearDrafts, slotFilter === "all" ? 18 : Math.min(20, topN + 6), 3);
+    gearRecommendations = verifyFinalists(gearFinalists, topN, 3);
   }
 
   return {
@@ -2264,8 +2410,8 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
     baselineDps,
     evaluatedCount,
     elapsedMs: Date.now() - t0,
-    ammoRecommendations: ammoRecommendations.slice(0, 5),
-    cardRecommendations: cardRecommendations.slice(0, topN),
-    gearRecommendations: gearRecommendations.slice(0, topN),
+    ammoRecommendations,
+    cardRecommendations,
+    gearRecommendations,
   };
 }
