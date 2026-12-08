@@ -1,0 +1,277 @@
+{
+  "passed": 54,
+  "total": 54,
+  "failed": [],
+  "results": [
+    {
+      "name": "1440-light: no page errors after load",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: 80 buffs in 5 categories",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: detail viewer is visible and docked right of the list",
+      "ok": true,
+      "detail": "{\"x\":1043.578125,\"listRight\":1029.578125,\"width\":358.375,\"position\":\"sticky\"}"
+    },
+    {
+      "name": "1440-light: empty state explains the interaction",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: selecting a buff does not move or resize list rows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: no fieldset is inserted inside the list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: detail title matches the selected row",
+      "ok": true,
+      "detail": "極速回復"
+    },
+    {
+      "name": "1440-light: category and source are labelled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: detail exposes at least level and duration",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: enabling a buff keeps list geometry",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: enabled row is visually marked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: detail state flips to enabled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: row shows a parameter summary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: tray counts the enabled buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: tray stays in place",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: editing a parameter updates the row summary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: localStorage keeps id/params contract",
+      "ok": true,
+      "detail": "[{\"id\":\"LK_TENSIONRELAX\",\"params\":{\"level\":\"1\",\"seconds\":\"45\"}}]"
+    },
+    {
+      "name": "1440-light: next button switches the detail viewer",
+      "ok": true,
+      "detail": "狂怒之槍"
+    },
+    {
+      "name": "1440-light: next button updates the position indicator",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: switching buff keeps the list stable",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: arrow keys move focus between buffs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: Enter selects the focused buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: search filters rows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: source filter works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: only-selected view keeps the enabled row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: song viewer exposes performer stats",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: song summary includes performer values",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: collapse/expand-all still works",
+      "ok": true,
+      "detail": "0 -> 5"
+    },
+    {
+      "name": "monster status: inline parameters still reveal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: DPS still returns a value with buffs enabled",
+      "ok": true,
+      "detail": "22.56"
+    },
+    {
+      "name": "1440-light: enabled buff persists after reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: parameter persists after reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-dark: dark theme applies",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-dark: detail panel keeps theme colors",
+      "ok": true,
+      "detail": "{\"bg\":\"rgb(23, 32, 46)\",\"color\":\"rgb(231, 238, 248)\"}"
+    },
+    {
+      "name": "768: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: tap opens the bottom sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: sheet shows parameters",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: opening the sheet does not move the list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: applying from the sheet enables the buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: close returns focus to the row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: tray retains the applied buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: backdrop is removed after closing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: buff row opens a full-width bottom sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: sheet does not shift the list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: quick switch to next buff stays in the sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: next buff loads without closing the sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: Escape closes the sheet and restores focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1920: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1920: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1920: detail keeps a readable width without overlap",
+      "ok": true,
+      "detail": "{\"listW\":950,\"detailW\":512,\"detailRight\":1877,\"vw\":1920}"
+    },
+    {
+      "name": "1920: selection keeps the wide list stable",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

@@ -183,33 +183,65 @@ await page.waitForTimeout(200);
 check("buffs: source pill filters", (await page.locator("#extra-buffs .effect-row:not([hidden])").count()) > 0);
 await page.click('[data-buff-src="all"]');
 await shot("04-desktop-light-buffs");
-// toggle first manual buff and check badge/params/tray
-await page.locator("#extra-buffs .effect-row .effect-toggle").first().check();
-await page.waitForTimeout(350);
-check("buffs: checking buff reveals parameters", await page.locator("#extra-buffs .effect-row fieldset").first().isVisible());
+
+// Master-detail: selecting a buff must not reflow the list
+const buffLayout = () => page.evaluate(() => {
+  const host = document.querySelector("#extra-buffs");
+  const rows = [...host.querySelectorAll(".buff-row")].slice(0, 10).map(row => {
+    const box = row.getBoundingClientRect();
+    return [Math.round(box.top), Math.round(box.height)];
+  });
+  const tray = document.querySelector("#buff-selected-tray").getBoundingClientRect();
+  return {hostH: Math.round(host.getBoundingClientRect().height), rows, scrollY: window.scrollY, trayH: Math.round(tray.height)};
+});
+const layoutBefore = await buffLayout();
+await page.locator("#extra-buffs .buff-row-select").first().click();
+await page.waitForTimeout(300);
+const layoutAfterSelect = await buffLayout();
+check("buffs: selecting a buff keeps list geometry", JSON.stringify(layoutBefore) === JSON.stringify(layoutAfterSelect), `${JSON.stringify(layoutBefore)} => ${JSON.stringify(layoutAfterSelect)}`);
+check("buffs: no inline parameter row is inserted in list", (await page.locator("#extra-buffs fieldset").count()) === 0);
+check("buffs: detail panel shows selected buff", (await page.locator("#buff-detail-title").innerText()).trim().length > 0);
+check("buffs: detail panel exposes parameters", await page.locator("#buff-detail-params [data-parameter]").first().isVisible());
+
+// Enable from the row switch: badge, tray and summary update without expansion
+await page.locator("#extra-buffs .buff-switch .effect-toggle").first().check();
+await page.waitForTimeout(400);
+const layoutAfterEnable = await buffLayout();
+check("buffs: enabling a buff keeps list geometry", JSON.stringify(layoutBefore) === JSON.stringify(layoutAfterEnable));
+check("buffs: enabled row is marked", await page.locator("#extra-buffs .buff-row.is-enabled").count() === 1);
+check("buffs: detail state shows enabled", (await page.locator("#buff-detail-state").innerText()).trim() === "已啟用");
+check("buffs: row shows parameter summary", (await page.locator("#extra-buffs .buff-row-summary").first().innerText()).includes("Lv"));
 check("buffs: tab badge reflects selection", (await page.locator("#tab-badge-buffs").innerText()).trim() !== "");
-check("buffs: selected tray shows selection", await page.locator("#buff-selected-tray").isVisible());
 check("buffs: selected tray counts selection", (await page.locator("#buff-selected-count").innerText()).trim() === "1");
 await page.click('[data-buff-view="selected"]');
 await page.waitForTimeout(300);
 check("buffs: only-selected view hides unselected rows", await page.locator("#extra-buffs .effect-row:not([hidden])").count() === 1);
 await page.click('[data-buff-view="all"]');
 await page.waitForTimeout(250);
-await page.locator("#extra-buffs .effect-row .effect-toggle").first().uncheck();
+await page.locator("#extra-buffs .buff-switch .effect-toggle").first().uncheck();
 await page.waitForTimeout(300);
-check("buffs: selected tray hides when empty", await page.locator("#buff-selected-tray").isHidden());
+check("buffs: selected tray stays reserved when empty", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "0");
 
-// buff selection persistence through localStorage
-await page.locator("#extra-buffs .effect-row .effect-toggle").first().check();
-await page.waitForTimeout(700);
+// buff selection + parameters persistence through localStorage
+await page.locator("#extra-buffs .buff-row-select").first().click();
+await page.waitForTimeout(200);
+const secondsInput = page.locator("#buff-detail-params input[data-parameter='seconds']").first();
+if (await secondsInput.count()) await secondsInput.fill("30");
+await page.locator("#extra-buffs .buff-switch .effect-toggle").first().check();
+await page.waitForTimeout(800);
 await page.reload({waitUntil: "networkidle"});
 await page.waitForFunction(() => document.querySelectorAll("#stat-allocator .stat-row").length === 6, null, {timeout: 20000});
 await page.waitForTimeout(800);
 await tab("buffs");
 await page.waitForTimeout(500);
 check("buffs: selection persists after reload", (await page.locator("#extra-buffs .effect-toggle:checked").count()) === 1);
-check("buffs: restored selection shows in tray", await page.locator("#buff-selected-tray").isVisible());
-await page.locator("#extra-buffs .effect-row .effect-toggle:checked").first().uncheck();
+check("buffs: enabled styling restored after reload", (await page.locator("#extra-buffs .buff-row.is-enabled").count()) === 1);
+check("buffs: restored selection shows in tray", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "1");
+await page.locator("#extra-buffs .buff-row-select").first().click();
+await page.waitForTimeout(250);
+check("buffs: parameter values persist after reload", (await page.locator("#buff-detail-params input[data-parameter='seconds']").first().inputValue()) === "30");
+check("buffs: summary reflects restored params", (await page.locator("#extra-buffs .buff-row-summary").first().innerText()).includes("30 秒"));
+await page.locator("#extra-buffs .buff-switch .effect-toggle:checked").first().uncheck();
 await page.waitForTimeout(250);
 
 // DPS and tower smoke

@@ -1,9 +1,9 @@
-import {webkit, devices} from "playwright";
+﻿import {webkit, devices} from "playwright";
 import path from "node:path";
 import fs from "node:fs";
 
 const BASE = process.env.QA_BASE || "http://127.0.0.1:4173/studio-9k4m2x/";
-const OUT = path.resolve("evidence-webkit");
+const OUT = process.env.QA_OUT || path.resolve("evidence-webkit");
 fs.mkdirSync(OUT, {recursive: true});
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -22,7 +22,7 @@ page.on("console", m => {
   if (/favicon\.ico/.test(loc)) return;
   errors.push(m.text());
 });
-await page.goto(BASE, {waitUntil: "networkidle"});
+await page.goto(BASE, {waitUntil: "load"});
 await page.waitForFunction(() => document.querySelectorAll("#stat-allocator .stat-row").length === 6, null, {timeout: 30000});
 await page.waitForTimeout(700);
 check("webkit-iphone: no page errors", errors.length === 0, errors.join(" | "));
@@ -41,11 +41,27 @@ check("webkit-iphone: equipment sheet closes", await page.locator("#slot-editor"
 await page.click('[data-tab="buffs"]');
 await page.waitForTimeout(600);
 check("webkit-iphone: grouped buffs render", (await page.locator("#extra-buffs .buff-group").count()) === 5);
-check("webkit-iphone: selected tray is hidden initially", await page.locator("#buff-selected-tray").isHidden());
-await page.locator("#extra-buffs .effect-toggle").first().check();
-await page.waitForTimeout(450);
-check("webkit-iphone: selecting buff shows tray", await page.locator("#buff-selected-tray").isVisible());
+check("webkit-iphone: reserved tray is visible with zero selected", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "0");
+await page.locator("#extra-buffs .buff-row-select").first().click();
+await page.waitForTimeout(400);
+check("webkit-iphone: tapping a buff opens the bottom sheet", await page.locator("#buff-detail").evaluate(el => el.classList.contains("is-open")) && await page.locator("#buff-detail").evaluate(el => getComputedStyle(el).position === "fixed"));
+check("webkit-iphone: bottom sheet exposes parameters", await page.locator("#buff-detail-params [data-parameter]").first().isVisible());
+const sheetBox = await page.locator("#buff-detail").boundingBox();
+const viewport = page.viewportSize();
+check("webkit-iphone: bottom sheet sits at the screen edge", Boolean(sheetBox) && Boolean(viewport) && Math.abs(sheetBox.y + sheetBox.height - viewport.height) < 2);
+await page.locator("#buff-detail-toggle").click();
+await page.waitForTimeout(400);
+check("webkit-iphone: applying from sheet marks the buff enabled", (await page.locator("#buff-detail-state").innerText()).trim() === "已啟用");
+await page.locator("#buff-detail-close").click();
+await page.waitForTimeout(300);
+const focusClass = await page.evaluate(() => document.activeElement?.className ?? "");
+check("webkit-iphone: closing sheet returns focus to the buff row", focusClass.includes("buff-row-select"));
+check("webkit-iphone: tray counts the applied buff", (await page.locator("#buff-selected-count").innerText()).trim() === "1");
+await page.locator("#extra-buffs .buff-row-select").first().click();
+await page.waitForTimeout(300);
 await page.screenshot({path: path.join(OUT, "02-iphone13-buffs.png"), fullPage: false});
+await page.click("#buff-detail-close");
+await page.waitForTimeout(250);
 await page.click("#theme-toggle");
 await page.waitForTimeout(400);
 check("webkit-iphone: dark theme applies", await page.evaluate(() => document.documentElement.dataset.theme === "dark"));
@@ -55,7 +71,7 @@ const dctx = await browser.newContext({viewport: {width: 1440, height: 900}, col
 const dp = await dctx.newPage();
 const derr = [];
 dp.on("pageerror", e => derr.push(e.message));
-await dp.goto(BASE, {waitUntil: "networkidle"});
+await dp.goto(BASE, {waitUntil: "load"});
 await dp.waitForFunction(() => document.querySelectorAll("#stat-allocator .stat-row").length === 6, null, {timeout: 30000});
 await dp.waitForTimeout(600);
 check("webkit-desktop: no page errors", derr.length === 0, derr.join(" | "));

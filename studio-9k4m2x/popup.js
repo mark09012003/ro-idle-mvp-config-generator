@@ -4628,27 +4628,135 @@ function refreshBuffSourceGroups() {
   filterEffects("buff");
 }
 
-function effectRow(definition, isBuff = false) {
-  const row = document.createElement("div");
-  row.className = "effect-row";
-  row.dataset.effect = definition.id;
-  row.dataset.name = definition.name;
-  if (definition.group) row.dataset.group = definition.group;
-  if (isBuff) {
-    row.dataset.category = buffCategoryOf(definition);
-    row.dataset.sourceGroup = buffSourceGroupOf(definition);
+let selectedBuffId = null;
+let lastBuffTrigger = null;
+
+const BUFF_SOURCE_LABEL = {self: "自放", party: "隊友放"};
+const BUFF_CATEGORY_LABEL = new Map(BUFF_CATEGORY_META.map(meta => [meta.id, meta.label]));
+
+function buffRowFor(id) {
+  if (!id) return null;
+  return $("extra-buffs")?.querySelector(`.effect-row[data-effect="${id}"]`) ?? null;
+}
+
+function buffParamInputs(row) {
+  const host = row.__paramFieldset ?? row;
+  return [...host.querySelectorAll("[data-parameter]")];
+}
+
+function updateBuffRowSummary(row) {
+  const summary = row.querySelector(".buff-row-summary");
+  if (!summary) return;
+  const parts = [];
+  for (const input of buffParamInputs(row)) {
+    const value = input.value;
+    const key = input.dataset.parameter;
+    if (key === "level") parts.push(`Lv ${value}`);
+    else if (key === "seconds") parts.push(Number(value) === 0 ? "常駐" : `${value} 秒`);
+    else if (key === "casterCount") parts.push(`${value} 人`);
+    else if (key === "lesson") parts.push(`練習 ${value}`);
+    else parts.push(`${key.toUpperCase()} ${value}`);
   }
+  summary.textContent = parts.length
+    ? `${parts.slice(0, 3).join(" · ")}${parts.length > 3 ? " · …" : ""}`
+    : "無參數";
+}
 
-  const label = document.createElement("label");
-  label.className = "check";
-  const select = document.createElement("input");
-  select.type = "checkbox";
-  select.className = "effect-toggle";
-  const activeTag = document.createElement("span");
-  activeTag.className = "effect-active-tag";
-  activeTag.hidden = true;
-  label.append(select, definition.name, activeTag);
+function renderBuffDetail() {
+  const body = $("buff-detail-body");
+  const empty = $("buff-detail-empty");
+  if (!body || !empty) return;
+  const def = scenario?.buffs?.find(item => item.id === selectedBuffId);
+  const row = buffRowFor(selectedBuffId);
+  if (!def || !row) {
+    body.hidden = true;
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+  body.hidden = false;
+  $("buff-detail-cat").textContent = BUFF_CATEGORY_LABEL.get(row.dataset.category) ?? "";
+  $("buff-detail-title").textContent = def.name;
+  $("buff-detail-meta").textContent = row.dataset.hint || "調整後立即保存；套用後會納入 DPS 與六圍計算。";
+  const enabled = Boolean(row.querySelector(".effect-toggle")?.checked);
+  const state = $("buff-detail-state");
+  state.textContent = enabled ? "已啟用" : "未啟用";
+  state.classList.toggle("is-on", enabled);
+  $("buff-detail-source").textContent = `來源：${BUFF_SOURCE_LABEL[row.dataset.sourceGroup] ?? "未分類"}`;
+  const toggle = $("buff-detail-toggle");
+  toggle.textContent = enabled ? "停用此 Buff" : "套用此 Buff";
+  toggle.className = `btn btn-full ${enabled ? "btn-outline" : "btn-primary"}`;
+  const fieldset = row.__paramFieldset;
+  if (fieldset) {
+    fieldset.hidden = false;
+    fieldset.disabled = false;
+    $("buff-detail-params").replaceChildren(fieldset);
+  }
+  const rows = [...$("extra-buffs").querySelectorAll(".effect-row")].filter(item => !item.hidden);
+  const index = rows.findIndex(item => item.dataset.effect === selectedBuffId);
+  $("buff-detail-index").textContent = index >= 0 ? `${index + 1} / ${rows.length}` : "";
+  $("buff-detail-prev").disabled = index <= 0;
+  $("buff-detail-next").disabled = index < 0 || index >= rows.length - 1;
+}
 
+function openBuffDetailSheet() {
+  const detail = $("buff-detail");
+  if (!detail) return;
+  const wasOpen = detail.classList.contains("is-open");
+  detail.classList.add("is-open");
+  $("buff-detail-backdrop").hidden = false;
+  document.body.classList.add("buff-detail-open");
+  if (!wasOpen) $("buff-detail-close")?.focus({preventScroll: true});
+}
+
+function closeBuffDetailSheet({restoreFocus = true} = {}) {
+  const detail = $("buff-detail");
+  if (!detail) return;
+  detail.classList.remove("is-open");
+  $("buff-detail-backdrop").hidden = true;
+  document.body.classList.remove("buff-detail-open");
+  if (restoreFocus) {
+    const target = lastBuffTrigger ?? buffRowFor(selectedBuffId)?.querySelector(".buff-row-select");
+    target?.focus({preventScroll: true});
+  }
+}
+
+function selectBuff(id, trigger = null) {
+  selectedBuffId = id;
+  if (trigger) lastBuffTrigger = trigger;
+  for (const row of $("extra-buffs").querySelectorAll(".buff-row")) {
+    const on = row.dataset.effect === id;
+    row.classList.toggle("is-selected", on);
+    row.querySelector(".buff-row-select")?.setAttribute("aria-pressed", String(on));
+  }
+  renderBuffDetail();
+  if (window.matchMedia("(max-width: 959px)").matches) openBuffDetailSheet();
+}
+
+function stepBuff(delta) {
+  const rows = [...$("extra-buffs").querySelectorAll(".effect-row")].filter(row => !row.hidden);
+  if (!rows.length) return;
+  let index = rows.findIndex(row => row.dataset.effect === selectedBuffId);
+  if (index < 0) index = 0;
+  const next = rows[Math.max(0, Math.min(rows.length - 1, index + delta))];
+  if (next) selectBuff(next.dataset.effect, next.querySelector(".buff-row-select"));
+}
+
+function setBuffEnabled(id, enabled) {
+  const row = buffRowFor(id);
+  const toggle = row?.querySelector(".effect-toggle");
+  if (!row || !toggle) return;
+  toggle.checked = Boolean(enabled);
+  row.classList.toggle("is-enabled", toggle.checked);
+  updateBuffRowSummary(row);
+  if (selectedBuffId === id) renderBuffDetail();
+  filterEffects("buff");
+  updateBuffTabBadge();
+  scheduleStats();
+  scheduleSaveDpsSettings();
+}
+
+function buildEffectSettings(definition, includeHint = true) {
   const settings = document.createElement("fieldset");
   settings.className = "effect-parameters";
   settings.hidden = settings.disabled = true;
@@ -4671,12 +4779,74 @@ function effectRow(definition, isBuff = false) {
       settings.append(numberField(definition.lessonName, "lesson", 10, 0, 10));
     }
   }
-  if (definition.hint) {
+  if (includeHint && definition.hint) {
     const hint = document.createElement("p");
     hint.className = "effect-hint";
     hint.textContent = definition.hint;
     settings.append(hint);
   }
+  return settings;
+}
+
+function effectRow(definition, isBuff = false) {
+  const row = document.createElement("div");
+  row.className = "effect-row";
+  row.dataset.effect = definition.id;
+  row.dataset.name = definition.name;
+  if (definition.group) row.dataset.group = definition.group;
+  if (isBuff) {
+    row.classList.add("buff-row");
+    row.dataset.category = buffCategoryOf(definition);
+    row.dataset.sourceGroup = buffSourceGroupOf(definition);
+    if (definition.hint) row.dataset.hint = definition.hint;
+
+    const selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className = "buff-row-select";
+    selectBtn.setAttribute("aria-pressed", "false");
+    selectBtn.setAttribute("aria-label", `設定 ${definition.name}`);
+    const head = document.createElement("span");
+    head.className = "buff-row-head";
+    const name = document.createElement("span");
+    name.className = "buff-row-name";
+    name.textContent = definition.name;
+    const activeTag = document.createElement("span");
+    activeTag.className = "effect-active-tag buff-row-tag";
+    activeTag.hidden = true;
+    head.append(name, activeTag);
+    const summary = document.createElement("span");
+    summary.className = "buff-row-summary";
+    selectBtn.append(head, summary);
+    selectBtn.onclick = () => selectBuff(definition.id, selectBtn);
+
+    const switchLabel = document.createElement("label");
+    switchLabel.className = "buff-switch";
+    switchLabel.title = "啟用／停用";
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.className = "effect-toggle";
+    toggle.setAttribute("aria-label", `啟用 ${definition.name}`);
+    switchLabel.append(toggle);
+
+    const settings = buildEffectSettings(definition, false);
+    row.__paramFieldset = settings;
+    toggle.onchange = () => setBuffEnabled(definition.id, toggle.checked);
+    row.append(selectBtn, switchLabel);
+    updateBuffRowSummary(row);
+    return row;
+  }
+
+  const label = document.createElement("label");
+  label.className = "check";
+  const select = document.createElement("input");
+  select.type = "checkbox";
+  select.className = "effect-toggle";
+  const activeTag = document.createElement("span");
+  activeTag.className = "effect-active-tag";
+  activeTag.hidden = true;
+  label.append(select, definition.name, activeTag);
+
+  const settings = buildEffectSettings(definition, true);
   select.onchange = () => {
     settings.hidden = settings.disabled = !select.checked;
     filterEffects(row.closest("#extra-buffs") ? "buff" : "status");
@@ -4742,6 +4912,8 @@ function renderBuffGroups() {
     sections.push(section);
   }
   host.replaceChildren(...sections);
+  updateBuffSelectionUi();
+  renderBuffDetail();
 }
 
 function updateBuffSelectionUi() {
@@ -4750,7 +4922,10 @@ function updateBuffSelectionUi() {
   const rows = [...host.querySelectorAll(".effect-row")];
   const selectedRows = rows.filter(row => row.querySelector(".effect-toggle")?.checked);
   const tray = $("buff-selected-tray");
-  if (tray) tray.hidden = selectedRows.length === 0;
+  if (tray) {
+    tray.hidden = false;
+    tray.classList.toggle("is-empty", selectedRows.length === 0);
+  }
   const countEl = $("buff-selected-count");
   if (countEl) countEl.textContent = String(selectedRows.length);
   const namesEl = $("buff-selected-names");
@@ -4815,7 +4990,7 @@ function readEffects(container) {
     .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
     .map(row => {
       const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
-        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, Number(input.value)])
+        buffParamInputs(row).map(input => [input.dataset.parameter, Number(input.value)])
       );
       return {id: row.dataset.effect, level, seconds: duration, casterCount, performer};
     });
@@ -6094,7 +6269,7 @@ function readEffectsRaw(containerId) {
     .map(row => ({
       id: row.dataset.effect,
       params: Object.fromEntries(
-        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, input.value])
+        buffParamInputs(row).map(input => [input.dataset.parameter, input.value])
       ),
     }));
 }
@@ -6105,20 +6280,27 @@ function applyEffectsRaw(containerId, savedList) {
   const map = new Map(savedList.filter(x => x && typeof x.id === "string").map(x => [x.id, x.params ?? {}]));
   for (const row of el.querySelectorAll(".effect-row")) {
     const cb = row.querySelector(".effect-toggle");
-    const fs = row.querySelector(".effect-parameters");
+    const fs = row.__paramFieldset ?? row.querySelector(".effect-parameters");
     if (!cb || !fs) continue;
     const savedParams = map.get(row.dataset.effect);
     if (savedParams) {
       cb.checked = true;
-      fs.hidden = fs.disabled = false;
-      for (const input of row.querySelectorAll("[data-parameter]")) {
+      if (!row.__paramFieldset) fs.hidden = fs.disabled = false;
+      row.classList.toggle("is-enabled", true);
+      for (const input of buffParamInputs(row)) {
         const val = savedParams[input.dataset.parameter];
         if (val !== undefined && val !== null && val !== "") input.value = String(val);
       }
     } else {
       cb.checked = false;
-      fs.hidden = fs.disabled = true;
+      if (!row.__paramFieldset) fs.hidden = fs.disabled = true;
+      row.classList.remove("is-enabled");
     }
+    if (row.__paramFieldset) updateBuffRowSummary(row);
+  }
+  if (containerId === "extra-buffs") {
+    updateBuffSelectionUi();
+    if (selectedBuffId) renderBuffDetail();
   }
 }
 
@@ -7188,12 +7370,12 @@ $("buff-groups-collapse").onclick = () => {
 const clearManualBuffs = () => {
   for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
     const cb = row.querySelector(".effect-toggle");
-    if (cb.checked) {
+    if (cb?.checked) {
       cb.checked = false;
-      const fs = row.querySelector(".effect-parameters");
-      fs.hidden = fs.disabled = true;
+      row.classList.remove("is-enabled");
     }
   }
+  if (selectedBuffId) renderBuffDetail();
   filterEffects("buff");
   updateBuffTabBadge();
   scheduleStats();
@@ -7201,6 +7383,39 @@ const clearManualBuffs = () => {
 };
 $("clear-manual-buffs").onclick = clearManualBuffs;
 $("buff-selected-clear").onclick = clearManualBuffs;
+$("buff-detail-close").onclick = () => closeBuffDetailSheet();
+$("buff-detail-backdrop").onclick = () => closeBuffDetailSheet();
+$("buff-detail-toggle").onclick = () => {
+  const row = buffRowFor(selectedBuffId);
+  if (!row) return;
+  setBuffEnabled(selectedBuffId, !row.querySelector(".effect-toggle").checked);
+};
+$("buff-detail-prev").onclick = () => stepBuff(-1);
+$("buff-detail-next").onclick = () => stepBuff(1);
+$("buff-detail-params").addEventListener("input", () => {
+  const row = buffRowFor(selectedBuffId);
+  if (row) updateBuffRowSummary(row);
+});
+$("extra-buffs").addEventListener("keydown", event => {
+  const button = event.target.closest(".buff-row-select");
+  if (!button || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+  event.preventDefault();
+  const rows = [...$("extra-buffs").querySelectorAll(".effect-row")].filter(row => !row.hidden);
+  const index = rows.findIndex(row => row.contains(button));
+  const next = rows[index + (event.key === "ArrowDown" ? 1 : -1)];
+  next?.querySelector(".buff-row-select")?.focus();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && $("buff-detail")?.classList.contains("is-open")) {
+    event.preventDefault();
+    closeBuffDetailSheet();
+  }
+});
+window.addEventListener("resize", () => {
+  if (window.matchMedia("(min-width: 960px)").matches && $("buff-detail")?.classList.contains("is-open")) {
+    closeBuffDetailSheet({restoreFocus: false});
+  }
+});
 $("clear-monster-statuses").onclick = () => {
   for (const row of $("monster-statuses").children) {
     const cb = row.querySelector(".effect-toggle");

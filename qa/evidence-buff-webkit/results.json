@@ -1,0 +1,90 @@
+{
+  "results": [
+    {
+      "name": "webkit-iphone: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: stat allocator single column",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: equipment bottom sheet opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: equipment sheet is fixed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: equipment sheet closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: grouped buffs render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: reserved tray is visible with zero selected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: tapping a buff opens the bottom sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: bottom sheet exposes parameters",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: bottom sheet sits at the screen edge",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: applying from sheet marks the buff enabled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: closing sheet returns focus to the buff row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: tray counts the applied buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: dark theme applies",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-desktop: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-desktop: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": []
+}
