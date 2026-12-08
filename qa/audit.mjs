@@ -183,12 +183,31 @@ await page.waitForTimeout(200);
 check("buffs: source pill filters", (await page.locator("#extra-buffs .effect-row:not([hidden])").count()) > 0);
 await page.click('[data-buff-src="all"]');
 await shot("04-desktop-light-buffs");
-// toggle first manual buff and check badge/params/tray
-await page.locator("#extra-buffs .effect-row .effect-toggle").first().check();
+// Open the fixed detail pane, enable one Buff and check badge/parameters/tray.
+await page.locator("#extra-buffs .buff-card-select").first().click();
+await page.locator("#buff-detail-enable").check();
 await page.waitForTimeout(350);
-check("buffs: checking buff reveals parameters", await page.locator("#extra-buffs .effect-row fieldset").first().isVisible());
+const detailHasParameters = await page.locator("#buff-detail-fields .effect-parameters").isVisible();
+const masterHasInlineParameters = await page.locator("#extra-buffs .effect-row fieldset").count() > 0;
+check("buffs: parameters stay in fixed detail pane", detailHasParameters && !masterHasInlineParameters);
+const buffLevel = page.locator('#buff-detail-fields [data-parameter="level"]');
+const buffMaxLevel = Number(await buffLevel.getAttribute("max"));
+const nextBuffLevel = Math.min(buffMaxLevel || 9, Number(await buffLevel.inputValue()) + 1);
+await buffLevel.fill(String(nextBuffLevel));
+await page.waitForTimeout(250);
+const draftBuffState = await page.evaluate(() => {
+  const draft = JSON.parse(localStorage.getItem("ro-idle-dps-studio-draft-v1") || "null");
+  return draft?.simPreset ? {
+    extraBuffs: draft.simPreset.extraBuffs,
+    activeBuffIndices: draft.simPreset.activeBuffIndices,
+    selectedId: document.querySelector("#extra-buffs .buff-card.is-selected")?.dataset.effect,
+  } : null;
+});
+check("buffs: draft persists extraBuffs and activeBuffIndices", Array.isArray(draftBuffState?.extraBuffs) &&
+  Array.isArray(draftBuffState?.activeBuffIndices) &&
+  draftBuffState.extraBuffs.some(entry => entry.id === draftBuffState.selectedId));
 check("buffs: tab badge reflects selection", (await page.locator("#tab-badge-buffs").innerText()).trim() !== "");
-check("buffs: selected tray shows selection", await page.locator("#buff-selected-tray").isVisible());
+check("buffs: pinned selection summary shows selection", await page.locator("#buff-selected-tray").isVisible());
 check("buffs: selected tray counts selection", (await page.locator("#buff-selected-count").innerText()).trim() === "1");
 await page.click('[data-buff-view="selected"]');
 await page.waitForTimeout(300);
@@ -197,7 +216,7 @@ await page.click('[data-buff-view="all"]');
 await page.waitForTimeout(250);
 await page.locator("#extra-buffs .effect-row .effect-toggle").first().uncheck();
 await page.waitForTimeout(300);
-check("buffs: selected tray hides when empty", await page.locator("#buff-selected-tray").isHidden());
+check("buffs: pinned summary stays fixed when empty", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "0");
 
 // buff selection persistence through localStorage
 await page.locator("#extra-buffs .effect-row .effect-toggle").first().check();

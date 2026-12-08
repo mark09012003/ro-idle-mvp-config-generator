@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 
 const BASE = process.env.QA_BASE || "http://127.0.0.1:4173/studio-9k4m2x/";
-const OUT = path.resolve("evidence-webkit");
+const OUT = path.resolve(process.env.QA_OUT || "evidence-webkit");
 fs.mkdirSync(OUT, {recursive: true});
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -41,11 +41,14 @@ check("webkit-iphone: equipment sheet closes", await page.locator("#slot-editor"
 await page.click('[data-tab="buffs"]');
 await page.waitForTimeout(600);
 check("webkit-iphone: grouped buffs render", (await page.locator("#extra-buffs .buff-group").count()) === 5);
-check("webkit-iphone: selected tray is hidden initially", await page.locator("#buff-selected-tray").isHidden());
-await page.locator("#extra-buffs .effect-toggle").first().check();
+check("webkit-iphone: pinned summary is present when empty", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "0");
+await page.locator("#extra-buffs .buff-card-select").first().click();
+check("webkit-iphone: Buff detail opens as a bottom sheet", await page.locator("#buff-detail").isVisible() && await page.locator("#buff-detail").evaluate(el => getComputedStyle(el).position === "fixed"));
+await page.locator("#buff-detail-enable").check();
 await page.waitForTimeout(450);
-check("webkit-iphone: selecting buff shows tray", await page.locator("#buff-selected-tray").isVisible());
+check("webkit-iphone: enabling Buff updates the pinned summary", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "1");
 await page.screenshot({path: path.join(OUT, "02-iphone13-buffs.png"), fullPage: false});
+await page.locator("#buff-detail-close").click();
 await page.click("#theme-toggle");
 await page.waitForTimeout(400);
 check("webkit-iphone: dark theme applies", await page.evaluate(() => document.documentElement.dataset.theme === "dark"));
