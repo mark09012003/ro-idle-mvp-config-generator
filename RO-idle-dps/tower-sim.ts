@@ -14,11 +14,12 @@ import { INSTANCE_MONSTER_LIST } from "./src/game/data/instance";
 import { MAPS, type MapDef } from "./src/game/data/maps";
 import { ITEMS, registerItemDefs } from "./src/game/data/items";
 import { SKILLS } from "./src/game/data/skills";
-import { buffDisplayName } from "./src/game/data/buffs";
+import { BUFFS, buffDisplayName } from "./src/game/data/buffs";
 import { AILMENT_NAMES } from "./src/game/combat/ailments";
 import { STATUS_NAMES, type MobStatusId } from "./src/game/combat/monsterStatus";
 import { SLOT_NAMES } from "./src/game/items/equipment";
-import { ATTACK_EFFECT_TYPES, canAttackWithSkill, PROC_SKILLS, SKILL_EFFECTS, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
+import { ATTACK_EFFECT_TYPES, canAttackWithSkill, PROC_SKILLS, SKILL_BUFFS, SKILL_EFFECTS, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
+import { SONGS } from "./src/game/combat/songs";
 import { PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { createRng } from "./src/game/core/rng";
 import { NEVER } from "./src/game/config/gameplay";
@@ -591,6 +592,46 @@ export function towerCatalog() {
     else if (t === "teleport" || t === "hide") skillPurposes[id] = "escape";
   }
 
+  const songs: Record<string, { ensemble: boolean; enemy: boolean; performers: boolean }> = {};
+  for (const [id, s] of Object.entries(SONGS)) {
+    songs[id] = {
+      ensemble: Boolean(s.ensemble),
+      enemy: Boolean(s.enemy),
+      performers: Boolean(s.performers),
+    };
+  }
+
+  const statusLabels: Record<string, string> = {};
+  const labelForStatus = (id: string): string => {
+    const nm = (AILMENT_NAMES as Record<string, string>)[id]
+      ?? (STATUS_NAMES as Record<string, string>)[id]
+      ?? SKILLS.get(id)?.name
+      ?? BUFFS[id]?.name
+      ?? buffDisplayName(id)
+      ?? id;
+    statusLabels[id] = nm;
+    return nm;
+  };
+
+  const songIds = Object.keys(SONGS).filter(id => SKILLS.has(id));
+  const skillBuffIds = Object.keys(SKILL_BUFFS).filter(id => SKILLS.has(id) && id !== "MO_CALLSPIRITS");
+  const itemBuffIds = Object.keys(BUFFS);
+  const ailmentIds = Object.keys(AILMENT_NAMES);
+  const mobStatusIds = Object.keys(STATUS_NAMES);
+
+  const allyStatusIds = [...new Set([...songIds, ...skillBuffIds, ...itemBuffIds])];
+  const selfStatusIds = [...new Set(["CR_DEVOTION", ...allyStatusIds, ...ailmentIds])];
+  const groupOfStatus = (id: string): "song" | "skill" | "buff" | "ailment" => {
+    if (id in SONGS) return "song";
+    if (id in AILMENT_NAMES) return "ailment";
+    if (id in SKILL_BUFFS || id === "CR_DEVOTION" || SKILLS.has(id)) return "skill";
+    return "buff";
+  };
+
+  const allyStatuses = allyStatusIds.map(id => ({ id, name: labelForStatus(id), group: groupOfStatus(id) }));
+  const selfStatuses = selfStatusIds.map(id => ({ id, name: labelForStatus(id), group: groupOfStatus(id) }));
+  const mobStatuses = mobStatusIds.map(id => ({ id, name: labelForStatus(id) }));
+
   return {
     topFloor: TOWER_TOP,
     segments: towerSegments(),
@@ -609,6 +650,13 @@ export function towerCatalog() {
     defaultLootItems: towerDefaultLootItems(),
     supportScope: SUPPORT_SCOPE,
     skillPurposes,
+    songs,
+    statusOptions: {
+      allyStatuses,
+      selfStatuses,
+      mobStatuses,
+      statusLabels,
+    },
     blueGemId: BLUE_GEM_ID,
     yggLeafId: YGG_LEAF_ID,
   };
@@ -2449,7 +2497,15 @@ function runSingleTrial(
               const bid = String(ev.buffId ?? "");
               if (bid) {
                 actor.lastBuffEndedAt.set(bid, simTime);
-                if (PROTECT_BUFF_IDS.has(bid)) {
+                if (bid === "PERFORMING") {
+                  pushFloorLog({
+                    actor: actor.name,
+                    kind: "buff",
+                    text: `${actor.name} 結束演奏${ev.reason === "sp" ? "（SP 不足）" : "（效果殘留 20 秒）"}`,
+                    hp,
+                    sp,
+                  });
+                } else if (PROTECT_BUFF_IDS.has(bid)) {
                   pushFloorLog({
                     actor: actor.name,
                     kind: "buff",

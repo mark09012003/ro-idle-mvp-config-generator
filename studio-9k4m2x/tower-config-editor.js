@@ -65,16 +65,23 @@ const COND_BLOCKS = [
   { key: "hpBelow", label: "自己 HP 低於 (%)", group: "自己", type: "num", min: 1, max: 100, def: 50 },
   { key: "spAbove", label: "自己 SP 至少 (%)", group: "自己", type: "num", min: 0, max: 100, def: 30 },
   { key: "spBelow", label: "自己 SP 低於 (%)", group: "自己", type: "num", min: 1, max: 100, def: 50 },
+  { key: "selfHas", label: "自己有這些狀態", group: "自己", type: "selfStatus" },
+  { key: "selfLacks", label: "自己沒有這些狀態", group: "自己", type: "selfStatus" },
   { key: "engaged", label: "交戰狀態", group: "自己", type: "bool", trueText: "交戰中", falseText: "非交戰", def: true },
   { key: "minIntervalSec", label: "兩次至少間隔 (秒)", group: "自己", type: "num", min: 1, max: 600, def: 5 },
   { key: "spheresAtLeast", label: "氣彈至少 (顆)", group: "自己", type: "num", min: 1, max: 5, def: 5 },
   { key: "spheresBelow", label: "氣彈少於 (顆)", group: "自己", type: "num", min: 1, max: 5, def: 5 },
-  { key: "performingSec", label: "演奏已超過 (秒)", group: "自己", type: "num", min: 1, max: 300, def: 25 },
+  { key: "performingSec", label: "演奏已超過 (秒)", group: "自己", type: "num", min: 1, max: 3600, def: 4, hint: "獨奏輪唱：臨機應變需設 ≥ 3 秒（建議 4 秒；演奏前 3 秒不能中斷）" },
   // 隊友
+  { key: "allyHas", label: "隊友身上有", group: "隊友", type: "allyStatus" },
+  { key: "allyLacks", label: "隊友身上沒有（全員都沒有）", group: "隊友", type: "allyStatus", hint: "所有隊友都沒有才唱；歌舞殘留 20 秒內自動換下一首" },
+  { key: "allyAnyLacks", label: "有隊友身上沒有（任一人沒有）", group: "隊友", type: "allyStatus", hint: "只要有一位隊友身上沒有就唱（適合臨機應變輪唱＋隊友復活立刻補歌）" },
   { key: "allyHpBelow", label: "有隊友 HP 低於 (%)", group: "隊友", type: "num", min: 1, max: 100, def: 50 },
   { key: "allyDead", label: "有隊友死亡", group: "隊友", type: "bool", trueText: "有隊友死亡", falseText: "全員存活", def: true },
   { key: "allyTargetHpBelow", label: "要給的隊友 HP 低於 (%)", group: "隊友", type: "num", min: 1, max: 100, def: 60 },
   { key: "allyTargetSpBelow", label: "要給的隊友 SP 低於 (%)", group: "隊友", type: "num", min: 1, max: 100, def: 30 },
+  { key: "allyTargetHas", label: "要給的隊友有這些狀態", group: "隊友", type: "allyStatus" },
+  { key: "allyTargetLacks", label: "要給的隊友沒有這些狀態", group: "隊友", type: "allyStatus" },
   { key: "partyAttackersMin", label: "打隊伍的怪至少 (隻)", group: "隊友", type: "num", min: 1, max: 30, def: 3 },
   { key: "partyAttackersMax", label: "打隊伍的怪最多 (隻)", group: "隊友", type: "num", min: 0, max: 30, def: 0 },
   { key: "allyTargetAttackersMin", label: "要給的隊友被圍攻至少 (隻)", group: "隊友", type: "num", min: 1, max: 20, def: 2 },
@@ -87,6 +94,8 @@ const COND_BLOCKS = [
   { key: "boss", label: "正在打的怪階級", group: "正在打的怪", type: "bool", trueText: "只對 Boss／MVP", falseText: "只對一般怪", def: true },
   { key: "targetHpAbove", label: "目標 HP 至少 (%)", group: "正在打的怪", type: "num", min: 0, max: 100, def: 50 },
   { key: "targetHpBelow", label: "目標 HP 低於 (%)", group: "正在打的怪", type: "num", min: 1, max: 100, def: 30 },
+  { key: "targetHas", label: "正在打的怪有這些狀態", group: "正在打的怪", type: "mobStatus" },
+  { key: "targetLacks", label: "正在打的怪沒有這些狀態", group: "正在打的怪", type: "mobStatus" },
   { key: "targetOnAlly", label: "目標正在打隊友", group: "正在打的怪", type: "bool", trueText: "正在打隊友", falseText: "沒在打隊友", def: true },
   { key: "targetMisses", label: "對目標打空至少 (次)", group: "正在打的怪", type: "num", min: 1, max: 20, def: 3 },
   // 周圍
@@ -476,7 +485,49 @@ export function createTowerConfigEditor(ctx) {
     return el("span", { class: "tower-floor-picker" }, [input, quickSel]);
   }
 
-  function summarizeCond(cond, monsterMap, excludeKeys = []) {
+  function statusLabelOf(id, towerInfo) {
+    return towerInfo?.statusOptions?.statusLabels?.[id] || id;
+  }
+
+  function buildStatusSelect(towerInfo, { type, excludeIds = [], onPick }) {
+    const ex = new Set(excludeIds);
+    const opts = towerInfo?.statusOptions || {};
+    if (type === "mobStatus") {
+      const list = (opts.mobStatuses || []).filter(s => !ex.has(s.id));
+      return el("select", {
+        class: "tower-mini-select",
+        onChange: e => {
+          const val = e.target.value;
+          e.target.value = "";
+          if (val) onPick(val);
+        },
+      }, [
+        el("option", { value: "" }, ["＋ 加入狀態…"]),
+        ...list.map(s => el("option", { value: s.id }, [s.name])),
+      ]);
+    }
+    const rawList = type === "selfStatus" ? (opts.selfStatuses || []) : (opts.allyStatuses || []);
+    const groupOrder = type === "selfStatus"
+      ? [["song", "歌舞效果"], ["skill", "輔助技能"], ["buff", "道具／其他增益"], ["ailment", "異常狀態"]]
+      : [["song", "歌舞效果"], ["skill", "輔助技能"], ["buff", "道具／其他增益"]];
+    return el("select", {
+      class: "tower-mini-select",
+      onChange: e => {
+        const val = e.target.value;
+        e.target.value = "";
+        if (val) onPick(val);
+      },
+    }, [
+      el("option", { value: "" }, ["＋ 加入狀態…"]),
+      ...groupOrder.map(([gKey, gLabel]) => {
+        const items = rawList.filter(s => s.group === gKey && !ex.has(s.id));
+        if (!items.length) return null;
+        return el("optgroup", { label: gLabel }, items.map(s => el("option", { value: s.id }, [s.name])));
+      }),
+    ]);
+  }
+
+  function summarizeCond(cond, monsterMap, excludeKeys = [], towerInfo = null) {
     if (!cond || typeof cond !== "object") return [];
     const ex = new Set(["refreshBeforeSec", "or", ...excludeKeys]);
     const parts = [];
@@ -489,7 +540,10 @@ export function createTowerConfigEditor(ctx) {
       else if (k === "elementLevels") parts.push(`屬等：${v.join("、")}`);
       else if (k === "races") parts.push(`種族：${v.map(r => RACE_NAME[r] ?? r).join("、")}`);
       else if (k === "sizes") parts.push(`體型：${v.map(s => SIZE_NAME[s] ?? s).join("、")}`);
-      else if (def?.type === "bool") parts.push(v ? def.trueText : def.falseText);
+      else if (def?.type === "allyStatus" || def?.type === "selfStatus" || def?.type === "mobStatus") {
+        const shortLabel = def.label.replace(/（[^）]*）/, "");
+        parts.push(`${shortLabel}：${v.map(id => statusLabelOf(id, towerInfo)).join("、")}`);
+      } else if (def?.type === "bool") parts.push(v ? def.trueText : def.falseText);
       else if (def) parts.push(`${def.label.replace(/\s*\([^)]*\)/, "")} ${v}`);
       else parts.push(`${k}=${Array.isArray(v) ? v.join(",") : v}`);
     }
@@ -504,7 +558,7 @@ export function createTowerConfigEditor(ctx) {
 
     const summary = el("summary", { class: "tower-cblocks-summary" });
     const updateSummary = () => {
-      const parts = summarizeCond(cur, monsterMap, excludeKeys);
+      const parts = summarizeCond(cur, monsterMap, excludeKeys, towerInfo);
       summary.textContent = parts.length
         ? `條件（全部成立才${verb}）：${parts.join(" · ")}`
         : "條件（沒設）";
@@ -583,6 +637,19 @@ export function createTowerConfigEditor(ctx) {
             label,
           ]),
         ));
+      } else if (def.type === "allyStatus" || def.type === "selfStatus" || def.type === "mobStatus") {
+        const list = Array.isArray(val) ? val : [];
+        control = el("span", { class: "tower-inline-field" }, [
+          ...list.map(sid => el("span", { class: "tower-tag-chip" }, [
+            statusLabelOf(sid, towerInfo),
+            el("button", { type: "button", class: "tower-tag-x", onClick: () => setKey(key, list.filter(x => x !== sid), true) }, ["×"]),
+          ])),
+          buildStatusSelect(towerInfo, {
+            type: def.type,
+            excludeIds: list,
+            onPick: sid => { if (sid) setKey(key, [...list, sid], true); },
+          }),
+        ]);
       } else if (def.type === "elementLevels") {
         const list = Array.isArray(val) ? val : [];
         control = el("span", { class: "tower-check-strip" }, ELEMENT_LEVELS.map(lv =>
@@ -600,12 +667,13 @@ export function createTowerConfigEditor(ctx) {
       }
 
       return el("div", { class: "tower-cblock-row" }, [
-        el("span", { class: "tower-cblock-label" }, [def ? def.label : key]),
+        el("span", { class: "tower-cblock-label", title: def?.hint || "" }, [def ? def.label : key]),
         control,
         el("button", {
           type: "button", class: "btn btn-sm btn-ghost tower-cblock-del", title: "移除此條件",
           onClick: () => setKey(key, undefined, true),
         }, ["✕"]),
+        def?.hint ? el("span", { class: "hint", style: "flex-basis:100%;font-size:11px;margin-top:2px" }, [def.hint]) : null,
       ]);
     };
 
@@ -1294,9 +1362,18 @@ export function createTowerConfigEditor(ctx) {
       const scope = supportScope[rule.skill] || null;
       const normTarget = rule.target === "self" ? "self" : (rule.target === "allies" ? "allies" : "");
 
+      const songMeta = towerInfo?.songs?.[rule.skill] || null;
       let scopeControl = null;
       if (rule.use === "buff" || rule.use === "heal") {
-        if (!scope) {
+        if (songMeta) {
+          scopeControl = el("span", { class: "pill pill-accent" }, [
+            songMeta.ensemble ? "合奏（雙人演奏）" : songMeta.enemy ? "獨奏（範圍對怪）" : "獨奏（隊友生效）",
+          ]);
+        } else if (rule.skill === "BD_ADAPTATION") {
+          scopeControl = el("span", { class: "pill pill-soft" }, ["結束目前演奏"]);
+        } else if (rule.skill === "BD_ENCORE") {
+          scopeControl = el("span", { class: "pill pill-soft" }, ["重放上一首歌"]);
+        } else if (!scope) {
           scopeControl = el("span", { class: "pill pill-soft" }, ["僅限自己"]);
         } else if (scope === "party") {
           scopeControl = el("span", { class: "pill pill-accent" }, ["全隊生效"]);
@@ -1357,7 +1434,7 @@ export function createTowerConfigEditor(ctx) {
           }),
           "%",
         ]);
-      } else if (rule.use === "buff") {
+      } else if (rule.use === "buff" && rule.skill !== "BD_ADAPTATION" && rule.skill !== "BD_ENCORE") {
         thresholdEl = el("label", { class: "tower-inline-field", title: "效果剩不到這麼多秒就提早補放；0 = 消失後才補" }, [
           "剩",
           el("input", {
@@ -1561,6 +1638,94 @@ export function createTowerConfigEditor(ctx) {
       ]),
     ]);
 
+    // Helper banner for Bard/Dancer solo song rotation (獨奏輪唱)
+    const songsMeta = towerInfo?.songs || {};
+    const isSoloAllySong = id => {
+      const sm = songsMeta[id];
+      return Boolean(sm && !sm.ensemble && !sm.enemy);
+    };
+    const learnedSoloSongs = learned.filter(s => isSoloAllySong(s.id));
+    const enabledSoloSongRules = draft.skills.filter(r => r.use === "buff" && r.enabled !== false && isSoloAllySong(r.skill));
+    const buildSoloRotationBanner = () => {
+      if (learnedSoloSongs.length < 2 && enabledSoloSongRules.length < 2) return null;
+      const adaptRule = draft.skills.find(r => r.use === "buff" && r.enabled !== false && r.skill === "BD_ADAPTATION");
+      const adaptSec = Number(adaptRule?.cond?.performingSec ?? 0);
+      const hasAdaptLearned = (member.snapshot?.character?.skills?.BD_ADAPTATION ?? 0) > 0;
+      const songsMissingCond = enabledSoloSongRules.filter(r => {
+        const lacks = Array.isArray(r.cond?.allyLacks) ? r.cond.allyLacks : [];
+        const anyLacks = Array.isArray(r.cond?.allyAnyLacks) ? r.cond.allyAnyLacks : [];
+        return !lacks.includes(r.skill) && !anyLacks.includes(r.skill);
+      });
+      const partySupportOff = draft.partySupport === false;
+      const isReady = enabledSoloSongRules.length >= 2 && Boolean(adaptRule) && adaptSec >= 3 && songsMissingCond.length === 0 && !partySupportOff;
+
+      if (enabledSoloSongRules.length < 2) {
+        return el("div", { class: "tower-carry-notes", role: "note" }, [
+          el("strong", {}, ["♪ 獨奏輪唱提示："]),
+          el("span", {}, [
+            "若要單人輪唱 2 首以上獨奏（利用結束後 20 秒殘留疊歌），請先勾選 2 首以上獨奏，再點擊此處的一鍵套用輪唱條件（或手動加「臨機應變：演奏已超過 4 秒」＋各首「有隊友身上沒有」）。",
+          ]),
+        ]);
+      }
+
+      const songNames = enabledSoloSongRules.map(r => learnedById.get(r.skill)?.name || r.skill).join(" → ");
+      if (isReady) {
+        return el("div", { class: "tower-cfg-msg is-ok", role: "status" }, [
+          `♪ 獨奏輪唱已就緒（${songNames}；臨機應變 ${adaptSec} 秒中斷，殘留 20 秒疊加）`,
+        ]);
+      }
+
+      const missingReasons = [];
+      if (!hasAdaptLearned && !adaptRule) missingReasons.push("角色尚未學會「臨機應變」Lv.1（無法中斷目前演奏）");
+      else if (!adaptRule) missingReasons.push("尚未啟用「臨機應變」");
+      else if (adaptSec < 3) missingReasons.push(`「臨機應變」需設條件「演奏已超過 ≥ 3 秒」（目前 ${adaptSec || "未設"}；前 3 秒引擎禁止中斷）`);
+      if (songsMissingCond.length) {
+        const missNames = songsMissingCond.map(r => learnedById.get(r.skill)?.name || r.skill).join("、");
+        missingReasons.push(`${missNames} 尚未設「有隊友身上沒有」或「隊友身上沒有」，中斷後只會重唱第一首`);
+      }
+      if (partySupportOff) missingReasons.push("未勾選「幫隊友補血、加狀態」（歌舞只對隊友生效）");
+
+      return el("div", { class: "tower-carry-notes", role: "note" }, [
+        el("strong", {}, ["♪ 目前勾選了多首獨奏，但尚未設定輪唱條件（只會一直唱第一首）："]),
+        el("ul", {}, missingReasons.map(r => el("li", {}, [r]))),
+        hasAdaptLearned
+          ? el("button", {
+              type: "button",
+              class: "btn btn-sm btn-primary",
+              onClick: () => {
+                draft.partySupport = true;
+                draftSupplies.partySupport = true;
+                const existingAdapt = draft.skills.find(r => r.use === "buff" && r.skill === "BD_ADAPTATION");
+                if (existingAdapt) {
+                  existingAdapt.enabled = true;
+                  existingAdapt.lv = Math.max(1, existingAdapt.lv || 1);
+                  const prevSec = Number(existingAdapt.cond?.performingSec ?? 0);
+                  existingAdapt.cond = { ...(existingAdapt.cond || {}), performingSec: prevSec >= 3 ? prevSec : 4 };
+                } else if (draft.skills.length < AUTO_SKILL_MAX) {
+                  draft.skills.unshift({
+                    skill: "BD_ADAPTATION",
+                    lv: 1,
+                    use: "buff",
+                    percent: 0,
+                    cond: { performingSec: 4 },
+                    enabled: true,
+                  });
+                }
+                for (const r of enabledSoloSongRules) {
+                  const lacks = Array.isArray(r.cond?.allyLacks) ? r.cond.allyLacks : [];
+                  const anyLacks = Array.isArray(r.cond?.allyAnyLacks) ? r.cond.allyAnyLacks : [];
+                  if (!lacks.includes(r.skill) && !anyLacks.includes(r.skill)) {
+                    r.cond = { ...(r.cond || {}), allyAnyLacks: [...anyLacks, r.skill] };
+                  }
+                }
+                inlineMsg = { ok: true, text: `已一鍵套用獨奏輪唱條件（${songNames}；臨機應變 4 秒＋各首設「有隊友身上沒有」），記得按「儲存」。` };
+                render();
+              },
+            }, ["♪ 一鍵套用獨奏輪唱（臨機應變 4 秒＋隊友缺少切換）"])
+          : el("span", { class: "hint" }, ["請先到角色技能配點學習「臨機應變」Lv.1，即可使用獨奏輪唱。"]),
+      ]);
+    };
+
     // Sub-section 2 & 3: 輔助與設置技能（勾選清單）｜ 回復技能（勾選清單）
     const renderCheckSkillSection = (use, title, hintText) => {
       const candidates = learned.filter(s => purposeOfSkill(s, towerInfo) === use || (use === "heal" && s.id in HEAL_TOO));
@@ -1574,6 +1739,7 @@ export function createTowerConfigEditor(ctx) {
       return el("div", { class: "tower-sk-sub" }, [
         el("h4", {}, [title]),
         el("p", { class: "hint" }, [hintText]),
+        use === "buff" ? buildSoloRotationBanner() : null,
         allCand.length
           ? el("div", { class: "tower-sk-checklist" }, allCand.map(s => {
               const idxs = draft.skills.map((r, i) => (r.skill === s.id && r.use === use ? i : -1)).filter(i => i >= 0);

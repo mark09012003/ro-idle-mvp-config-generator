@@ -109,6 +109,17 @@ function fmtCond(cond, names = {}) {
   if (cond.allyDead === true) parts.push("有隊友陣亡");
   if (cond.minIntervalSec != null) parts.push(`間隔≥${cond.minIntervalSec}s`);
   if (cond.refreshBeforeSec != null) parts.push(`剩${cond.refreshBeforeSec}s補放`);
+  const resolveStatus = id => names.statuses?.[id] || names.skills?.[id] || id;
+  if (cond.performingSec != null) parts.push(`演奏≥${cond.performingSec}s`);
+  if (Array.isArray(cond.selfHas) && cond.selfHas.length) parts.push(`自己有[${cond.selfHas.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.selfLacks) && cond.selfLacks.length) parts.push(`自己無[${cond.selfLacks.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.allyHas) && cond.allyHas.length) parts.push(`隊友有[${cond.allyHas.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.allyLacks) && cond.allyLacks.length) parts.push(`隊友全無[${cond.allyLacks.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.allyAnyLacks) && cond.allyAnyLacks.length) parts.push(`有隊友無[${cond.allyAnyLacks.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.allyTargetHas) && cond.allyTargetHas.length) parts.push(`目標隊友有[${cond.allyTargetHas.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.allyTargetLacks) && cond.allyTargetLacks.length) parts.push(`目標隊友無[${cond.allyTargetLacks.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.targetHas) && cond.targetHas.length) parts.push(`怪有[${cond.targetHas.map(resolveStatus).join("/")}]`);
+  if (Array.isArray(cond.targetLacks) && cond.targetLacks.length) parts.push(`怪無[${cond.targetLacks.map(resolveStatus).join("/")}]`);
   if (cond.requireStatus) parts.push(`需要狀態=${cond.requireStatus}`);
   if (cond.forbidStatus) parts.push(`排除狀態=${cond.forbidStatus}`);
   if (cond.selfAilment) parts.push(`自己異常=${cond.selfAilment}`);
@@ -400,7 +411,7 @@ function renderFloorDiagnostics(f, floorCatalogMap, opts = {}) {
   return lines.join("\n");
 }
 
-function renderMemberSection(m, getJobName) {
+function renderMemberSection(m, getJobName, statusLabels = null) {
   const lines = [];
   const jobLabel = typeof getJobName === "function" ? (getJobName(m.job) || m.job) : m.job;
   const weightWarn = m.startWeightPercent >= 90 ? " ⚠️超重≥90%無法攻擊！" : "";
@@ -456,7 +467,9 @@ function renderMemberSection(m, getJobName) {
   }
 
   const cfg = m.effectiveSettings;
-  const names = m.resolvedNames || {};
+  const names = statusLabels
+    ? { ...(m.resolvedNames || {}), statuses: { ...(statusLabels || {}), ...(m.resolvedNames?.statuses || {}) } }
+    : (m.resolvedNames || {});
   if (cfg) {
     const flags = [
       cfg.bossFirst ? "優先打Boss" : null,
@@ -603,8 +616,9 @@ export function buildTowerAiMarkdown(result, opts = {}) {
   // 3. Party Members, Gear, Balanced Supply Ledger, Key Skill Audit & Effective Config
   lines.push("## 3. 隊伍成員能力、裝備、補給對帳與實際掛機設定");
   lines.push("");
+  const statusLabels = towerInfo?.statusOptions?.statusLabels || null;
   for (const m of run.members || []) {
-    lines.push(renderMemberSection(m, getJobName));
+    lines.push(renderMemberSection(m, getJobName, statusLabels));
     lines.push("");
   }
 
@@ -659,8 +673,9 @@ export function buildTowerFloorAiMarkdown(result, opts = {}) {
   lines.push("");
   lines.push("## 隊伍成員能力、裝備、補給對帳與掛機設定");
   lines.push("");
+  const statusLabels = towerInfo?.statusOptions?.statusLabels || null;
   for (const m of run.members || []) {
-    lines.push(renderMemberSection(m, getJobName));
+    lines.push(renderMemberSection(m, getJobName, statusLabels));
     lines.push("");
   }
   return lines.join("\n");

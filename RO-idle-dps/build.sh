@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-source_root=ro-idle-client-src-37bf239c0
+source_root=ro-idle-client-src-437d2fe09
 build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 curl -fsSL "https://ro-idle.app/source/$source_root.tar.gz" -o "$build_dir/client.tar.gz"
