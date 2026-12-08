@@ -1257,11 +1257,6 @@ button.set-piece-chip:hover { border-color: var(--accent); color: var(--accent);
   background: var(--surface);
   overflow: hidden;
 }
-.buff-group[data-category="skill"] { --buff-accent: #6366f1; }
-.buff-group[data-category="element"] { --buff-accent: #0ea5e9; }
-.buff-group[data-category="item"] { --buff-accent: #16a34a; }
-.buff-group[data-category="song"] { --buff-accent: #a855f7; }
-.buff-group[data-category="gospel"] { --buff-accent: #b45309; }
 .buff-group[hidden] { display: none; }
 .buff-group > summary {
   display: flex;
@@ -1289,7 +1284,7 @@ button.set-piece-chip:hover { border-color: var(--accent); color: var(--accent);
   white-space: nowrap;
 }
 .buff-group-count { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
-.buff-group-picked { background: var(--buff-accent); color: #fff; }
+.buff-group-picked { background: var(--surface-2); color: var(--text); border: 1px solid var(--buff-accent); }
 .buff-group-picked[hidden] { display: none; }
 .buff-group-body {
   display: grid;
@@ -1348,6 +1343,26 @@ button.set-piece-chip:hover { border-color: var(--accent); color: var(--accent);
 .buff-detail-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .buff-detail-actions .btn { min-height: var(--control-h); }
 .buff-detail-backdrop { display: none; }
+:root[data-theme="dark"] .buff-toolbar .pill.is-active,
+:root[data-theme="dark"] #buff-detail-apply {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+:root[data-theme="dark"] #buff-detail-apply:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-soft) 82%, var(--surface-2));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .buff-toolbar .pill.is-active,
+  :root:not([data-theme="light"]) #buff-detail-apply {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  :root:not([data-theme="light"]) #buff-detail-apply:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent-soft) 82%, var(--surface-2));
+  }
+}
 @media (min-width: 1440px) {
   .buff-master-detail { grid-template-columns: minmax(320px, 1fr) minmax(360px, 430px); }
   .buff-master {

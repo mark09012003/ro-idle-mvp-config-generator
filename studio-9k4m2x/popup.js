@@ -181,6 +181,7 @@ let buffCategoryFilter = "all";
 let buffSourceFilter = "all";
 let buffViewFilter = "all";
 let selectedBuffId = null;
+let buffSaveFeedbackTimer = null;
 const buffDetailMobileQuery = window.matchMedia("(max-width: 768px)");
 const BUFF_CATEGORY_META = [
   {id: "skill", label: "技能", desc: "本職與輔助技能"},
@@ -4694,6 +4695,7 @@ function effectRow(definition, isBuff = false) {
   const settings = document.createElement("fieldset");
   settings.className = "effect-parameters";
   settings.hidden = settings.disabled = true;
+  if (isBuff) settings.dataset.buffId = definition.id;
   settings.append(
     numberField("等級", "level", definition.max, 1, definition.max),
     numberField("持續（秒）", "seconds", 0, 0, 120)
@@ -4847,6 +4849,22 @@ function updateBuffDetailState() {
     : "先啟用 Buff，再調整參數；變更會即時儲存。";
 }
 
+function showBuffSaveFeedback(row, message = "已即時儲存。") {
+  if (!row) return;
+  const status = $("buff-detail-save-status");
+  const buffId = row.dataset.effect;
+  status.dataset.buffId = buffId;
+  status.textContent = message;
+  clearTimeout(buffSaveFeedbackTimer);
+  buffSaveFeedbackTimer = setTimeout(() => {
+    if (selectedBuffId !== buffId || status.dataset.buffId !== buffId) return;
+    const currentRow = getBuffRow(buffId);
+    status.textContent = currentRow?.querySelector(".effect-toggle")?.checked
+      ? "參數修改會即時儲存。"
+      : "先啟用 Buff，再調整參數；變更會即時儲存。";
+  }, 1500);
+}
+
 function updateBuffDetailSummary(row = getBuffRow()) {
   if (!row) return;
   const definition = row._buffDefinition;
@@ -4886,6 +4904,7 @@ function renderBuffDetail({focusMobile = false} = {}) {
     $("buff-detail-enable-wrap").hidden = true;
     $("buff-detail-apply").disabled = true;
     fields.replaceChildren();
+    delete fields.dataset.buff;
     detail.hidden = mobile;
     detail.setAttribute("aria-modal", "false");
     detail.removeAttribute("role");
@@ -4898,6 +4917,7 @@ function renderBuffDetail({focusMobile = false} = {}) {
 
   const settings = buffSettingsFor(row);
   updateBuffDetailSummary(row);
+  fields.dataset.buff = row.dataset.effect;
   $("buff-detail-enable-wrap").hidden = false;
   $("buff-detail-apply").disabled = false;
   if (settings) {
@@ -7341,11 +7361,13 @@ $("slot-cards-fill-all").onclick = () => {
 // Buff tab events
 $("scenario").addEventListener("input", event => {
   if (event.target.closest("#active-buffs")) syncActiveBuffControls();
-  const buffRow = event.target.closest("#extra-buffs .effect-row");
+  const detailFields = event.target.closest("#buff-detail-fields");
+  const buffRow = event.target.closest("#extra-buffs .effect-row") ??
+    (detailFields ? getBuffRow(detailFields.dataset.buff) : null);
   if (buffRow && event.target.matches("[data-parameter]")) {
     updateBuffCard(buffRow);
     if (buffRow.dataset.effect === selectedBuffId) updateBuffDetailSummary(buffRow);
-    $("buff-detail-save-status").textContent = "已即時儲存。";
+    showBuffSaveFeedback(buffRow);
     saveDpsSettings();
     scheduleAutoSim(260);
   }
@@ -7485,9 +7507,15 @@ $("buff-detail-apply").onclick = () => {
     checkbox.dispatchEvent(new Event("change", {bubbles: true}));
   }
   updateBuffDetailState();
-  $("buff-detail-save-status").textContent = "參數已即時儲存並套用。";
+  updateBuffCard(row);
+  updateBuffDetailSummary(row);
+  updateBuffSelectionUi();
+  showBuffSaveFeedback(row, "參數已即時儲存並套用。");
+  scheduleStats();
+  scheduleSaveDpsSettings();
   saveDpsSettings();
   saveStudioDraftIfDirty();
+  scheduleAutoSim(160);
 };
 $("buff-detail-close").onclick = () => closeBuffDetail();
 $("buff-detail-backdrop").onclick = () => closeBuffDetail();
