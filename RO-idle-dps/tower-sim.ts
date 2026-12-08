@@ -212,6 +212,7 @@ export interface TowerSimOptions {
   minAlive?: number;
   fullRecoveryOnStart?: boolean;
   infiniteSupplies?: boolean;
+  refillEveryNFloors?: number;
   floor100Thorns?: boolean;
   logMode?: "standard" | "full" | "compact";
 }
@@ -326,6 +327,13 @@ export interface TowerFloorReport {
   revives: TowerReviveEvent[];
   bossSwitches?: TowerBossSwitch[];
   mobBreakdown?: TowerMobSpeciesReport[];
+  hitStats?: {
+    hits: number;
+    misses: number;
+    guards: number;
+    immunes: number;
+    effectiveDamage: number;
+  };
   timeBreakdown?: TowerFloorTimeBreakdown;
   keySkillAudits?: { memberName: string; skills: TowerKeySkillAudit[] }[];
   stallWhy?: TowerStallWhy[];
@@ -633,6 +641,7 @@ export function towerCatalog() {
   const mobStatuses = mobStatusIds.map(id => ({ id, name: labelForStatus(id) }));
 
   return {
+    engineVersion: "437d2fe09-rec22",
     topFloor: TOWER_TOP,
     segments: towerSegments(),
     stallMs: STALL_MS,
@@ -1701,7 +1710,7 @@ function runDoorRevives(
 
 function runSingleTrial(
   partyMembers: TowerMemberInput[],
-  options: Required<Pick<TowerSimOptions, "startFloor" | "endFloor" | "minAlive" | "fullRecoveryOnStart" | "infiniteSupplies" | "floor100Thorns" | "logMode">>,
+  options: Required<Pick<TowerSimOptions, "startFloor" | "endFloor" | "minAlive" | "fullRecoveryOnStart" | "infiniteSupplies" | "refillEveryNFloors" | "floor100Thorns" | "logMode">>,
   trialIndex: number,
   trials: number,
   seed: number,
@@ -1996,6 +2005,37 @@ function runSingleTrial(
             sp: d.maxSp,
           });
         }
+      }
+    }
+
+    // Periodic staged supply refill (every N floors, or segment checkpoints when N === 25):
+    // tops each member's consumables/ammo back up to their starting carried stock (preserving real weight cap!)
+    const shouldPeriodicRefill = !options.infiniteSupplies
+      && options.refillEveryNFloors > 0
+      && floor > options.startFloor
+      && (options.refillEveryNFloors === 25
+        ? SEGMENT_CHECKPOINT_FLOORS.has(floor)
+        : ((floor - options.startFloor) % options.refillEveryNFloors === 0));
+    if (shouldPeriodicRefill) {
+      let totalAdded = 0;
+      for (const actor of actors) {
+        for (const [itemId, startQty] of actor.initialItemCounts.entries()) {
+          if (startQty <= 0) continue;
+          const cur = countItem(actor.state.inventory, itemId);
+          const delta = Math.max(0, startQty - cur);
+          if (delta > 0) {
+            addItem(actor.state.inventory, itemId, delta);
+            actor.autoRefilled.set(itemId, (actor.autoRefilled.get(itemId) ?? 0) + delta);
+            totalAdded += delta;
+          }
+        }
+      }
+      if (totalAdded > 0) {
+        pushFloorLog({
+          kind: "system",
+          key: true,
+          text: `📦 第 ${floor} 樓分段補給（${options.refillEveryNFloors === 25 ? "分段點" : `每 ${options.refillEveryNFloors} 樓`}）：全隊消耗品／箭矢已回補至出發帶量（共補 ${totalAdded.toLocaleString("zh-TW")} 件）`,
+        });
       }
     }
 
@@ -2969,6 +3009,22 @@ function runSingleTrial(
     const deathWindowLogs = deathWindowMap.size
       ? [...deathWindowMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
       : undefined;
+    const mobList = floorMobStats.size
+      ? [...floorMobStats.values()].sort((a, b) => Number(b.isBoss) - Number(a.isBoss) || b.activeCombatMs - a.activeCombatMs)
+      : undefined;
+    const hitStats = mobList
+      ? mobList.reduce(
+          (acc, m) => {
+            acc.hits += m.hits;
+            acc.misses += m.misses;
+            acc.guards += m.guards;
+            acc.immunes += m.immunes;
+            acc.effectiveDamage += m.effectiveDamage;
+            return acc;
+          },
+          { hits: 0, misses: 0, guards: 0, immunes: 0, effectiveDamage: 0 },
+        )
+      : undefined;
     floorReports.push({
       floor,
       segmentFrom: seg.from,
@@ -2984,7 +3040,8 @@ function runSingleTrial(
       deaths: floorDeaths,
       revives: floorRevives,
       ...(floorBossSwitches.length ? { bossSwitches: floorBossSwitches } : {}),
-      ...(floorMobStats.size ? { mobBreakdown: [...floorMobStats.values()].sort((a, b) => Number(b.isBoss) - Number(a.isBoss) || b.activeCombatMs - a.activeCombatMs) } : {}),
+      ...(mobList ? { mobBreakdown: mobList } : {}),
+      ...(hitStats ? { hitStats } : {}),
       timeBreakdown: floorTimeBreakdown,
       ...(floorKeySkillAudits.length ? { keySkillAudits: floorKeySkillAudits } : {}),
       ...(floorStallWhy ? { stallWhy: floorStallWhy, stallReasons: floorStallWhy.map(w => TOWER_STALL_TEXT[w]) } : {}),
@@ -3154,12 +3211,17 @@ export function simulateTower(
 
   const logMode = options.logMode === "full" || options.logMode === "compact" ? options.logMode : "standard";
 
+  const refillEveryNFloors = options.infiniteSupplies
+    ? 0
+    : Math.max(0, Math.min(50, Math.trunc(options.refillEveryNFloors ?? 0)));
+
   const resolvedOpts = {
     startFloor,
     endFloor,
     minAlive,
     fullRecoveryOnStart: options.fullRecoveryOnStart !== false,
     infiniteSupplies: Boolean(options.infiniteSupplies),
+    refillEveryNFloors,
     floor100Thorns: Boolean(options.floor100Thorns),
     logMode,
   };
@@ -3188,6 +3250,7 @@ export function simulateTower(
     partySize: partyMembers.length,
     minAlive: resolvedOpts.minAlive,
     infiniteSupplies: resolvedOpts.infiniteSupplies,
+    refillEveryNFloors: resolvedOpts.refillEveryNFloors,
     floor100Thorns: resolvedOpts.floor100Thorns,
     logMode: resolvedOpts.logMode,
     summary: {

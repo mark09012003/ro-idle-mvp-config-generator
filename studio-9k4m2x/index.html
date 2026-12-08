@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261208-rec21">
-  <script type="module" src="popup.js?v=20261208-rec21"></script>
+  <link rel="stylesheet" href="popup.css?v=20261208-rec22">
+  <script type="module" src="popup.js?v=20261208-rec22"></script>
 </head>
 <body>
   <div class="shell">
@@ -146,6 +146,13 @@
 
       <!-- Tabbed Editor & Simulator Workspace -->
       <main class="workspace">
+        <div id="draft-restore-banner" class="tower-editing-banner is-draft-banner" hidden role="status">
+          <span id="draft-restore-label">偵測到未儲存的配點暫存</span>
+          <div class="btn-row">
+            <button id="draft-restore-apply" class="btn btn-sm btn-primary" type="button">還原暫存</button>
+            <button id="draft-restore-discard" class="btn btn-sm btn-ghost" type="button">捨棄</button>
+          </div>
+        </div>
         <div id="tower-editing-banner" class="tower-editing-banner" hidden role="status">
           <span id="tower-editing-label">正在編輯終結塔隊友</span>
           <div class="btn-row">
@@ -946,7 +953,10 @@
                   <h2>魔物終結塔 · 樓層與模擬條件</h2>
                   <p class="hint">官方完整 1～101 樓怪物資料與多人戰鬥引擎；支援單層／區間測試與多輪穩定度統計。</p>
                 </div>
-                <span id="tower-party-count" class="pill">目前 0 / 12 人</span>
+                <div class="btn-row">
+                  <span id="tower-engine-ver" class="pill pill-soft" hidden></span>
+                  <span id="tower-party-count" class="pill">目前 0 / 12 人</span>
+                </div>
               </div>
 
               <div class="tower-quick-ranges" role="group" aria-label="常用樓層區間">
@@ -979,6 +989,14 @@
                 <label>撤退人數門檻（存活低於）
                   <input id="tower-min-alive" type="number" min="1" max="12" value="1">
                 </label>
+                <label>分段補給（每 N 樓回補至出發帶量）
+                  <select id="tower-refill-floors">
+                    <option value="0" selected>關閉（全程單趟帶量，不模擬分段補給）</option>
+                    <option value="5">每 5 樓補滿至出發帶量（照負重實算）</option>
+                    <option value="10">每 10 樓補滿至出發帶量</option>
+                    <option value="25">每段檢查點（26/51/76/96/100F）補滿</option>
+                  </select>
+                </label>
                 <label>戰鬥步驟紀錄
                   <select id="tower-log-mode">
                     <option value="standard" selected>標準（短區間 2000／長區間 600 筆/層）</option>
@@ -1000,6 +1018,8 @@
                   100F 加入荊棘怪（正式服目前為不放荊棘，預設關閉）
                 </label>
               </div>
+
+              <div id="tower-preflight" class="tower-preflight" hidden></div>
 
               <div class="tower-run-row">
                 <button id="tower-run" class="btn btn-primary btn-lg" type="button">▶ 開始魔物終結塔模擬</button>

@@ -556,7 +556,12 @@ export function buildTowerAiMarkdown(result, opts = {}) {
   // 1. Overview
   lines.push("## 1. 模擬總覽");
   lines.push(`- **模擬範圍**：第 ${result.startFloor}～${result.endFloor} 樓（${result.partySize} 人隊伍，第 ${run.trial}/${result.trials} 輪，Seed ${run.seed}）`);
-  lines.push(`- **模擬條件**：最少存活撤退門檻 ${result.minAlive ?? 1} 人｜無限補給：${result.infiniteSupplies ? "開啟" : "關閉（依實際存量）"}｜100F 荊棘：${result.floor100Thorns ? "開啟" : "關閉"}｜日誌模式：${result.logMode ?? "standard"}`);
+  const supplyModelText = result.infiniteSupplies
+    ? "無限補給（開啟）"
+    : (result.refillEveryNFloors > 0
+      ? (result.refillEveryNFloors === 25 ? "分段檢查點回補至出發帶量" : `每 ${result.refillEveryNFloors} 樓回補至出發帶量`)
+      : "關閉（全程單趟出發帶量）");
+  lines.push(`- **模擬條件**：最少存活撤退門檻 ${result.minAlive ?? 1} 人｜補給模式：${supplyModelText}｜100F 荊棘：${result.floor100Thorns ? "開啟" : "關閉"}｜日誌模式：${result.logMode ?? "standard"}`);
   lines.push(`- **本輪結果**：${STATUS_ZH[run.outcome] || run.outcome}｜最高通關：${run.highestClearedFloor >= result.startFloor ? `第 ${run.highestClearedFloor} 樓` : "尚未通關"}${run.stoppedAtFloor ? `｜止步：第 ${run.stoppedAtFloor} 樓` : ""}`);
   lines.push(`- **總耗時與傷亡**：耗時 ${fmtTime(run.totalElapsedMs)}｜總步數 ${fmtNum(run.totalSteps)}｜總陣亡 ${run.totalDeaths} 次`);
   lines.push(`- **引擎總結**：${run.stopReasonText}`);

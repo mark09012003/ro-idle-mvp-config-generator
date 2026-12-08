@@ -3139,3 +3139,127 @@ select[aria-invalid="true"] {
     word-break: break-word;
   }
 }
+
+/* ==========================================================================
+   P1: Pre-flight Checks (#9), Rule Diagnostics (#7), Supply Ledger (#8), Log Pager (#11)
+   ========================================================================== */
+.tower-preflight {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tower-preflight-head {
+  font-size: var(--fs-sm);
+}
+.tower-preflight-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tower-preflight-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.tower-preflight-list li.is-danger {
+  background: var(--red-soft);
+  color: var(--red);
+  font-weight: 600;
+}
+.tower-preflight-list li.is-warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: 600;
+}
+.tower-preflight-list li.is-info {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.tower-diag-box {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tower-diag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tower-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tower-diag-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+}
+.tower-diag-card.is-danger { border-left-color: var(--red); }
+.tower-diag-card.is-warn { border-left-color: var(--amber); }
+.tower-diag-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.tower-supply-mode-bar {
+  margin-bottom: 8px;
+}
+.tower-ledger-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+.tower-ledger-mini .is-depleted {
+  color: var(--red);
+  font-weight: 700;
+}
+.tower-ledger-details {
+  margin-top: 8px;
+}
+.tower-hit-warn {
+  color: var(--red);
+  font-weight: 700;
+}
+.tower-log-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+}
+.is-draft-banner {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+}

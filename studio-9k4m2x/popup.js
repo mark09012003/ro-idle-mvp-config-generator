@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec21";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec22";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec21";
+const ASSET_VER = "20261208-rec22";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -45,6 +45,7 @@ const host = "https://ro-idle.app";
 const gameTab = new URL(location.href).searchParams.get("gameTab");
 const isExtension = Boolean(globalThis.chrome?.scripting && gameTab);
 const SAVED_STORAGE_KEY = "ro-idle-dps-saved-characters-v1";
+const STUDIO_DRAFT_STORAGE_KEY = "ro-idle-dps-studio-draft-v1";
 const THEME_STORAGE_KEY = "ro-idle-dps-theme";
 const SKILL_VIEW_STORAGE_KEY = "ro-idle-dps-skill-view";
 const PINNED_SLOTS_KEY = "ro-idle-studio-pinned-slots-v1";
@@ -521,6 +522,88 @@ function loadSavedList() {
 
 function persistSavedList() {
   safeSetStorageWithBackup(SAVED_STORAGE_KEY, JSON.stringify(savedCharacters));
+  clearStudioDraft();
+}
+
+function clearStudioDraft() {
+  try { localStorage.removeItem(STUDIO_DRAFT_STORAGE_KEY); } catch {}
+  const b = $("draft-restore-banner");
+  if (b) b.hidden = true;
+}
+
+function draftFingerprint(snap, ov) {
+  if (!snap?.character) return "";
+  return JSON.stringify({
+    n: snap.character.name,
+    j: snap.character.job,
+    bl: snap.character.baseLv,
+    jl: snap.character.jobLv,
+    st: snap.character.stats,
+    sk: snap.character.skills,
+    ov: ov || {},
+  });
+}
+
+function saveStudioDraftIfDirty() {
+  if (!snapshot?.character) return;
+  const cleanOv = cleanEquipOverrides(equipOverrides);
+  const curFp = draftFingerprint(snapshot, cleanOv);
+  const savedEntry = savedCharacters.find(e => e.key === activeSavedKey);
+  if (savedEntry && draftFingerprint(savedEntry.snapshot, savedEntry.equipOverrides) === curFp) {
+    return;
+  }
+  try {
+    localStorage.setItem(STUDIO_DRAFT_STORAGE_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      activeSavedKey,
+      isCustom: currentIsCustom,
+      rebirths: currentRebirths,
+      firstJobLv: currentFirstJobLv,
+      snapshot,
+      equipOverrides: cleanOv,
+    }));
+  } catch {}
+}
+
+function checkAndOfferStudioDraft() {
+  try {
+    const raw = localStorage.getItem(STUDIO_DRAFT_STORAGE_KEY);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (!draft?.snapshot?.character || (Date.now() - (draft.savedAt || 0)) > 7 * 86400 * 1000) {
+      clearStudioDraft();
+      return;
+    }
+    const curFp = draftFingerprint(snapshot, cleanEquipOverrides(equipOverrides));
+    const draftFp = draftFingerprint(draft.snapshot, draft.equipOverrides);
+    if (!draftFp || curFp === draftFp) {
+      clearStudioDraft();
+      return;
+    }
+    const banner = $("draft-restore-banner");
+    const label = $("draft-restore-label");
+    if (!banner || !label) return;
+    const t = new Date(draft.savedAt).toLocaleString("zh-TW", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const jName = jobMap.get(draft.snapshot.character.job)?.name || draft.snapshot.character.job;
+    label.textContent = `偵測到未儲存的配點暫存：「${draft.snapshot.character.name || "未命名"}」（${jName} · ${t} 自動暫存）`;
+    banner.hidden = false;
+    $("draft-restore-apply")?.addEventListener("click", async () => {
+      banner.hidden = true;
+      await applyLoadedSnapshot(draft.snapshot, {
+        save: false,
+        isCustom: Boolean(draft.isCustom),
+        rebirths: draft.rebirths,
+        firstJobLv: draft.firstJobLv ?? 50,
+        overrides: draft.equipOverrides || {},
+        sourceLabel: "已從未存暫存還原",
+      });
+    }, { once: true });
+    $("draft-restore-discard")?.addEventListener("click", () => {
+      clearStudioDraft();
+    }, { once: true });
+  } catch {
+    clearStudioDraft();
+  }
 }
 
 function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, overrides, preserveKey} = {}) {
@@ -7034,6 +7117,9 @@ async function init() {
         sourceLabel: "可直接開始自訂配點，或點右上「匯入遊戲角色」",
       });
     }
+    checkAndOfferStudioDraft();
+    setInterval(saveStudioDraftIfDirty, 30000);
+    window.addEventListener("beforeunload", saveStudioDraftIfDirty);
   } catch (error) {
     $("role").textContent = "初始化失敗";
     $("status").textContent = error?.message ?? String(error);

@@ -1,5 +1,5 @@
-import { createTowerConfigEditor, normalizeTowerSettingsSchema } from "./tower-config-editor.js?v=20261208-rec21";
-import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261208-rec21";
+import { createTowerConfigEditor, normalizeTowerSettingsSchema } from "./tower-config-editor.js?v=20261208-rec22";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261208-rec22";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
@@ -349,6 +349,9 @@ export function createTowerController(ctx) {
   let logKindFilter = "all"; // all | key | player | incoming | support | equip
   let logActorFilter = "";
   let logSearchText = "";
+  let logPage = 0;
+  let logShowAll = false;
+  const LOG_PAGE_SIZE = 150;
   let expandedMembers = new Set();
   let aiPreviewOpen = false;
 
@@ -567,13 +570,161 @@ export function createTowerController(ctx) {
     minEl?.setAttribute("aria-invalid", errs.some(e => e.includes("撤退")) ? "true" : "false");
 
     const infiniteSupplies = Boolean(ctx.$("tower-infinite-supplies")?.checked);
+    const refillSel = ctx.$("tower-refill-floors");
+    if (refillSel) refillSel.disabled = infiniteSupplies;
+    const refillEveryNFloors = infiniteSupplies ? 0 : Math.max(0, Math.min(50, Number(refillSel?.value) || 0));
     const floor100Thorns = Boolean(ctx.$("tower-f100-thorns")?.checked);
     const logMode = ctx.$("tower-log-mode")?.value || "standard";
+    const opts = { startFloor, endFloor, trials, minAlive, infiniteSupplies, refillEveryNFloors, floor100Thorns, logMode };
+    renderPreflightChecks(opts, errs.length === 0);
     return {
       ok: errs.length === 0,
       errors: errs,
-      opts: { startFloor, endFloor, trials, minAlive, infiniteSupplies, floor100Thorns, logMode },
+      opts,
     };
+  }
+
+  function openMemberSettingsById(memberId, expandCardOnly = false) {
+    const m = party.find(x => x.id === memberId);
+    if (!m) return;
+    if (expandCardOnly) {
+      expandedMembers.add(m.id);
+      renderParty();
+      ctx.$("tower-party-list")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    } else {
+      configEditor.open(m).then(() => renderParty());
+    }
+  }
+
+  function renderPreflightChecks(opts, optsValid) {
+    const host = ctx.$("tower-preflight");
+    if (!host) return;
+    if (!party.length || !optsValid) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    const items = [];
+    const { startFloor, endFloor, infiniteSupplies, refillEveryNFloors } = opts;
+    const inRange = fl => startFloor <= fl && endFloor >= fl;
+
+    const GROUND_SKILLS = new Set([
+      "WZ_STORMGUST", "WZ_METEOR", "WZ_VERMILION", "WZ_QUAGMIRE",
+      "PR_SANCTUARY", "MG_SAFETYWALL", "AL_PNEUMA", "AM_DEMONSTRATION", "HW_GANBANTEIN",
+    ]);
+
+    const memberAmmoId = m => {
+      if (m.scenario?.ammoItemId) return Number(m.scenario.ammoItemId);
+      const ammoUid = m.snapshot?.equipment?.ammo;
+      if (ammoUid != null) {
+        const st = (m.snapshot?.inventory || []).find(i => i.uid === ammoUid);
+        if (st?.itemId) return Number(st.itemId);
+      }
+      return 0;
+    };
+    const activeSkillsOf = m => {
+      if (m.mode === "tower" && Array.isArray(m.towerSettings?.skills)) {
+        return m.towerSettings.skills.filter(s => s.enabled !== false).map(s => s.skill);
+      }
+      return Object.entries(m.snapshot?.character?.skills || {}).filter(([, lv]) => lv > 0).map(([id]) => id);
+    };
+    const equipRulesOf = m => (m.mode === "tower" && Array.isArray(m.towerSettings?.equipRules)
+      ? m.towerSettings.equipRules.filter(r => r.enabled !== false)
+      : []);
+
+    // 1. 96F Holy 4 + Silver Arrow (1751)
+    if (inRange(96)) {
+      for (const m of party) {
+        const job = m.snapshot?.character?.job || "";
+        if (!RANGED_AMMO_JOBS.has(job)) continue;
+        const ammoId = memberAmmoId(m);
+        const rules = equipRulesOf(m);
+        const switchesAwayHolyOr96 = rules.some(r => {
+          const newAmmo = Number(r.ammoId || 0);
+          if (!newAmmo || newAmmo === 1751) return false;
+          const hasHoly = (r.elements || []).includes("holy") || (r.cond?.elements || []).includes("holy");
+          const has96 = (r.cond?.floors || []).some(([a, b]) => a <= 96 && b >= 96);
+          return hasHoly || has96;
+        });
+        if (ammoId === 1751 && !switchesAwayHolyOr96) {
+          items.push({
+            tone: "danger",
+            text: `96F 含聖 4 怪，「${m.name}」使用銀箭矢（聖屬性）將造成 0 傷害，建議加 96F／聖屬性換箭規則改用鋼鐵箭或無形箭。`,
+            memberId: m.id,
+          });
+        }
+      }
+    }
+
+    // 2. 85F Ifrit Land Protector vs ground/place skills
+    if (inRange(85)) {
+      const groundUsers = [];
+      for (const m of party) {
+        const used = activeSkillsOf(m).filter(id => GROUND_SKILLS.has(id));
+        if (used.length) groundUsers.push(`${m.name}`);
+      }
+      if (groundUsers.length) {
+        items.push({
+          tone: "warn",
+          text: `85F 伊夫利特會施放「地元素領域」，地面型技能（暴風雪／隕石／光耀／暗壁／光壁等）可能失效（涉及：${groundUsers.slice(0, 4).join("、")}${groundUsers.length > 4 ? "…" : ""}）。`,
+        });
+      }
+    }
+
+    // 3. Non-ranged jobs carrying arrows / ammoId equipRules
+    for (const m of party) {
+      const job = m.snapshot?.character?.job || "";
+      if (RANGED_AMMO_JOBS.has(job)) continue;
+      const hasAmmoQty = (m.supplies?.ammoQty ?? 0) > 0;
+      const hasAmmoRule = equipRulesOf(m).some(r => r.ammoId != null || r.ammo != null);
+      if (hasAmmoQty || hasAmmoRule) {
+        items.push({
+          tone: "warn",
+          text: `「${m.name}」（${jobName(job)}）為非遠程箭矢職業，但設定了箭矢攜帶或換箭規則，實戰不會用到且白佔負重。`,
+          memberId: m.id,
+          expandOnly: !hasAmmoRule,
+        });
+      }
+    }
+
+    // 4. 80F Fallen Bishop Pneuma advisory
+    if (inRange(80)) {
+      const rangedDps = party.filter(m => ["sniper", "hunter"].includes(m.snapshot?.character?.job || "")).length;
+      const hasCounter = party.some(m => ["high_wizard", "wizard", "professor", "sage", "whitesmith", "assassin_cross", "lord_knight", "champion", "creator"].includes(m.snapshot?.character?.job || ""));
+      if (rangedDps > 0 && !hasCounter) {
+        items.push({
+          tone: "info",
+          text: "80F 墮落大神官受遠程物理攻擊會開「光之障壁」，目前隊伍缺乏近戰／魔法輸出或咖般塔音，容易卡關。",
+        });
+      }
+    }
+
+    // 5. Explicit supply model reminder for multi-floor runs
+    if (!infiniteSupplies && refillEveryNFloors === 0 && (endFloor - startFloor) >= 10) {
+      items.push({
+        tone: "info",
+        text: "目前為「全程單趟帶量」（本模式不模擬每 5 樓中途補貨）；若要貼近實戰分段補給，請把上方「分段補給」改為「每 5 樓補滿」。",
+      });
+    }
+
+    if (!items.length) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    host.hidden = false;
+    host.replaceChildren(
+      el("div", { class: "tower-preflight-head" }, [
+        el("strong", {}, [`開打前預檢（${items.length} 項提醒）`]),
+      ]),
+      el("ul", { class: "tower-preflight-list" }, items.map(it => el("li", { class: `is-${it.tone}` }, [
+        el("span", {}, [it.text]),
+        it.memberId ? el("button", {
+          type: "button", class: "btn btn-sm btn-outline",
+          onClick: () => openMemberSettingsById(it.memberId, Boolean(it.expandOnly)),
+        }, [it.expandOnly ? "查看補給" : "開塔設定"]) : null,
+      ]))),
+    );
   }
 
   function saveOpts() {
@@ -587,7 +738,15 @@ export function createTowerController(ctx) {
     if (towerInfo) return towerInfo;
     if (!towerCatalogPromise) {
       towerCatalogPromise = ctx.callEngine("towerCatalog")
-        .then(info => { towerInfo = info; return info; })
+        .then(info => {
+          towerInfo = info;
+          const verEl = ctx.$("tower-engine-ver");
+          if (verEl && info?.engineVersion) {
+            verEl.textContent = `引擎 ${info.engineVersion}`;
+            verEl.hidden = false;
+          }
+          return info;
+        })
         .catch(err => { towerCatalogPromise = null; throw err; });
     }
     return towerCatalogPromise;
@@ -1472,6 +1631,142 @@ export function createTowerController(ctx) {
       ]));
     }
 
+    // P1 #7: Actionable rule-based top diagnostics (max 4 high-signal recommendations with jump + rerun CTAs)
+    const diagItems = [];
+    const findPartyMemberByReport = rep => party.find(p => p.id === rep?.id) || party.find(p => rep?.rawName && p.name === rep.rawName);
+    const stopFloor = run.floors.find(f => f.status !== "cleared");
+
+    if (stopFloor) {
+      const hotCount = trials > 1
+        ? (summary.stopDistribution.find(x => x.floor === stopFloor.floor)?.count ?? 1)
+        : 1;
+      const freqTag = trials > 1 ? ` ${hotCount}/${trials} 輪` : "";
+      const firstDeath = stopFloor.deaths?.[0];
+      if (stopFloor.status === "wipe" || stopFloor.status === "retreat") {
+        const victim = firstDeath ? run.members.find(m => m.id === firstDeath.memberId || m.name === firstDeath.memberName) : null;
+        const protNote = firstDeath?.protectionNote ? `（${firstDeath.protectionNote}）` : "";
+        const targetMem = findPartyMemberByReport(victim);
+        diagItems.push({
+          tone: "danger",
+          title: `${stopFloor.floor}F ${stopFloor.status === "wipe" ? "團滅" : "撤退"}${freqTag}`,
+          detail: firstDeath
+            ? `首位倒下：${firstDeath.memberName} 遭 ${firstDeath.monsterName}${firstDeath.skill ? `「${firstDeath.skill}」` : ""}擊倒${protNote}`
+            : run.stopReasonText,
+          actionLabel: targetMem ? `開 ${targetMem.name} 塔設定` : null,
+          onAction: targetMem ? () => openMemberSettingsById(targetMem.id) : null,
+        });
+      } else {
+        const hs = stopFloor.hitStats;
+        const why = stopFloor.stallReasons?.join("、") || "輸出不足或被擋下";
+        const extra = hs ? `（命中 ${hs.hits} / 落空 ${hs.misses} / 格擋 ${hs.guards} / 免疫 ${hs.immunes}）` : "";
+        diagItems.push({
+          tone: "danger",
+          title: `${stopFloor.floor}F ${stopFloor.status === "stuck" ? "卡關" : "超時"}${freqTag}`,
+          detail: `${why}${extra} → 請檢查換箭／屬性與破防手段`,
+        });
+      }
+    }
+
+    // Check first supply depletion across party members
+    const depletedList = [];
+    for (const m of run.members) {
+      for (const u of m.supplyLedger || []) {
+        if (u.firstDepletedFloor != null) {
+          depletedList.push({ member: m, entry: u });
+        }
+      }
+    }
+    depletedList.sort((a, b) => (a.entry.firstDepletedFloor ?? 999) - (b.entry.firstDepletedFloor ?? 999));
+    if (depletedList.length) {
+      const top = depletedList[0];
+      const targetMem = findPartyMemberByReport(top.member);
+      diagItems.push({
+        tone: "warn",
+        title: `${top.member.name} 的「${top.entry.name}」於 ${top.entry.firstDepletedFloor}F 耗盡`,
+        detail: `出發 ${fmtNum(top.entry.startQty)} ＋ 補 ${fmtNum(top.entry.autoRefillQty)} − 用 ${fmtNum(top.entry.usedQty)} = 0（全隊共 ${depletedList.length} 項缺貨）→ 提高攜帶量或開每 5 樓分段補給`,
+        actionLabel: targetMem ? `調 ${targetMem.name} 補給` : null,
+        onAction: targetMem ? () => openMemberSettingsById(targetMem.id, true) : null,
+      });
+    }
+
+    // Check Sniper Sharp Shooting SP-starved ratio
+    const spStarved = run.members.find(m => (m.sharpShootingSpStarvedRatio ?? 0) >= 0.15);
+    if (spStarved) {
+      const targetMem = findPartyMemberByReport(spStarved);
+      diagItems.push({
+        tone: "warn",
+        title: `${spStarved.name} 銳利射擊交戰中 SP 不足達 ${(spStarved.sharpShootingSpStarvedRatio * 100).toFixed(0)}%`,
+        detail: "建議提高補 SP 藥水門檻或確認舞孃「為您服務」／教授「心神互換」覆蓋率",
+        actionLabel: targetMem ? `開 ${targetMem.name} 塔設定` : null,
+        onAction: targetMem ? () => openMemberSettingsById(targetMem.id) : null,
+      });
+    }
+
+    // Check heavy immune / miss / guard floors ("打不到 vs 打不動")
+    const badHitFloor = run.floors.find(f => f.hitStats && (f.hitStats.immunes >= 20 || f.hitStats.guards >= 25 || (f.hitStats.hits + f.hitStats.misses >= 30 && f.hitStats.misses / (f.hitStats.hits + f.hitStats.misses) >= 0.25)));
+    if (badHitFloor && diagItems.length < 4) {
+      const hs = badHitFloor.hitStats;
+      const reason = hs.immunes >= 20 ? `屬性無效 ${hs.immunes} 次（打不動：請換屬性箭／武器）`
+        : hs.guards >= 25 ? `被格擋 ${hs.guards} 次（光之障壁／暗壁：改近戰或魔法）`
+        : `落空 ${hs.misses} 次（打不到：提高 HIT／必中技）`;
+      diagItems.push({
+        tone: "warn",
+        title: `${badHitFloor.floor}F 輸出受阻`,
+        detail: `${reason}（命中 ${hs.hits} / 有效傷害 ${fmtNum(hs.effectiveDamage)}）`,
+        actionLabel: `看 ${badHitFloor.floor}F 紀錄`,
+        onAction: () => {
+          selectedLogFloor = badHitFloor.floor;
+          logPage = 0;
+          renderResults();
+          ctx.$("tower-log-panel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        },
+      });
+    }
+
+    // Check overweight >= 90% or unplayed Bard/Dancer songs
+    const overweightMem = run.members.find(m => (m.startWeightPercent ?? 0) >= 90);
+    if (overweightMem && diagItems.length < 4) {
+      const targetMem = findPartyMemberByReport(overweightMem);
+      diagItems.push({
+        tone: "danger",
+        title: `${overweightMem.name} 進場負重 ${overweightMem.startWeightPercent}%（無法攻擊施法）`,
+        detail: "請減少藥水或箭矢攜帶量至負重 89% 以下",
+        actionLabel: targetMem ? `減 ${targetMem.name} 攜帶量` : null,
+        onAction: targetMem ? () => openMemberSettingsById(targetMem.id, true) : null,
+      });
+    }
+
+    if (diagItems.length) {
+      parts.push(el("section", { class: "tower-diag-box", "aria-label": "規則式快速診斷" }, [
+        el("div", { class: "tower-diag-head" }, [
+          el("strong", {}, ["⚡ 關鍵診斷與建議調整"]),
+          el("button", {
+            type: "button", class: "btn btn-sm btn-primary",
+            onClick: () => runSimulation(),
+          }, ["↻ 改完再跑一次"]),
+        ]),
+        el("div", { class: "tower-diag-list" }, diagItems.slice(0, 4).map(d => el("div", { class: `tower-diag-card is-${d.tone}` }, [
+          el("div", { class: "tower-diag-body" }, [
+            el("strong", {}, [d.title]),
+            el("span", { class: "hint" }, [d.detail]),
+          ]),
+          d.actionLabel && d.onAction ? el("button", {
+            type: "button", class: "btn btn-sm btn-outline",
+            onClick: d.onAction,
+          }, [d.actionLabel]) : null,
+        ]))),
+      ]));
+    }
+
+    const supplyBadgeText = infiniteSupplies
+      ? "補給模式：無限補給"
+      : (lastResult.refillEveryNFloors > 0
+        ? (lastResult.refillEveryNFloors === 25 ? "補給模式：分段檢查點回補至出發帶量" : `補給模式：每 ${lastResult.refillEveryNFloors} 樓回補至出發帶量`)
+        : "補給模式：全程單趟帶量（不含中途補貨）");
+    parts.push(el("div", { class: "tower-supply-mode-bar" }, [
+      el("span", { class: "pill pill-soft" }, [supplyBadgeText]),
+    ]));
+
     parts.push(kpiGrid);
 
     // Multi-trial stop hotspot distribution
@@ -1494,7 +1789,6 @@ export function createTowerController(ctx) {
     }
 
     // Stop reason / official stall diagnosis banner
-    const stopFloor = run.floors.find(f => f.status !== "cleared");
     const bannerClass = run.outcome === "cleared" ? "tower-outcome-banner is-ok" : "tower-outcome-banner is-fail";
     const bannerNodes = [el("strong", {}, [run.stopReasonText])];
     if (stopFloor?.stallCounts) {
@@ -1542,14 +1836,49 @@ export function createTowerController(ctx) {
           el("td", { "data-label": "承受傷害" }, [fmtNum(m.damageTaken)]),
           el("td", { "data-label": "治療量" }, [fmtNum(m.healingDone)]),
           el("td", { "data-label": "擊殺 / 陣亡 / 復活" }, [`${m.kills} 殺 / ${m.deaths} 死 / ${m.revivesGiven} 救`]),
-          el("td", { class: "tower-used-cell", "data-label": "消耗品" }, [
-            m.consumablesUsed.length
-              ? m.consumablesUsed.slice(0, 5).map(u => `${u.name}×${fmtNum(u.qty)}`).join("、")
-              : "—",
+          el("td", { class: "tower-used-cell", "data-label": "補給對帳" }, [
+            m.supplyLedger?.length
+              ? el("div", { class: "tower-ledger-mini" }, m.supplyLedger.slice(0, 4).map(u => el("div", { class: u.depleted ? "is-depleted" : "" }, [
+                  `${u.name}：${fmtNum(u.startQty)}${u.autoRefillQty ? `+補${fmtNum(u.autoRefillQty)}` : ""}−用${fmtNum(u.usedQty)}=剩${fmtNum(u.endQty)}`,
+                  u.firstDepletedFloor != null ? ` ⚠${u.firstDepletedFloor}F缺貨` : "",
+                ])))
+              : (m.consumablesUsed.length
+                ? m.consumablesUsed.slice(0, 5).map(u => `${u.name}×${fmtNum(u.qty)}`).join("、")
+                : "—"),
           ]),
         ]))),
       ]),
     ]));
+
+    // Collapsible full supply ledger table across all members (P1 #8)
+    const ledgerRows = run.members.flatMap(m => (m.supplyLedger || []).map(u => ({ memberName: m.name, ...u })));
+    if (ledgerRows.length) {
+      parts.push(el("details", { class: "mini-details tower-ledger-details" }, [
+        el("summary", {}, [`完整逐人補給對帳表（共 ${ledgerRows.length} 筆${ledgerRows.some(r => r.firstDepletedFloor != null) ? " · ⚠ 有缺貨" : ""}）`]),
+        el("div", { class: "table-scroll" }, [
+          el("table", {}, [
+            el("thead", {}, [el("tr", {}, [
+              el("th", {}, ["隊員"]),
+              el("th", {}, ["品項"]),
+              el("th", {}, ["出發"]),
+              el("th", {}, ["分段／自補"]),
+              el("th", {}, ["消耗"]),
+              el("th", {}, ["期末"]),
+              el("th", {}, ["首次缺貨"]),
+            ])]),
+            el("tbody", {}, ledgerRows.map(r => el("tr", { class: r.depleted ? "is-boss-row" : "" }, [
+              el("td", {}, [r.memberName]),
+              el("td", {}, [r.name]),
+              el("td", {}, [fmtNum(r.startQty)]),
+              el("td", {}, [fmtNum(r.autoRefillQty)]),
+              el("td", {}, [fmtNum(r.usedQty)]),
+              el("td", {}, [fmtNum(r.endQty)]),
+              el("td", {}, [r.firstDepletedFloor != null ? el("span", { class: "pill pill-danger" }, [`${r.firstDepletedFloor}F`]) : "—"]),
+            ]))),
+          ]),
+        ]),
+      ]));
+    }
 
     // Floor-by-floor report
     const filteredFloors = run.floors.filter(f => {
@@ -1578,7 +1907,8 @@ export function createTowerController(ctx) {
           el("th", { class: "tower-col-desktop" }, ["Boss / 怪數"]),
           el("th", {}, ["狀態"]),
           el("th", {}, ["耗時"]),
-          el("th", { class: "tower-col-desktop" }, ["輸出 / 承傷 / 治療"]),
+          el("th", { class: "tower-col-desktop" }, ["有效輸出 / 承傷 / 治療"]),
+          el("th", { class: "tower-col-desktop" }, ["命中 / 落空 / 格擋 / 免疫"]),
           el("th", { class: "tower-col-desktop" }, ["陣亡與復活紀錄"]),
           el("th", {}, ["詳情"]),
         ])]),
@@ -1616,6 +1946,13 @@ export function createTowerController(ctx) {
             el("td", {}, [el("span", { class: `pill ${stCls}` }, [stLabel])]),
             el("td", {}, [fmtTime(f.elapsedMs)]),
             el("td", { class: "tower-num-cell tower-col-desktop" }, [`${fmtNum(f.damageDealt)} / ${fmtNum(f.damageTaken)} / ${fmtNum(f.healingDone)}`]),
+            el("td", { class: "tower-num-cell tower-col-desktop" }, [
+              f.hitStats
+                ? el("span", { class: (f.hitStats.immunes > 0 || f.hitStats.guards >= 10) ? "tower-hit-warn" : "" }, [
+                    `中${f.hitStats.hits} / 空${f.hitStats.misses} / 擋${f.hitStats.guards} / 免${f.hitStats.immunes}`,
+                  ])
+                : "—",
+            ]),
             el("td", { class: "tower-events-cell tower-col-desktop" }, [eventNotes.length ? eventNotes.join("；") : "—"]),
             el("td", { class: "tower-num-cell" }, [
               el("button", {
@@ -1623,13 +1960,15 @@ export function createTowerController(ctx) {
                 type: "button",
                 onClick: () => {
                   selectedLogFloor = f.floor;
+                  logPage = 0;
+                  logShowAll = false;
                   renderResults();
                   ctx.$("tower-log-panel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
                 },
               }, [`${fmtNum(f.steps ?? 0)} 步 · 查看`]),
             ]),
           ]);
-        }) : [el("tr", {}, [el("td", { colspan: "7", class: "hint" }, ["此篩選條件下沒有符合的樓層。"])])]),
+        }) : [el("tr", {}, [el("td", { colspan: "8", class: "hint" }, ["此篩選條件下沒有符合的樓層。"])])]),
       ]),
     ]));
 
@@ -1655,7 +1994,7 @@ export function createTowerController(ctx) {
       const floorSel = el("select", {
         class: "tower-mini-select",
         "aria-label": "選擇要檢視步驟紀錄的樓層",
-        onChange: e => { selectedLogFloor = Number(e.target.value); renderResults(); },
+        onChange: e => { selectedLogFloor = Number(e.target.value); logPage = 0; logShowAll = false; renderResults(); },
       }, run.floors.map(f => el("option", {
         value: String(f.floor),
         selected: f.floor === activeFloor.floor,
@@ -1666,7 +2005,7 @@ export function createTowerController(ctx) {
       const actorSel = el("select", {
         class: "tower-mini-select",
         "aria-label": "依隊員篩選步驟",
-        onChange: e => { logActorFilter = e.target.value; renderResults(); },
+        onChange: e => { logActorFilter = e.target.value; logPage = 0; renderResults(); },
       }, [
         el("option", { value: "", selected: !logActorFilter }, ["全部隊員"]),
         ...run.members.map(m => el("option", { value: m.name, selected: logActorFilter === m.name }, [m.name])),
@@ -1677,7 +2016,7 @@ export function createTowerController(ctx) {
         class: "tower-log-search",
         placeholder: "搜尋技能／怪物／關鍵字…",
         value: logSearchText,
-        onInput: e => { logSearchText = e.target.value; renderLogListOnly(activeFloor); },
+        onInput: e => { logSearchText = e.target.value; logPage = 0; renderLogListOnly(activeFloor); },
       });
 
       const fmtStepTime = ms => {
@@ -1698,9 +2037,52 @@ export function createTowerController(ctx) {
         ]))
         : [el("li", { "data-kind": "system" }, ["", "", "沒有符合篩選條件的步驟紀錄。", ""])];
 
+      const sliceLogWindow = list => {
+        if (logShowAll || list.length <= LOG_PAGE_SIZE) {
+          return { slice: list, totalPages: 1, page: 0, startIdx: list.length ? 1 : 0, endIdx: list.length };
+        }
+        const totalPages = Math.max(1, Math.ceil(list.length / LOG_PAGE_SIZE));
+        const page = Math.max(0, Math.min(totalPages - 1, logPage));
+        logPage = page;
+        const from = page * LOG_PAGE_SIZE;
+        const to = Math.min(list.length, from + LOG_PAGE_SIZE);
+        return { slice: list.slice(from, to), totalPages, page, startIdx: from + 1, endIdx: to };
+      };
+
+      const buildLogPager = (floorObj, totalCount, win) => {
+        if (totalCount <= LOG_PAGE_SIZE) return null;
+        return el("div", { id: "tower-log-pager", class: "tower-log-pager" }, [
+          el("button", {
+            type: "button", class: "btn btn-sm btn-outline",
+            disabled: logShowAll || win.page <= 0,
+            onClick: () => { logPage = Math.max(0, win.page - 1); renderLogListOnly(floorObj); },
+          }, ["◀ 上一頁"]),
+          el("span", { class: "hint" }, [
+            logShowAll
+              ? `全部顯示（共 ${fmtNum(totalCount)} 筆）`
+              : `第 ${win.page + 1} / ${win.totalPages} 頁（第 ${fmtNum(win.startIdx)}–${fmtNum(win.endIdx)} / 共 ${fmtNum(totalCount)} 筆）`,
+          ]),
+          el("button", {
+            type: "button", class: "btn btn-sm btn-outline",
+            disabled: logShowAll || win.page >= win.totalPages - 1,
+            onClick: () => { logPage = Math.min(win.totalPages - 1, win.page + 1); renderLogListOnly(floorObj); },
+          }, ["下一頁 ▶"]),
+          el("button", {
+            type: "button", class: "btn btn-sm btn-ghost",
+            disabled: logShowAll || win.page >= win.totalPages - 1,
+            onClick: () => { logPage = win.totalPages - 1; renderLogListOnly(floorObj); },
+          }, ["跳到最後"]),
+          el("button", {
+            type: "button", class: "btn btn-sm btn-ghost",
+            onClick: () => { logShowAll = !logShowAll; renderLogListOnly(floorObj); },
+          }, [logShowAll ? `改回分頁（每頁 ${LOG_PAGE_SIZE} 筆）` : "一次顯示全部"]),
+        ]);
+      };
+
       function renderLogListOnly(floorObj) {
         const ol = ctx.$("tower-log-list");
         const meta = ctx.$("tower-log-count");
+        const pagerHost = ctx.$("tower-log-pager-host");
         if (!ol) return;
         const ql = logSearchText.trim().toLowerCase();
         const filtered = (floorObj.logs || []).filter(entry => {
@@ -1713,17 +2095,23 @@ export function createTowerController(ctx) {
           if (ql && !entry.text.toLowerCase().includes(ql) && !(entry.actor || "").toLowerCase().includes(ql)) return false;
           return true;
         });
-        ol.replaceChildren(...renderLogLines(filtered));
+        const win = sliceLogWindow(filtered);
+        ol.replaceChildren(...renderLogLines(win.slice));
+        if (pagerHost) {
+          const pager = buildLogPager(floorObj, filtered.length, win);
+          pagerHost.replaceChildren(...(pager ? [pager] : []));
+        }
         if (meta) {
           const trunc = (floorObj.logTotal ?? 0) > (floorObj.logs?.length ?? 0)
-            ? `（本層共 ${fmtNum(floorObj.logTotal)} 筆，受上限保留 ${fmtNum(floorObj.logs.length)} 筆，可切「完整詳細」查看全部）`
+            ? `（本層共 ${fmtNum(floorObj.logTotal)} 筆，受上限保留 ${fmtNum(floorObj.logs.length)} 筆）`
             : "";
-          meta.textContent = `引擎共 ${fmtNum(floorObj.steps ?? 0)} 步 · 顯示 ${fmtNum(filtered.length)} 筆紀錄${trunc}`;
+          meta.textContent = `引擎共 ${fmtNum(floorObj.steps ?? 0)} 步 · 符合 ${fmtNum(filtered.length)} 筆（本頁顯示 ${fmtNum(win.slice.length)} 筆）${trunc}`;
         }
       }
 
+      const initWin = sliceLogWindow(visibleLogs);
       const truncNote = (activeFloor.logTotal ?? 0) > allLogs.length
-        ? `（本層共 ${fmtNum(activeFloor.logTotal)} 筆，受上限保留 ${fmtNum(allLogs.length)} 筆，可切「完整詳細」查看全部）`
+        ? `（本層共 ${fmtNum(activeFloor.logTotal)} 筆，受上限保留 ${fmtNum(allLogs.length)} 筆）`
         : "";
 
       const copyBtn = el("button", {
@@ -1773,7 +2161,7 @@ export function createTowerController(ctx) {
             copyAiFloorBtn,
           ]),
           el("p", { id: "tower-log-count", class: "hint" }, [
-            `引擎共 ${fmtNum(activeFloor.steps ?? 0)} 步 · 顯示 ${fmtNum(visibleLogs.length)} 筆紀錄${truncNote}`,
+            `引擎共 ${fmtNum(activeFloor.steps ?? 0)} 步 · 符合 ${fmtNum(visibleLogs.length)} 筆（本頁顯示 ${fmtNum(initWin.slice.length)} 筆）${truncNote}`,
           ]),
         ]),
         el("div", { class: "tower-log-filters" }, [
@@ -1787,12 +2175,13 @@ export function createTowerController(ctx) {
           ].map(([k, label]) => el("button", {
             class: `btn btn-sm ${logKindFilter === k ? "btn-primary" : "btn-outline"}`,
             type: "button",
-            onClick: () => { logKindFilter = k; renderResults(); },
+            onClick: () => { logKindFilter = k; logPage = 0; renderResults(); },
           }, [label]))),
           actorSel,
           searchInput,
         ]),
-        el("ol", { id: "tower-log-list", class: "tower-log-list" }, renderLogLines(visibleLogs)),
+        el("div", { id: "tower-log-pager-host" }, [buildLogPager(activeFloor, visibleLogs.length, initWin)]),
+        el("ol", { id: "tower-log-list", class: "tower-log-list" }, renderLogLines(initWin.slice)),
       ]));
     }
 
@@ -1873,6 +2262,7 @@ export function createTowerController(ctx) {
     if (ctx.$("tower-trials") && savedOpts.trials) ctx.$("tower-trials").value = String(savedOpts.trials);
     if (ctx.$("tower-min-alive") && savedOpts.minAlive) ctx.$("tower-min-alive").value = String(savedOpts.minAlive);
     if (ctx.$("tower-infinite-supplies")) ctx.$("tower-infinite-supplies").checked = Boolean(savedOpts.infiniteSupplies);
+    if (ctx.$("tower-refill-floors") && savedOpts.refillEveryNFloors != null) ctx.$("tower-refill-floors").value = String(savedOpts.refillEveryNFloors);
     if (ctx.$("tower-f100-thorns")) ctx.$("tower-f100-thorns").checked = Boolean(savedOpts.floor100Thorns);
     if (ctx.$("tower-log-mode") && savedOpts.logMode) ctx.$("tower-log-mode").value = savedOpts.logMode;
 
@@ -2000,7 +2390,7 @@ export function createTowerController(ctx) {
       renderParty();
     });
 
-    for (const id of ["tower-start-floor", "tower-end-floor", "tower-min-alive", "tower-trials", "tower-infinite-supplies", "tower-f100-thorns", "tower-log-mode"]) {
+    for (const id of ["tower-start-floor", "tower-end-floor", "tower-min-alive", "tower-trials", "tower-infinite-supplies", "tower-refill-floors", "tower-f100-thorns", "tower-log-mode"]) {
       const node = ctx.$(id);
       if (!node) continue;
       node.addEventListener("input", () => validateSimOpts());
