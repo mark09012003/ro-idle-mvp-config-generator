@@ -183,10 +183,15 @@ await page.waitForTimeout(200);
 check("buffs: source pill filters", (await page.locator("#extra-buffs .effect-row:not([hidden])").count()) > 0);
 await page.click('[data-buff-src="all"]');
 await shot("04-desktop-light-buffs");
-// toggle first manual buff and check badge/params/tray
+// toggle first manual buff and check the fixed detail inspector, badge, and tray
+const firstBuffRow = page.locator("#extra-buffs .effect-row").first();
+const firstBuffHeight = (await firstBuffRow.boundingBox())?.height ?? 0;
 await page.locator("#extra-buffs .effect-row .effect-toggle").first().check();
 await page.waitForTimeout(350);
-check("buffs: checking buff reveals parameters", await page.locator("#extra-buffs .effect-row fieldset").first().isVisible());
+check("buffs: checking buff opens the fixed detail inspector", await page.locator("#buff-inspector").isVisible());
+check("buffs: parameters do not expand inline in the list",
+  await page.locator("#extra-buffs .effect-row fieldset").first().isHidden() &&
+  Math.abs(((await firstBuffRow.boundingBox())?.height ?? 0) - firstBuffHeight) < 1);
 check("buffs: tab badge reflects selection", (await page.locator("#tab-badge-buffs").innerText()).trim() !== "");
 check("buffs: selected tray shows selection", await page.locator("#buff-selected-tray").isVisible());
 check("buffs: selected tray counts selection", (await page.locator("#buff-selected-count").innerText()).trim() === "1");
@@ -197,7 +202,9 @@ await page.click('[data-buff-view="all"]');
 await page.waitForTimeout(250);
 await page.locator("#extra-buffs .effect-row .effect-toggle").first().uncheck();
 await page.waitForTimeout(300);
-check("buffs: selected tray hides when empty", await page.locator("#buff-selected-tray").isHidden());
+check("buffs: fixed selected tray remains in place when empty",
+  await page.locator("#buff-selected-tray").isVisible() &&
+  (await page.locator("#buff-selected-count").innerText()).trim() === "0");
 
 // buff selection persistence through localStorage
 await page.locator("#extra-buffs .effect-row .effect-toggle").first().check();
@@ -274,7 +281,7 @@ const mm = await mp.evaluate(() => {
     const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
     return r.width > 0 && cs.position !== "fixed" && (r.right > vw + 2 || r.left < -2);
   }).slice(0, 15).map(el => ({tag: el.tagName, id: el.id, cls: String(el.className).slice(0, 80), left: Math.round(el.getBoundingClientRect().left), right: Math.round(el.getBoundingClientRect().right)}));
-  const small = [...document.querySelectorAll("#stat-allocator button, #stat-allocator input, .buff-group > summary, #extra-buffs .effect-row .check")].filter(el => {
+  const small = [...document.querySelectorAll("#stat-allocator button, #stat-allocator input, .buff-group > summary, #extra-buffs .buff-select-button, #extra-buffs .buff-apply-toggle")].filter(el => {
     const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && (r.height < 40 || r.width < 32);
   }).slice(0, 20).map(el => ({tag: el.tagName, id: el.id, cls: String(el.className).slice(0, 60), w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height)}));

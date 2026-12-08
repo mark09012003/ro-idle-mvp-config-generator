@@ -1,0 +1,121 @@
+{
+  "base": "http://127.0.0.1:59023/studio-9k4m2x/",
+  "results": [
+    {
+      "name": "1440: fixed two-column master/detail",
+      "ok": true,
+      "detail": "2 columns"
+    },
+    {
+      "name": "data: exactly 80 manual Buff entries remain",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "keyboard: Enter selects the focused Buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop: selecting a Buff does not insert inline settings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop: detail inspector stays visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop: selection causes no list geometry shift",
+      "ok": true,
+      "detail": "row 76.765625px→76.765625px; list 585px→585px"
+    },
+    {
+      "name": "desktop: selection and activation are separate actions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "parameters: enabling reflects in the list and tab badge",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "storage: parameters save immediately in the existing localStorage contract",
+      "ok": true,
+      "detail": "{\"id\":\"LK_AURABLADE\",\"params\":{\"level\":\"5\",\"seconds\":\"45\"}}"
+    },
+    {
+      "name": "filter: selected-only view keeps enabled entries",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop: next Buff switches the persistent inspector",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "storage: enabled Buff and parameters restore after reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1920 dark: two-column inspector without horizontal overflow",
+      "ok": true,
+      "detail": "{\"columns\":2,\"overflow\":true,\"inspector\":\"sticky\",\"theme\":\"dark\"}"
+    },
+    {
+      "name": "390: selection opens a fixed bottom sheet",
+      "ok": true,
+      "detail": "{\"position\":\"fixed\",\"bottom\":0,\"height\":365,\"viewport\":844,\"visualViewport\":844,\"cssBottom\":\"0px\",\"bodyTransform\":\"none\",\"parent\":\"BODY\"}"
+    },
+    {
+      "name": "390: the list does not move when the sheet opens",
+      "ok": true,
+      "detail": "383.125/76.765625 → 383.125/76.765625"
+    },
+    {
+      "name": "390: sheet provides previous/next navigation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: keyboard focus stays inside the open settings sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390: next Buff is reachable without closing the sheet",
+      "ok": true,
+      "detail": "LK_AURABLADE → LK_PARRYING"
+    },
+    {
+      "name": "390: closing returns focus to the original Buff",
+      "ok": true,
+      "detail": "{\"matches\":true,\"activeClass\":\"buff-select-button\",\"activeId\":\"LK_AURABLADE\"}"
+    },
+    {
+      "name": "390: Buff layout has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768 dark: single-column browse surface opens an accessible sheet",
+      "ok": true,
+      "detail": "{\"columns\":1,\"position\":\"fixed\",\"overflow\":true}"
+    },
+    {
+      "name": "768: Escape closes the sheet and restores focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "runtime: no uncaught page or console errors",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": []
+}

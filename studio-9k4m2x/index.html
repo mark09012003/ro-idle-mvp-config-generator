@@ -539,41 +539,75 @@
                 <button id="clear-manual-buffs" class="btn btn-outline btn-sm" type="button">清除勾選</button>
               </div>
 
-              <div id="buff-selected-tray" class="buff-selected-tray" hidden>
+              <div id="buff-selected-tray" class="buff-selected-tray" aria-live="polite">
                 <div class="buff-selected-copy">
                   <strong>已選 <span id="buff-selected-count">0</span> 項</strong>
                   <span id="buff-selected-names" class="buff-selected-names">尚未選擇 Buff</span>
                 </div>
-                <button id="buff-selected-clear" class="btn btn-ghost btn-sm" type="button">全部取消</button>
+                <button id="buff-selected-clear" class="btn btn-ghost btn-sm" type="button" disabled>全部取消</button>
               </div>
 
-              <div class="buff-toolbar">
-                <input id="buff-filter" type="search" aria-label="篩選 Buff" placeholder="搜尋 Buff 名稱、代碼或效果…">
-                <div class="filter-pills" id="buff-source-pills" role="group" aria-label="依施放來源篩選">
-                  <button class="pill is-active" type="button" data-buff-src="all">全部來源</button>
-                  <button class="pill" type="button" data-buff-src="self">自放（本職／道具）</button>
-                  <button class="pill" type="button" data-buff-src="party">隊友放（外部輔助）</button>
-                </div>
-                <div class="filter-pills" id="buff-category-pills">
-                  <button class="pill is-active" type="button" data-buff-cat="all">全部</button>
-                  <button class="pill" type="button" data-buff-cat="skill">技能</button>
-                  <button class="pill" type="button" data-buff-cat="element">屬性附加</button>
-                  <button class="pill" type="button" data-buff-cat="item">藥水・料理</button>
-                  <button class="pill" type="button" data-buff-cat="song">歌舞</button>
-                  <button class="pill" type="button" data-buff-cat="gospel">聖音</button>
-                </div>
-                <div class="filter-pills" id="buff-view-pills" role="group" aria-label="Buff 顯示範圍">
-                  <button class="pill is-active" type="button" data-buff-view="all">顯示全部</button>
-                  <button class="pill" type="button" data-buff-view="selected">只看已選</button>
-                </div>
-                <div class="buff-group-tools">
-                  <button id="buff-groups-expand" class="btn btn-ghost btn-sm" type="button">展開全部分類</button>
-                  <button id="buff-groups-collapse" class="btn btn-ghost btn-sm" type="button">收合全部分類</button>
-                </div>
+              <div class="buff-master-detail">
+                <section class="buff-master" aria-label="Buff 清單與篩選">
+                  <div class="buff-toolbar">
+                    <input id="buff-filter" type="search" aria-label="篩選 Buff" placeholder="搜尋 Buff 名稱、代碼或效果…">
+                    <div class="filter-pills" id="buff-source-pills" role="group" aria-label="依施放來源篩選">
+                      <button class="pill is-active" type="button" data-buff-src="all">全部來源</button>
+                      <button class="pill" type="button" data-buff-src="self">自放（本職／道具）</button>
+                      <button class="pill" type="button" data-buff-src="party">隊友放（外部輔助）</button>
+                    </div>
+                    <div class="filter-pills" id="buff-category-pills" role="group" aria-label="依 Buff 分類篩選">
+                      <button class="pill is-active" type="button" data-buff-cat="all">全部</button>
+                      <button class="pill" type="button" data-buff-cat="skill">技能</button>
+                      <button class="pill" type="button" data-buff-cat="element">屬性附加</button>
+                      <button class="pill" type="button" data-buff-cat="item">藥水・料理</button>
+                      <button class="pill" type="button" data-buff-cat="song">歌舞</button>
+                      <button class="pill" type="button" data-buff-cat="gospel">聖音</button>
+                    </div>
+                    <div class="buff-master-footer">
+                      <div class="filter-pills" id="buff-view-pills" role="group" aria-label="Buff 顯示範圍">
+                        <button class="pill is-active" type="button" data-buff-view="all">顯示全部</button>
+                        <button class="pill" type="button" data-buff-view="selected">只看已選</button>
+                      </div>
+                      <div class="buff-group-tools">
+                        <button id="buff-groups-expand" class="btn btn-ghost btn-sm" type="button">展開分類</button>
+                        <button id="buff-groups-collapse" class="btn btn-ghost btn-sm" type="button">收合分類</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="extra-buffs" class="effect-groups" aria-label="手動 Buff"></div>
+                  <p class="filter-count" id="buff-count" aria-live="polite"></p>
+                  <label class="check buff-auto-toggle"><input id="auto-buffs" type="checkbox" checked> 允許使用 Buff 道具及掛機模式自補 Buff</label>
+                </section>
+
+                <aside id="buff-inspector" class="panel buff-inspector" role="region" aria-labelledby="buff-inspector-title" aria-live="polite" hidden>
+                  <div class="buff-inspector-head">
+                    <div>
+                      <span class="buff-inspector-kicker">BUFF 設定檢視器</span>
+                      <h3 id="buff-inspector-title">選取一項 Buff</h3>
+                      <p id="buff-inspector-description" class="hint">從左側清單選擇；清單位置固定，參數會在這裡調整。</p>
+                    </div>
+                    <div class="buff-inspector-head-actions">
+                      <div class="buff-inspector-nav" aria-label="切換 Buff">
+                        <button id="buff-inspector-prev" class="btn btn-outline btn-sm" type="button" aria-label="上一個 Buff">← 上一個</button>
+                        <button id="buff-inspector-next" class="btn btn-outline btn-sm" type="button" aria-label="下一個 Buff">下一個 →</button>
+                      </div>
+                      <button id="buff-inspector-close" class="btn btn-ghost btn-sm buff-inspector-close" type="button" aria-label="關閉 Buff 設定">關閉</button>
+                    </div>
+                  </div>
+                  <div class="buff-inspector-meta">
+                    <span id="buff-inspector-category" class="buff-meta-pill">未選取</span>
+                    <span id="buff-inspector-source" class="buff-meta-pill">來源 —</span>
+                    <span id="buff-inspector-state" class="buff-meta-pill">尚未套用</span>
+                  </div>
+                  <div id="buff-inspector-parameters" class="buff-inspector-parameters" role="group" aria-label="Buff 參數" hidden></div>
+                  <div class="buff-inspector-footer">
+                    <p id="buff-inspector-summary" class="buff-inspector-summary">選取 Buff 後，可在此查看摘要並即時保存參數。</p>
+                    <button id="buff-inspector-toggle" class="btn btn-primary" type="button" disabled>套用 Buff</button>
+                  </div>
+                </aside>
               </div>
-              <div id="extra-buffs" class="effect-groups" aria-label="手動 Buff"></div>
-              <p class="filter-count" id="buff-count" aria-live="polite"></p>
-              <label class="check"><input id="auto-buffs" type="checkbox" checked> 允許使用 Buff 道具及掛機模式自補 Buff</label>
+              <div id="buff-inspector-backdrop" class="buff-inspector-backdrop" hidden></div>
             </div>
           </div>
         </section>

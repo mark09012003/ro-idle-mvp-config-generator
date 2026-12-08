@@ -180,6 +180,9 @@ let selectedSkillId = null;
 let buffCategoryFilter = "all";
 let buffSourceFilter = "all";
 let buffViewFilter = "all";
+let selectedBuffId = null;
+let buffInspectorReturnFocus = null;
+let buffInspectorHome = null;
 const BUFF_CATEGORY_META = [
   {id: "skill", label: "技能", desc: "本職與輔助技能"},
   {id: "element", label: "屬性附加", desc: "武器屬性與附加效果"},
@@ -4639,15 +4642,43 @@ function effectRow(definition, isBuff = false) {
     row.dataset.sourceGroup = buffSourceGroupOf(definition);
   }
 
-  const label = document.createElement("label");
-  label.className = "check";
   const select = document.createElement("input");
   select.type = "checkbox";
   select.className = "effect-toggle";
   const activeTag = document.createElement("span");
   activeTag.className = "effect-active-tag";
   activeTag.hidden = true;
-  label.append(select, definition.name, activeTag);
+
+  const main = document.createElement(isBuff ? "button" : "label");
+  if (isBuff) {
+    main.type = "button";
+    main.className = "buff-select-button";
+    main.setAttribute("aria-pressed", "false");
+    const copy = document.createElement("span");
+    copy.className = "buff-select-copy";
+    const name = document.createElement("strong");
+    name.className = "buff-item-name";
+    name.textContent = definition.name;
+    const summary = document.createElement("span");
+    summary.className = "buff-item-summary";
+    const badges = document.createElement("span");
+    badges.className = "buff-item-badges";
+    const category = document.createElement("span");
+    category.className = "buff-item-category";
+    category.textContent = BUFF_CATEGORY_META.find(meta => meta.id === buffCategoryOf(definition))?.label ?? "技能";
+    const source = document.createElement("span");
+    source.className = "buff-item-source";
+    source.textContent = buffSourceGroupOf(definition) === "self" ? "自放" : "隊友放";
+    const state = document.createElement("span");
+    state.className = "buff-item-state";
+    state.textContent = "可套用";
+    copy.append(name, summary, state, activeTag);
+    badges.append(category, source);
+    main.append(copy, badges);
+    main.onclick = () => selectBuff(definition.id, {trigger: main});
+  } else {
+    main.className = "check";
+  }
 
   const settings = document.createElement("fieldset");
   settings.className = "effect-parameters";
@@ -4679,10 +4710,32 @@ function effectRow(definition, isBuff = false) {
   }
   select.onchange = () => {
     settings.hidden = settings.disabled = !select.checked;
+    if (isBuff) {
+      if (select.checked) selectBuff(definition.id, {trigger: select});
+      else {
+        updateBuffRowState(row);
+        if (selectedBuffId === definition.id) renderBuffInspector();
+      }
+    }
     filterEffects(row.closest("#extra-buffs") ? "buff" : "status");
     updateBuffTabBadge();
+    if (isBuff) {
+      scheduleSaveDpsSettings();
+      scheduleStats();
+      scheduleAutoSim(180);
+    }
   };
-  row.append(label, settings);
+  if (isBuff) {
+    const toggleLabel = document.createElement("label");
+    toggleLabel.className = "buff-apply-toggle";
+    toggleLabel.append(select, document.createTextNode("套用"));
+    select.setAttribute("aria-label", `套用 ${definition.name}`);
+    row.append(main, toggleLabel, settings);
+    updateBuffRowState(row);
+  } else {
+    main.append(select, definition.name, activeTag);
+    row.append(main, settings);
+  }
   return row;
 }
 
@@ -4742,6 +4795,188 @@ function renderBuffGroups() {
     sections.push(section);
   }
   host.replaceChildren(...sections);
+  renderBuffInspector();
+}
+
+function buffParameterSummary(row, definition) {
+  const params = Object.fromEntries(
+    [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, input.value])
+  );
+  const parts = [];
+  if (params.level) parts.push(`Lv.${params.level}`);
+  parts.push(Number(params.seconds) > 0 ? `${params.seconds} 秒` : "整場常駐");
+  if (definition.stats?.length) {
+    const stats = definition.stats.map(stat => `${stat.toUpperCase()} ${params[stat] ?? definition.statDefault ?? 90}`);
+    parts.push(stats.join(" · "));
+  } else if (params.casterCount && Number(params.casterCount) > 1) {
+    parts.push(`${params.casterCount} 位施法者`);
+  }
+  return parts.join("　·　");
+}
+
+function updateBuffRowState(row) {
+  if (!row) return;
+  const selected = row.querySelector(".effect-toggle")?.checked ?? false;
+  const button = row.querySelector(".buff-select-button");
+  const summary = row.querySelector(".buff-item-summary");
+  const state = row.querySelector(".buff-item-state");
+  const definition = scenario?.buffs?.find(item => item.id === row.dataset.effect);
+  if (summary && definition) summary.textContent = buffParameterSummary(row, definition);
+  if (state) state.textContent = selected ? "已套用" : "可套用";
+  if (button) button.classList.toggle("is-applied", selected);
+  row.classList.toggle("is-applied", selected);
+}
+
+function renderBuffInspector() {
+  const inspector = $("buff-inspector");
+  if (!inspector) return;
+  const row = selectedBuffId
+    ? [...$("extra-buffs").querySelectorAll(".effect-row")].find(item => item.dataset.effect === selectedBuffId)
+    : null;
+  const title = $("buff-inspector-title");
+  const description = $("buff-inspector-description");
+  const category = $("buff-inspector-category");
+  const source = $("buff-inspector-source");
+  const state = $("buff-inspector-state");
+  const summary = $("buff-inspector-summary");
+  const toggle = $("buff-inspector-toggle");
+  const params = $("buff-inspector-parameters");
+  params.replaceChildren();
+
+  if (!row) {
+    params.hidden = true;
+    title.textContent = "選取一項 Buff";
+    description.textContent = "從左側清單選擇；清單位置固定，參數會在這裡調整。";
+    category.textContent = "未選取";
+    source.textContent = "來源 —";
+    state.textContent = "尚未套用";
+    summary.textContent = "選取 Buff 後，可在此查看摘要並即時保存參數。";
+    toggle.disabled = true;
+    toggle.textContent = "套用 Buff";
+    return;
+  }
+
+  const def = scenario.buffs.find(item => item.id === row.dataset.effect);
+  const enabled = row.querySelector(".effect-toggle").checked;
+  const cat = BUFF_CATEGORY_META.find(meta => meta.id === row.dataset.category);
+  title.textContent = def?.name ?? row.dataset.name;
+  description.textContent = def?.hint || "調整參數後會立即保存，並同步更新模擬結果。";
+  category.textContent = cat?.label ?? "技能";
+  source.textContent = row.dataset.sourceGroup === "self" ? "來源：自放" : "來源：隊友放";
+  state.textContent = enabled ? "已套用" : "尚未套用";
+  state.classList.toggle("is-enabled", enabled);
+  summary.textContent = buffParameterSummary(row, def ?? {});
+  params.hidden = false;
+  const original = row.querySelector(".effect-parameters");
+  const editor = original.cloneNode(true);
+  editor.hidden = false;
+  editor.disabled = false;
+  editor.removeAttribute("id");
+  editor.querySelectorAll("[data-parameter]").forEach(input => {
+    input.disabled = false;
+    const originalInput = [...original.querySelectorAll("[data-parameter]")]
+      .find(item => item.dataset.parameter === input.dataset.parameter);
+    if (originalInput) input.value = originalInput.value;
+    const sync = () => {
+      if (originalInput) originalInput.value = input.value;
+      updateBuffRowState(row);
+      summary.textContent = buffParameterSummary(row, def ?? {});
+      scheduleSaveDpsSettings();
+      scheduleStats();
+      scheduleAutoSim(180);
+    };
+    input.addEventListener("input", sync);
+    input.addEventListener("change", sync);
+  });
+  params.append(editor);
+  toggle.disabled = false;
+  toggle.textContent = enabled ? "停用 Buff" : "套用 Buff";
+  toggle.classList.toggle("btn-outline", enabled);
+  toggle.classList.toggle("btn-primary", !enabled);
+  toggle.setAttribute("aria-pressed", String(enabled));
+}
+
+function syncBuffInspectorViewport() {
+  const inspector = $("buff-inspector");
+  if (!inspector) return;
+  const backdrop = $("buff-inspector-backdrop");
+  if (!buffInspectorHome) {
+    buffInspectorHome = {
+      inspectorParent: inspector.parentElement,
+      inspectorNext: inspector.nextSibling,
+      backdropParent: backdrop.parentElement,
+      backdropNext: backdrop.nextSibling,
+    };
+  }
+  const mobile = window.matchMedia("(max-width: 959px)").matches;
+  if (mobile) {
+    if (inspector.parentElement !== document.body) document.body.append(inspector);
+    if (backdrop.parentElement !== document.body) document.body.append(backdrop);
+  } else {
+    document.body.classList.remove("buff-inspector-open");
+    if (inspector.parentElement !== buffInspectorHome.inspectorParent) {
+      buffInspectorHome.inspectorParent.insertBefore(
+        inspector,
+        buffInspectorHome.inspectorNext?.parentNode === buffInspectorHome.inspectorParent
+          ? buffInspectorHome.inspectorNext
+          : null
+      );
+    }
+    if (backdrop.parentElement !== buffInspectorHome.backdropParent) {
+      buffInspectorHome.backdropParent.insertBefore(
+        backdrop,
+        buffInspectorHome.backdropNext?.parentNode === buffInspectorHome.backdropParent
+          ? buffInspectorHome.backdropNext
+          : null
+      );
+    }
+  }
+  const open = document.body.classList.contains("buff-inspector-open");
+  inspector.hidden = mobile ? !open : false;
+  inspector.setAttribute("role", mobile ? "dialog" : "region");
+  if (mobile && open) inspector.setAttribute("aria-modal", "true");
+  else inspector.removeAttribute("aria-modal");
+  backdrop.hidden = !(mobile && open);
+}
+
+function selectBuff(id, {trigger = null, preserveReturnFocus = false} = {}) {
+  if (!id) return;
+  selectedBuffId = id;
+  const rows = [...$("extra-buffs").querySelectorAll(".effect-row")];
+  for (const row of rows) {
+    const selected = row.dataset.effect === id;
+    row.classList.toggle("is-inspected", selected);
+    row.querySelector(".buff-select-button")?.setAttribute("aria-pressed", String(selected));
+  }
+  const mobile = window.matchMedia("(max-width: 959px)").matches;
+  if (mobile) {
+    const alreadyOpen = document.body.classList.contains("buff-inspector-open");
+    if (!preserveReturnFocus && !alreadyOpen && !trigger?.closest?.("#buff-inspector")) {
+      buffInspectorReturnFocus = trigger ?? document.activeElement;
+    }
+    document.body.classList.add("buff-inspector-open");
+  }
+  renderBuffInspector();
+  syncBuffInspectorViewport();
+  if (mobile && !document.activeElement?.closest?.("#buff-inspector")) {
+    requestAnimationFrame(() => $("buff-inspector-close").focus());
+  }
+}
+
+function moveBuffSelection(offset) {
+  const rows = [...$("extra-buffs").querySelectorAll(".effect-row")].filter(row => !row.hidden);
+  if (!rows.length) return;
+  const current = rows.findIndex(row => row.dataset.effect === selectedBuffId);
+  const next = rows[(current + offset + rows.length) % rows.length];
+  selectBuff(next.dataset.effect, {trigger: document.activeElement, preserveReturnFocus: true});
+}
+
+function closeBuffInspector() {
+  document.body.classList.remove("buff-inspector-open");
+  syncBuffInspectorViewport();
+  const target = buffInspectorReturnFocus;
+  buffInspectorReturnFocus = null;
+  if (target?.isConnected) requestAnimationFrame(() => target.focus());
 }
 
 function updateBuffSelectionUi() {
@@ -4750,16 +4985,19 @@ function updateBuffSelectionUi() {
   const rows = [...host.querySelectorAll(".effect-row")];
   const selectedRows = rows.filter(row => row.querySelector(".effect-toggle")?.checked);
   const tray = $("buff-selected-tray");
-  if (tray) tray.hidden = selectedRows.length === 0;
+  if (tray) tray.dataset.empty = String(selectedRows.length === 0);
   const countEl = $("buff-selected-count");
   if (countEl) countEl.textContent = String(selectedRows.length);
+  const clear = $("buff-selected-clear");
+  if (clear) clear.disabled = selectedRows.length === 0;
   const namesEl = $("buff-selected-names");
   if (namesEl) {
     const names = selectedRows.map(row => row.dataset.name).filter(Boolean);
     namesEl.textContent = names.length
-      ? `${names.slice(0, 6).join("、")}${names.length > 6 ? ` 等 ${names.length} 項` : ""}`
+      ? `${names.slice(0, 4).join("、")}${names.length > 4 ? ` 等 ${names.length} 項` : ""}`
       : "尚未選擇 Buff";
   }
+  for (const row of rows) updateBuffRowState(row);
   for (const group of host.querySelectorAll(".buff-group")) {
     const picked = group.querySelectorAll(".effect-toggle:checked").length;
     const badge = group.querySelector(".buff-group-picked");
@@ -4980,6 +5218,8 @@ function renderScenario() {
   syncActiveBuffControls();
   filterEffects("buff");
   filterEffects("status");
+  renderBuffInspector();
+  syncBuffInspectorViewport();
 }
 
 function cleanEquipOverrides(source = equipOverrides) {
@@ -7157,6 +7397,41 @@ $("active-buffs-all").onclick = () => { setAllActiveBuffs(true); scheduleSaveDps
 $("active-buffs-none").onclick = () => { setAllActiveBuffs(false); scheduleSaveDpsSettings(); };
 $("buff-filter").oninput = () => filterEffects("buff");
 $("status-filter").oninput = () => filterEffects("status");
+$("buff-inspector-toggle").onclick = () => {
+  const row = [...$("extra-buffs").querySelectorAll(".effect-row")].find(item => item.dataset.effect === selectedBuffId);
+  const checkbox = row?.querySelector(".effect-toggle");
+  if (!checkbox) return;
+  checkbox.checked = !checkbox.checked;
+  checkbox.dispatchEvent(new Event("change", {bubbles: true}));
+};
+$("buff-inspector-prev").onclick = () => moveBuffSelection(-1);
+$("buff-inspector-next").onclick = () => moveBuffSelection(1);
+$("buff-inspector-close").onclick = closeBuffInspector;
+$("buff-inspector-backdrop").onclick = closeBuffInspector;
+document.addEventListener("keydown", event => {
+  if (!document.body.classList.contains("buff-inspector-open")) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeBuffInspector();
+    return;
+  }
+  if (event.key === "Tab") {
+    const focusable = [...$("buff-inspector").querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )].filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== "hidden");
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) return;
+    if (event.shiftKey && (document.activeElement === first || !$("buff-inspector").contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !$("buff-inspector").contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+});
+window.addEventListener("resize", syncBuffInspectorViewport);
 
 for (const pill of document.querySelectorAll("[data-buff-src]")) {
   pill.onclick = () => {
@@ -7195,6 +7470,7 @@ const clearManualBuffs = () => {
     }
   }
   filterEffects("buff");
+  renderBuffInspector();
   updateBuffTabBadge();
   scheduleStats();
   scheduleSaveDpsSettings();

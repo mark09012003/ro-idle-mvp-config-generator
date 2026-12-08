@@ -5,10 +5,11 @@
   "type": "module",
   "description": "Regression and cross-device checks for the studio-9k4m2x UX phase 1 branch.",
   "scripts": {
-    "audit": "node audit.mjs",
-    "audit:edge": "node audit.mjs",
-    "audit:webkit": "node webkit-smoke.mjs",
-    "audit:phase2": "node phase2.mjs"
+    "audit": "node run-local.mjs audit.mjs",
+    "audit:edge": "node run-local.mjs audit.mjs",
+    "audit:webkit": "node run-local.mjs webkit-smoke.mjs",
+    "audit:phase2": "node run-local.mjs phase2.mjs",
+    "audit:buff": "node run-local.mjs buff-master-detail.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.2",

@@ -1,0 +1,85 @@
+{
+  "results": [
+    {
+      "name": "webkit-iphone: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: stat allocator single column",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: equipment bottom sheet opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: equipment sheet is fixed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: equipment sheet closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: grouped buffs render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: all 80 manual buffs render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: selected tray reserves its space when empty",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: selecting a buff opens the settings sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: parameters stay out of the list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: apply action updates the selection count",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: closing returns focus to the selected list item",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: dark theme applies",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-desktop: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-desktop: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": []
+}

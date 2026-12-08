@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 
 const BASE = process.env.QA_BASE || "http://127.0.0.1:4173/studio-9k4m2x/";
-const OUT = path.resolve("evidence-webkit");
+const OUT = process.env.QA_OUT || path.resolve("evidence-webkit");
 fs.mkdirSync(OUT, {recursive: true});
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -41,11 +41,23 @@ check("webkit-iphone: equipment sheet closes", await page.locator("#slot-editor"
 await page.click('[data-tab="buffs"]');
 await page.waitForTimeout(600);
 check("webkit-iphone: grouped buffs render", (await page.locator("#extra-buffs .buff-group").count()) === 5);
-check("webkit-iphone: selected tray is hidden initially", await page.locator("#buff-selected-tray").isHidden());
-await page.locator("#extra-buffs .effect-toggle").first().check();
-await page.waitForTimeout(450);
-check("webkit-iphone: selecting buff shows tray", await page.locator("#buff-selected-tray").isVisible());
+check("webkit-iphone: all 80 manual buffs render", (await page.locator("#extra-buffs .effect-row").count()) === 80);
+check("webkit-iphone: selected tray reserves its space when empty",
+  await page.locator("#buff-selected-tray").isVisible() &&
+  (await page.locator("#buff-selected-count").innerText()).trim() === "0");
+const mobileBuffRow = page.locator("#extra-buffs .effect-row").first();
+await mobileBuffRow.locator(".buff-select-button").click();
+check("webkit-iphone: selecting a buff opens the settings sheet", await page.locator("#buff-inspector").isVisible());
+check("webkit-iphone: parameters stay out of the list", await mobileBuffRow.locator(".effect-parameters").isHidden());
 await page.screenshot({path: path.join(OUT, "02-iphone13-buffs.png"), fullPage: false});
+await page.click("#buff-inspector-toggle");
+await page.waitForTimeout(450);
+check("webkit-iphone: apply action updates the selection count",
+  (await page.locator("#buff-selected-count").innerText()).trim() === "1");
+await page.click("#buff-inspector-close");
+await page.waitForTimeout(100);
+check("webkit-iphone: closing returns focus to the selected list item",
+  await page.evaluate(() => document.activeElement?.classList.contains("buff-select-button")));
 await page.click("#theme-toggle");
 await page.waitForTimeout(400);
 check("webkit-iphone: dark theme applies", await page.evaluate(() => document.documentElement.dataset.theme === "dark"));

@@ -1,5 +1,5 @@
 {
-  "base": "http://127.0.0.1:4173/studio-9k4m2x/",
+  "base": "http://127.0.0.1:49505/studio-9k4m2x/",
   "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "results": [
     {
@@ -40,7 +40,7 @@
     {
       "name": "stat: points meter reflects usage",
       "ok": true,
-      "detail": "246.5px"
+      "detail": "556.812px"
     },
     {
       "name": "stat: reset restores all base values to 1",
@@ -90,7 +90,7 @@
     {
       "name": "gear: choosing an item updates the slot",
       "ok": true,
-      "detail": "婚禮頭紗 #2206 => 婚禮頭紗"
+      "detail": "長劍 #1101 => 長劍 [3]"
     },
     {
       "name": "gear: editor current line updates after swap",
@@ -133,7 +133,12 @@
       "detail": ""
     },
     {
-      "name": "buffs: checking buff reveals parameters",
+      "name": "buffs: checking buff opens the fixed detail inspector",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buffs: parameters do not expand inline in the list",
       "ok": true,
       "detail": ""
     },
@@ -158,7 +163,7 @@
       "detail": ""
     },
     {
-      "name": "buffs: selected tray hides when empty",
+      "name": "buffs: fixed selected tray remains in place when empty",
       "ok": true,
       "detail": ""
     },
