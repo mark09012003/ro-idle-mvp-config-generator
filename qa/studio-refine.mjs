@@ -365,20 +365,16 @@ for (const dark of [false, true]) {
     mobileGear.cols === 1 && mobileGear.cards === 10 && !mobileGear.hasCenter &&
     mobileGear.labels.join("|") === "頭上|頭中|頭下|鎧甲|武器|副手|披肩|鞋子|飾品 1|飾品 2",
     fmt(mobileGear));
-  check(`${prefix}: 14-stat table stays in the phone layout`, await page.evaluate(() => {
-    const cells = [...document.querySelectorAll("#gear-stat-panel .gear-stat-cell")];
-    return cells.length === 14 && cells.every(cell => cell.getBoundingClientRect().width > 60);
-  }));
+  check(`${prefix}: duplicate gear stat table is absent`,
+    (await page.locator("#gear-stat-panel").count()) === 0);
   check(`${prefix}: gear page has no horizontal overflow`, (await pageMetrics(page)).scrollW <= 390 + 1);
   if (dark) {
     const darkColors = await page.evaluate(() => ({
       theme: document.documentElement.dataset.theme || "system",
       bg: getComputedStyle(document.body).backgroundColor,
-      panel: getComputedStyle(document.querySelector("#gear-stat-panel")).backgroundColor,
-      text: getComputedStyle(document.querySelector(".gear-stat-value")).color,
     }));
     check("390 dark: system dark palette is applied to the gear page",
-      darkColors.bg === "rgb(15, 22, 33)" && darkColors.panel !== darkColors.bg, fmt(darkColors));
+      darkColors.bg === "rgb(15, 22, 33)", fmt(darkColors));
   }
   await shot(page, dark ? "07-390-dark-gear" : "05-390-light-gear");
   check(`${prefix}: no page errors`, errors.page.length === 0, errors.page.join(" | "));
@@ -404,7 +400,7 @@ for (const dark of [false, true]) {
     tablet.cols === 2 && tablet.cards === 10 && !tablet.hasCenter && tablet.overflow &&
     tablet.labels.join("|") === "頭上|頭中|頭下|鎧甲|武器|副手|披肩|鞋子|飾品 1|飾品 2",
     fmt(tablet));
-  check("768: 14-stat table renders", (await page.locator("#gear-stat-panel .gear-stat-cell").count()) === 14);
+  check("768: duplicate gear stat table is absent", (await page.locator("#gear-stat-panel").count()) === 0);
   await shot(page, "08-768-gear");
   check("768: no page errors", errors.page.length === 0, errors.page.join(" | "));
   await context.close();
@@ -457,13 +453,8 @@ for (const dark of [false, true]) {
   check("gear rows: every filled row exposes a direct 卸下 control",
     filledRows.length >= 8 && rows.filter(row => !/無裝備/.test(row.name || "") && !/佔用/.test(row.name || "")).every(row => row.remove),
     `${filledRows.length} filled`);
-  check("gear stats: all 14 requested values are present",
-    (await page.locator("#gear-stat-panel .gear-stat-label").allInnerTexts()).join(",") ===
-    "STR,AGI,VIT,INT,DEX,LUK,ATK,MATK,HIT,CRIT,DEF,MDEF,FLEE,ASPD");
-  const statValues = await page.locator("#gear-stat-panel .gear-stat-value").allInnerTexts();
-  check("gear stats: values are populated after autofill",
-    statValues.length === 14 && statValues.every(value => value.trim().length > 0) && statValues[6].includes("+"),
-    fmt(statValues));
+  check("gear page: duplicate stat table remains absent after autofill",
+    (await page.locator("#gear-stat-panel").count()) === 0);
 
   const itemWithCards = await page.evaluate(() => [...document.querySelectorAll("#gear-grid .gear-slot-card")]
     .map(card => ({slot: card.dataset.slot, name: card.querySelector(".gear-slot-name")?.textContent.trim()}))
