@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261206-2";
+const ASSET_VER = "20261208-rec24";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -34,6 +34,9 @@ const ELEMENT_BUFF_IDS = new Set([
 const ITEM_BUFF_PREFIXES = ["atkPotion", "matkPotion", "speedup", "aspdPotion", "resist", "strFood", "agiFood", "vitFood", "intFood", "dexFood", "lukFood"];
 
 let worker, snapshot;
+let currentEquipOverrides = {};
+let currentRebirths;
+let currentFirstJobLv = 50;
 let scenario, targets = [], skills = [], sequence = 0;
 let jobMap = new Map();
 let savedCharacters = [];
@@ -200,7 +203,170 @@ function persistSavedList() {
   } catch {}
 }
 
-function upsertSavedCharacter(snap) {
+function cleanEquipOverrides(ov = currentEquipOverrides) {
+  if (!ov || typeof ov !== "object") return undefined;
+  const out = {};
+  for (const [slot, patch] of Object.entries(ov)) {
+    if (!patch || typeof patch !== "object") continue;
+    if (patch.itemId === null) out[slot] = {itemId: null};
+    else if (Number.isFinite(Number(patch.itemId)) && Number(patch.itemId) > 0) {
+      out[slot] = {
+        itemId: Number(patch.itemId),
+        refine: Math.max(0, Math.min(10, Math.trunc(Number(patch.refine ?? 0)))),
+        cards: Array.isArray(patch.cards) ? patch.cards.map(Number).filter(n => Number.isFinite(n) && n > 0) : [],
+      };
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function readEffectsRaw(container) {
+  return [...($(container)?.children ?? [])]
+    .filter(row => row.querySelector(".effect-toggle")?.checked)
+    .map(row => {
+      const params = Object.fromEntries(
+        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, input.value])
+      );
+      return {id: row.dataset.effect, params};
+    });
+}
+
+function applyEffectsRaw(container, entries) {
+  if (!Array.isArray(entries) || !$(container)) return;
+  const map = new Map(entries.filter(e => e?.id).map(e => [e.id, e.params ?? {}]));
+  for (const row of $(container).children) {
+    const cb = row.querySelector(".effect-toggle");
+    const fs = row.querySelector(".effect-settings");
+    if (!cb || !fs) continue;
+    const params = map.get(row.dataset.effect);
+    if (params) {
+      cb.checked = true;
+      fs.hidden = fs.disabled = false;
+      for (const input of row.querySelectorAll("[data-parameter]")) {
+        const val = params[input.dataset.parameter];
+        if (val !== undefined && val !== null && val !== "") input.value = String(val);
+      }
+    } else {
+      cb.checked = false;
+      fs.hidden = fs.disabled = true;
+    }
+  }
+}
+
+function collectDpsSettings() {
+  return {
+    monsterId: $("monster")?.value ?? "",
+    mode: $("mode")?.value ?? "auto",
+    skill: $("skill")?.value ?? "",
+    skillLevel: $("skill-level")?.value ?? "",
+    seconds: $("seconds")?.value ?? "60",
+    ammoItemId: $("ammo-choice")?.value ?? "",
+    mobDefense: Boolean($("mob-defense")?.checked),
+    counterattack: Boolean($("counterattack")?.checked),
+    noSummons: Boolean($("no-summons")?.checked),
+    invincible: Boolean($("invincible")?.checked),
+    infiniteSp: Boolean($("infinite-sp")?.checked),
+    keepAllBuffs: Boolean($("keep-all-buffs")?.checked),
+    overrideCrit: $("override-crit")?.value ?? "",
+    overrideAspd: $("override-aspd")?.value ?? "",
+    overrideHit: $("override-hit")?.value ?? "",
+    keepActiveBuffs: Boolean($("keep-active-buffs")?.checked),
+    autoBuffs: Boolean($("auto-buffs")?.checked),
+    quickActiveBuffs: Boolean($("quick-active-buffs")?.checked),
+    activeBuffIndices: [...($("active-buffs")?.querySelectorAll("input:checked") ?? [])].map(i => Number(i.value)),
+    soulChange: {
+      enabled: Boolean($("soul-change")?.checked),
+      trigger: $("soul-change-trigger")?.value ?? "interval",
+      interval: $("soul-change-interval")?.value ?? "10",
+      threshold: $("soul-change-threshold")?.value ?? "30",
+      dex: $("soul-change-dex")?.value ?? "80",
+      hp: $("soul-change-hp")?.value ?? "5000",
+      sp: $("soul-change-sp")?.value ?? "1000",
+      minSp: $("soul-change-min-sp")?.value ?? "500",
+      healAmount: $("soul-change-heal-amount")?.value ?? "1000",
+      healInterval: $("soul-change-heal-interval")?.value ?? "5",
+    },
+    extraBuffs: readEffectsRaw("extra-buffs"),
+    monsterStatuses: readEffectsRaw("monster-statuses"),
+    dummy: readDummyConfig(),
+  };
+}
+
+function restoreDpsSettings(saved) {
+  if (!saved || typeof saved !== "object") return;
+  if (saved.dummy && typeof saved.dummy === "object") applyDummyForm(saved.dummy);
+  if (saved.monsterId && [...($("monster")?.options ?? [])].some(o => o.value === String(saved.monsterId))) {
+    $("monster").value = String(saved.monsterId);
+    updateMonsterPreview();
+  }
+  if (saved.seconds && [...($("seconds")?.options ?? [])].some(o => o.value === String(saved.seconds))) {
+    $("seconds").value = String(saved.seconds);
+  }
+  if (saved.ammoItemId && [...($("ammo-choice")?.options ?? [])].some(o => o.value === String(saved.ammoItemId))) {
+    $("ammo-choice").value = String(saved.ammoItemId);
+  }
+  if (saved.mode && [...($("mode")?.options ?? [])].some(o => o.value === saved.mode && !o.disabled)) {
+    $("mode").value = saved.mode;
+  }
+  if ($("skill-fields")) $("skill-fields").hidden = $("mode")?.value !== "skill";
+  if (saved.skill && skills.some(s => s.id === saved.skill)) {
+    $("skill").value = saved.skill;
+    fillLevels();
+    if (saved.skillLevel && [...($("skill-level")?.options ?? [])].some(o => o.value === String(saved.skillLevel))) {
+      $("skill-level").value = String(saved.skillLevel);
+    }
+  }
+  updateSkillPrereqHint();
+  if (typeof saved.mobDefense === "boolean" && $("mob-defense")) $("mob-defense").checked = saved.mobDefense;
+  if (typeof saved.counterattack === "boolean" && $("counterattack")) $("counterattack").checked = saved.counterattack;
+  if (typeof saved.noSummons === "boolean" && $("no-summons")) $("no-summons").checked = saved.noSummons;
+  if (typeof saved.infiniteSp === "boolean" && $("infinite-sp")) $("infinite-sp").checked = saved.infiniteSp;
+  if (typeof saved.keepAllBuffs === "boolean" && $("keep-all-buffs")) $("keep-all-buffs").checked = saved.keepAllBuffs;
+  if (saved.overrideCrit !== undefined && $("override-crit")) $("override-crit").value = String(saved.overrideCrit);
+  if (saved.overrideAspd !== undefined && $("override-aspd")) $("override-aspd").value = String(saved.overrideAspd);
+  if (saved.overrideHit !== undefined && $("override-hit")) $("override-hit").value = String(saved.overrideHit);
+  if (typeof saved.invincible === "boolean" && $("invincible")) {
+    $("invincible").checked = saved.invincible;
+    if (saved.invincible && $("counterattack")) $("counterattack").checked = true;
+  }
+  if (typeof saved.keepActiveBuffs === "boolean" && $("keep-active-buffs")) $("keep-active-buffs").checked = saved.keepActiveBuffs;
+  if (typeof saved.autoBuffs === "boolean" && $("auto-buffs")) $("auto-buffs").checked = saved.autoBuffs;
+  if (saved.soulChange && typeof saved.soulChange === "object") {
+    const sc = saved.soulChange;
+    if (typeof sc.enabled === "boolean" && $("soul-change")) $("soul-change").checked = sc.enabled;
+    if ((sc.trigger === "interval" || sc.trigger === "threshold") && $("soul-change-trigger")) $("soul-change-trigger").value = sc.trigger;
+    for (const [id, val] of [
+      ["soul-change-interval", sc.interval], ["soul-change-threshold", sc.threshold],
+      ["soul-change-dex", sc.dex], ["soul-change-hp", sc.hp], ["soul-change-sp", sc.sp],
+      ["soul-change-min-sp", sc.minSp], ["soul-change-heal-amount", sc.healAmount], ["soul-change-heal-interval", sc.healInterval],
+    ]) {
+      if (val !== undefined && $(id)) $(id).value = String(val);
+    }
+    if ($("soul-change-fields") && $("soul-change")) {
+      $("soul-change-fields").hidden = $("soul-change-fields").disabled = !$("soul-change").checked;
+    }
+  }
+  if (Array.isArray(saved.activeBuffIndices) && $("active-buffs")) {
+    const set = new Set(saved.activeBuffIndices.map(Number));
+    for (const box of $("active-buffs").querySelectorAll('input[type="checkbox"]')) {
+      box.checked = set.has(Number(box.value));
+    }
+    syncActiveBuffControls();
+  }
+  if (Array.isArray(saved.extraBuffs)) {
+    applyEffectsRaw("extra-buffs", saved.extraBuffs);
+    filterEffects("buff");
+  }
+  if (Array.isArray(saved.monsterStatuses)) {
+    applyEffectsRaw("monster-statuses", saved.monsterStatuses);
+    filterEffects("status");
+  }
+  updateBuffTabBadge();
+  updateMonsterPreview();
+  updateAdvancedSimBadge();
+}
+
+function upsertSavedCharacter(snap, {overrides = currentEquipOverrides, rebirths = currentRebirths, firstJobLv = currentFirstJobLv, simPreset = null} = {}) {
   const key = charStorageKey(snap);
   const jobDef = jobMap.get(snap.character.job);
   const entry = {
@@ -210,6 +376,10 @@ function upsertSavedCharacter(snap) {
     jobLv: snap.character.jobLv,
     job: snap.character.job ?? "",
     jobName: jobDef?.name ?? snap.character.job ?? "",
+    rebirths,
+    firstJobLv,
+    equipOverrides: cleanEquipOverrides(overrides) ?? {},
+    simPreset: simPreset ? structuredClone(simPreset) : collectDpsSettings(),
     savedAt: Date.now(),
     snapshot: structuredClone(snap),
   };
@@ -308,16 +478,39 @@ async function encodeSnapshotHash(payload) {
     return "#b64=" + toB64(u8);
   };
   let h = await encodeRaw(payload);
-  if (h.length > 24000 && Array.isArray(payload?.inventory)) {
-    const eq = new Set(Object.values(payload.equipment || {}).filter(Boolean));
-    const cfgStr = JSON.stringify(payload.config || {});
-    const trimmed = {
-      ...payload,
-      inventory: payload.inventory.filter(it => eq.has(it.uid) || it.refine || it.cards?.length || cfgStr.includes(String(it.itemId))),
+  const snapTarget = payload?.roDpsBuild && payload?.snapshot ? payload.snapshot : payload;
+  if (h.length > 24000 && Array.isArray(snapTarget?.inventory)) {
+    const eq = new Set(Object.values(snapTarget.equipment || {}).filter(Boolean));
+    const cfgStr = JSON.stringify(snapTarget.config || {});
+    const trimmedSnap = {
+      ...snapTarget,
+      inventory: snapTarget.inventory.filter(it => eq.has(it.uid) || it.refine || it.cards?.length || cfgStr.includes(String(it.itemId))),
     };
+    const trimmed = payload?.roDpsBuild ? {...payload, snapshot: trimmedSnap} : trimmedSnap;
     h = await encodeRaw(trimmed);
   }
   return h;
+}
+
+function normalizeImportedBuild(parsed) {
+  if (parsed?.roDpsBuild && parsed?.snapshot) {
+    return {
+      isBuild: true,
+      snapshot: normalizeSnapshot(parsed.snapshot),
+      equipOverrides: cleanEquipOverrides(parsed.equipOverrides) ?? {},
+      rebirths: parsed.rebirths,
+      firstJobLv: parsed.firstJobLv ?? 50,
+      simPreset: parsed.simPreset && typeof parsed.simPreset === "object" ? parsed.simPreset : null,
+    };
+  }
+  return {
+    isBuild: false,
+    snapshot: normalizeSnapshot(parsed),
+    equipOverrides: {},
+    rebirths: undefined,
+    firstJobLv: 50,
+    simPreset: null,
+  };
 }
 
 async function decodeHashPayload(rawInput) {
@@ -340,7 +533,7 @@ async function decodeHashPayload(rawInput) {
   } else {
     text = new TextDecoder().decode(bytes);
   }
-  return normalizeSnapshot(JSON.parse(text));
+  return normalizeImportedBuild(JSON.parse(text));
 }
 
 async function decodeHashSnapshot() {
@@ -432,7 +625,10 @@ function updateHeaderRole() {
   }
   const c = snapshot.character;
   const jobName = jobMap.get(c.job)?.name ?? c.job;
-  $("role").textContent = `${c.name} · ${jobName} · Base ${c.baseLv}／Job ${c.jobLv}`;
+  const rebirthStr = Number.isFinite(currentRebirths) ? ` · ${currentRebirths} 轉` : "";
+  const ovCount = Object.keys(currentEquipOverrides ?? {}).length;
+  const ovStr = ovCount ? ` · 含 ${ovCount} 部位自訂裝備` : "";
+  $("role").textContent = `${c.name} · ${jobName}${rebirthStr} · Base ${c.baseLv}／Job ${c.jobLv}${ovStr}`;
 }
 
 // =========================================================================
@@ -723,6 +919,7 @@ function readSimOverrides() {
 }
 
 function readScenario() {
+  const eqOv = cleanEquipOverrides(currentEquipOverrides);
   return {
     includeActive: [...$("active-buffs").querySelectorAll("input:checked")].map(input => Number(input.value)),
     keepActiveBuffs: $("keep-active-buffs").checked,
@@ -734,6 +931,7 @@ function readScenario() {
     autoBuffs: $("auto-buffs").checked,
     ammoItemId: $("ammo-choice").value ? Number($("ammo-choice").value) : undefined,
     dummy: isDummySelected() ? readDummyConfig() : undefined,
+    ...(eqOv ? {equipOverrides: eqOv} : {}),
   };
 }
 
@@ -1364,7 +1562,7 @@ async function showStats() {
   }
 }
 
-async function applyLoadedSnapshot(nextSnapshot, {save = true, sourceLabel = ""} = {}) {
+async function applyLoadedSnapshot(nextPayload, {save = true, sourceLabel = "", overrides, rebirths, firstJobLv, simPreset} = {}) {
   const loadId = ++snapshotLoadSeq;
   $("fields").disabled = true;
   if ($("refresh")) $("refresh").disabled = true;
@@ -1374,7 +1572,13 @@ async function applyLoadedSnapshot(nextSnapshot, {save = true, sourceLabel = ""}
   try {
     await Promise.all([ensureTargets(), ensureJobNames()]);
     if (loadId !== snapshotLoadSeq) return;
-    snapshot = normalizeSnapshot(nextSnapshot);
+    const isWrapped = Boolean(nextPayload?.snapshot && (nextPayload?.isBuild || nextPayload?.roDpsBuild));
+    snapshot = normalizeSnapshot(isWrapped ? nextPayload.snapshot : nextPayload);
+    currentEquipOverrides = cleanEquipOverrides(overrides ?? (isWrapped ? nextPayload.equipOverrides : {})) ?? {};
+    currentRebirths = rebirths ?? (isWrapped ? nextPayload.rebirths : undefined);
+    currentFirstJobLv = firstJobLv ?? (isWrapped ? nextPayload.firstJobLv : 50) ?? 50;
+    const resolvedSimPreset = simPreset ?? (isWrapped ? nextPayload.simPreset : null) ?? null;
+
     const [nextSkills, nextScenario] = await Promise.all([engine("skills"), engine("scenario")]);
     if (loadId !== snapshotLoadSeq) return;
     skills = nextSkills;
@@ -1382,10 +1586,21 @@ async function applyLoadedSnapshot(nextSnapshot, {save = true, sourceLabel = ""}
     renderScenario();
     renderAttackSkillSelector();
     fillMonsters();
+    if (resolvedSimPreset) {
+      restoreDpsSettings(resolvedSimPreset);
+    }
     updateHeaderRole();
 
-    if (save && !isExtension) upsertSavedCharacter(snapshot);
-    else if (!isExtension) renderSavedBar();
+    if (save && !isExtension) {
+      upsertSavedCharacter(snapshot, {
+        overrides: currentEquipOverrides,
+        rebirths: currentRebirths,
+        firstJobLv: currentFirstJobLv,
+        simPreset: resolvedSimPreset,
+      });
+    } else if (!isExtension) {
+      renderSavedBar();
+    }
 
     if (!isExtension) $("import-drawer").hidden = true;
     $("fields").disabled = false;
@@ -2288,18 +2503,23 @@ function setupWebMode() {
     const statusEl = $("share-link-status");
     const text = String(raw ?? "").trim();
     if (!text) {
-      if (statusEl) statusEl.textContent = "請先貼上由電腦「傳到手機」產生的連結。";
+      if (statusEl) statusEl.textContent = "請先貼上由電腦「傳到手機」產生的連結，或貼上工作室匯出的 roDpsBuild JSON。";
       return;
     }
     try {
-      const snap = await decodeHashPayload(text);
-      if (!snap) {
-        if (statusEl) statusEl.textContent = "找不到有效的傳送碼（需含 #gz= 或 #b64= 連結）。";
+      let loaded = null;
+      if (/#(gz|b64)=/.test(text)) {
+        loaded = await decodeHashPayload(text);
+      } else if (text.startsWith("{")) {
+        loaded = normalizeImportedBuild(JSON.parse(text));
+      }
+      if (!loaded) {
+        if (statusEl) statusEl.textContent = "找不到有效的傳送碼或角色 JSON（支援 #gz=／#b64= 連結與 roDpsBuild JSON）。";
         return;
       }
       if ($("share-link-input")) $("share-link-input").value = "";
       if (statusEl) statusEl.textContent = "";
-      await applyLoadedSnapshot(snap, {save: true, sourceLabel: "從傳送連結載入"});
+      await applyLoadedSnapshot(loaded, {save: true, sourceLabel: loaded.isBuild ? "從完整配裝載入" : "從傳送連結載入"});
     } catch (error) {
       if (statusEl) statusEl.textContent = `載入失敗：${error.message}`;
     }
@@ -2336,7 +2556,15 @@ function setupWebMode() {
       if (!snapshot) return;
       try {
         $("status").textContent = "正在產生手機傳送連結…";
-        const hash = await encodeSnapshotHash(snapshot);
+        const buildPayload = {
+          roDpsBuild: 2,
+          rebirths: currentRebirths,
+          firstJobLv: currentFirstJobLv,
+          equipOverrides: cleanEquipOverrides(currentEquipOverrides) ?? {},
+          simPreset: collectDpsSettings(),
+          snapshot,
+        };
+        const hash = await encodeSnapshotHash(buildPayload);
         const shareUrl = `${pageUrl}${hash}`;
         if (navigator.share && isMobile) {
           try {
@@ -2361,7 +2589,14 @@ function setupWebMode() {
     const found = savedCharacters.find(entry => entry.key === key);
     if (!found) return;
     activeSavedKey = found.key;
-    await applyLoadedSnapshot(found.snapshot, {save: false, sourceLabel: "已匯入角色"});
+    await applyLoadedSnapshot(found.snapshot, {
+      save: false,
+      overrides: found.equipOverrides ?? {},
+      rebirths: found.rebirths,
+      firstJobLv: found.firstJobLv ?? 50,
+      simPreset: found.simPreset ?? null,
+      sourceLabel: "已匯入角色",
+    });
   };
 
   $("delete-saved").onclick = async () => {
@@ -2372,7 +2607,14 @@ function setupWebMode() {
       const next = savedCharacters[0];
       activeSavedKey = next.key;
       renderSavedBar();
-      await applyLoadedSnapshot(next.snapshot, {save: false, sourceLabel: "已切換角色"});
+      await applyLoadedSnapshot(next.snapshot, {
+        save: false,
+        overrides: next.equipOverrides ?? {},
+        rebirths: next.rebirths,
+        firstJobLv: next.firstJobLv ?? 50,
+        simPreset: next.simPreset ?? null,
+        sourceLabel: "已切換角色",
+      });
     } else {
       activeSavedKey = "";
       snapshot = null;
@@ -2471,7 +2713,14 @@ async function init() {
       const first = savedCharacters[0];
       activeSavedKey = first.key;
       renderSavedBar();
-      await applyLoadedSnapshot(first.snapshot, {save: false, sourceLabel: "已匯入角色"});
+      await applyLoadedSnapshot(first.snapshot, {
+        save: false,
+        overrides: first.equipOverrides ?? {},
+        rebirths: first.rebirths,
+        firstJobLv: first.firstJobLv ?? 50,
+        simPreset: first.simPreset ?? null,
+        sourceLabel: "已匯入角色",
+      });
     } else {
       $("role").textContent = "尚未匯入角色";
       $("import-drawer").hidden = false;

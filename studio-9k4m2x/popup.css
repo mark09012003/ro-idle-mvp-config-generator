@@ -3334,3 +3334,50 @@ select[aria-invalid="true"] {
   padding: 6px 12px;
   font-size: var(--fs-sm);
 }
+
+/* Batch 1 P0: Build validation banner, undo toast, and inline field error */
+.build-validation-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--red);
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.build-validation-banner strong { color: var(--red); }
+.build-validation-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  flex: 1 1 260px;
+}
+.studio-undo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.field-inline-error {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+  color: var(--red);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}

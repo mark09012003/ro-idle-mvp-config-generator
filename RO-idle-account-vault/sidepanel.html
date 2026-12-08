@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
     <title>RO放置仙境帳號管理</title>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
@@ -60,8 +61,6 @@
 
       <p class="toast" id="toast" role="status" title="點擊關閉提示"></p>
     </main>
-    <script src="lib.js"></script>
-    <script src="route-apply.js"></script>
-    <script src="sidepanel.js"></script>
+    <script src="extension-gate.js" data-tool-name="RO 放置仙境帳號櫃" data-scripts="lib.js,route-apply.js,sidepanel.js"></script>
   </body>
 </html>

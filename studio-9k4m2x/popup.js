@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec23";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec24";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec23";
+const ASSET_VER = "20261208-rec24";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -505,8 +505,9 @@ function safeSetStorageWithBackup(key, valStr) {
       try { localStorage.setItem(`${key}-backup`, prev); } catch {}
     }
     localStorage.setItem(key, valStr);
+    return true;
   } catch {
-    // Ignore storage quota errors cleanly.
+    return false;
   }
 }
 
@@ -524,8 +525,9 @@ function loadSavedList() {
 }
 
 function persistSavedList() {
-  safeSetStorageWithBackup(SAVED_STORAGE_KEY, JSON.stringify(savedCharacters));
-  clearStudioDraft();
+  const ok = safeSetStorageWithBackup(SAVED_STORAGE_KEY, JSON.stringify(savedCharacters));
+  if (ok) clearStudioDraft();
+  return ok;
 }
 
 function clearStudioDraft() {
@@ -534,7 +536,11 @@ function clearStudioDraft() {
   if (b) b.hidden = true;
 }
 
-function draftFingerprint(snap, ov) {
+let savedBaselineFingerprint = "";
+let studioUndoTimer = null;
+let studioUndoAction = null;
+
+function draftFingerprint(snap, ov, simPreset = null) {
   if (!snap?.character) return "";
   return JSON.stringify({
     n: snap.character.name,
@@ -544,17 +550,103 @@ function draftFingerprint(snap, ov) {
     st: snap.character.stats,
     sk: snap.character.skills,
     ov: ov || {},
+    sp: simPreset ? {
+      m: simPreset.monsterId,
+      md: simPreset.mode,
+      s: simPreset.skill,
+      sl: simPreset.skillLevel,
+      eb: simPreset.extraBuffs,
+      ms: simPreset.monsterStatuses,
+      ab: simPreset.activeBuffIndices,
+      ao: simPreset.ammoItemId,
+      dm: simPreset.dummy,
+    } : null,
   });
+}
+
+function buildCurrentPayload() {
+  return {
+    roDpsBuild: 2,
+    isCustom: currentIsCustom,
+    rebirths: currentRebirths,
+    firstJobLv: currentFirstJobLv,
+    equipOverrides: cleanEquipOverrides() ?? {},
+    simPreset: dpsSettingsHydrated ? collectDpsSettings() : null,
+    snapshot,
+  };
+}
+
+function markBuildClean() {
+  if (!snapshot?.character) {
+    savedBaselineFingerprint = "";
+    return;
+  }
+  savedBaselineFingerprint = draftFingerprint(
+    snapshot,
+    cleanEquipOverrides(equipOverrides),
+    dpsSettingsHydrated ? collectDpsSettings() : null
+  );
+}
+
+function isBuildDirty() {
+  if (!snapshot?.character || !savedBaselineFingerprint) return false;
+  const curFp = draftFingerprint(
+    snapshot,
+    cleanEquipOverrides(equipOverrides),
+    dpsSettingsHydrated ? collectDpsSettings() : null
+  );
+  return Boolean(curFp && curFp !== savedBaselineFingerprint);
+}
+
+function confirmDiscardIfDirty(actionLabel = "切換角色") {
+  if (!isBuildDirty()) return true;
+  return window.confirm(`目前角色的配點、技能、裝備或 Buff 尚有未儲存的修改，${actionLabel}將會遺失未儲存變更。\n\n確定要繼續嗎？`);
+}
+
+function showStudioUndoBanner(label, undoFn, secondsLeft = 10) {
+  const banner = $("studio-undo-banner");
+  const labelEl = $("studio-undo-label");
+  const btn = $("studio-undo-btn");
+  const dismiss = $("studio-undo-dismiss");
+  if (studioUndoTimer) {
+    clearTimeout(studioUndoTimer);
+    studioUndoTimer = null;
+  }
+  studioUndoAction = undoFn;
+  if (!banner || !labelEl || !btn) return;
+  labelEl.textContent = `${label}（${secondsLeft} 秒內可復原）`;
+  banner.hidden = false;
+  btn.onclick = () => {
+    const fn = studioUndoAction;
+    studioUndoAction = null;
+    if (studioUndoTimer) { clearTimeout(studioUndoTimer); studioUndoTimer = null; }
+    banner.hidden = true;
+    if (typeof fn === "function") fn();
+  };
+  if (dismiss) {
+    dismiss.onclick = () => {
+      studioUndoAction = null;
+      if (studioUndoTimer) { clearTimeout(studioUndoTimer); studioUndoTimer = null; }
+      banner.hidden = true;
+    };
+  }
+  studioUndoTimer = setTimeout(() => {
+    studioUndoAction = null;
+    studioUndoTimer = null;
+    banner.hidden = true;
+  }, secondsLeft * 1000);
 }
 
 function saveStudioDraftIfDirty() {
   if (!snapshot?.character) return;
   const cleanOv = cleanEquipOverrides(equipOverrides);
-  const curFp = draftFingerprint(snapshot, cleanOv);
+  const simPreset = dpsSettingsHydrated ? collectDpsSettings() : null;
+  const curFp = draftFingerprint(snapshot, cleanOv, simPreset);
   const savedEntry = savedCharacters.find(e => e.key === activeSavedKey);
-  if (savedEntry && draftFingerprint(savedEntry.snapshot, savedEntry.equipOverrides) === curFp) {
+  if (savedEntry && draftFingerprint(savedEntry.snapshot, savedEntry.equipOverrides, savedEntry.simPreset) === curFp) {
     return;
   }
+  if (savedBaselineFingerprint && curFp === savedBaselineFingerprint) return;
   try {
     localStorage.setItem(STUDIO_DRAFT_STORAGE_KEY, JSON.stringify({
       savedAt: Date.now(),
@@ -564,6 +656,7 @@ function saveStudioDraftIfDirty() {
       firstJobLv: currentFirstJobLv,
       snapshot,
       equipOverrides: cleanOv,
+      simPreset,
     }));
   } catch {}
 }
@@ -577,8 +670,8 @@ function checkAndOfferStudioDraft() {
       clearStudioDraft();
       return;
     }
-    const curFp = draftFingerprint(snapshot, cleanEquipOverrides(equipOverrides));
-    const draftFp = draftFingerprint(draft.snapshot, draft.equipOverrides);
+    const curFp = draftFingerprint(snapshot, cleanEquipOverrides(equipOverrides), dpsSettingsHydrated ? collectDpsSettings() : null);
+    const draftFp = draftFingerprint(draft.snapshot, draft.equipOverrides, draft.simPreset || null);
     if (!draftFp || curFp === draftFp) {
       clearStudioDraft();
       return;
@@ -598,6 +691,7 @@ function checkAndOfferStudioDraft() {
         rebirths: draft.rebirths,
         firstJobLv: draft.firstJobLv ?? 50,
         overrides: draft.equipOverrides || {},
+        simPreset: draft.simPreset || null,
         sourceLabel: "已從未存暫存還原",
       });
     }, { once: true });
@@ -609,10 +703,14 @@ function checkAndOfferStudioDraft() {
   }
 }
 
-function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, overrides, preserveKey} = {}) {
+function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, overrides, simPreset, preserveKey} = {}) {
   const key = preserveKey || charStorageKey(snap, isCustom);
   const jobDef = jobMap.get(snap.character.job);
   const inferredRebirths = rebirths ?? (jobDef?.upper ? 1 : 0);
+  const prevList = savedCharacters;
+  const prevActiveKey = activeSavedKey;
+  const isNewKey = !savedCharacters.some(item => item.key === key);
+  const willHitCap = isNewKey && savedCharacters.length >= 30;
   const entry = {
     key,
     name: snap.character.name,
@@ -626,12 +724,26 @@ function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, ove
     savedAt: Date.now(),
     snapshot: structuredClone(snap),
     equipOverrides: overrides ? structuredClone(overrides) : {},
+    simPreset: simPreset !== undefined
+      ? (simPreset ? structuredClone(simPreset) : null)
+      : (dpsSettingsHydrated ? collectDpsSettings() : null),
   };
   savedCharacters = [entry, ...savedCharacters.filter(item => item.key !== key)].slice(0, 30);
   activeSavedKey = key;
-  persistSavedList();
+  const ok = persistSavedList();
+  if (!ok) {
+    savedCharacters = prevList;
+    activeSavedKey = prevActiveKey;
+    renderSavedBar();
+    $("status").textContent = "儲存失敗：瀏覽器本機儲存空間已滿，已回滾至前一次存檔狀態，請刪除部分舊紀錄或先匯出 JSON。";
+    return null;
+  }
+  markBuildClean();
   renderSavedBar();
   towerCtrl?.onSavedCharactersChanged();
+  if (willHitCap) {
+    $("status").textContent = `已儲存「${entry.name}」（角色存檔上限為 30 筆，最舊的一筆紀錄已自動移除）。`;
+  }
   return entry;
 }
 
@@ -1050,6 +1162,7 @@ function renderStatAllocator() {
     ? `剩餘素質點數：${format(remain)} ／ ${format(totalPts)}（已用 ${format(usedPts)}）`
     : `超出素質點數：${format(Math.abs(remain))} 點（已用 ${format(usedPts)} ／ ${format(totalPts)}）`;
   pill.classList.toggle("is-over", remain < 0);
+  updateBuildValidationUi();
 
   renderStatRadar();
 
@@ -1154,6 +1267,124 @@ function adjustStat(key, delta) {
   setStatExact(key, current + delta);
 }
 
+function validateCharacter() {
+  const errors = [];
+  if (!snapshot?.character) return {ok: true, errors};
+  const c = snapshot.character;
+  const freeStats = Boolean($("build-free-stats")?.checked);
+  const freeSkills = Boolean($("build-free-skills")?.checked);
+
+  if (!freeStats) {
+    const totalPts = totalStatPointsFor(c.baseLv, currentRebirths);
+    const usedPts = spentStatPoints(c.stats);
+    const remain = totalPts - usedPts;
+    if (remain < 0) {
+      errors.push(`素質點數超出 ${format(Math.abs(remain))} 點（已用 ${format(usedPts)}／可用 ${format(totalPts)}）`);
+    }
+  }
+
+  const jobDef = jobMap.get(c.job);
+  if (!freeSkills && jobDef) {
+    const maxPts = totalSkillPointsFor(jobDef, c.jobLv, currentFirstJobLv);
+    const bd = getSkillTierBreakdown(jobDef, c.skills ?? {}, c.jobLv, currentFirstJobLv);
+    if (bd.totalUsed > maxPts) {
+      errors.push(`技能點數超出 ${bd.totalUsed - maxPts} 點（已用 ${bd.totalUsed}／可用 ${maxPts}）`);
+    }
+    if (bd.isSecondJob && bd.secondSpent > bd.secondCap) {
+      errors.push(`二轉技能超出上限 ${bd.secondSpent - bd.secondCap} 點（${bd.secondSpent}／${bd.secondCap}，Job Lv ${c.jobLv}）`);
+    }
+    if (bd.isSecondJob && bd.secondSpent > 0 && bd.firstSpent < bd.firstReq) {
+      errors.push(`已點二轉技能但一轉技能不足（${bd.firstSpent}／需滿 ${bd.firstReq} 點）`);
+    }
+  }
+
+  if (equipCatalog) {
+    for (const {id: slot, name: slotName} of equipCatalog.slots) {
+      const entry = effectiveSlotEntry(slot);
+      if (!entry?.itemId) continue;
+      const def = itemMap.get(entry.itemId);
+      if (!def) continue;
+      const check = canEquip(def, slot);
+      if (!check.ok) {
+        errors.push(`${slotName}「${def.name}」無法裝備（${check.reason}）`);
+      }
+    }
+  }
+
+  return {ok: errors.length === 0, errors};
+}
+
+function updateBuildValidationUi() {
+  const v = validateCharacter();
+  const banner = $("build-validation-banner");
+  const listEl = $("build-validation-list");
+  if (banner && listEl) {
+    banner.hidden = v.ok;
+    listEl.textContent = v.errors.join("；");
+  }
+  const blockMsg = v.ok ? "" : `配點或裝備尚未合法：${v.errors.join("；")}`;
+  for (const id of ["save-current-char", "export-json", "share-char-link"]) {
+    const btn = $(id);
+    if (!btn) continue;
+    btn.disabled = !v.ok || !snapshot;
+    if (!v.ok) btn.title = blockMsg;
+    else btn.removeAttribute("title");
+  }
+  return v;
+}
+
+function fixInvalidCharacterBuild() {
+  if (!snapshot?.character) return;
+  const c = snapshot.character;
+  const fixedNotes = [];
+
+  // 1. Trim over-budget stats proportionally from highest stats down
+  const totalPts = totalStatPointsFor(c.baseLv, currentRebirths);
+  if (!$("build-free-stats")?.checked && spentStatPoints(c.stats) > totalPts) {
+    while (spentStatPoints(c.stats) > totalPts) {
+      let highestKey = null;
+      let highestVal = 1;
+      for (const k of STAT_KEYS) {
+        const v = c.stats[k] ?? 1;
+        if (v > highestVal) {
+          highestVal = v;
+          highestKey = k;
+        }
+      }
+      if (!highestKey) break;
+      c.stats[highestKey] = highestVal - 1;
+    }
+    fixedNotes.push("已縮減超額素質至可用上限內");
+  }
+
+  // 2. Trim over-budget skills
+  const jobDef = jobMap.get(c.job);
+  if (!$("build-free-skills")?.checked && jobDef) {
+    const maxPts = totalSkillPointsFor(jobDef, c.jobLv, currentFirstJobLv);
+    let bd = getSkillTierBreakdown(jobDef, c.skills ?? {}, c.jobLv, currentFirstJobLv);
+    if (bd.totalUsed > maxPts || (bd.isSecondJob && (bd.secondSpent > bd.secondCap || (bd.secondSpent > 0 && bd.firstSpent < bd.firstReq)))) {
+      const nextSkills = {};
+      if (jobDef.skillTree.some(s => s.id === "NV_BASIC")) nextSkills.NV_BASIC = 9;
+      c.skills = nextSkills;
+      if (snapshot.config?.skills) snapshot.config.skills = [];
+      fixedNotes.push("已重置超額技能至合法基礎狀態");
+    }
+  }
+
+  // 3. Unequip invalid items
+  const removedGear = pruneInvalidEquipment();
+  if (removedGear.length) fixedNotes.push(`已卸下不合規裝備：${removedGear.join("、")}`);
+
+  renderBuildTab();
+  renderSkillTree();
+  renderGearGrid();
+  if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
+  updateBuildValidationUi();
+  void refreshAttackSkillsAndStats();
+  if (fixedNotes.length) $("status").textContent = `已完成修正：${fixedNotes.join("；")}。`;
+}
+
 async function handleJobOrLevelChange({jobChanged = false} = {}) {
   if (!snapshot || !builderInfo) return;
   const c = snapshot.character;
@@ -1183,6 +1414,15 @@ async function handleJobOrLevelChange({jobChanged = false} = {}) {
   renderBuildTab();
   renderSkillTree();
   await refreshDerivedCatalogs();
+  const pruned = pruneInvalidEquipment();
+  if (pruned.length) {
+    renderGearGrid();
+    if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+    renderDpsQuickGear();
+    scheduleStats();
+    $("status").textContent = `職業或等級變更，已自動卸下不合規裝備：${pruned.join("、")}。`;
+  }
+  updateBuildValidationUi();
 }
 
 // =========================================================================
@@ -1294,6 +1534,7 @@ function setSkillLevel(skillId, targetLv) {
   }
   $("status").textContent = "";
   renderSkillTree();
+  updateBuildValidationUi();
   void refreshAttackSkillsAndStats();
 }
 
@@ -2043,6 +2284,45 @@ function itemMatchesSlot(item, slot, allowAnyDualWield = false) {
   return item.slots[0] === slot;
 }
 
+function canEquip(item, slot) {
+  if (!item) return {ok: false, reason: "找不到此裝備資料"};
+  if (!itemMatchesSlot(item, slot, false)) {
+    if (slot === "shield" && item.weaponType && LEFT_HAND_TYPES.has(item.weaponType)) {
+      return {ok: false, reason: "目前職業或右手武器無法雙持副手武器"};
+    }
+    return {ok: false, reason: "裝備部位不符"};
+  }
+  if (item.jobMatch === false) {
+    return {ok: false, reason: "目前職業無法裝備"};
+  }
+  const baseLv = snapshot?.character?.baseLv ?? 1;
+  if ((item.equipLevel ?? 0) > baseLv) {
+    return {ok: false, reason: `需要 Base Lv.${item.equipLevel}（目前 Lv.${baseLv}）`};
+  }
+  if (item.equippable === false) {
+    return {ok: false, reason: "不符合職業或等級條件"};
+  }
+  return {ok: true, reason: ""};
+}
+
+function pruneInvalidEquipment() {
+  if (!equipCatalog) return [];
+  const removed = [];
+  for (const {id: slot, name: slotName} of equipCatalog.slots) {
+    const entry = effectiveSlotEntry(slot);
+    if (!entry?.itemId) continue;
+    const def = itemMap.get(entry.itemId);
+    if (!def) continue;
+    const check = canEquip(def, slot);
+    if (!check.ok) {
+      if (equipCatalog.equipped?.[slot]) equipOverrides[slot] = {itemId: null};
+      else delete equipOverrides[slot];
+      removed.push(`${slotName}「${def.name}」(${check.reason})`);
+    }
+  }
+  return removed;
+}
+
 function isSameAsOriginal(slot, patch) {
   const orig = equipCatalog?.equipped?.[slot] ?? null;
   if (!orig && (!patch || patch.itemId === null)) return true;
@@ -2337,6 +2617,15 @@ function renderSlotMemoryRow(slot) {
 }
 
 function setSlotOverride(slot, patch, {immediateMemory = false} = {}) {
+  if (patch && patch.itemId !== null && patch.itemId !== undefined) {
+    const def = itemMap.get(patch.itemId);
+    const check = canEquip(def, slot);
+    if (!check.ok) {
+      $("status").textContent = `無法裝備「${def?.name ?? `#${patch.itemId}`}」：${check.reason}。`;
+      if (selectedSlot === slot) renderSlotEditor(slot, {preserveSearch: true});
+      return;
+    }
+  }
   const prevEntry = effectiveSlotEntry(slot);
   if (prevEntry && prevEntry.itemId && prevEntry.itemId !== patch?.itemId) {
     commitSlotMemory(slot, prevEntry);
@@ -2378,6 +2667,7 @@ function setSlotOverride(slot, patch, {immediateMemory = false} = {}) {
   if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
   renderDpsQuickGear();
   renderGearLoadoutsBars();
+  updateBuildValidationUi();
   scheduleStats();
   scheduleAutoSim(immediateMemory ? 120 : 280);
 }
@@ -3288,7 +3578,13 @@ function renderSlotItemOptions(slot, entry) {
     ...candidates.map(item => {
       const brief = formatItemStatsBrief(item);
       const hasCombo = COMBOS_BY_ITEM_ID.has(item.id);
-      return new Option(`${item.name}${brief ? ` · ${brief}` : ""}${hasCombo ? " · 套裝" : ""} · #${item.id}`, String(item.id));
+      const check = canEquip(item, slot);
+      const opt = new Option(
+        `${item.name}${brief ? ` · ${brief}` : ""}${hasCombo ? " · 套裝" : ""}${!check.ok ? ` [${check.reason}]` : ""} · #${item.id}`,
+        String(item.id)
+      );
+      if (!check.ok && item.id !== entry?.itemId) opt.disabled = true;
+      return opt;
     })
   );
   select.value = entry ? String(entry.itemId) : "";
@@ -4828,6 +5124,7 @@ async function applyLoadedSnapshot(nextSnapshot, {
   rebirths,
   firstJobLv = 50,
   overrides = {},
+  simPreset = null,
   sourceLabel = "",
 } = {}) {
   const loadId = ++snapshotLoadSeq;
@@ -4866,13 +5163,18 @@ async function applyLoadedSnapshot(nextSnapshot, {
     initEquipmentEditor(nextCatalog, true);
     renderAttackSkillSelector();
     fillMonsters();
-    if (!dpsSettingsHydrated) {
+    if (simPreset && typeof simPreset === "object") {
+      restoreDpsSettings(simPreset);
+      dpsSettingsHydrated = true;
+      renderComparePanel();
+    } else if (!dpsSettingsHydrated) {
       restoreDpsSettings(initialDpsSettings);
       dpsSettingsHydrated = true;
       renderComparePanel();
     }
     renderBuildTab();
     renderSkillTree();
+    updateBuildValidationUi();
 
     if (save && !isExtension) {
       upsertSavedCharacter(snapshot, {
@@ -4880,8 +5182,10 @@ async function applyLoadedSnapshot(nextSnapshot, {
         rebirths: currentRebirths,
         firstJobLv: currentFirstJobLv,
         overrides: equipOverrides,
+        simPreset: dpsSettingsHydrated ? collectDpsSettings() : simPreset,
       });
     } else if (!isExtension) {
+      markBuildClean();
       renderSavedBar();
     }
     if (!isExtension) $("import-drawer").hidden = true;
@@ -5926,11 +6230,23 @@ $("build-job").onchange = () => {
 
 $("build-base-lv").onchange = () => {
   if (!snapshot) return;
-  snapshot.character.baseLv = Math.max(1, Math.min(99, Math.trunc(Number($("build-base-lv").value) || 1)));
+  const raw = Number($("build-base-lv").value);
+  const errEl = $("build-lv-error");
+  if (!Number.isFinite(raw) || Math.trunc(raw) !== raw || raw < 1 || raw > 99) {
+    if (errEl) {
+      errEl.textContent = `Base Lv 必須為 1～99 的整數（你輸入了「${$("build-base-lv").value}」），已保留原值 Lv.${snapshot.character.baseLv}。`;
+      errEl.hidden = false;
+    }
+    $("build-base-lv").value = String(snapshot.character.baseLv);
+    return;
+  }
+  if (errEl) errEl.hidden = true;
+  snapshot.character.baseLv = raw;
   void handleJobOrLevelChange();
 };
 $("build-base-max").onclick = () => {
   if (!snapshot) return;
+  if ($("build-lv-error")) $("build-lv-error").hidden = true;
   snapshot.character.baseLv = 99;
   void handleJobOrLevelChange();
 };
@@ -5938,11 +6254,23 @@ $("build-base-max").onclick = () => {
 $("build-job-lv").onchange = () => {
   if (!snapshot) return;
   const maxJL = jobMap.get(snapshot.character.job)?.maxJobLv ?? 70;
-  snapshot.character.jobLv = Math.max(1, Math.min(maxJL, Math.trunc(Number($("build-job-lv").value) || 1)));
+  const raw = Number($("build-job-lv").value);
+  const errEl = $("build-lv-error");
+  if (!Number.isFinite(raw) || Math.trunc(raw) !== raw || raw < 1 || raw > maxJL) {
+    if (errEl) {
+      errEl.textContent = `Job Lv 必須為 1～${maxJL} 的整數（你輸入了「${$("build-job-lv").value}」），已保留原值 Job Lv.${snapshot.character.jobLv}。`;
+      errEl.hidden = false;
+    }
+    $("build-job-lv").value = String(snapshot.character.jobLv);
+    return;
+  }
+  if (errEl) errEl.hidden = true;
+  snapshot.character.jobLv = raw;
   void handleJobOrLevelChange();
 };
 $("build-job-max").onclick = () => {
   if (!snapshot) return;
+  if ($("build-lv-error")) $("build-lv-error").hidden = true;
   const maxJL = jobMap.get(snapshot.character.job)?.maxJobLv ?? 70;
   snapshot.character.jobLv = maxJL;
   void handleJobOrLevelChange();
@@ -5991,16 +6319,31 @@ $("build-pet-loyal").onchange = () => {
   scheduleStats();
 };
 
-$("build-free-stats").onchange = renderStatAllocator;
+$("build-free-stats").onchange = () => { renderStatAllocator(); updateBuildValidationUi(); };
 $("build-stats-reset").onclick = () => {
   if (!snapshot) return;
+  const spent = spentStatPoints(snapshot.character.stats);
+  if (spent > 0 && !window.confirm(`確定要將六圍素質全部重置回 1（將清除已投入的 ${format(spent)} 點）？`)) return;
+  const prevStats = structuredClone(snapshot.character.stats);
   for (const k of STAT_KEYS) snapshot.character.stats[k] = 1;
   renderStatAllocator();
+  updateBuildValidationUi();
   scheduleStats();
+  showStudioUndoBanner("已將六圍素質全部重置為 1", () => {
+    if (!snapshot) return;
+    snapshot.character.stats = prevStats;
+    renderStatAllocator();
+    updateBuildValidationUi();
+    scheduleStats();
+    $("status").textContent = "已復原重置前的六圍素質配點。";
+  });
 };
+
+$("build-validation-fix")?.addEventListener("click", () => fixInvalidCharacterBuild());
 
 $("revert-imported-char").onclick = () => {
   if (!originalImportedSnapshot) return;
+  if (!confirmDiscardIfDirty("還原原快照數值")) return;
   void applyLoadedSnapshot(structuredClone(originalImportedSnapshot), {
     save: false, isCustom: false, sourceLabel: "已還原原遊戲快照",
   });
@@ -6014,7 +6357,7 @@ for (const viewBtn of document.querySelectorAll("[data-skill-view]")) {
     renderSkillTree();
   };
 }
-$("build-free-skills").onchange = renderSkillTree;
+$("build-free-skills").onchange = () => { renderSkillTree(); updateBuildValidationUi(); };
 $("skill-tree-search").oninput = renderSkillTree;
 for (const pill of document.querySelectorAll("[data-skill-filter]")) {
   pill.onclick = () => {
@@ -6035,22 +6378,50 @@ $("skills-learn-quests").onclick = () => {
 };
 $("skills-reset").onclick = () => {
   if (!snapshot || !builderInfo) return;
+  if (!window.confirm("確定要重置目前所有已配技能點嗎？")) return;
+  const prevSkills = structuredClone(snapshot.character.skills ?? {});
+  const prevConfigSkills = structuredClone(snapshot.config?.skills ?? []);
   const jobDef = jobMap.get(snapshot.character.job);
   snapshot.character.skills = jobDef?.skillTree.some(s => s.id === "NV_BASIC") ? {NV_BASIC: 9} : {};
   if (snapshot.config?.skills) snapshot.config.skills = [];
   renderSkillTree();
+  updateBuildValidationUi();
   void refreshAttackSkillsAndStats();
+  showStudioUndoBanner("已重置技能配點", () => {
+    if (!snapshot) return;
+    snapshot.character.skills = prevSkills;
+    if (snapshot.config) snapshot.config.skills = prevConfigSkills;
+    renderSkillTree();
+    updateBuildValidationUi();
+    void refreshAttackSkillsAndStats();
+    $("status").textContent = "已復原重置前的技能配點。";
+  });
 };
 
 // Gear tab events
 $("gear-reset-all").onclick = () => {
+  if (!Object.keys(equipOverrides).length) return;
+  if (!window.confirm(`確定要還原全部 ${Object.keys(equipOverrides).length} 個自訂裝備部位嗎？`)) return;
+  const prevOverrides = structuredClone(equipOverrides);
   equipOverrides = {};
   renderGearGrid();
   if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
   renderDpsQuickGear();
   renderGearLoadoutsBars();
+  updateBuildValidationUi();
   scheduleStats();
   scheduleAutoSim(150);
+  showStudioUndoBanner("已還原全部裝備覆寫", () => {
+    equipOverrides = prevOverrides;
+    renderGearGrid();
+    if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+    renderDpsQuickGear();
+    renderGearLoadoutsBars();
+    updateBuildValidationUi();
+    scheduleStats();
+    scheduleAutoSim(150);
+    $("status").textContent = "已復原重置前的自訂裝備。";
+  });
 };
 $("slot-memory-pin").onclick = () => {
   if (!selectedSlot) return;
@@ -6435,7 +6806,17 @@ $("compare-label-input").addEventListener("keydown", async e => {
   }
 });
 $("compare-auto-record").onchange = () => scheduleSaveDpsSettings();
-window.addEventListener("pagehide", saveDpsSettings);
+window.addEventListener("pagehide", () => {
+  saveDpsSettings();
+  saveStudioDraftIfDirty();
+});
+window.addEventListener("beforeunload", event => {
+  if (isBuildDirty()) {
+    saveStudioDraftIfDirty();
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 $("compare-copy-btn").onclick = () => { void copyCompareSummary(); };
 $("compare-clear-btn").onclick = () => {
   compareRecords = [];
@@ -6758,12 +7139,14 @@ function setupWebMode() {
       return true;
     }
     const isBuildExport = Boolean(parsed?.roDpsBuild && parsed?.snapshot);
+    if (!confirmDiscardIfDirty("匯入角色資料")) return false;
     await applyLoadedSnapshot(isBuildExport ? parsed.snapshot : parsed, {
       save: true,
       isCustom: isBuildExport ? Boolean(parsed.isCustom) : false,
       rebirths: isBuildExport ? parsed.rebirths : undefined,
       firstJobLv: isBuildExport ? parsed.firstJobLv : 50,
       overrides: isBuildExport ? parsed.equipOverrides : {},
+      simPreset: isBuildExport ? (parsed.simPreset ?? null) : null,
       sourceLabel,
     });
     if ($("api-char-picker")) $("api-char-picker").hidden = true;
@@ -6827,16 +7210,14 @@ function setupWebMode() {
   if ($("share-char-link")) {
     $("share-char-link").onclick = async () => {
       if (!snapshot) return;
+      const v = updateBuildValidationUi();
+      if (!v.ok) {
+        $("status").textContent = `無法傳送到手機：${v.errors.join("；")}`;
+        return;
+      }
       try {
         $("status").textContent = "正在產生手機傳送連結…";
-        const payload = {
-          roDpsBuild: 1,
-          isCustom: currentIsCustom,
-          rebirths: currentRebirths,
-          firstJobLv: currentFirstJobLv,
-          equipOverrides: cleanEquipOverrides() ?? {},
-          snapshot,
-        };
+        const payload = buildCurrentPayload();
         const hash = await encodeBuildHash(payload);
         const shareUrl = `${pageUrl}${hash}`;
         if (navigator.share && isMobile) {
@@ -6848,7 +7229,7 @@ function setupWebMode() {
         }
         const ok = await copyTextToClipboard(shareUrl);
         $("status").textContent = ok
-          ? `已複製「${snapshot.character.name}」配裝傳送連結！透過 LINE／AirDrop 傳到手機點擊即可免書籤秒開。`
+          ? `已複製「${snapshot.character.name}」完整配裝傳送連結（含裝備／Buff／DPS 設定）！透過 LINE／AirDrop 傳到手機點擊即可免書籤秒開。`
           : "無法自動複製，請確認瀏覽器剪貼簿權限。";
       } catch (error) {
         $("status").textContent = `產生連結失敗：${error.message}`;
@@ -6860,6 +7241,7 @@ function setupWebMode() {
     const file = $("import-file").files?.[0];
     $("import-file").value = "";
     if (!file) return;
+    if (!confirmDiscardIfDirty("匯入角色檔案")) return;
     try {
       const parsed = JSON.parse(await file.text());
       const isBuildExport = Boolean(parsed?.roDpsBuild && parsed?.snapshot);
@@ -6869,6 +7251,7 @@ function setupWebMode() {
         rebirths: isBuildExport ? parsed.rebirths : undefined,
         firstJobLv: isBuildExport ? parsed.firstJobLv : 50,
         overrides: isBuildExport ? parsed.equipOverrides : {},
+        simPreset: isBuildExport ? (parsed.simPreset ?? null) : null,
         sourceLabel: file.name,
       });
     } catch (error) {
@@ -6879,6 +7262,7 @@ function setupWebMode() {
   };
 
   $("new-custom-char").onclick = async () => {
+    if (!confirmDiscardIfDirty("建立新自訂角色")) return;
     await ensureBuilder();
     const count = savedCharacters.filter(c => c.isCustom).length + 1;
     const fresh = createCustomSnapshot({name: `自訂角色 ${count}`, job: "lord_knight", rebirths: 1, baseLv: 99, jobLv: 70});
@@ -6892,13 +7276,21 @@ function setupWebMode() {
 
   $("save-current-char").onclick = () => {
     if (!snapshot) return;
+    const v = updateBuildValidationUi();
+    if (!v.ok) {
+      $("status").textContent = `無法儲存：${v.errors.join("；")}`;
+      return;
+    }
     const entry = upsertSavedCharacter(snapshot, {
       isCustom: currentIsCustom,
       rebirths: currentRebirths,
       firstJobLv: currentFirstJobLv,
       overrides: equipOverrides,
+      simPreset: dpsSettingsHydrated ? collectDpsSettings() : null,
     });
-    $("status").textContent = `已儲存「${entry.name}」配點與裝備到瀏覽器。`;
+    if (entry) {
+      $("status").textContent = `已儲存「${entry.name}」配點、裝備、Buff 與 DPS 設定到瀏覽器。`;
+    }
   };
 
   $("saved-character").onchange = async () => {
@@ -6906,6 +7298,10 @@ function setupWebMode() {
     if (!key) return;
     const found = savedCharacters.find(entry => entry.key === key);
     if (!found) return;
+    if (!confirmDiscardIfDirty(`切換到「${found.name}」`)) {
+      $("saved-character").value = savedCharacters.some(e => e.key === activeSavedKey) ? activeSavedKey : "";
+      return;
+    }
     activeSavedKey = found.key;
     await applyLoadedSnapshot(found.snapshot, {
       save: false,
@@ -6913,20 +7309,19 @@ function setupWebMode() {
       rebirths: found.rebirths,
       firstJobLv: found.firstJobLv ?? 50,
       overrides: found.equipOverrides ?? {},
+      simPreset: found.simPreset ?? null,
       sourceLabel: found.isCustom ? "已存自訂配點" : "已存匯入角色",
     });
   };
 
   $("export-json").onclick = () => {
     if (!snapshot) return;
-    const payload = {
-      roDpsBuild: 1,
-      isCustom: currentIsCustom,
-      rebirths: currentRebirths,
-      firstJobLv: currentFirstJobLv,
-      equipOverrides: cleanEquipOverrides() ?? {},
-      snapshot,
-    };
+    const v = updateBuildValidationUi();
+    if (!v.ok) {
+      $("status").textContent = `無法匯出：${v.errors.join("；")}`;
+      return;
+    }
+    const payload = buildCurrentPayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"});
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -6938,8 +7333,14 @@ function setupWebMode() {
 
   $("delete-saved").onclick = async () => {
     if (!activeSavedKey) return;
+    if (!window.confirm(`確定要刪除已存角色紀錄「${snapshot?.character?.name ?? ""}」嗎？`)) return;
+    const prevList = savedCharacters;
     savedCharacters = savedCharacters.filter(entry => entry.key !== activeSavedKey);
-    persistSavedList();
+    if (!persistSavedList()) {
+      savedCharacters = prevList;
+      $("status").textContent = "刪除失敗：無法寫入瀏覽器儲存空間，已回復原清單。";
+      return;
+    }
     if (savedCharacters.length) {
       const next = savedCharacters[0];
       activeSavedKey = next.key;
@@ -6950,6 +7351,7 @@ function setupWebMode() {
         rebirths: next.rebirths,
         firstJobLv: next.firstJobLv ?? 50,
         overrides: next.equipOverrides ?? {},
+        simPreset: next.simPreset ?? null,
         sourceLabel: "已切換角色",
       });
     } else {
@@ -6987,6 +7389,7 @@ function setupWebMode() {
           rebirths: isBuildExport ? fromHash.rebirths : undefined,
           firstJobLv: isBuildExport ? fromHash.firstJobLv : 50,
           overrides: isBuildExport ? fromHash.equipOverrides : {},
+          simPreset: isBuildExport ? (fromHash.simPreset ?? null) : null,
           sourceLabel: isBuildExport ? "從傳送連結載入" : "從遊戲分頁傳送",
         });
         switchTab("simulate");
@@ -7097,6 +7500,7 @@ async function init() {
           rebirths: isBuildExport ? fromHash.rebirths : undefined,
           firstJobLv: isBuildExport ? fromHash.firstJobLv : 50,
           overrides: isBuildExport ? fromHash.equipOverrides : {},
+          simPreset: isBuildExport ? (fromHash.simPreset ?? null) : null,
           sourceLabel: isBuildExport ? "從傳送連結載入" : "從遊戲分頁傳送",
         });
         switchTab("simulate");
@@ -7132,6 +7536,7 @@ async function init() {
         rebirths: first.rebirths,
         firstJobLv: first.firstJobLv ?? 50,
         overrides: first.equipOverrides ?? {},
+        simPreset: first.simPreset ?? null,
         sourceLabel: first.isCustom ? "已存自訂配點" : "已存匯入角色",
       });
     } else {
