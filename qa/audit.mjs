@@ -59,7 +59,44 @@ function fmt(m) { return JSON.stringify(m); }
 await ready();
 check("desktop-light: no page errors", pageErrors.length === 0, pageErrors.join(" | "));
 check("desktop-light: global horizontal overflow", (await metrics()).scrollW <= (await metrics()).vw + 1, fmt(await metrics()));
+await page.waitForFunction(() => {
+  const rows = [...document.querySelectorAll("#stat-allocator .stat-breakdown")];
+  return rows.length === 6 && rows.every(row => row.dataset.ready === "true");
+}, null, {timeout: 20000});
+const statBreakdown = await page.locator("#stat-allocator .stat-breakdown").evaluateAll(rows =>
+  rows.map(row => [...row.querySelectorAll(".stat-breakdown-part")].map(part => Number(part.dataset.value)))
+);
+check("stats: six attributes show base, other, equipment and final values",
+  statBreakdown.length === 6 && statBreakdown.every(row => row.length === 4),
+  fmt(statBreakdown));
+check("stats: breakdown values add up to final",
+  statBreakdown.every(([base, other, equipment, total]) => Math.abs(base + other + equipment - total) < 0.001),
+  fmt(statBreakdown));
 await shot("01-desktop-light-build");
+
+await page.route("https://ro-idle.app/qa-missing-icon.svg", route => route.fulfill({status: 404, contentType: "image/svg+xml", body: ""}));
+const artworkChecks = await page.evaluate(async () => {
+  const artwork = await import("./equipment-art.js?v=20261208-ro2");
+  const missing = artwork.resolveEquipmentArtwork({name: "no icon"});
+  const unsafe = artwork.resolveEquipmentArtwork({iconUrl: "https://example.invalid/icon.png"});
+  const failed = artwork.createEquipmentArtwork("headTop", {iconUrl: "/qa-missing-icon.svg"});
+  const img = failed.querySelector("img");
+  img?.dispatchEvent(new Event("error"));
+  return {
+    missing: missing.kind,
+    unsafe: unsafe.kind,
+    failed: failed.dataset.artwork,
+    fallbackSvg: Boolean(failed.querySelector("svg")),
+    imageRemoved: !failed.querySelector("img"),
+  };
+});
+check("artwork: missing and unsafe icon URLs use original placeholders",
+  artworkChecks.missing === "placeholder" && artworkChecks.unsafe === "placeholder",
+  fmt(artworkChecks));
+check("artwork: image load failure falls back to inline placeholder",
+  artworkChecks.failed === "placeholder" && artworkChecks.fallbackSvg && artworkChecks.imageRemoved,
+  fmt(artworkChecks));
+await page.unroute("https://ro-idle.app/qa-missing-icon.svg");
 
 // stat allocator arithmetic
 const before = await page.locator("#stat-points-summary").innerText();
@@ -131,9 +168,22 @@ await tab("gear");
 await page.waitForSelector("#gear-grid .gear-slot-card", {timeout: 15000});
 const slotCount = await page.locator("#gear-grid .gear-slot-card").count();
 check("gear: 10 equipment slots render", slotCount === 10, String(slotCount));
+const slotIds = await page.locator("#gear-grid .gear-slot-card").evaluateAll(cards => cards.map(card => card.dataset.slot).sort());
+check("gear: all head, weapon, armor, garment, shoes and accessory slots are present",
+  JSON.stringify(slotIds) === JSON.stringify(["accessory1", "accessory2", "armor", "garment", "headLow", "headMid", "headTop", "shield", "shoes", "weapon"]),
+  fmt(slotIds));
+check("gear: every slot has its own safe artwork placeholder", await page.locator("#gear-grid .gear-slot-art[data-artwork='placeholder']").count() === 10);
 check("gear: no overflow at 1440", (await metrics()).scrollW <= (await metrics()).vw + 1, fmt(await metrics()));
+check("gear: desktop paper doll keeps its original center silhouette", await page.locator(".gear-doll-figure").isVisible());
 await shot("02-desktop-light-gear");
 check("gear: each slot shows a change CTA", await page.locator("#gear-grid .gear-slot-cta").count() === 10);
+const desktopGearCols = await page.evaluate(() => getComputedStyle(document.querySelector("#gear-grid")).gridTemplateColumns.split(" ").length);
+check("gear: 1440 desktop uses six paper-doll columns", desktopGearCols === 6, String(desktopGearCols));
+await page.locator("#gear-grid .gear-slot-card").first().focus();
+await page.keyboard.press("Enter");
+await page.waitForSelector("#slot-editor:not([hidden])");
+check("a11y: equipment slot opens with Enter", await page.locator("#slot-editor").isVisible());
+await page.locator("#gear-grid .gear-slot-card").first().click();
 await page.locator("#gear-grid .gear-slot-card").first().click();
 await page.waitForSelector("#slot-editor:not([hidden])");
 check("gear: clicking slot opens editor", await page.locator("#slot-editor").isVisible());
@@ -146,7 +196,18 @@ await page.waitForTimeout(700);
 const equippedLabel = await page.locator("#gear-grid .gear-slot-card").first().locator(".gear-slot-name").innerText();
 check("gear: choosing an item updates the slot", !equippedLabel.includes("無裝備"), `${chosenItem} => ${equippedLabel}`);
 check("gear: editor current line updates after swap", !(await page.locator("#slot-editor-current").innerText()).includes("未裝備"));
+await page.locator('#gear-grid [data-slot="weapon"]').click();
+await page.fill("#slot-item-search", "1135");
+await page.waitForSelector('#slot-item-panel .slot-item-card[data-item-id="1135"]');
+await page.locator('#slot-item-panel .slot-item-card[data-item-id="1135"]').click();
+await page.waitForTimeout(500);
 await shot("03-desktop-light-gear-editor");
+await tab("build");
+await page.waitForFunction(() =>
+  document.querySelector('#stat-allocator .stat-row[data-stat="str"] .stat-breakdown-part.is-equipment')?.dataset.value === "2",
+  null, {timeout: 10000});
+const cutlasStatBonus = await page.locator('#stat-allocator .stat-row[data-stat="str"] .stat-breakdown-part.is-equipment').getAttribute("data-value");
+check("stats: weapon STR bonus is isolated from non-equipment bonuses", cutlasStatBonus === "2", `Cutlas STR equipment bonus=${cutlasStatBonus}`);
 
 // skills tab smoke
 await tab("skills");
@@ -291,7 +352,7 @@ await mp.waitForTimeout(700);
 const gearCols = await mp.evaluate(() => getComputedStyle(document.querySelector("#gear-grid")).gridTemplateColumns.split(" ").length);
 check("mobile: gear grid is 2 columns", gearCols === 2, String(gearCols));
 await mp.screenshot({path: path.join(OUT, "10-mobile-light-gear.png"), fullPage: true});
-await mp.locator("#gear-grid .gear-slot-card").first().click();
+await mp.locator("#gear-grid .gear-slot-card").first().tap();
 await mp.waitForTimeout(600);
 check("mobile: slot editor opens and is on-screen", await mp.locator("#slot-editor").isVisible());
 const sheet = await mp.locator("#slot-editor").evaluate(el => {
@@ -320,6 +381,12 @@ check("mobile: buffs no horizontal overflow", mBuffOverflow);
 await mp.click("#theme-toggle");
 await mp.waitForTimeout(400);
 await mp.screenshot({path: path.join(OUT, "13-mobile-dark-buffs.png"), fullPage: true});
+await mp.click('[data-tab="gear"]');
+await mp.waitForTimeout(500);
+check("mobile-dark: all 10 equipment slots keep artwork", await mp.locator("#gear-grid .gear-slot-art[data-artwork='placeholder']").count() === 10);
+check("mobile-dark: equipment view has no horizontal overflow",
+  await mp.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+await mp.screenshot({path: path.join(OUT, "18-mobile-dark-gear.png"), fullPage: true});
 
 // ---------- Tablet dark (system preference) ----------
 const tctx = await browser.newContext({viewport: {width: 768, height: 1024}, colorScheme: "dark"});
@@ -340,6 +407,8 @@ check("tablet-dark: no page errors", tErrors.length === 0, tErrors.join(" | "));
 await tp.screenshot({path: path.join(OUT, "14-tablet-dark-build.png"), fullPage: true});
 await tp.click('[data-tab="gear"]');
 await tp.waitForTimeout(600);
+const tabletGearCols = await tp.evaluate(() => getComputedStyle(document.querySelector("#gear-grid")).gridTemplateColumns.split(" ").length);
+check("tablet-dark: 768 layout fits three gear columns", tabletGearCols === 3, String(tabletGearCols));
 await tp.locator("#gear-grid .gear-slot-card").first().click();
 await tp.waitForTimeout(500);
 const tSheet = await tp.locator("#slot-editor").evaluate(el => getComputedStyle(el).position);

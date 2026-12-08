@@ -1,6 +1,7 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
 import {createTowerController} from "./tower-ui.js?v=20261208-rec27";
 import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261208-rec27";
+import {createEquipmentArtwork} from "./equipment-art.js?v=20261208-ro2";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -188,6 +189,7 @@ const BUFF_CATEGORY_META = [
   {id: "gospel", label: "聖音", desc: "聖音與範圍靈氣"},
 ];
 let lastPreview = null;
+let lastEquipmentFreePreview = null;
 let towerCtrl = null;
 let useDirectEngine = false;
 let directEnginePromise = null;
@@ -901,6 +903,7 @@ function switchTab(tabId) {
     closeSlotEditor();
     if (equipCatalog) renderGearGrid();
   }
+  if (tabId === "build") renderStatAllocator();
   if (tabId === "simulate" && simDirty && $("auto-sim-toggle")?.checked && snapshot && !batchSimRunning) {
     scheduleAutoSim(90);
   }
@@ -1161,11 +1164,14 @@ function renderStatAllocator() {
   renderStatRadar();
 
   const panelTotals = lastPreview?.current ?? lastPreview?.base ?? null;
+  const gearlessTotals = lastEquipmentFreePreview?.current ?? lastEquipmentFreePreview?.base ?? null;
   $("stat-allocator").replaceChildren(...STAT_KEYS.map(key => {
     const val = Math.max(1, Math.min(99, Math.trunc(c.stats[key] ?? 1)));
     const upperKey = key.toUpperCase();
     const totalShown = panelTotals?.[upperKey] ?? val;
-    const bonus = totalShown - val;
+    const noGearShown = gearlessTotals?.[upperKey] ?? totalShown;
+    const otherBonus = noGearShown - val;
+    const equipmentBonus = totalShown - noGearShown;
     const cost1 = val >= 99 ? 0 : statStepCost(val);
 
     const row = document.createElement("div");
@@ -1180,12 +1186,23 @@ function renderStatAllocator() {
     const code = document.createElement("span");
     code.className = "stat-code";
     code.textContent = upperKey;
-    const tot = document.createElement("span");
-    tot.className = "stat-total";
-    const strongTot = document.createElement("strong");
-    strongTot.textContent = String(totalShown);
-    tot.append(`${val}${bonus === 0 ? "" : bonus > 0 ? `+${bonus}` : `−${Math.abs(bonus)}`} ＝ `, strongTot);
-    meta.append(code, tot);
+    const breakdown = document.createElement("span");
+    breakdown.className = "stat-breakdown";
+    breakdown.dataset.ready = String(Boolean(lastPreview && lastEquipmentFreePreview));
+    breakdown.setAttribute("aria-label", `${upperKey} 基礎配點 ${val}，非裝備加成 ${otherBonus >= 0 ? "+" : ""}${otherBonus}，裝備加成 ${equipmentBonus >= 0 ? "+" : ""}${equipmentBonus}，最終值 ${totalShown}`);
+    for (const [kind, label, value] of [
+      ["base", "基", val],
+      ["other", "非裝", otherBonus],
+      ["equipment", "裝備", equipmentBonus],
+      ["final", "最終", totalShown],
+    ]) {
+      const part = document.createElement("span");
+      part.className = `stat-breakdown-part is-${kind}`;
+      part.dataset.value = String(value);
+      part.textContent = `${label} ${kind === "base" || kind === "final" ? format(value) : `${value > 0 ? "+" : ""}${format(value)}`}`;
+      breakdown.append(part);
+    }
+    meta.append(code, breakdown);
 
     const cost = document.createElement("span");
     cost.className = "stat-cost";
@@ -2894,7 +2911,7 @@ function renderGearGrid() {
       else if (def.cardSlots > 0) sub.textContent = `${def.cardSlots} 空插槽`;
       else sub.textContent = formatItemStatsBrief(def);
     } else {
-      sub.textContent = "點擊選擇裝備";
+      sub.textContent = "空欄";
     }
 
     const cta = document.createElement("span");
@@ -2903,6 +2920,14 @@ function renderGearGrid() {
     const foot = document.createElement("div");
     foot.className = "gear-slot-foot";
     foot.append(sub, cta);
+
+    const artwork = createEquipmentArtwork(id, def);
+    const info = document.createElement("span");
+    info.className = "gear-slot-info";
+    info.append(title, foot);
+    const content = document.createElement("span");
+    content.className = "gear-slot-content";
+    content.append(artwork, info);
 
     const openSlot = () => {
       selectedSlot = selectedSlot === id ? null : id;
@@ -2918,7 +2943,8 @@ function renderGearGrid() {
         closeSlotEditor();
       }
     };
-    card.append(top, title, foot);
+    card.dataset.slot = id;
+    card.append(top, content);
     card.onclick = openSlot;
     card.onkeydown = e => {
       if (e.key === "Enter" || e.key === " ") {
@@ -3728,6 +3754,7 @@ function renderSlotItemOptions(slot, entry) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `slot-item-card${isCur ? " is-current" : ""}`;
+      btn.dataset.itemId = String(item.id);
       btn.setAttribute("role", "option");
       btn.setAttribute("aria-selected", String(isCur));
       if (!check.ok && !isCur) btn.disabled = true;
@@ -3740,13 +3767,17 @@ function renderSlotItemOptions(slot, entry) {
       const brief = formatItemStatsBrief(item);
       const setTag = COMBOS_BY_ITEM_ID.has(item.id) ? " · ★套裝" : "";
       statsRow.textContent = (brief || "基礎裝備") + setTag + (!check.ok ? ` · ${check.reason}` : "");
-      btn.append(nameRow, statsRow);
+      const artwork = createEquipmentArtwork(slot, item, "slot-item-art");
+      const copy = document.createElement("span");
+      copy.className = "slot-item-card-copy";
+      copy.append(nameRow, statsRow);
       if (item.desc) {
         const descRow = document.createElement("span");
         descRow.className = "slot-item-card-desc";
         descRow.textContent = item.desc.replace(/\s+/g, " ");
-        btn.append(descRow);
+        copy.append(descRow);
       }
+      btn.append(artwork, copy);
       btn.onclick = () => applySlotEquipmentChoice(slot, item.id, {preferOwned: true});
       return btn;
     });
@@ -5397,11 +5428,24 @@ async function showStats() {
   if (!snapshot) return;
   const version = ++statsVersion;
   try {
-    const preview = await engine("character", {
-      scenario: readScenario(), mode: $("mode").value, monsterId: Number($("monster").value) || 0,
-    });
+    const scenarioNow = readScenario();
+    const mode = $("mode").value;
+    const monsterId = Number($("monster").value) || 0;
+    const equipmentFreeScenario = equipCatalog?.slots?.length
+      ? {
+          ...scenarioNow,
+          equipOverrides: Object.fromEntries(equipCatalog.slots.map(({id}) => [id, {itemId: null}])),
+        }
+      : null;
+    const [preview, equipmentFreePreview] = await Promise.all([
+      engine("character", {scenario: scenarioNow, mode, monsterId}),
+      equipmentFreeScenario
+        ? engine("character", {scenario: equipmentFreeScenario, mode, monsterId})
+        : Promise.resolve(null),
+    ]);
     if (version !== statsVersion) return;
     lastPreview = preview;
+    lastEquipmentFreePreview = equipmentFreePreview;
     const {base, current, names, allocated, hasEquipOverrides, atkDetail, pet} = preview;
     const parts = [];
     if (hasEquipOverrides) parts.push("自訂裝備");

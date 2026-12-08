@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261208-rec28">
   <link rel="stylesheet" href="../shared/base.css?v=20261208-rec28">
-  <link rel="stylesheet" href="popup.css?v=20261208-rec28">
-  <script type="module" src="popup.js?v=20261208-rec28"></script>
+  <link rel="stylesheet" href="popup.css?v=20261208-ro2">
+  <script type="module" src="popup.js?v=20261208-ro2"></script>
 </head>
 <body>
   <div class="shell">
@@ -315,10 +315,13 @@
               <div class="radar-card">
                 <svg id="stat-radar" class="stat-radar" viewBox="0 0 360 300" role="img" aria-label="六圍屬性雷達圖"></svg>
                 <div class="radar-legend">
-                  <span><i class="legend-swatch swatch-base"></i>內圈：純配點</span>
-                  <span><i class="legend-swatch swatch-total"></i>外圈：含加成總值</span>
+                  <span><i class="legend-swatch swatch-base"></i>內圈：基礎配點</span>
+                  <span><i class="legend-swatch swatch-total"></i>外圈：最終值</span>
                 </div>
               </div>
+              <p class="stat-breakdown-key" aria-label="六圍數值計算方式">
+                基礎配點 ＋ 非裝備加成 ＋ 裝備加成 ＝ 最終值
+              </p>
               <div id="stat-allocator" class="stat-allocator"></div>
             </div>
           </div>
@@ -431,7 +434,21 @@
             <div class="gear-workspace-grid">
               <div id="slot-editor-backdrop" class="slot-editor-backdrop" hidden></div>
               <div class="gear-workspace-main">
-                <div id="gear-grid" class="gear-grid" role="list"></div>
+                <section class="gear-paper-doll" aria-label="經典 RO 風格裝備欄">
+                  <div class="gear-paper-doll-head">
+                    <strong>角色裝備欄</strong>
+                    <span class="hint">點選部位換裝；圖形為原創安全占位，非遊戲原圖。</span>
+                  </div>
+                  <div class="gear-doll-stage">
+                    <svg class="gear-doll-figure" viewBox="0 0 120 190" aria-hidden="true" focusable="false">
+                      <circle cx="60" cy="27" r="17"></circle>
+                      <path d="M47 48h26l14 14-7 42-7 4 9 48H38l9-48-7-4-7-42z"></path>
+                      <path d="m47 51-18 17 10 34m34-51 18 17-10 34M49 156l-8 26m30-26 8 26"></path>
+                      <path d="m48 83 12 10 12-10M60 93v54"></path>
+                    </svg>
+                    <div id="gear-grid" class="gear-grid" role="list" aria-label="10 個裝備部位"></div>
+                  </div>
+                </section>
 
                 <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
 
