@@ -1,0 +1,449 @@
+{
+  "base": "http://127.0.0.1:4180/studio-9k4m2x/",
+  "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "passed": 88,
+  "total": 88,
+  "failed": [],
+  "results": [
+    {
+      "name": "1440 light: three labelled filter groups (來源／類型／顯示)",
+      "ok": true,
+      "detail": "[\"來源\",\"類型\",\"顯示\"]"
+    },
+    {
+      "name": "1440 light: source/type/view option counts are 3/6/2",
+      "ok": true,
+      "detail": "[3,6,2]"
+    },
+    {
+      "name": "1440 light: type options use compact labels 屬性／藥水",
+      "ok": true,
+      "detail": "[\"全部\",\"技能\",\"屬性\",\"藥水\",\"歌舞\",\"聖音\"]"
+    },
+    {
+      "name": "1440 light: each segmented group has one selected option",
+      "ok": true,
+      "detail": "[[\"全部\"],[\"全部\"],[\"全部\"]]"
+    },
+    {
+      "name": "1440 light: segment heights are uniform inside every group",
+      "ok": true,
+      "detail": "[[26,26,26],[26,26,26,26,26,26],[26,26]]"
+    },
+    {
+      "name": "1440 light: no legacy scattered pills remain in the filter bar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: filter bar aligns in at most two rows",
+      "ok": true,
+      "detail": "[656,656,696]"
+    },
+    {
+      "name": "1440 light: selected segment contrast is >= 4.5:1",
+      "ok": true,
+      "detail": "{\"ratio\":13.63,\"color\":\"rgb(28, 36, 48)\",\"bg\":\"rgb(232, 240, 254)\"}"
+    },
+    {
+      "name": "1440 light: 類型 segmented control filters to skills",
+      "ok": true,
+      "detail": "{\"count\":37,\"ok\":true}"
+    },
+    {
+      "name": "1440 light: 來源 segmented control filters to self buffs",
+      "ok": true,
+      "detail": "{\"count\":25,\"ok\":true}"
+    },
+    {
+      "name": "1440 light: prev/next Buff controls are completely removed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: no 4/80 position indicator remains",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: selecting a Buff does not move the master list or detail pane",
+      "ok": true,
+      "detail": "{\"before\":4936,\"after\":4936}"
+    },
+    {
+      "name": "1440 light: primary, disable and close share one bottom action bar",
+      "ok": true,
+      "detail": "{\"ids\":[\"buff-detail-apply\",\"buff-detail-disable\",\"buff-detail-close\"],\"barTop\":756,\"barBottom\":813,\"buttons\":[{\"id\":\"buff-detail-apply\",\"top\":767,\"bottom\":803}]}"
+    },
+    {
+      "name": "1440 light: close stays hidden on desktop",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: Buff parameters live in one continuous form card",
+      "ok": true,
+      "detail": "{\"border\":\"1px\",\"padding\":\"12px\",\"fieldsetBorder\":\"0px\",\"fieldsetBg\":\"rgba(0, 0, 0, 0)\",\"gap\":192,\"inputs\":[{\"left\":1000,\"right\":1182,\"top\":674},{\"left\":1192,\"right\":1374,\"top\":674}]}"
+    },
+    {
+      "name": "1440 light: adjacent parameter controls are compact, not far-apart squares",
+      "ok": true,
+      "detail": "[{\"left\":1000,\"right\":1182,\"top\":674},{\"left\":1192,\"right\":1374,\"top\":674}]"
+    },
+    {
+      "name": "1440 light: apply enables the Buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: disable control appears while enabled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: primary and disable sit together in the same action bar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: primary label becomes 套用參數",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: disable control turns the Buff off",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: primary label returns to 啟用並套用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: editing duration updates the row summary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: localStorage keeps the extraBuffs id/params contract",
+      "ok": true,
+      "detail": "[{\"id\":\"LK_AURABLADE\",\"params\":{\"level\":\"5\",\"seconds\":\"45\"}}]"
+    },
+    {
+      "name": "1440 light: save feedback confirms immediate persistence",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: 顯示→已選 keeps only the enabled Buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: Buff rows accept keyboard focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 light: Enter selects the focused Buff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 dark: explicit dark theme applies",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440 dark: selected segment keeps >= 4.5:1 contrast",
+      "ok": true,
+      "detail": "{\"ratio\":11.57,\"bg\":\"rgb(27, 47, 75)\",\"color\":\"rgb(231, 238, 248)\"}"
+    },
+    {
+      "name": "1440 dark: form card and action bar stay themed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440: no page errors during Buff interaction",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440: no unexpected console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440: DPS still returns a value with the Buff enabled",
+      "ok": true,
+      "detail": "22.56"
+    },
+    {
+      "name": "390 light: three labels remain visible on phone",
+      "ok": true,
+      "detail": "[\"來源\",\"類型\",\"顯示\"]"
+    },
+    {
+      "name": "390 light: segments keep >= 40px touch height",
+      "ok": true,
+      "detail": "[[44,44,44],[44,44,44,44,44,44],[44,44]]"
+    },
+    {
+      "name": "390 light: filter groups stack without page overflow",
+      "ok": true,
+      "detail": "[{\"top\":1200,\"width\":326},{\"top\":1257,\"width\":326},{\"top\":1314,\"width\":326}]"
+    },
+    {
+      "name": "390 light: Buff page has no horizontal overflow",
+      "ok": true,
+      "detail": "{\"vw\":390,\"scrollW\":390,\"scrollH\":4056}"
+    },
+    {
+      "name": "390 light: tapping a Buff opens the full-width bottom sheet",
+      "ok": true,
+      "detail": "{\"fixed\":true,\"left\":0,\"right\":390,\"vw\":390}"
+    },
+    {
+      "name": "390 light: close button is in the bottom action bar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 light: no prev/next controls exist in the sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 light: opening the sheet does not shift the master list",
+      "ok": true,
+      "detail": "{\"before\":2424,\"after\":2424}"
+    },
+    {
+      "name": "390 light: closing the sheet returns to the list and restores focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 light: gear is one readable column (summary → left → right)",
+      "ok": true,
+      "detail": "{\"cols\":1,\"cards\":10,\"leftTop\":1420,\"centerTop\":1083,\"rightTop\":1931,\"leftW\":328,\"centerW\":328}"
+    },
+    {
+      "name": "390 light: 14-stat table stays in the phone layout",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 light: gear page has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 light: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 dark: three labels remain visible on phone",
+      "ok": true,
+      "detail": "[\"來源\",\"類型\",\"顯示\"]"
+    },
+    {
+      "name": "390 dark: segments keep >= 40px touch height",
+      "ok": true,
+      "detail": "[[44,44,44],[44,44,44,44,44,44],[44,44]]"
+    },
+    {
+      "name": "390 dark: filter groups stack without page overflow",
+      "ok": true,
+      "detail": "[{\"top\":1200,\"width\":326},{\"top\":1257,\"width\":326},{\"top\":1314,\"width\":326}]"
+    },
+    {
+      "name": "390 dark: Buff page has no horizontal overflow",
+      "ok": true,
+      "detail": "{\"vw\":390,\"scrollW\":390,\"scrollH\":4056}"
+    },
+    {
+      "name": "390 dark: tapping a Buff opens the full-width bottom sheet",
+      "ok": true,
+      "detail": "{\"fixed\":true,\"left\":0,\"right\":390,\"vw\":390}"
+    },
+    {
+      "name": "390 dark: close button is in the bottom action bar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 dark: no prev/next controls exist in the sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 dark: opening the sheet does not shift the master list",
+      "ok": true,
+      "detail": "{\"before\":2424,\"after\":2424}"
+    },
+    {
+      "name": "390 dark: closing the sheet returns to the list and restores focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 dark: gear is one readable column (summary → left → right)",
+      "ok": true,
+      "detail": "{\"cols\":1,\"cards\":10,\"leftTop\":1420,\"centerTop\":1083,\"rightTop\":1931,\"leftW\":328,\"centerW\":328}"
+    },
+    {
+      "name": "390 dark: 14-stat table stays in the phone layout",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 dark: gear page has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "390 dark: system dark palette is applied to the gear page",
+      "ok": true,
+      "detail": "{\"theme\":\"system\",\"bg\":\"rgb(15, 22, 33)\",\"panel\":\"rgb(30, 42, 60)\",\"text\":\"rgb(231, 238, 248)\"}"
+    },
+    {
+      "name": "390 dark: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: gear uses two slot columns below a centered summary",
+      "ok": true,
+      "detail": "{\"cols\":2,\"cards\":10,\"centerTop\":909,\"leftTop\":1249,\"centerW\":691,\"leftW\":341,\"rightW\":341,\"overflow\":true}"
+    },
+    {
+      "name": "768: 14-stat table renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "768: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1920: left column → center summary → right column stays side by side",
+      "ok": true,
+      "detail": "{\"cols\":3,\"leftX\":412,\"centerX\":888,\"rightX\":1400,\"leftTop\":640,\"centerTop\":640,\"rightTop\":640,\"overflow\":true}"
+    },
+    {
+      "name": "1920: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gear rows: every slot keeps an icon, name and change CTA",
+      "ok": true,
+      "detail": "[{\"slot\":\"headTop\",\"icon\":true,\"name\":\"+4 巴基力頭具 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"headMid\",\"icon\":true,\"name\":\"+4 獅子假面 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"headLow\",\"icon\":true,\"name\":\"河回假面\",\"cta\":true,\"remove\":true},{\"slot\":\"armor\",\"icon\":true,\"name\":\"+4 魔王的鎧甲 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"garment\",\"icon\":true,\"name\":\"+4 魔王的斗篷 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"weapon\",\"icon\":true,\"name\":\"+4 狂暴颶風斧 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"shield\",\"icon\":true,\"name\":\"（雙手武器（狂暴颶風斧）佔用）\",\"cta\":true,\"remove\":false},{\"slot\":\"shoes\",\"icon\":true,\"name\":\"+4 巴基力的長靴 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"accessory1\",\"icon\":true,\"name\":\"髮夾 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"accessory2\",\"icon\":true,\"name\":\"髮夾 [1]\",\"cta\":true,\"remove\":true}]"
+    },
+    {
+      "name": "gear rows: every filled row exposes a direct 卸下 control",
+      "ok": true,
+      "detail": "9 filled"
+    },
+    {
+      "name": "gear stats: all 14 requested values are present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gear stats: values are populated after autofill",
+      "ok": true,
+      "detail": "[\"18+2\",\"9\",\"9\",\"3\",\"11+1\",\"4\",\"21 + 360\",\"3–3\",\"110+1\",\"2\",\"30+30\",\"0\",\"108\",\"135.9−25.9\"]"
+    },
+    {
+      "name": "card flow: autofill produced an item with card slots",
+      "ok": true,
+      "detail": "{\"slot\":\"headTop\",\"name\":\"+4 巴基力頭具 [1]\"}"
+    },
+    {
+      "name": "card flow: card-slot block lists every socket with empty/filled state",
+      "ok": true,
+      "detail": "{\"visible\":true,\"sockets\":1,\"states\":[\"空插槽\"],\"count\":\"1 個插槽 · 0 已插卡\"}"
+    },
+    {
+      "name": "card flow: no legacy card dropdown remains",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "card flow: picker opens inside the same socket",
+      "ok": true,
+      "detail": "{\"inline\":true,\"index\":\"0\",\"options\":[{\"id\":4010,\"text\":\"樹精卡片\\n插在頭飾上 MaxSP +80\"},{\"id\":4039,\"text\":\"瓢蟲卡片\\n插在頭飾上 DEF +1 沉默抗性 +20% 套裝（瓢蟲卡片＋邪骸浪人卡片＋火忍西怒畢卡片＋狂暴野貓卡片＋闇●盜賊卡片）：STR +6；AGI +4；背刺的傷害 +10%；當卸除鎧甲的等級等於 5 時：物理攻擊時 5% 機率自動施放卸除鎧甲 Lv5；當職業是流氓 時：技能的 SP 消耗 -20%\"},{\"id\":4041,\"text\":\"松鼠卡片\\n插在頭飾上 DEF +1 睡眠抗性 +20%\"},{\"id\":4046,\"text\":\"土撥鼠卡片\\n插在頭飾上 DEF +1 黑暗抗性 +20%\"},{\"id\":4052,\"text\":\"長老樹精卡片\\n插在頭飾上 INT +2\"},{\"id\":4087,\"text\":\"基爾瑟卡片\\n插在頭飾上 受到地屬性的傷害 −15% 混亂抗性 +100%\"},{\"id\":4110,\"text\":\"綠腐屍卡片\\n插在頭飾上 DEF +1 中毒抗性 +20%\"},{\"id\":4112,\"text\":\"馬爾杜克卡片\\n插在頭飾上 沉默抗性 +100%\"},{\"id\":4122,\"text\":\"小惡魔卡片\\n插在頭飾上 STR +1 黑暗抗性 +100%\"},{\"id\":4127,\"text\":\"夢魘卡片\\n插在頭飾上 AGI +1 睡眠抗性 +100% 套裝（夢魘卡片＋七彩夢魘卡片）：被物理攻擊時 6% 機率使攻擊者詛咒\"},{\"id\":4132,\"text\":\"蜂后卡片\\n插在頭飾上 技能的 SP 消耗 +25% 施放技能不需要魔力礦石\"},{\"id\":4143,\"text\":\"獸人英雄卡片\\n插在頭飾上 VIT +3 暈眩抗性 +100%\"},{\"id\":4148,\"text\":\"法老王卡片\\n插在頭飾上 技能的 SP 消耗 -30%\"},{\"id\":4161,\"text\":\"七彩大嘴鳥卡片\\n插在頭飾上 被物理攻擊打中時 5% 機率對自己自動施放幸運之頌歌 Lv 1（遠距離物理攻擊機率減半） 套裝（大嘴鳥卡片＋七彩大嘴鳥卡片）：VIT +3；DEF +3\"},{\"id\":4169,\"text\":\"迷幻之王卡片\\n插在頭飾上 MaxHP -10% MaxSP -10% 詠唱時間 -10% 套裝（黑暗之王卡片＋迷幻之王卡片）：MaxHP +20%；MaxSP +20%；詠唱時間 -10%\"},{\"id\":4177,\"text\":\"森林妖姬卡片\\n插在頭飾上 受到地屬性的傷害 −10% 打倒植物怪物時 1% 機率得到地靈礦石\"},{\"id\":4185,\"text\":\"飛行魔書卡片\\n插在頭飾上 INT +1 當職業是服事系 時：INT +1、MDEF +1 套裝（飛行魔書卡片＋猴桃木卡片＋邪惡向日葵卡片＋甜餅人卡片＋海豹寶寶卡片）：VIT +10；詠唱時間 -10%；技能的 SP 消耗 -10%；當職業是服事系 時：受到不死怪物的傷害 −30%、受到惡魔怪物的傷害 −30%、打倒不死怪物時經驗 +5%、打倒惡魔怪物時經驗 +5% 套裝（飛行魔書卡片＋甜餅人卡片＋海豹寶寶卡片＋廢鐵暖爐卡片）：STR +3；MaxSP +80；ATK +25；阿修羅霸凰拳的傷害 +10%；物理攻擊時 1% 機率自動施放天使之光 Lv5；當職業是武道家 時：技能的 SP 消耗 -10%、詠唱不會被打斷\"},{\"id\":4188,\"text\":\"狂暴大腳熊卡片\\n插在頭飾上 受到火屬性的傷害 −10% 打倒動物怪物時 1% 機率得到火靈礦石\"},{\"id\":4195,\"text\":\"群葉貓卡片\\n插在頭飾上 受到水屬性的傷害 −10% 打倒魚貝怪物時 1% 機率得到水靈礦石\"},{\"id\":4198,\"text\":\"狂暴蟻后卡片\\n插在頭飾上 原版效果「看得見隱身的對象」在本遊戲沒有作用（原版也只是看得見，仍不能攻擊隱身的對象）。\"},{\"id\":4206,\"text\":\"邪惡禮盒卡片\\n插在頭飾上 打倒怪物時 0.3% 機率得到禮物箱 套裝（奈吉鳥卡片＋邪惡禮盒卡片＋小花豹卡片＋拉鏈熊卡片＋兔斯拉卡片）：LUK +10；普通攻擊命中時 SP +2；金錢攻擊的傷害 +20%；當職業是商人系 時：20% 機率把魔法反彈回去、打倒怪物時 0.05% 機率得到神秘紫箱\"},{\"id\":4223,\"text\":\"鐘乳巨石怪卡片\\n插在頭飾上 DEF +1 暈眩抗性 +20%\"},{\"id\":4229,\"text\":\"鐘塔守護者卡片\\n插在頭飾上 INT +1 詠唱時間 -5% 套裝（鐘塔守護者卡片＋鐘怪卡片＋古鐘魔卡片＋朽魔卡片）：DEF +3；MDEF +3\"},{\"id\":4241,\"text\":\"聖天使波利卡片\\n插在頭飾上 MaxHP +300 當LUK達到 77 時：HP 自然回復 +100%、SP 自然回復 +100%\"},{\"id\":4258,\"text\":\"妖仙女卡片\\n插在頭飾上 INT +1 MaxSP +50 套裝（銀月魔女卡片＋米雅畢卡片＋妖仙女卡片＋苗娃佩瑞絲卡片＋鳥人哈比卡片＋血蝴蝶卡片）：MaxHP +500；DEF +5；MDEF +5；冰箭術的傷害 +10%；火箭術的傷害 +10%；雷擊術的傷害 +10%；當職業是魔法師系 時：MATK +3%、詠唱時間 -15% 套裝（米雅畢卡片＋妖仙女卡片＋鳥人哈比卡片＋血蝴蝶卡片＋黃諾博斯卡片）：INT +3；崩裂術的傷害 +10%；雷爆術的傷害 +10%；當職業是賢者 時：20% 機率把魔法反彈回去、打倒怪物時 1% 機率得到紅色魔力礦石、打倒怪物時 1% 機率得到黃色魔力礦石、詠唱時間 -20%\"},{\"id\":4260,\"text\":\"伍坦彈弓手卡片\\n插在頭飾上 DEF +1 混亂抗性 +20%\"},{\"id\":4261,\"text\":\"伍坦戰士卡片\\n插在頭飾上 DEF +1 出血抗性 +20%\"},{\"id\":4269,\"text\":\"惡魔侍者卡片\\n插在頭飾上 INT -3 MaxSP +150 SP 自然回復 -20% 套裝（惡魔女僕卡片＋惡魔侍者卡片）：VIT +4；INT +4；HP 自然回復 +30%；SP 自然回復 +30%\"},{\"id\":4271,\"text\":\"狂暴蜂兵卡片\\n插在頭飾上 受到風屬性的傷害 −10% 打倒昆蟲怪物時 1% 機率得到風靈礦石\"},{\"id\":4278,\"text\":\"鬼娃樹卡片\\n插在頭飾上 精煉 +0～+5：MDEF +5\"},{\"id\":4288,\"text\":\"卡拉特小丑卡片\\n插在頭飾上 INT +2 精煉 +9～+10：MaxSP +150\"},{\"id\":4296,\"text\":\"藍鼠卡片\\n插在頭飾上 打倒怪物時 1% 機率得到 1～500 Zeny 套裝（白鼠卡片＋藍鼠卡片）：STR +3\"},{\"id\":4311,\"text\":\"果樹龜卡片\\n插在頭飾上 受到暗屬性的傷害 −15% 受到不死屬性的傷害 −15% 套裝（岩石龜卡片＋風靈龜卡片＋果樹龜卡片＋水靈龜卡片＋火焰龜卡片）：STR +10；MaxHP +20%；打倒怪物時 5% 機率得到紅色藥水；HP 自然回復 +50%；物理攻擊時 0.3% 機率自動施放無視體型攻擊 Lv1；當職業是劍士系 時：藥水類道具的回復量 +50% 套裝（果樹龜卡片＋水靈龜卡片＋火焰龜卡片＋阿克坦卡片）：STR +1；INT +1；DEF +2；SP 自然回復 +10%；連續盾擊的傷害 +10%；捨命攻擊的傷害 +10%；詠唱時間 -10%；當職業是十字軍 時：鎧甲變成聖屬性\"},{\"id\":4330,\"text\":\"墨蛇君卡片\\n插在頭飾上 INT +3 黑暗抗性 +100% 詛咒抗性 +100%\"},{\"id\":4336,\"text\":\"溫古力安特卡片\\n插在頭飾上 HP 自然回復 +10% 出血抗性 +100%\"},{\"id\":4343,\"text\":\"摩爾卡片\\n插在頭飾上 LUK +2 套裝（摩卡卡片＋奈吉鳥卡片＋小花豹卡片＋拉鏈熊卡片＋摩爾卡片）：STR +4；MaxHP +7%；MaxSP +7%；普通攻擊命中時 SP +1；金錢攻擊的傷害 +20%；當職業是鍊金術師 時：打倒怪物時 0.03% 機率得到護貝藥、打倒怪物時 0.1% 機率得到植物梗、物理攻擊時 1% 機率自動施放速度激發 Lv1\"},{\"id\":4354,\"text\":\"雙子星-S58卡片\\n插在頭飾上 當AGI達到 90 時：沉默抗性 +30%、暈眩抗性 +30% 當VIT達到 80 時：石化抗性 +50%、睡眠抗性 +50%\"},{\"id\":4357,\"text\":\"闇●騎士領主 賽依連卡片\\n插在頭飾上 MaxHP -50% 可以使用狂怒之槍 Lv1\"},{\"id\":4358,\"text\":\"闇●騎士領主卡片\\n插在頭飾上 精煉 +0：STR -6 精煉 +1：STR -5 精煉 +2：STR -4 精煉 +3：STR -3 精煉 +4：STR -2 精煉 +5：STR -1 精煉 +7：STR +1 精煉 +8：STR +2 精煉 +9：STR +3 精煉 +10：STR +4\"},{\"id\":4364,\"text\":\"闇●神官卡片\\n插在頭飾上 INT +1 被魔法打中時 15% 機率自動施放沉默之術 Lv 5\"},{\"id\":4365,\"text\":\"闇●超魔導師 凱特莉娜卡片\\n插在頭飾上 SP 自然回復 -100% 魔法攻擊無視一般怪物的魔法防禦 100% 詠唱時間 +100%\"},{\"id\":4366,\"text\":\"闇●超魔導師卡片\\n插在頭飾上 精煉 +1：詠唱時間 -1% 精煉 +2：詠唱時間 -2% 精煉 +3：詠唱時間 -3% 精煉 +4：詠唱時間 -4% 精煉 +5：詠唱時間 -5% 精煉 +6：詠唱時間 -6% 精煉 +7：詠唱時間 -7% 精煉 +8：詠唱時間 -8% 精煉 +9：MATK +2%、詠唱時間 -9% 精煉 +10：MATK +2%、詠唱時間 -10%\"},{\"id\":4372,\"text\":\"白素貞卡片\\n插在頭飾上 治癒技能的回復量 +30% 技能的 SP 消耗 +15%\"},{\"id\":4374,\"text\":\"貝思波卡片\\n插在頭飾上 DEX +2 魔法攻擊無視 Boss 魔法防禦 30%\"},{\"id\":4379,\"text\":\"灰俄希托斯卡片\\n插在頭飾上 精煉 +0～+4：MaxSP +80、SP 自然回復 +5% 精煉 +5～+10：MaxSP +40\"},{\"id\":4403,\"text\":\"齊爾-D-01卡片\\n插在頭飾上 技能施放後的延遲 -30%\"},{\"id\":4411,\"text\":\"潘貝勒克卡片\\n插在頭飾上 STR +2 物理攻擊命中時 0.5% 機率，5 秒內：暴擊 +100\"},{\"id\":4412,\"text\":\"伊西拉卡片\\n插在頭飾上 INT +2 魔法攻擊命中時 5% 機率，5 秒內：迴避 +30、詠唱時間 -50%\"},{\"id\":4434,\"text\":\"礦坑小精靈卡片\\n插在頭飾上 對無形怪物的物理傷害 +5% 打倒無形怪物時 0.1% 機率得到神之金屬原石 打倒無形怪物時 0.1% 機率得到鋁原石\"},{\"id\":4438,\"text\":\"惡耗女妖卡片\\n插在頭飾上 當職業是魔法師系 時：MaxHP -100、MaxSP +100、心靈爆破的傷害 +20%、聖靈召喚的傷害 +20%、念力連擊的傷害 +20%\"}]}"
+    },
+    {
+      "name": "card flow: picker defaults to compatible cards only",
+      "ok": true,
+      "detail": "50 options / 50 compatible"
+    },
+    {
+      "name": "card flow: card options include an effect summary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "card flow: card search narrows the compatible list",
+      "ok": true,
+      "detail": "50 -> 3"
+    },
+    {
+      "name": "card flow: choosing a card fills that socket and stays in the same slot",
+      "ok": true,
+      "detail": "{\"chosen\":{\"id\":4185,\"name\":\"飛行魔書卡片\"},\"afterInsert\":{\"state\":\"已插卡\",\"name\":\"飛行魔書卡片\",\"picker\":0,\"editor\":true}}"
+    },
+    {
+      "name": "card flow: chosen card is written into the equipOverrides contract",
+      "ok": true,
+      "detail": "{\"itemId\":5171,\"refine\":4,\"cards\":[4185]}"
+    },
+    {
+      "name": "card flow: inserting a card refreshes the live preview within the recalc window",
+      "ok": true,
+      "detail": "170ms"
+    },
+    {
+      "name": "card flow: card change does not shift the equipment grid",
+      "ok": true,
+      "detail": "[[\"headTop\",375,804,161,108],[\"headMid\",375,918,161,108],[\"headLow\",375,1032,161,108]]"
+    },
+    {
+      "name": "card flow: replace swaps the card in place without leaving the slot",
+      "ok": true,
+      "detail": "{\"cards\":[4010],\"name\":\"樹精卡片\",\"picker\":0}"
+    },
+    {
+      "name": "card flow: one-click remove clears the socket and stays in the slot",
+      "ok": true,
+      "detail": "{\"state\":\"空插槽\",\"cards\":[],\"editor\":true}"
+    },
+    {
+      "name": "card flow: DPS still returns a value after card insertion",
+      "ok": true,
+      "detail": "138.82"
+    },
+    {
+      "name": "gear rows: 卸下 removes the equipped item directly from the list",
+      "ok": true,
+      "detail": "{\"empty\":true,\"slot\":\"（由 獅子假面 佔用）\"}"
+    },
+    {
+      "name": "card flow: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "card flow: no unexpected console errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

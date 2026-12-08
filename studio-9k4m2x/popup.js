@@ -97,6 +97,7 @@ let worker, snapshot, originalImportedSnapshot = null;
 let scenario, equipCatalog, builderInfo, targets = [], skills = [], sequence = 0;
 let equipOverrides = {};
 let selectedSlot = null;
+let cardPickerUi = {slot: null, index: null, term: ""};
 let pinnedSlots = (() => {
   try {
     const raw = JSON.parse(localStorage.getItem(PINNED_SLOTS_KEY) || "[]");
@@ -179,6 +180,17 @@ let skillTreeZoom = 1;
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
 let buffSourceFilter = "all";
+let buffViewFilter = "all";
+let selectedBuffId = null;
+let buffSaveFeedbackTimer = null;
+const buffDetailMobileQuery = window.matchMedia("(max-width: 768px)");
+const BUFF_CATEGORY_META = [
+  {id: "skill", label: "技能", desc: "本職與輔助技能"},
+  {id: "element", label: "屬性附加", desc: "武器屬性與附加效果"},
+  {id: "item", label: "藥水・料理", desc: "消耗品與料理加成"},
+  {id: "song", label: "歌舞", desc: "詩舞演奏與合奏"},
+  {id: "gospel", label: "聖音", desc: "聖音與範圍靈氣"},
+];
 let lastPreview = null;
 let towerCtrl = null;
 let useDirectEngine = false;
@@ -889,6 +901,10 @@ function switchTab(tabId) {
   for (const panel of document.querySelectorAll(".tab-panel")) {
     panel.hidden = panel.id !== `tab-${tabId}`;
   }
+  if (tabId !== "gear" && selectedSlot) {
+    closeSlotEditor();
+    if (equipCatalog) renderGearGrid();
+  }
   if (tabId === "simulate" && simDirty && $("auto-sim-toggle")?.checked && snapshot && !batchSimRunning) {
     scheduleAutoSim(90);
   }
@@ -1085,6 +1101,44 @@ function renderStatRadar() {
   svg.replaceChildren(...nodes);
 }
 
+function bindRepeatingStep(button, step) {
+  let holdTimer = null;
+  let repeatTimer = null;
+  let suppressClick = false;
+  const stop = () => {
+    clearTimeout(holdTimer);
+    clearInterval(repeatTimer);
+    holdTimer = repeatTimer = null;
+  };
+  const stopFromDocument = () => {
+    stop();
+    document.removeEventListener("pointerup", stopFromDocument, true);
+    document.removeEventListener("pointercancel", stopFromDocument, true);
+  };
+  button.addEventListener("pointerdown", event => {
+    if (button.disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
+    suppressClick = false;
+    stop();
+    document.addEventListener("pointerup", stopFromDocument, true);
+    document.addEventListener("pointercancel", stopFromDocument, true);
+    holdTimer = setTimeout(() => {
+      suppressClick = true;
+      step();
+      // The allocator re-renders on each step, so keep the interval detached
+      // from the original button and stop it from the document-level pointerup.
+      repeatTimer = setInterval(step, 95);
+    }, 380);
+  });
+  button.addEventListener("click", () => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    step();
+  });
+  window.addEventListener("blur", stopFromDocument);
+}
+
 function renderStatAllocator() {
   if (!snapshot) return;
   const c = snapshot.character;
@@ -1097,22 +1151,45 @@ function renderStatAllocator() {
     ? `素質點數：已用 ${format(usedPts)} ／ 可用 ${format(totalPts)}（剩餘 ${format(remain)} 點）`
     : `超出素質點數 ${format(Math.abs(remain))} 點（已用 ${format(usedPts)} ／ 可用 ${format(totalPts)}）`;
   pill.classList.toggle("is-over", remain < 0);
+  const meter = $("stat-points-meter");
+  const meterFill = $("stat-points-meter-fill");
+  if (meter && meterFill) {
+    const ratio = totalPts > 0 ? usedPts / totalPts : 0;
+    meterFill.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
+    meter.classList.toggle("is-over", remain < 0);
+    meter.title = `已用 ${format(usedPts)}／可用 ${format(totalPts)} 點`;
+  }
   updateBuildValidationUi();
   renderBuildProgressBar();
 
   renderStatRadar();
 
-  const panelTotals = lastPreview?.current ?? lastPreview?.base ?? null;
+  const statNames = {str: "力量", agi: "敏捷", vit: "體力", int: "智力", dex: "靈巧", luk: "幸運"};
+  const panelBase = lastPreview?.base ?? null;
+  const panelFinal = lastPreview?.current ?? panelBase;
   $("stat-allocator").replaceChildren(...STAT_KEYS.map(key => {
     const val = Math.max(1, Math.min(99, Math.trunc(c.stats[key] ?? 1)));
     const upperKey = key.toUpperCase();
-    const totalShown = panelTotals?.[upperKey] ?? val;
-    const bonus = totalShown - val;
+    const baseShown = panelBase?.[upperKey] ?? val;
+    const finalShown = panelFinal?.[upperKey] ?? baseShown;
+    const equipBonus = baseShown - val;
+    const buffBonus = finalShown - baseShown;
     const cost1 = val >= 99 ? 0 : statStepCost(val);
 
     const row = document.createElement("div");
     row.className = "stat-row";
+    row.setAttribute("role", "group");
     row.dataset.stat = key;
+    row.dataset.base = String(val);
+    row.dataset.equip = String(equipBonus);
+    row.dataset.final = String(finalShown);
+    row.setAttribute(
+      "aria-label",
+      `${statNames[key] ?? upperKey}：基礎 ${val}，裝備加成 ${equipBonus >= 0 ? "+" : ""}${equipBonus}，最終 ${finalShown}`
+    );
+    row.title = `基礎配點 ${val}；裝備／被動 ${equipBonus >= 0 ? "+" : ""}${equipBonus}` +
+      (buffBonus !== 0 ? `；Buff ${buffBonus >= 0 ? "+" : ""}${buffBonus}` : "") +
+      `；最終 ${finalShown}`;
 
     const top = document.createElement("div");
     top.className = "stat-top";
@@ -1122,17 +1199,41 @@ function renderStatAllocator() {
     const code = document.createElement("span");
     code.className = "stat-code";
     code.textContent = upperKey;
-    const tot = document.createElement("span");
-    tot.className = "stat-total";
-    const strongTot = document.createElement("strong");
-    strongTot.textContent = String(totalShown);
-    tot.append(`${val}${bonus === 0 ? "" : bonus > 0 ? `+${bonus}` : `−${Math.abs(bonus)}`} ＝ `, strongTot);
-    meta.append(code, tot);
+    const name = document.createElement("span");
+    name.className = "stat-name";
+    name.textContent = statNames[key] ?? "";
+    meta.append(code, name);
 
     const cost = document.createElement("span");
     cost.className = "stat-cost";
     cost.textContent = val >= 99 ? "MAX" : `+1 耗 ${cost1}`;
     top.append(meta, cost);
+
+    const breakdown = document.createElement("div");
+    breakdown.className = "stat-breakdown";
+    const addCell = (label, value, kind) => {
+      const cell = document.createElement("span");
+      cell.className = `stat-cell stat-cell-${kind}`;
+      if (kind === "equip") {
+        cell.title = `裝備、套裝與被動技能合計 ${equipBonus >= 0 ? "+" : ""}${equipBonus}`;
+      }
+      const lab = document.createElement("span");
+      lab.className = "stat-cell-label";
+      lab.textContent = label;
+      const num = document.createElement("span");
+      num.className = "stat-cell-value";
+      if (kind === "equip") {
+        if (equipBonus < 0) num.classList.add("is-negative");
+        else if (equipBonus === 0) num.classList.add("is-zero");
+      }
+      num.textContent = value;
+      cell.append(lab, num);
+      breakdown.append(cell);
+    };
+    addCell("基礎", String(val), "base");
+    addCell("裝備", equipBonus === 0 ? "±0" : `${equipBonus > 0 ? "+" : "−"}${Math.abs(equipBonus)}`, "equip");
+    const finalText = String(finalShown) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
+    addCell("最終", finalText, "final");
 
     const controls = document.createElement("div");
     controls.className = "stat-controls";
@@ -1142,9 +1243,11 @@ function renderStatAllocator() {
       b.type = "button";
       b.className = "stat-step-btn";
       b.textContent = label;
+      b.title = `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點（按住可連續調整）`;
+      b.setAttribute("aria-label", `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點`);
       if (delta < 0 && val <= 1) b.disabled = true;
       if (delta > 0 && (val >= 99 || (!freeMode && remain < cost1))) b.disabled = true;
-      b.onclick = () => adjustStat(key, delta);
+      bindRepeatingStep(b, () => adjustStat(key, delta));
       return b;
     };
 
@@ -1153,11 +1256,18 @@ function renderStatAllocator() {
     input.className = "stat-input";
     input.min = "1";
     input.max = "99";
+    input.inputMode = "numeric";
     input.value = String(val);
-    input.setAttribute("aria-label", `${upperKey} 基礎值`);
+    input.setAttribute("aria-label", `${upperKey} 基礎值（輸入後按 Enter 或移開焦點套用）`);
     input.onchange = () => {
       const target = Math.max(1, Math.min(99, Math.trunc(Number(input.value) || 1)));
       setStatExact(key, target);
+    };
+    input.onkeydown = event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        input.blur();
+      }
     };
 
     controls.append(mkBtn("−10", -10), mkBtn("−1", -1), input, mkBtn("+1", 1), mkBtn("+10", 10));
@@ -1169,7 +1279,7 @@ function renderStatAllocator() {
     fill.style.width = `${Math.round(val / 99 * 100)}%`;
     bar.append(fill);
 
-    row.append(top, controls, bar);
+    row.append(top, breakdown, controls, bar);
     return row;
   }));
 }
@@ -2659,13 +2769,14 @@ function setSlotOverride(slot, patch, {immediateMemory = false} = {}) {
     if (immediateMemory) commitSlotMemory(slot, patch);
     else scheduleSlotMemoryCommit(slot, patch);
     const def = itemMap.get(patch.itemId);
-    if (slot === "weapon" && def?.weaponType && TWO_HANDED_TYPES.has(def.weaponType)) {
+    const itemChanged = !prevEntry || prevEntry.itemId !== patch.itemId;
+    if (itemChanged && slot === "weapon" && def?.weaponType && TWO_HANDED_TYPES.has(def.weaponType)) {
       if (effectiveSlotEntry("shield")) {
         if (equipCatalog.equipped.shield) equipOverrides.shield = {itemId: null};
         else delete equipOverrides.shield;
       }
     }
-    if (slot === "shield") {
+    if (itemChanged && slot === "shield") {
       const w = effectiveSlotEntry("weapon");
       const wDef = w ? itemMap.get(w.itemId) : null;
       if (wDef?.weaponType && TWO_HANDED_TYPES.has(wDef.weaponType)) {
@@ -2673,7 +2784,7 @@ function setSlotOverride(slot, patch, {immediateMemory = false} = {}) {
         else delete equipOverrides.weapon;
       }
     }
-    if (HEAD_SLOTS.includes(slot) && def) {
+    if (itemChanged && HEAD_SLOTS.includes(slot) && def) {
       for (const other of HEAD_SLOTS) {
         if (other === slot) continue;
         const otherEntry = effectiveSlotEntry(other);
@@ -2737,6 +2848,326 @@ function formatItemStatsBrief(item) {
   return parts.join(" · ");
 }
 
+// Original RO-inspired line icons. No classic-client artwork is bundled: the
+// official ro-idle.app data pack has no icon URL, so every item uses a
+// deterministic slot/category glyph (or the "unknown" fallback).
+const GEAR_SLOT_ORDER = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accessory1", "accessory2"];
+const GEAR_ICON_PATHS = {
+  sword: ["M14 3h7v7L10 21H3v-7L14 3Z", "M7 14l3 3", "M3 21l3-3"],
+  dagger: ["M13 4l6 6-7 7H7v-5l6-8Z", "M9 14l3 3", "M6 17l4 4"],
+  axe: ["M14 4l6 3-3 6-5-3 2-6Z", "M12 8 3 21", "M5 15l4 4"],
+  spear: ["M12 21V3", "M9 6l3-4 3 4-3 3-3-3Z", "M8 12h8"],
+  mace: ["M12 21V10", "M12 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z", "M12 1v2M12 9v2M9 6H7M17 6h-2", "M9.8 3.8 8.4 2.4M15.6 8.2l1.4 1.4"],
+  bow: ["M6 3c8 3 8 15 0 18", "M6 3 3 21", "M5 12h13", "M15 9l3 3-3 3"],
+  staff: ["M12 21V7", "M12 7a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z", "M8 13h8"],
+  book: ["M5 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H5V4Z", "M19 4h-2a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h2V4Z", "M12 7v13"],
+  knuckle: ["M7 9V6a2 2 0 0 1 4 0v3M11 9V5a2 2 0 0 1 4 0v4M15 9V6a2 2 0 0 1 4 0v7a7 7 0 0 1-7 7h-1a6 6 0 0 1-6-6v-3a2 2 0 0 1 4 0"],
+  instrument: ["M9 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M11 14 19 3", "M19 3h2v4h-2z"],
+  whip: ["M4 20c6 0 6-8 12-8 3 0 3 4 0 4", "M4 20l-1 1"],
+  katar: ["M12 3l6 6-6 6-6-6 6-6Z", "M6 9H3v6h3", "M12 9v6"],
+  shield: ["M12 3 20 6v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z", "M12 7v9"],
+  helmet: ["M4 13a8 8 0 0 1 16 0v3H4v-3Z", "M4 16h16", "M9 16v4M15 16v4", "M8 10h8"],
+  mid: ["M3 12h3M18 12h3", "M6 10h4a2 2 0 0 1 0 4H6a2 2 0 0 1 0-4ZM14 10h4a2 2 0 0 1 0 4h-4a2 2 0 0 1 0-4Z", "M10 12h4"],
+  low: ["M5 8h14v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Z", "M8 12h8M9 8V6M15 8V6"],
+  armor: ["M8 4l4 3 4-3 5 4-3 3v9H6v-9L3 8l5-4Z", "M12 7v13"],
+  garment: ["M9 4c2 2 4 2 6 0l4 5-3 2v9H8v-9L5 9l4-5Z"],
+  shoes: ["M7 4v8l-4 5v3h9v-4l4-3V4H7Z", "M7 12h10"],
+  accessory: ["M12 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z", "M12 10l-4 5 4 5 4-5-4-5Z"],
+  ammo: ["M4 20 20 4", "M14 3h7v7", "M6 14l4 4", "M3 21l3-3"],
+  unknown: ["M12 3l9 9-9 9-9-9 9-9Z", "M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 1-1 1.7v.5", "M12 17h.01"],
+};
+
+function gearIconKeyFor(slotId, def) {
+  if (slotId === "weapon") {
+    const type = def?.weaponType ?? "";
+    if (/dagger/.test(type)) return "dagger";
+    if (/axe/i.test(type)) return "axe";
+    if (/spear/i.test(type)) return "spear";
+    if (/mace/i.test(type)) return "mace";
+    if (/bow/i.test(type)) return "bow";
+    if (/staff/i.test(type)) return "staff";
+    if (/book/i.test(type)) return "book";
+    if (/knuckle/i.test(type)) return "knuckle";
+    if (/instrument/i.test(type)) return "instrument";
+    if (/whip/i.test(type)) return "whip";
+    if (/katar/i.test(type)) return "katar";
+    return "sword";
+  }
+  if (slotId === "shield") return "shield";
+  if (slotId === "headTop") return "helmet";
+  if (slotId === "headMid") return "mid";
+  if (slotId === "headLow") return "low";
+  if (slotId === "armor") return "armor";
+  if (slotId === "garment") return "garment";
+  if (slotId === "shoes") return "shoes";
+  if (slotId === "accessory1" || slotId === "accessory2") return "accessory";
+  if (slotId === "ammo") return "ammo";
+  return "unknown";
+}
+
+function createGearSlotIcon(slotId, def, slotName = slotId) {
+  const NS = "http://www.w3.org/2000/svg";
+  const key = gearIconKeyFor(slotId, def);
+  const wrap = document.createElement("span");
+  wrap.className = `gear-slot-icon${def ? "" : " is-empty"}`;
+  wrap.dataset.icon = key;
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", def ? `${def.name}，${slotName}` : `${slotName} 圖示（預覽占位）`);
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("focusable", "false");
+  svg.classList.add("gear-slot-icon-svg");
+  for (const d of GEAR_ICON_PATHS[key] ?? GEAR_ICON_PATHS.unknown) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  wrap.append(svg);
+  return wrap;
+}
+
+function setSlotEditorOverlay(open) {
+  const backdrop = $("slot-editor-backdrop");
+  if (!backdrop) return;
+  const mobile = window.matchMedia("(max-width: 959px)").matches;
+  const show = Boolean(open && mobile);
+  backdrop.hidden = !show;
+  document.body.classList.toggle("slot-editor-open", show);
+}
+
+function closeSlotEditor({clearSelection = true} = {}) {
+  if (clearSelection) selectedSlot = null;
+  const editor = $("slot-editor");
+  if (editor) editor.hidden = true;
+  setSlotEditorOverlay(false);
+}
+
+const GEAR_LAYOUT_LEFT = ["headTop", "headMid", "headLow", "armor", "garment"];
+const GEAR_LAYOUT_RIGHT = ["weapon", "shield", "shoes", "accessory1", "accessory2"];
+let lastGearStats = null;
+
+function buildGearSlotCard(id, name, blocked) {
+  const entry = effectiveSlotEntry(id);
+  const def = entry ? itemMap.get(entry.itemId) : null;
+  const isModified = Object.hasOwn(equipOverrides, id);
+  const isPinned = pinnedSlots.has(id);
+  const blockedBy = blocked.get(id);
+  const card = document.createElement("div");
+  card.className = "gear-slot-card";
+  card.setAttribute("role", "listitem");
+  card.tabIndex = 0;
+  if (selectedSlot === id) card.classList.add("is-selected");
+  if (isModified) card.classList.add("is-modified");
+  if (isPinned) card.classList.add("is-pinned");
+  if (blockedBy && !def) card.classList.add("is-blocked");
+
+  const top = document.createElement("div");
+  top.className = "gear-slot-top";
+  const slotLabel = document.createElement("span");
+  slotLabel.textContent = name;
+  const badges = document.createElement("span");
+  badges.className = "gear-slot-badges";
+  if (isModified) {
+    const tag = document.createElement("span");
+    tag.className = "gear-slot-tag";
+    tag.textContent = "已改";
+    badges.append(tag);
+  }
+  if (blockedBy && !def) {
+    const tag = document.createElement("span");
+    tag.className = "gear-slot-tag is-blocked";
+    tag.textContent = "封鎖";
+    badges.append(tag);
+  }
+  if (def || isPinned) {
+    const pinBtn = document.createElement("button");
+    pinBtn.type = "button";
+    pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
+    pinBtn.textContent = isPinned ? "已釘選" : "釘選";
+    pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
+    pinBtn.setAttribute("aria-pressed", String(isPinned));
+    pinBtn.onclick = e => {
+      e.stopPropagation();
+      togglePinSlot(id);
+    };
+    badges.append(pinBtn);
+  }
+  top.append(slotLabel, badges);
+
+  const title = document.createElement("div");
+  title.className = "gear-slot-name";
+  if (def) {
+    const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
+    const slotStr = def.cardSlots > 0 ? ` [${def.cardSlots}]` : "";
+    title.textContent = `${refStr}${def.name}${slotStr}${entry.broken ? "（損壞）" : ""}`;
+  } else if (blockedBy) {
+    title.textContent = `（${blockedBy}）`;
+  } else {
+    title.textContent = "（無裝備）";
+  }
+
+  const sub = document.createElement("div");
+  sub.className = "gear-slot-cards";
+  if (def) {
+    const cardNames = (entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`);
+    const statsBrief = formatItemStatsBrief(def);
+    if (cardNames.length) sub.textContent = cardNames.join("、");
+    else if (def.cardSlots > 0) sub.textContent = `${def.cardSlots} 空插槽`;
+    else sub.textContent = statsBrief || "可更換";
+    if (cardNames.length && statsBrief) sub.title = statsBrief;
+  } else {
+    sub.textContent = blockedBy ? "此部位目前無法使用" : "點擊選擇裝備";
+  }
+  title.title = title.textContent;
+  if (!sub.title) sub.title = sub.textContent;
+
+  const body = document.createElement("div");
+  body.className = "gear-slot-body";
+  const info = document.createElement("div");
+  info.className = "gear-slot-info";
+  info.append(title, sub);
+  body.append(createGearSlotIcon(id, def, name), info);
+
+  const cta = document.createElement("span");
+  cta.className = "gear-slot-cta";
+  cta.textContent = def ? "更換 →" : "選擇裝備 →";
+  const foot = document.createElement("div");
+  foot.className = "gear-slot-foot";
+  if (def) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "gear-slot-remove";
+    remove.textContent = "卸下";
+    remove.title = `卸下 ${name}`;
+    remove.setAttribute("aria-label", `卸下 ${name}`);
+    remove.onclick = e => {
+      e.stopPropagation();
+      setSlotOverride(id, {itemId: null}, {immediateMemory: true});
+    };
+    foot.append(remove);
+  }
+  foot.append(cta);
+  card.dataset.slot = id;
+  card.setAttribute("aria-label", `${name}：${def ? "已裝備" : blockedBy || "未裝備"}，點擊更換`);
+
+  const openSlot = () => {
+    selectedSlot = selectedSlot === id ? null : id;
+    renderGearGrid();
+    if (selectedSlot) {
+      renderSlotEditor(selectedSlot, {preserveSearch: false});
+      if (window.matchMedia("(max-width: 959px)").matches) {
+        setSlotEditorOverlay(true);
+      } else {
+        $("slot-editor").scrollIntoView({behavior: "smooth", block: "nearest"});
+      }
+    } else {
+      closeSlotEditor();
+    }
+  };
+  card.append(top, body, foot);
+  card.onclick = openSlot;
+  card.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openSlot();
+    }
+  };
+  return card;
+}
+
+function renderGearCenter() {
+  const host = $("gear-center");
+  if (!host) return;
+  const c = snapshot?.character;
+  const jobName = jobMap.get(c?.job)?.name ?? c?.job ?? "自訂角色";
+  const slots = equipCatalog?.slots ?? [];
+  const filled = slots.filter(({id}) => effectiveSlotEntry(id)).length;
+  const frame = document.createElement("div");
+  frame.className = "gear-doll-frame";
+  frame.innerHTML = `<svg viewBox="0 0 120 170" role="img" aria-label="原創冒險者剪影"><circle cx="60" cy="30" r="16"/><path d="M60 46c-16 0-26 9-30 25l-6 30h12l4 55h14l3-48h6l3 48h14l4-55h12l-6-30c-4-16-14-25-30-25Z"/><path d="M32 74 12 96l6 8 20-18M88 74l20 22-6 8-20-18"/><path d="M44 118h32M45 132h30"/></svg>`;
+  const name = document.createElement("strong");
+  name.className = "gear-doll-name";
+  name.textContent = c?.name ?? "冒險者";
+  const job = document.createElement("span");
+  job.className = "gear-doll-job";
+  job.textContent = `${jobName} · Base ${c?.baseLv ?? "—"}／Job ${c?.jobLv ?? "—"}`;
+  const count = document.createElement("span");
+  count.className = "gear-doll-count";
+  count.append("已裝備 ");
+  const strong = document.createElement("strong");
+  strong.textContent = String(filled);
+  count.append(strong, ` / ${slots.length || 10} 部位`);
+  const hint = document.createElement("span");
+  hint.className = "gear-doll-hint";
+  hint.textContent = "點左右部位更換；下方為即時能力總表。";
+  host.replaceChildren(frame, name, job, count, hint);
+}
+
+function gearStatValue(key, base, current) {
+  const active = current?.[key] ?? base?.[key] ?? 0;
+  return {active, original: base?.[key] ?? active};
+}
+
+function renderGearStatTable(data = lastGearStats) {
+  const host = $("gear-stat-panel");
+  if (!host) return;
+  if (!data) {
+    host.replaceChildren(Object.assign(document.createElement("p"), {
+      className: "gear-stat-loading",
+      textContent: "能力計算中…",
+    }));
+    return;
+  }
+  const {base, current} = data;
+  const groups = [
+    {title: "基礎素質", stats: ["STR", "AGI", "VIT", "INT", "DEX", "LUK"]},
+    {title: "戰鬥數值", stats: ["ATK", "MATK", "HIT", "CRIT", "DEF", "MDEF", "FLEE", "ASPD"]},
+  ];
+  const sections = groups.map(group => {
+    const section = document.createElement("section");
+    section.className = "gear-stat-group";
+    const heading = document.createElement("h3");
+    heading.textContent = group.title;
+    const grid = document.createElement("div");
+    grid.className = "gear-stat-grid";
+    for (const key of group.stats) {
+      const cell = document.createElement("div");
+      cell.className = "gear-stat-cell";
+      const label = document.createElement("span");
+      label.className = "gear-stat-label";
+      label.textContent = key;
+      const value = document.createElement("strong");
+      value.className = "gear-stat-value";
+      if (key === "ATK") {
+        const front = gearStatValue("前 ATK", base, current);
+        const back = gearStatValue("後 ATK", base, current);
+        value.textContent = `${format(front.active)} + ${format(back.active)}`;
+        cell.title = `前 ATK ${format(front.active)} ＋ 後 ATK ${format(back.active)}`;
+      } else if (key === "MATK") {
+        const low = gearStatValue("MATK 下限", base, current);
+        const high = gearStatValue("MATK 上限", base, current);
+        value.textContent = `${format(low.active)}–${format(high.active)}`;
+        cell.title = `MATK ${format(low.active)}–${format(high.active)}`;
+      } else {
+        const {active, original} = gearStatValue(key, base, current);
+        value.textContent = format(active);
+        if (active !== original) {
+          const delta = document.createElement("span");
+          delta.className = "gear-stat-delta";
+          delta.dataset.direction = active > original ? "up" : "down";
+          delta.textContent = `${active > original ? "+" : "−"}${format(Math.abs(active - original))}`;
+          value.append(delta);
+        }
+      }
+      cell.append(label, value);
+      grid.append(cell);
+    }
+    section.append(heading, grid);
+    return section;
+  });
+  host.replaceChildren(...sections);
+}
+
 function renderGearGrid() {
   if (!equipCatalog) return;
   const blocked = computeBlockedSlots();
@@ -2749,91 +3180,20 @@ function renderGearGrid() {
   tabBadge.hidden = modifiedCount === 0;
   tabBadge.textContent = String(modifiedCount);
 
-  $("gear-grid").replaceChildren(...equipCatalog.slots.map(({id, name}) => {
-    const entry = effectiveSlotEntry(id);
-    const def = entry ? itemMap.get(entry.itemId) : null;
-    const isModified = Object.hasOwn(equipOverrides, id);
-    const isPinned = pinnedSlots.has(id);
-    const blockedBy = blocked.get(id);
-    const card = document.createElement("div");
-    card.className = "gear-slot-card";
-    card.setAttribute("role", "listitem");
-    card.tabIndex = 0;
-    if (selectedSlot === id) card.classList.add("is-selected");
-    if (isModified) card.classList.add("is-modified");
-    if (isPinned) card.classList.add("is-pinned");
-    if (blockedBy && !def) card.classList.add("is-blocked");
-
-    const top = document.createElement("div");
-    top.className = "gear-slot-top";
-    const slotLabel = document.createElement("span");
-    slotLabel.textContent = name;
-    const badges = document.createElement("span");
-    badges.className = "gear-slot-badges";
-    if (isModified) {
-      const tag = document.createElement("span");
-      tag.className = "gear-slot-tag";
-      tag.textContent = "已改";
-      badges.append(tag);
-    }
-    if (def || isPinned) {
-      const pinBtn = document.createElement("button");
-      pinBtn.type = "button";
-      pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
-      pinBtn.textContent = isPinned ? "已釘選" : "釘選";
-      pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
-      pinBtn.setAttribute("aria-pressed", String(isPinned));
-      pinBtn.onclick = e => {
-        e.stopPropagation();
-        togglePinSlot(id);
-      };
-      badges.append(pinBtn);
-    }
-    top.append(slotLabel, badges);
-
-    const title = document.createElement("div");
-    title.className = "gear-slot-name";
-    if (def) {
-      const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
-      const slotStr = def.cardSlots > 0 ? ` [${def.cardSlots}]` : "";
-      title.textContent = `${refStr}${def.name}${slotStr}${entry.broken ? "（損壞）" : ""}`;
-    } else if (blockedBy) {
-      title.textContent = `（${blockedBy}）`;
-    } else {
-      title.textContent = "（無裝備）";
-    }
-
-    const sub = document.createElement("div");
-    sub.className = "gear-slot-cards";
-    if (def) {
-      const cardNames = (entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`);
-      if (cardNames.length) sub.textContent = cardNames.join("、");
-      else if (def.cardSlots > 0) sub.textContent = `${def.cardSlots} 空插槽`;
-      else sub.textContent = formatItemStatsBrief(def);
-    } else {
-      sub.textContent = "點擊選擇裝備";
-    }
-
-    const openSlot = () => {
-      selectedSlot = selectedSlot === id ? null : id;
-      renderGearGrid();
-      if (selectedSlot) {
-        renderSlotEditor(selectedSlot, {preserveSearch: false});
-        $("slot-editor").scrollIntoView({behavior: "smooth", block: "nearest"});
-      } else {
-        $("slot-editor").hidden = true;
-      }
-    };
-    card.append(top, title, sub);
-    card.onclick = openSlot;
-    card.onkeydown = e => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        openSlot();
-      }
-    };
-    return card;
-  }));
+  const slotById = new Map(equipCatalog.slots.map(slot => [slot.id, slot]));
+  const left = GEAR_LAYOUT_LEFT.map(id => slotById.get(id)).filter(Boolean);
+  const right = GEAR_LAYOUT_RIGHT.map(id => slotById.get(id)).filter(Boolean);
+  const used = new Set([...left, ...right].map(slot => slot.id));
+  for (const slot of equipCatalog.slots) {
+    if (!used.has(slot.id)) right.push(slot);
+  }
+  $("gear-col-left").replaceChildren(...left.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
+  $("gear-col-right").replaceChildren(...right.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
+  renderGearCenter();
+  const filled = equipCatalog.slots.filter(({id}) => effectiveSlotEntry(id)).length;
+  const sub = $("gear-window-sub");
+  if (sub) sub.textContent = `已裝備 ${filled}／${equipCatalog.slots.length} 部位 · 換裝後即時試算`;
+  renderGearStatTable();
   renderGearSetsPanel();
   renderJobCardSetsPanel();
 }
@@ -3329,7 +3689,7 @@ function renderSlotCardSetFilter(slot, entry, def) {
 
 function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   if (!equipCatalog || !slot) {
-    $("slot-editor").hidden = true;
+    closeSlotEditor({clearSelection: false});
     return;
   }
   const slotInfo = equipCatalog.slots.find(s => s.id === slot);
@@ -3339,7 +3699,15 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   const isPinned = pinnedSlots.has(slot);
 
   $("slot-editor").hidden = false;
+  setSlotEditorOverlay(true);
   $("slot-editor-title").textContent = `編輯部位：${slotInfo?.name ?? slot}`;
+  const currentLabel = currentDef
+    ? `${entry.refine > 0 ? `+${entry.refine} ` : ""}${currentDef.name}` +
+      `${(entry.cards ?? []).filter(Boolean).length ? ` · ${(entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`).join("、")}` : ""}` +
+      `${isModified ? "（自訂）" : ""}`
+    : "未裝備";
+  const currentEl = $("slot-editor-current");
+  if (currentEl) currentEl.textContent = `目前：${currentLabel}`;
   const pinBtn = $("slot-pin-dps");
   pinBtn.textContent = isPinned ? "已釘選於 DPS 頁" : "釘選到 DPS 頁";
   pinBtn.classList.toggle("btn-pinned", isPinned);
@@ -3347,9 +3715,11 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   $("slot-reset").disabled = !isModified;
   $("slot-unequip").disabled = !entry;
 
+  if (cardPickerUi.slot && cardPickerUi.slot !== slot) {
+    cardPickerUi = {slot: null, index: null, term: ""};
+  }
   if (!preserveSearch) {
     $("slot-item-search").value = "";
-    $("slot-card-search").value = "";
   }
 
   const ownedMatches = equipCatalog.owned.filter(stack => {
@@ -3720,7 +4090,7 @@ async function autoFillRecommendedGear() {
     const beforeSim = await engine("simulate", {...simBaseOpts, scenario: readScenario()}).catch(() => null);
 
     // Choose legal top-scoring piece for each slot (weapon first so 2H vs shield is respected)
-    const slotOrder = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accLeft", "accRight"];
+    const slotOrder = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accessory1", "accessory2"];
     const validSlotIds = new Set(equipCatalog.slots.map(s => s.id));
     const orderedSlots = slotOrder.filter(s => validSlotIds.has(s));
     const chosenSummary = [];
@@ -3810,68 +4180,203 @@ function renderSlotRefineAndCards(slot, entry, def) {
   renderSlotCardPickers(slot, entry, def);
 }
 
-function renderSlotCardPickers(slot, entry, def) {
-  const maxSlots = def.cardSlots;
+function cardComboNotes(cardId, counts) {
+  const notes = [];
+  for (const combo of cardId ? (COMBOS_BY_ITEM_ID.get(cardId) ?? []) : []) {
+    const ev = evaluateCombo(combo, counts);
+    const note = document.createElement("div");
+    note.className = `card-combo-note${ev.active ? " is-active" : ""}`;
+    const statusText = ev.active ? "已發動" : `已備 ${ev.ownedCount}/${ev.totalCount}`;
+    const strong = document.createElement("strong");
+    strong.textContent = `套卡【${getComboTitle(combo)} · ${statusText}】：`;
+    note.append(strong, combo.desc);
+    notes.push(note);
+  }
+  return notes;
+}
+
+function compatibleCardsFor(slot, def, term = "") {
   const slotType = cardSlotTypeFor(slot, def);
-  const term = $("slot-card-search").value.trim().normalize("NFKC").toLowerCase();
-  const currentCards = Array.from({length: maxSlots}, (_, idx) => entry?.cards?.[idx] ?? 0);
-  const matchingCards = equipCatalog.cards.filter(card => {
+  const needle = term.trim().normalize("NFKC").toLowerCase();
+  return equipCatalog.cards.filter(card => {
     if (card.slotType !== slotType) return false;
     if (!cardMatchesSetFilter(card, slotCardSetFilter)) return false;
-    if (!term) return true;
+    if (!needle) return true;
     const combos = COMBOS_BY_ITEM_ID.get(card.id);
     const comboText = combos ? ` 套卡 ${combos.map(c => `${c.jobSetName ?? ""} ${c.desc}`).join(" ")}` : "";
-    return `${card.name} ${card.id} ${card.desc}${comboText}`.normalize("NFKC").toLowerCase().includes(term);
+    return `${card.name} ${card.id} ${card.desc}${comboText}`.normalize("NFKC").toLowerCase().includes(needle);
   });
+}
+
+function applyCardToSocket(slot, index, cardId) {
+  const latest = effectiveSlotEntry(slot);
+  if (!latest) return;
+  const nextCards = Array.from({length: latest.cards?.length ?? 0}, (_, idx) => latest.cards?.[idx] ?? 0);
+  const maxSlots = itemMap.get(latest.itemId)?.cardSlots ?? 0;
+  while (nextCards.length < maxSlots) nextCards.push(0);
+  nextCards[index] = cardId;
+  cardPickerUi = {slot: null, index: null, term: ""};
+  setSlotOverride(slot, {
+    itemId: latest.itemId,
+    refine: latest.refine,
+    cards: nextCards.filter(Boolean),
+  }, {immediateMemory: true});
+}
+
+function renderCardPickerOptions(host, slot, def, index) {
+  const term = cardPickerUi.slot === slot && cardPickerUi.index === index ? cardPickerUi.term : "";
+  const matching = compatibleCardsFor(slot, def, term);
+  const list = document.createElement("div");
+  list.className = "card-picker-options";
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", `插槽 ${index + 1} 相容卡片`);
+  if (!matching.length) {
+    const empty = document.createElement("p");
+    empty.className = "card-picker-empty";
+    empty.textContent = "沒有符合的相容卡片，請換個關鍵字。";
+    list.append(empty);
+  } else {
+    for (const card of matching) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "card-option";
+      option.setAttribute("role", "option");
+      option.dataset.cardId = String(card.id);
+      const name = document.createElement("span");
+      name.className = "card-option-name";
+      name.textContent = card.name;
+      const desc = document.createElement("span");
+      desc.className = "card-option-desc";
+      desc.textContent = card.desc?.replace(/\s+/g, " ").trim() || "無額外效果說明";
+      option.append(name, desc);
+      option.onclick = () => applyCardToSocket(slot, index, card.id);
+      list.append(option);
+    }
+  }
+  host.replaceChildren(list);
+  return matching.length;
+}
+
+function renderSlotCardPickers(slot, entry, def) {
+  const maxSlots = def.cardSlots;
+  const currentCards = Array.from({length: maxSlots}, (_, idx) => entry?.cards?.[idx] ?? 0);
   const counts = getEquippedItemCounts();
+  const filledCount = currentCards.filter(Boolean).length;
+  const countEl = $("slot-card-count");
+  if (countEl) countEl.textContent = `${maxSlots} 個插槽 · ${filledCount} 已插卡`;
 
   $("slot-cards-list").replaceChildren(...currentCards.map((selectedCardId, idx) => {
     const row = document.createElement("div");
-    row.className = "card-slot-row";
-    const label = document.createElement("label");
+    row.className = "card-slot-card";
+    row.dataset.cardIndex = String(idx);
+    if (selectedCardId) row.classList.add("is-filled");
+
+    const head = document.createElement("div");
+    head.className = "card-slot-head";
+    const label = document.createElement("span");
+    label.className = "card-slot-label";
     label.textContent = `插槽 ${idx + 1}`;
-    const select = document.createElement("select");
-    const options = [new Option("（空插槽）", "")];
-    if (selectedCardId && !matchingCards.some(c => c.id === selectedCardId)) {
-      const currentCard = cardMap.get(selectedCardId);
-      if (currentCard) options.push(new Option(`${currentCard.name} · #${currentCard.id}`, String(currentCard.id)));
-    }
-    for (const card of matchingCards) {
-      const brief = card.desc ? ` — ${card.desc.replace(/\s+/g, " ").slice(0, 42)}` : "";
-      options.push(new Option(`${card.name}${brief}`, String(card.id)));
-    }
-    select.replaceChildren(...options);
-    select.value = selectedCardId ? String(selectedCardId) : "";
+    const state = document.createElement("span");
+    state.className = "card-slot-state";
+    state.textContent = selectedCardId ? "已插卡" : "空插槽";
+    head.append(label, state);
 
-    const desc = document.createElement("p");
-    desc.className = "card-slot-desc";
     const chosenCard = selectedCardId ? cardMap.get(selectedCardId) : null;
-    desc.textContent = chosenCard?.desc ?? "";
-
-    select.onchange = () => {
-      const nextCards = [...currentCards];
-      nextCards[idx] = select.value ? Number(select.value) : 0;
-      const latest = effectiveSlotEntry(slot);
-      if (!latest) return;
-      setSlotOverride(slot, {
-        itemId: latest.itemId,
-        refine: latest.refine,
-        cards: nextCards.filter(Boolean),
-      });
-    };
-    row.append(label, select, desc);
-
-    const cardCombos = selectedCardId ? (COMBOS_BY_ITEM_ID.get(selectedCardId) ?? []) : [];
-    for (const combo of cardCombos) {
-      const ev = evaluateCombo(combo, counts);
-      const note = document.createElement("div");
-      note.className = `card-combo-note${ev.active ? " is-active" : ""}`;
-      const statusText = ev.active ? "已發動" : `已備 ${ev.ownedCount}/${ev.totalCount}`;
-      const strong = document.createElement("strong");
-      strong.textContent = `套卡【${getComboTitle(combo)} · ${statusText}】：`;
-      note.append(strong, combo.desc);
-      row.append(note);
+    const current = document.createElement("div");
+    current.className = "card-slot-current";
+    if (chosenCard) {
+      const name = document.createElement("strong");
+      name.className = "card-slot-name";
+      name.textContent = chosenCard.name;
+      const desc = document.createElement("span");
+      desc.className = "card-slot-desc";
+      desc.textContent = chosenCard.desc?.replace(/\s+/g, " ").trim() || "無額外效果說明";
+      current.append(name, desc);
+    } else {
+      const empty = document.createElement("span");
+      empty.className = "card-slot-empty";
+      empty.textContent = "尚未插卡；點下方按鈕從相容卡片中選擇。";
+      current.append(empty);
     }
+
+    const actions = document.createElement("div");
+    actions.className = "card-slot-actions";
+    const openPicker = () => {
+      cardPickerUi = {slot, index: idx, term: ""};
+      renderSlotCardPickers(slot, entry, def);
+      const input = $("slot-cards-list").querySelector(`[data-card-index="${idx}"] .card-picker-search`);
+      input?.focus();
+    };
+    const pickBtn = document.createElement("button");
+    pickBtn.type = "button";
+    pickBtn.className = "btn btn-outline btn-sm";
+    pickBtn.textContent = selectedCardId ? "更換卡片" : "插入卡片";
+    pickBtn.onclick = openPicker;
+    actions.append(pickBtn);
+    if (selectedCardId) {
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "btn btn-ghost btn-sm";
+      removeBtn.textContent = "移除";
+      removeBtn.setAttribute("aria-label", `移除插槽 ${idx + 1} 的 ${chosenCard?.name ?? "卡片"}`);
+      removeBtn.onclick = () => applyCardToSocket(slot, idx, 0);
+      actions.append(removeBtn);
+    }
+    row.append(head, current, actions);
+
+    if (cardPickerUi.slot === slot && cardPickerUi.index === idx) {
+      const picker = document.createElement("div");
+      picker.className = "card-picker";
+      const search = document.createElement("input");
+      search.type = "search";
+      search.className = "card-picker-search";
+      search.placeholder = "搜尋相容卡片名稱、效果或 ID";
+      search.value = cardPickerUi.term;
+      search.setAttribute("aria-label", `搜尋插槽 ${idx + 1} 的相容卡片`);
+      const optionsHost = document.createElement("div");
+      optionsHost.className = "card-picker-options-host";
+      const updateOptions = () => {
+        const count = renderCardPickerOptions(optionsHost, slot, def, idx);
+        const summary = picker.querySelector(".card-picker-count");
+        if (summary) summary.textContent = `${count} 張相容卡片`;
+      };
+      search.oninput = () => {
+        if (cardPickerUi.slot !== slot || cardPickerUi.index !== idx) return;
+        cardPickerUi.term = search.value;
+        updateOptions();
+      };
+      search.onkeydown = event => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          cardPickerUi = {slot: null, index: null, term: ""};
+          renderSlotCardPickers(slot, entry, def);
+          pickBtn.focus();
+        }
+      };
+      const pickerHead = document.createElement("div");
+      pickerHead.className = "card-picker-head";
+      const pickerTitle = document.createElement("span");
+      pickerTitle.textContent = `插槽 ${idx + 1}：選擇相容卡片`;
+      const pickerCount = document.createElement("span");
+      pickerCount.className = "card-picker-count";
+      pickerHead.append(pickerTitle, pickerCount);
+      const closePicker = document.createElement("button");
+      closePicker.type = "button";
+      closePicker.className = "btn btn-ghost btn-sm card-picker-close";
+      closePicker.textContent = "取消";
+      closePicker.onclick = () => {
+        cardPickerUi = {slot: null, index: null, term: ""};
+        renderSlotCardPickers(slot, entry, def);
+        pickBtn.focus();
+      };
+      pickerHead.append(closePicker);
+      picker.append(pickerHead, search, optionsHost);
+      updateOptions();
+      row.append(picker);
+    }
+
+    row.append(...cardComboNotes(selectedCardId, counts));
     return row;
   }));
 }
@@ -4380,7 +4885,7 @@ function refreshBuffSourceGroups() {
   const host = $("extra-buffs");
   if (!host || !scenario?.buffs) return;
   const defById = new Map(scenario.buffs.map(d => [d.id, d]));
-  for (const row of host.children) {
+  for (const row of host.querySelectorAll(".effect-row")) {
     const def = defById.get(row.dataset.effect);
     if (def) row.dataset.sourceGroup = buffSourceGroupOf(def);
   }
@@ -4389,7 +4894,7 @@ function refreshBuffSourceGroups() {
 
 function effectRow(definition, isBuff = false) {
   const row = document.createElement("div");
-  row.className = "effect-row";
+  row.className = isBuff ? "effect-row buff-card" : "effect-row";
   row.dataset.effect = definition.id;
   row.dataset.name = definition.name;
   if (definition.group) row.dataset.group = definition.group;
@@ -4403,14 +4908,55 @@ function effectRow(definition, isBuff = false) {
   const select = document.createElement("input");
   select.type = "checkbox";
   select.className = "effect-toggle";
+  if (isBuff) {
+    select.setAttribute("aria-label", `啟用 ${definition.name}`);
+    label.classList.add("buff-card-toggle");
+  }
   const activeTag = document.createElement("span");
   activeTag.className = "effect-active-tag";
   activeTag.hidden = true;
-  label.append(select, definition.name, activeTag);
+  if (isBuff) {
+    label.append(select);
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "buff-card-select";
+    open.setAttribute("aria-label", `設定 ${definition.name}`);
+    open.setAttribute("aria-pressed", "false");
+
+    const copy = document.createElement("span");
+    copy.className = "buff-card-copy";
+    const title = document.createElement("span");
+    title.className = "buff-card-name";
+    title.textContent = definition.name;
+    const meta = document.createElement("span");
+    meta.className = "buff-card-meta";
+    const source = document.createElement("span");
+    source.className = "buff-card-source";
+    source.textContent = buffSourceGroupOf(definition) === "self" ? "自放" : "隊友放";
+    const state = document.createElement("span");
+    state.className = "buff-card-state";
+    const duration = document.createElement("span");
+    duration.className = "buff-card-duration";
+    meta.append(source, state, duration, activeTag);
+    copy.append(title, meta);
+    const arrow = document.createElement("span");
+    arrow.className = "buff-card-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "設定 ›";
+    open.append(copy, arrow);
+    open.onclick = () => selectBuffRow(row, {focusMobile: true});
+    row._buffCardState = state;
+    row._buffCardDuration = duration;
+    row._buffCardButton = open;
+    row.append(label, open);
+  } else {
+    label.append(select, definition.name, activeTag);
+  }
 
   const settings = document.createElement("fieldset");
   settings.className = "effect-parameters";
   settings.hidden = settings.disabled = true;
+  if (isBuff) settings.dataset.buffId = definition.id;
   settings.append(
     numberField("等級", "level", definition.max, 1, definition.max),
     numberField("持續（秒）", "seconds", 0, 0, 120)
@@ -4436,26 +4982,277 @@ function effectRow(definition, isBuff = false) {
     hint.textContent = definition.hint;
     settings.append(hint);
   }
+  row._effectSettings = settings;
+  row._buffDefinition = definition;
+  if (!isBuff) row.append(label, settings);
   select.onchange = () => {
-    settings.hidden = settings.disabled = !select.checked;
-    filterEffects(row.parentElement.id === "extra-buffs" ? "buff" : "status");
+    if (isBuff) {
+      updateBuffCard(row);
+      if (row.dataset.effect === selectedBuffId) updateBuffDetailState();
+      filterEffects("buff");
+      scheduleStats();
+      scheduleSaveDpsSettings();
+      scheduleAutoSim(160);
+    } else {
+      settings.hidden = settings.disabled = !select.checked;
+      filterEffects("status");
+    }
     updateBuffTabBadge();
   };
-  row.append(label, settings);
+  if (isBuff) updateBuffCard(row);
   return row;
 }
 
 const effectLists = {buff: "extra-buffs", status: "monster-statuses"};
 
+function renderBuffGroups() {
+  const host = $("extra-buffs");
+  if (!host || !scenario?.buffs) return;
+  const grouped = new Map(BUFF_CATEGORY_META.map(meta => [meta.id, []]));
+  for (const def of scenario.buffs) {
+    const cat = buffCategoryOf(def);
+    if (!grouped.has(cat)) grouped.set(cat, []);
+    grouped.get(cat).push(def);
+  }
+  const sections = [];
+  for (const meta of BUFF_CATEGORY_META) {
+    const defs = grouped.get(meta.id) ?? [];
+    if (!defs.length) continue;
+    const section = document.createElement("details");
+    section.className = "buff-group";
+    section.dataset.category = meta.id;
+    // Desktop shows every category; mobile starts with the first open so the
+    // page stays scannable and each category is one tap away.
+    section.open = window.matchMedia("(min-width: 960px)").matches || sections.length === 0;
+    const summary = document.createElement("summary");
+    const chevron = document.createElement("span");
+    chevron.className = "buff-group-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.textContent = "▶";
+    const title = document.createElement("span");
+    title.className = "buff-group-title";
+    title.textContent = meta.label;
+    const desc = document.createElement("span");
+    desc.className = "buff-group-desc";
+    desc.textContent = meta.desc;
+    const stats = document.createElement("span");
+    stats.className = "buff-group-stats";
+    const count = document.createElement("span");
+    count.className = "buff-group-count";
+    count.textContent = `共 ${defs.length} 項`;
+    const picked = document.createElement("span");
+    picked.className = "buff-group-picked";
+    picked.textContent = "已選 0";
+    picked.hidden = true;
+    stats.append(count, picked);
+    summary.append(chevron, title, desc, stats);
+    const body = document.createElement("div");
+    body.className = "buff-group-body";
+    body.append(...defs.map(def => {
+      const row = effectRow(def, true);
+      // Grouping is visual only; keep the engine's original buff order when
+      // reading the selection back for simulation.
+      row.dataset.buffOrder = String(scenario.buffs.indexOf(def));
+      return row;
+    }));
+    section.append(summary, body);
+    sections.push(section);
+  }
+  host.replaceChildren(...sections);
+}
+
+function buffSettingsFor(row) {
+  return row?._effectSettings ?? row?.querySelector(".effect-parameters") ?? null;
+}
+
+function updateBuffCard(row) {
+  if (!row) return;
+  const enabled = Boolean(row.querySelector(".effect-toggle")?.checked);
+  const button = row._buffCardButton;
+  row.classList.toggle("is-selected", row.dataset.effect === selectedBuffId);
+  if (button) button.setAttribute("aria-pressed", String(row.dataset.effect === selectedBuffId));
+  if (row._buffCardState) row._buffCardState.textContent = enabled ? "已啟用" : "停用";
+  const secondsInput = buffSettingsFor(row)?.querySelector('[data-parameter="seconds"]');
+  if (row._buffCardDuration) {
+    const secondsValue = Number(secondsInput?.value ?? 0);
+    row._buffCardDuration.textContent = secondsValue > 0 ? `${secondsValue} 秒` : "常駐";
+  }
+}
+
+function getBuffRow(id = selectedBuffId) {
+  return [...$("extra-buffs").querySelectorAll(".effect-row")].find(row => row.dataset.effect === id) ?? null;
+}
+
+function updateBuffDetailState() {
+  const row = getBuffRow();
+  const checkbox = row?.querySelector(".effect-toggle");
+  if (!checkbox) return;
+  const enabled = checkbox.checked;
+  const state = $("buff-detail-state");
+  state.textContent = enabled ? "已啟用" : "停用";
+  state.classList.toggle("is-enabled", enabled);
+  const settings = buffSettingsFor(row);
+  if (settings) settings.disabled = !enabled;
+  const disableBtn = $("buff-detail-disable");
+  disableBtn.hidden = !enabled;
+  disableBtn.textContent = "停用此 Buff";
+  const applyBtn = $("buff-detail-apply");
+  applyBtn.textContent = enabled ? "套用參數" : "啟用並套用";
+  $("buff-detail-save-status").textContent = enabled
+    ? "參數修改會即時儲存。"
+    : "啟用後即可調整參數；變更會即時儲存。";
+}
+
+function showBuffSaveFeedback(row, message = "已即時儲存。") {
+  if (!row) return;
+  const status = $("buff-detail-save-status");
+  const buffId = row.dataset.effect;
+  status.dataset.buffId = buffId;
+  status.textContent = message;
+  clearTimeout(buffSaveFeedbackTimer);
+  buffSaveFeedbackTimer = setTimeout(() => {
+    if (selectedBuffId !== buffId || status.dataset.buffId !== buffId) return;
+    const currentRow = getBuffRow(buffId);
+    status.textContent = currentRow?.querySelector(".effect-toggle")?.checked
+      ? "參數修改會即時儲存。"
+      : "先啟用 Buff，再調整參數；變更會即時儲存。";
+  }, 1500);
+}
+
+function updateBuffDetailSummary(row = getBuffRow()) {
+  if (!row) return;
+  const definition = row._buffDefinition;
+  const source = buffSourceGroupOf(definition) === "self" ? "自放" : "隊友放";
+  const category = BUFF_CATEGORY_META.find(meta => meta.id === row.dataset.category)?.label ?? "Buff";
+  const settings = buffSettingsFor(row);
+  const value = name => settings?.querySelector(`[data-parameter="${name}"]`)?.value ?? "";
+  const secondsValue = Number(value("seconds") || 0);
+  const summary = [`來源：${source}`, `分類：${category}`, `等級 ${value("level") || 1}`, `持續 ${secondsValue || 0} 秒`];
+  if (value("casterCount")) summary.push(`施法者 ${value("casterCount")} 人`);
+  const performerStats = [...(settings?.querySelectorAll("[data-parameter]") ?? [])]
+    .filter(input => !["level", "seconds", "casterCount", "lesson"].includes(input.dataset.parameter))
+    .map(input => `${input.dataset.parameter.toUpperCase()} ${input.value}`)
+    .filter(Boolean);
+  if (performerStats.length) summary.push(performerStats.join("／"));
+  if (value("lesson")) summary.push(`課程 ${value("lesson")}`);
+  $("buff-detail-source").textContent = `${source} · ${category}`;
+  $("buff-detail-title").textContent = definition.name;
+  $("buff-detail-summary").textContent = summary.join("；");
+}
+
+function renderBuffDetail({focusMobile = false} = {}) {
+  const detail = $("buff-detail");
+  if (!detail) return;
+  const mobile = buffDetailMobileQuery.matches;
+  const row = getBuffRow();
+  const close = $("buff-detail-close");
+  const backdrop = $("buff-detail-backdrop");
+  const fields = $("buff-detail-fields");
+
+  if (!row) {
+    $("buff-detail-source").textContent = "Buff 設定";
+    $("buff-detail-title").textContent = "請從左側選擇一個 Buff";
+    $("buff-detail-summary").textContent = "選擇後可查看來源、狀態與參數。";
+    $("buff-detail-state").textContent = "尚未設定任何 Buff";
+    $("buff-detail-state").classList.remove("is-enabled");
+    $("buff-detail-apply").disabled = true;
+    $("buff-detail-disable").hidden = true;
+    $("buff-detail-actions").hidden = true;
+    fields.replaceChildren();
+    delete fields.dataset.buff;
+    detail.hidden = mobile;
+    detail.setAttribute("aria-modal", "false");
+    detail.removeAttribute("role");
+    close.hidden = true;
+    backdrop.hidden = true;
+    document.body.classList.remove("buff-detail-open");
+    return;
+  }
+
+  const settings = buffSettingsFor(row);
+  updateBuffDetailSummary(row);
+  fields.dataset.buff = row.dataset.effect;
+  $("buff-detail-actions").hidden = false;
+  $("buff-detail-apply").disabled = false;
+  if (settings) {
+    settings.hidden = false;
+    settings.disabled = !row.querySelector(".effect-toggle")?.checked;
+    fields.replaceChildren(settings);
+  }
+  detail.hidden = false;
+  if (mobile) {
+    detail.setAttribute("role", "dialog");
+    detail.setAttribute("aria-modal", "true");
+    document.body.classList.add("buff-detail-open");
+  } else {
+    detail.removeAttribute("role");
+    detail.setAttribute("aria-modal", "false");
+    document.body.classList.remove("buff-detail-open");
+  }
+  close.hidden = !mobile;
+  backdrop.hidden = !mobile;
+  updateBuffDetailState();
+  if (focusMobile && mobile) close.focus();
+}
+
+function selectBuffRow(row, {focusMobile = false} = {}) {
+  if (!row) return;
+  selectedBuffId = row.dataset.effect;
+  updateBuffSelectionUi();
+  renderBuffDetail({focusMobile});
+}
+
+function closeBuffDetail({restoreFocus = true} = {}) {
+  if (!buffDetailMobileQuery.matches) return;
+  $("buff-detail").hidden = true;
+  $("buff-detail-backdrop").hidden = true;
+  $("buff-detail-close").hidden = true;
+  $("buff-detail").setAttribute("aria-modal", "false");
+  $("buff-detail").removeAttribute("role");
+  document.body.classList.remove("buff-detail-open");
+  if (!restoreFocus) return;
+  const row = getBuffRow();
+  if (row && !row.hidden) row._buffCardButton?.focus();
+  else $("buff-filter").focus();
+}
+
+function updateBuffSelectionUi() {
+  const host = $("extra-buffs");
+  if (!host) return;
+  const rows = [...host.querySelectorAll(".effect-row")];
+  const selectedRows = rows.filter(row => row.querySelector(".effect-toggle")?.checked);
+  const countEl = $("buff-selected-count");
+  if (countEl) countEl.textContent = String(selectedRows.length);
+  const namesEl = $("buff-selected-names");
+  if (namesEl) {
+    const names = selectedRows.map(row => row.dataset.name).filter(Boolean);
+    namesEl.textContent = names.length
+      ? `${names.slice(0, 4).join("、")}${names.length > 4 ? ` 等 ${names.length} 項` : ""}`
+      : "尚未設定任何 Buff";
+  }
+  for (const row of rows) updateBuffCard(row);
+  for (const group of host.querySelectorAll(".buff-group")) {
+    const picked = group.querySelectorAll(".effect-toggle:checked").length;
+    const badge = group.querySelector(".buff-group-picked");
+    if (!badge) continue;
+    badge.hidden = picked === 0;
+    badge.textContent = `已選 ${picked}`;
+  }
+  if (selectedBuffId && getBuffRow()) updateBuffDetailState();
+}
+
 function filterEffects(type) {
-  const term = $(`${type}-filter`).value.trim().normalize("NFKC").toLowerCase().replace(/魁儡/g, "傀儡");
-  const rows = [...$(effectLists[type]).children];
+  const activeTerm = $(`${type}-filter`).value.trim().normalize("NFKC").toLowerCase().replace(/魁儡/g, "傀儡");
+  const container = $(effectLists[type]);
+  const rows = [...container.querySelectorAll(".effect-row")];
+  const term = activeTerm;
   let visible = 0, selected = 0, hiddenSelected = 0;
   for (const row of rows) {
     const textMatch = `${row.dataset.name} ${row.dataset.effect}`.normalize("NFKC").toLowerCase().includes(term);
     const catMatch = type !== "buff" || buffCategoryFilter === "all" || row.dataset.category === buffCategoryFilter;
     const srcMatch = type !== "buff" || buffSourceFilter === "all" || row.dataset.sourceGroup === buffSourceFilter;
-    const match = textMatch && catMatch && srcMatch;
+    const viewMatch = type !== "buff" || buffViewFilter !== "selected" || row.querySelector(".effect-toggle")?.checked;
+    const match = textMatch && catMatch && srcMatch && viewMatch;
     row.hidden = !match;
     if (match) visible++;
     if (row.querySelector(".effect-toggle").checked) {
@@ -4463,16 +5260,36 @@ function filterEffects(type) {
       if (!match) hiddenSelected++;
     }
   }
+  if (type === "buff") {
+    for (const group of container.querySelectorAll(".buff-group")) {
+      const groupRows = [...group.querySelectorAll(".effect-row")];
+      const groupVisible = groupRows.filter(row => !row.hidden).length;
+      group.hidden = groupVisible === 0;
+      if (groupVisible > 0 && (activeTerm || buffCategoryFilter !== "all" || buffSourceFilter !== "all" || buffViewFilter !== "all")) {
+        group.open = true;
+      }
+      const count = group.querySelector(".buff-group-count");
+      if (count) {
+        count.textContent = activeTerm || buffCategoryFilter !== "all" || buffSourceFilter !== "all" || buffViewFilter !== "all"
+          ? `顯示 ${groupVisible} 項`
+          : `共 ${groupRows.length} 項`;
+      }
+    }
+    updateBuffSelectionUi();
+    $("buff-no-results").hidden = visible > 0;
+  }
   $(`${type}-count`).textContent = `顯示 ${visible} 項 · 已勾選 ${selected} 項` +
     (hiddenSelected ? `（${hiddenSelected} 項被篩選隱藏）` : "");
 }
 
 function readEffects(container) {
-  return [...$(container).children]
+  return [...$(container).querySelectorAll(".effect-row")]
     .filter(row => row.querySelector(".effect-toggle").checked)
+    .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
     .map(row => {
+      const settings = buffSettingsFor(row);
       const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
-        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, Number(input.value)])
+        [...(settings?.querySelectorAll("[data-parameter]") ?? [])].map(input => [input.dataset.parameter, Number(input.value)])
       );
       return {id: row.dataset.effect, level, seconds: duration, casterCount, performer};
     });
@@ -4581,7 +5398,7 @@ function syncActiveBuffControls() {
     if (entry.id) activeIds.add(entry.id);
     if (entry.group) activeGroups.add(entry.group);
   }
-  for (const row of $("extra-buffs").children) {
+  for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
     const tag = row.querySelector(".effect-active-tag");
     if (!tag) continue;
     const sameId = activeIds.has(row.dataset.effect);
@@ -4589,8 +5406,8 @@ function syncActiveBuffControls() {
     const active = sameId || sameGroup;
     row.classList.toggle("is-active-from-snapshot", active);
     tag.hidden = !active;
-    if (sameId) tag.textContent = "身上已套用（勾選將覆蓋，不疊加）";
-    else if (sameGroup) tag.textContent = "同類已套用（勾選將取代）";
+    if (sameId) tag.textContent = "身上已有";
+    else if (sameGroup) tag.textContent = "同類已套用";
   }
   updateBuffTabBadge();
 }
@@ -4601,6 +5418,7 @@ function setAllActiveBuffs(checked) {
   }
   syncActiveBuffControls();
   scheduleStats();
+  saveStudioDraftIfDirty();
 }
 
 function renderScenario() {
@@ -4630,13 +5448,14 @@ function renderScenario() {
     return label;
   }));
 
-  if (!$("extra-buffs").children.length) {
-    $("extra-buffs").replaceChildren(...scenario.buffs.map(d => effectRow(d, true)));
+  if (!$("extra-buffs").querySelector(".effect-row")) {
+    renderBuffGroups();
     $("monster-statuses").replaceChildren(...scenario.statuses.map(d => effectRow(d, false)));
   }
   syncActiveBuffControls();
   filterEffects("buff");
   filterEffects("status");
+  renderBuffDetail();
 }
 
 function cleanEquipOverrides(source = equipOverrides) {
@@ -5198,7 +6017,13 @@ async function showStats() {
     });
     if (version !== statsVersion) return;
     lastPreview = preview;
+    if (window.__studioQa) {
+      window.__studioQa.lastPreviewAt = performance.now();
+      window.__studioQa.lastPreviewCount = (window.__studioQa.lastPreviewCount ?? 0) + 1;
+    }
     const {base, current, names, allocated, hasEquipOverrides, atkDetail, pet} = preview;
+    lastGearStats = {base, current, allocated};
+    renderGearStatTable(lastGearStats);
     const parts = [];
     if (hasEquipOverrides) parts.push("自訂裝備");
     if (pet) {
@@ -5741,29 +6566,35 @@ function saveCompareRecords() {
 function readEffectsRaw(containerId) {
   const el = $(containerId);
   if (!el) return [];
-  return [...el.children]
+  return [...el.querySelectorAll(".effect-row")]
     .filter(row => row.querySelector(".effect-toggle")?.checked)
-    .map(row => ({
-      id: row.dataset.effect,
-      params: Object.fromEntries(
-        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, input.value])
-      ),
-    }));
+    .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
+    .map(row => {
+      const settings = buffSettingsFor(row);
+      return {
+        id: row.dataset.effect,
+        params: Object.fromEntries(
+          [...(settings?.querySelectorAll("[data-parameter]") ?? [])].map(input => [input.dataset.parameter, input.value])
+        ),
+      };
+    });
 }
 
 function applyEffectsRaw(containerId, savedList) {
   const el = $(containerId);
   if (!el || !Array.isArray(savedList)) return;
   const map = new Map(savedList.filter(x => x && typeof x.id === "string").map(x => [x.id, x.params ?? {}]));
-  for (const row of el.children) {
+  const isBuff = containerId === "extra-buffs";
+  for (const row of el.querySelectorAll(".effect-row")) {
     const cb = row.querySelector(".effect-toggle");
-    const fs = row.querySelector(".effect-parameters");
+    const fs = buffSettingsFor(row);
     if (!cb || !fs) continue;
     const savedParams = map.get(row.dataset.effect);
     if (savedParams) {
       cb.checked = true;
-      fs.hidden = fs.disabled = false;
-      for (const input of row.querySelectorAll("[data-parameter]")) {
+      fs.hidden = isBuff;
+      fs.disabled = isBuff;
+      for (const input of fs.querySelectorAll("[data-parameter]")) {
         const val = savedParams[input.dataset.parameter];
         if (val !== undefined && val !== null && val !== "") input.value = String(val);
       }
@@ -5771,6 +6602,7 @@ function applyEffectsRaw(containerId, savedList) {
       cb.checked = false;
       fs.hidden = fs.disabled = true;
     }
+    if (isBuff) updateBuffCard(row);
   }
 }
 
@@ -6652,6 +7484,20 @@ $("skills-reset").onclick = () => {
 };
 
 // Gear tab events
+$("slot-editor-close")?.addEventListener("click", () => {
+  closeSlotEditor();
+  renderGearGrid();
+});
+$("slot-editor-backdrop")?.addEventListener("click", () => {
+  closeSlotEditor();
+  renderGearGrid();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("slot-editor")?.hidden) {
+    closeSlotEditor();
+    renderGearGrid();
+  }
+});
 $("gear-reset-all").onclick = () => {
   if (!Object.keys(equipOverrides).length) return;
   if (!window.confirm(`確定要還原全部 ${Object.keys(equipOverrides).length} 個自訂裝備部位嗎？`)) return;
@@ -6751,12 +7597,6 @@ function updateRefine(nextRefine) {
 $("slot-refine-select").onchange = () => updateRefine(Number($("slot-refine-select").value));
 $("slot-refine-minus").onclick = () => updateRefine(Number($("slot-refine-select").value) - 1);
 $("slot-refine-plus").onclick = () => updateRefine(Number($("slot-refine-select").value) + 1);
-$("slot-card-search").oninput = () => {
-  if (!selectedSlot) return;
-  const entry = effectiveSlotEntry(selectedSlot);
-  const def = entry ? itemMap.get(entry.itemId) : null;
-  if (def && def.cardSlots > 0) renderSlotCardPickers(selectedSlot, entry, def);
-};
 $("slot-cards-fill-all").onclick = () => {
   if (!selectedSlot) return;
   const entry = effectiveSlotEntry(selectedSlot);
@@ -6769,13 +7609,27 @@ $("slot-cards-fill-all").onclick = () => {
 // Buff tab events
 $("scenario").addEventListener("input", event => {
   if (event.target.closest("#active-buffs")) syncActiveBuffControls();
+  const detailFields = event.target.closest("#buff-detail-fields");
+  const buffRow = event.target.closest("#extra-buffs .effect-row") ??
+    (detailFields ? getBuffRow(detailFields.dataset.buff) : null);
+  if (buffRow && event.target.matches("[data-parameter]")) {
+    updateBuffCard(buffRow);
+    if (buffRow.dataset.effect === selectedBuffId) updateBuffDetailSummary(buffRow);
+    showBuffSaveFeedback(buffRow);
+    saveDpsSettings();
+    scheduleAutoSim(260);
+  }
   if (event.target.type !== "search") {
     scheduleStats();
     scheduleSaveDpsSettings();
+    saveStudioDraftIfDirty();
   }
 });
 $("scenario").addEventListener("change", event => {
-  if (event.target.type !== "search") scheduleSaveDpsSettings();
+  if (event.target.type !== "search") {
+    scheduleSaveDpsSettings();
+    saveStudioDraftIfDirty();
+  }
 });
 $("monster-statuses").addEventListener("input", event => {
   if (event.target.type !== "search") {
@@ -6793,37 +7647,151 @@ $("quick-active-buffs").onchange = () => { setAllActiveBuffs($("quick-active-buf
 $("keep-active-buffs").onchange = () => { scheduleStats(); scheduleSaveDpsSettings(); };
 $("active-buffs-all").onclick = () => { setAllActiveBuffs(true); scheduleSaveDpsSettings(); };
 $("active-buffs-none").onclick = () => { setAllActiveBuffs(false); scheduleSaveDpsSettings(); };
-$("buff-filter").oninput = () => filterEffects("buff");
+$("buff-filter").oninput = () => {
+  $("buff-filter-clear").hidden = !$("buff-filter").value;
+  filterEffects("buff");
+};
+$("buff-filter-clear").onclick = () => {
+  $("buff-filter").value = "";
+  $("buff-filter-clear").hidden = true;
+  filterEffects("buff");
+  $("buff-filter").focus();
+};
 $("status-filter").oninput = () => filterEffects("status");
 
 for (const pill of document.querySelectorAll("[data-buff-src]")) {
   pill.onclick = () => {
     buffSourceFilter = pill.dataset.buffSrc;
-    for (const p of document.querySelectorAll("[data-buff-src]")) p.classList.toggle("is-active", p === pill);
+    for (const p of document.querySelectorAll("[data-buff-src]")) {
+      p.classList.toggle("is-active", p === pill);
+      p.setAttribute("aria-pressed", String(p === pill));
+    }
     filterEffects("buff");
   };
 }
 for (const pill of document.querySelectorAll("[data-buff-cat]")) {
   pill.onclick = () => {
     buffCategoryFilter = pill.dataset.buffCat;
-    for (const p of document.querySelectorAll("[data-buff-cat]")) p.classList.toggle("is-active", p === pill);
+    for (const p of document.querySelectorAll("[data-buff-cat]")) {
+      p.classList.toggle("is-active", p === pill);
+      p.setAttribute("aria-pressed", String(p === pill));
+    }
     filterEffects("buff");
   };
 }
-$("clear-manual-buffs").onclick = () => {
-  for (const row of $("extra-buffs").children) {
-    const cb = row.querySelector(".effect-toggle");
-    if (cb.checked) {
-      cb.checked = false;
-      const fs = row.querySelector(".effect-parameters");
-      fs.hidden = fs.disabled = true;
+for (const pill of document.querySelectorAll("[data-buff-view]")) {
+  pill.onclick = () => {
+    buffViewFilter = pill.dataset.buffView;
+    for (const p of document.querySelectorAll("[data-buff-view]")) {
+      p.classList.toggle("is-active", p === pill);
+      p.setAttribute("aria-pressed", String(p === pill));
     }
+    filterEffects("buff");
+  };
+}
+$("buff-select-all").onclick = () => {
+  for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
+    row.querySelector(".effect-toggle").checked = true;
+    updateBuffCard(row);
   }
+  updateBuffSelectionUi();
+  updateBuffDetailState();
   filterEffects("buff");
   updateBuffTabBadge();
   scheduleStats();
   scheduleSaveDpsSettings();
+  saveStudioDraftIfDirty();
+  scheduleAutoSim(160);
 };
+$("buff-groups-expand").onclick = () => {
+  for (const group of $("extra-buffs").querySelectorAll(".buff-group")) group.open = true;
+};
+$("buff-groups-collapse").onclick = () => {
+  for (const group of $("extra-buffs").querySelectorAll(".buff-group")) group.open = false;
+};
+const clearManualBuffs = () => {
+  for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
+    const cb = row.querySelector(".effect-toggle");
+    cb.checked = false;
+    updateBuffCard(row);
+  }
+  filterEffects("buff");
+  updateBuffDetailState();
+  updateBuffTabBadge();
+  scheduleStats();
+  scheduleSaveDpsSettings();
+  saveStudioDraftIfDirty();
+  scheduleAutoSim(160);
+};
+$("clear-manual-buffs").onclick = clearManualBuffs;
+$("buff-selected-clear").onclick = clearManualBuffs;
+$("buff-detail-disable").onclick = () => {
+  const row = getBuffRow();
+  const checkbox = row?.querySelector(".effect-toggle");
+  if (!checkbox || !checkbox.checked) return;
+  checkbox.checked = false;
+  checkbox.dispatchEvent(new Event("change", {bubbles: true}));
+  updateBuffDetailState();
+  updateBuffCard(row);
+  updateBuffDetailSummary(row);
+  updateBuffSelectionUi();
+  showBuffSaveFeedback(row, "Buff 已停用。");
+  scheduleStats();
+  scheduleSaveDpsSettings();
+  saveDpsSettings();
+  saveStudioDraftIfDirty();
+  scheduleAutoSim(160);
+};
+$("buff-detail-apply").onclick = () => {
+  const row = getBuffRow();
+  const checkbox = row?.querySelector(".effect-toggle");
+  if (!checkbox) return;
+  if (!checkbox.checked) {
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+  updateBuffDetailState();
+  updateBuffCard(row);
+  updateBuffDetailSummary(row);
+  updateBuffSelectionUi();
+  showBuffSaveFeedback(row, "參數已即時儲存並套用。");
+  scheduleStats();
+  scheduleSaveDpsSettings();
+  saveDpsSettings();
+  saveStudioDraftIfDirty();
+  scheduleAutoSim(160);
+};
+$("buff-detail-close").onclick = () => closeBuffDetail();
+$("buff-detail-backdrop").onclick = () => closeBuffDetail();
+$("buff-detail").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeBuffDetail();
+    return;
+  }
+  if (event.key !== "Tab" || !buffDetailMobileQuery.matches) return;
+  const focusable = [...$("buff-detail").querySelectorAll("button:not(:disabled):not([hidden]), input:not(:disabled):not([hidden])")]
+    .filter(element => element.getClientRects().length);
+  if (!focusable.length) {
+    event.preventDefault();
+    $("buff-detail").focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+if (typeof buffDetailMobileQuery.addEventListener === "function") {
+  buffDetailMobileQuery.addEventListener("change", () => renderBuffDetail());
+} else {
+  buffDetailMobileQuery.addListener(() => renderBuffDetail());
+}
 $("clear-monster-statuses").onclick = () => {
   for (const row of $("monster-statuses").children) {
     const cb = row.querySelector(".effect-toggle");
@@ -7818,6 +8786,34 @@ async function init() {
     $("role").textContent = "初始化失敗";
     $("status").textContent = error?.message ?? String(error);
   }
+}
+
+// Read-only hooks for the reproducible QA suite. Only present with ?qa=1.
+if (new URLSearchParams(location.search).has("qa")) {
+  window.__studioQa = {
+    gearIconKeyFor,
+    createGearSlotIcon,
+    gearIconKeys: () => Object.keys(GEAR_ICON_PATHS),
+    slotIds: () => (equipCatalog?.slots ?? []).map(slot => slot.id),
+    statBreakdown: () => [...document.querySelectorAll("#stat-allocator .stat-row")].map(row => ({
+      stat: row.dataset.stat,
+      base: Number(row.dataset.base),
+      equip: Number(row.dataset.equip),
+      final: Number(row.dataset.final),
+    })),
+    compatibleCardIds: slot => {
+      const entry = effectiveSlotEntry(slot);
+      const def = entry ? itemMap.get(entry.itemId) : null;
+      return def?.cardSlots ? compatibleCardsFor(slot, def).map(card => card.id) : [];
+    },
+    cardSlotType: slot => {
+      const entry = effectiveSlotEntry(slot);
+      const def = entry ? itemMap.get(entry.itemId) : null;
+      return def ? cardSlotTypeFor(slot, def) : null;
+    },
+    equipOverrides: () => structuredClone(equipOverrides),
+    gearStats: () => structuredClone(lastGearStats),
+  };
 }
 
 void init();
