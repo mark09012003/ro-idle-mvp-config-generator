@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261208-rec25">
   <link rel="stylesheet" href="../shared/base.css?v=20261208-rec25">
-  <link rel="stylesheet" href="popup.css?v=20261208-rec25">
-  <script type="module" src="popup.js?v=20261208-rec25"></script>
+  <link rel="stylesheet" href="popup.css?v=20261208-rec26">
+  <script type="module" src="popup.js?v=20261208-rec26"></script>
 </head>
 <body>
   <div class="shell">
@@ -186,6 +186,13 @@
             <button id="tower-editing-cancel" class="btn btn-sm btn-ghost" type="button">取消</button>
           </div>
         </div>
+        <nav id="build-progress-bar" class="build-progress-bar" aria-label="配裝完成度進度">
+          <button type="button" class="progress-step" data-progress-tab="build"><span class="progress-mark">●</span><span>1 配點</span><small class="progress-hint"></small></button>
+          <button type="button" class="progress-step" data-progress-tab="skills"><span class="progress-mark">●</span><span>2 技能</span><small class="progress-hint"></small></button>
+          <button type="button" class="progress-step" data-progress-tab="gear"><span class="progress-mark">●</span><span>3 裝備</span><small class="progress-hint"></small></button>
+          <button type="button" class="progress-step" data-progress-tab="buffs"><span class="progress-mark">●</span><span>4 Buff</span><small class="progress-hint"></small></button>
+          <button type="button" class="progress-step" data-progress-tab="simulate"><span class="progress-mark">●</span><span>5 DPS</span><small class="progress-hint"></small></button>
+        </nav>
         <nav class="tab-nav" role="tablist" aria-label="功能分頁">
           <button class="tab-btn is-active" type="button" role="tab" data-tab="build" aria-selected="true">角色配點</button>
           <button class="tab-btn" type="button" role="tab" data-tab="skills" aria-selected="false">技能配點 <span id="tab-badge-skills" class="tab-badge"></span></button>
@@ -397,6 +404,21 @@
               </div>
             </div>
 
+            <div class="gear-autofill-bar" id="gear-autofill-bar" aria-label="一鍵推薦配滿裝備">
+              <div class="gear-autofill-head">
+                <strong>✨ 一鍵推薦配滿 10 部位</strong>
+                <span class="hint">依目前職業與等級自動挑選最佳合法裝備並比較 DPS 變化（支援 10 秒內一鍵復原）。</span>
+              </div>
+              <div class="gear-autofill-controls">
+                <select id="gear-autofill-goal" aria-label="配裝優先方向">
+                  <option value="dps">優先輸出（ATK／MATK／洞數）</option>
+                  <option value="survival">優先生存（DEF／減傷／洞數）</option>
+                </select>
+                <button id="gear-autofill-btn" class="btn btn-primary btn-sm" type="button">一鍵配滿裝備</button>
+              </div>
+              <div id="gear-autofill-result" class="gear-autofill-result" hidden role="status"></div>
+            </div>
+
             <div class="loadouts-bar" id="gear-loadouts-bar" aria-label="整套配裝記憶">
               <span class="loadouts-bar-label">配裝記憶</span>
               <div id="gear-loadouts-list" class="loadouts-list"></div>
@@ -446,7 +468,8 @@
                   <label class="check inline-check"><input id="slot-equippable-only" type="checkbox" checked> 只顯示可裝備</label>
                 </div>
                 <label for="slot-item-select">選擇裝備 <span id="slot-item-count" class="muted"></span></label>
-                <select id="slot-item-select"></select>
+                <div id="slot-item-panel" class="slot-item-panel" role="listbox" aria-label="裝備搜尋結果面板"></div>
+                <select id="slot-item-select" aria-label="裝備下拉選單（備用）"></select>
                 <p id="slot-item-desc" class="item-desc"></p>
                 <div id="slot-item-combos" class="slot-combos-box" hidden></div>
               </div>

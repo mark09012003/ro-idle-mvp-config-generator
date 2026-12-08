@@ -1658,6 +1658,25 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   flex-wrap: wrap;
   gap: 8px;
 }
+.preset-more-menu { position: relative; display: inline-block; }
+.preset-more-menu > summary { list-style: none; cursor: pointer; }
+.preset-more-menu > summary::-webkit-details-marker { display: none; }
+.preset-more-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 120px;
+  padding: 6px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-strong, #bac7d8);
+  background: var(--surface, #ffffff);
+  box-shadow: var(--shadow-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.preset-more-popover .btn { width: 100%; justify-content: flex-start; }
 @media (max-width: 640px) {
   .caption {
     flex-direction: column;
@@ -1736,17 +1755,23 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   <div class="preset-bar">
     <span class="preset-bar-title">💾 我的配置檔</span>
     <select id="preset-select" class="preset-select" aria-label="選擇已儲存的配置檔">
-      <option value="">（尚未儲存任何配置檔）</option>
+      <option value="">未儲存配置</option>
     </select>
     <div class="preset-bar-actions">
       <button class="btn tiny primary" id="preset-save-open" type="button">儲存目前配置</button>
       <button class="btn tiny" id="preset-load" type="button" disabled>載入</button>
-      <button class="btn tiny" id="preset-update" type="button" disabled title="以目前畫面覆寫選中的配置檔">覆寫更新</button>
-      <button class="btn tiny" id="preset-rename" type="button" disabled>改名</button>
-      <button class="btn tiny macro-delete" id="preset-delete" type="button" disabled>刪除</button>
-      <button class="btn tiny" id="toggle-compare" type="button" aria-expanded="false">⚖ 配置比較</button>
+      <button class="btn tiny" id="toggle-compare" type="button" aria-expanded="false">⚖ 比較</button>
+      <details id="preset-more-menu" class="preset-more-menu">
+        <summary class="btn tiny" aria-label="更多配置檔操作">⋯</summary>
+        <div class="preset-more-popover">
+          <button class="btn tiny" id="preset-update" type="button" disabled title="以目前畫面覆寫選中的配置檔">覆寫更新</button>
+          <button class="btn tiny" id="preset-rename" type="button" disabled>改名</button>
+          <button class="btn tiny macro-delete" id="preset-delete" type="button" disabled hidden>刪除</button>
+        </div>
+      </details>
     </div>
   </div>
+  <p class="section-help" style="margin:4px 0 0;font-size:12px;">可把常用的巡迴路線與參數存於本機瀏覽器，隨時一鍵切換或並排比較。</p>
   <div id="preset-save-row" class="preset-save-row" hidden>
     <input id="preset-name-input" type="text" maxlength="40" autocomplete="off" placeholder="輸入配置名稱，例如：武僧 30站 奧丁3次">
     <button class="btn tiny primary" id="preset-save-confirm" type="button">確定儲存</button>
@@ -10262,6 +10287,7 @@ function syncPresetButtons() {
   byId("preset-update").disabled = !hasSel;
   byId("preset-rename").disabled = !hasSel;
   byId("preset-delete").disabled = !hasSel;
+  byId("preset-delete").hidden = !savedPresets.length;
 }
 
 function renderPresetSelect(preferId) {
@@ -10270,7 +10296,7 @@ function renderPresetSelect(preferId) {
   const keepId = preferId !== undefined ? preferId : select.value;
   select.replaceChildren();
   if (!savedPresets.length) {
-    select.append(new Option("（尚未儲存任何配置檔 — 點右側「儲存目前配置」）", ""));
+    select.append(new Option("未儲存配置", ""));
   } else {
     for (const preset of savedPresets) {
       let label = preset.name;

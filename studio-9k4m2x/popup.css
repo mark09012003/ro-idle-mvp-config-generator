@@ -3454,3 +3454,159 @@ select[aria-invalid="true"] {
     gap: 6px;
   }
 }
+
+/* Batch 3: 5-step progress bar (3-11), searchable gear panel (3-9), auto-fill bar (3-10), skill 3-state (3-12) */
+.build-progress-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.progress-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.progress-step:hover { border-color: var(--accent); }
+.progress-step.is-ok {
+  border-color: color-mix(in srgb, var(--green) 55%, var(--border));
+  background: color-mix(in srgb, var(--green) 8%, var(--surface));
+}
+.progress-step.is-ok .progress-mark { color: var(--green); }
+.progress-step.is-warn {
+  border-color: color-mix(in srgb, var(--gold-fill, #b45309) 65%, var(--border));
+  background: color-mix(in srgb, var(--gold-soft, #fdf3dd) 50%, var(--surface));
+}
+.progress-step.is-warn .progress-mark { color: var(--gold-text, #8a5a00); }
+.progress-step.is-error {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+}
+.progress-step.is-error .progress-mark { color: var(--red); }
+.progress-hint {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .build-progress-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gear-autofill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface));
+}
+.gear-autofill-head { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; }
+.gear-autofill-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gear-autofill-result {
+  flex-basis: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.slot-item-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  margin: 6px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.slot-item-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+.slot-item-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.slot-item-card.is-current {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+}
+.slot-item-card:disabled {
+  opacity: 0.65;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.slot-item-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.slot-item-card-stats {
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.slot-item-card-desc {
+  font-size: 12px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 3-12: Skill node 3-state grayscale-distinguishable styling */
+.skill-node { border-style: dashed; border-width: 1.5px; }
+.skill-node.is-learned { border-style: solid; border-width: 2px; }
+.skill-node.is-locked,
+.skill-node.is-tier-locked { border-style: dotted; border-width: 1.5px; }
+.skill-node-title { font-size: 12px !important; }
+.skill-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  margin-right: 3px;
+}

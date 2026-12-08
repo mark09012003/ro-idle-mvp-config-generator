@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec25";
+const ASSET_VER = "20261208-rec26";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -619,6 +619,14 @@ function switchTab(tabId) {
 }
 
 function updateHeaderRole() {
+  const hasChar = Boolean(snapshot);
+  if ($("live-sim-run")) {
+    $("live-sim-run").disabled = !hasChar;
+    $("live-sim-run").textContent = hasChar ? "立即試算" : "先匯入角色";
+    $("live-sim-run").title = hasChar ? "快捷鍵 Ctrl/Cmd + Enter" : "請先匯入角色後再試算";
+  }
+  if ($("live-sim-reroll")) $("live-sim-reroll").disabled = !hasChar;
+  if ($("live-compare-record")) $("live-compare-record").disabled = !hasChar;
   if (!snapshot) {
     $("role").textContent = "尚未匯入角色";
     return;

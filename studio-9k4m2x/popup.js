@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec25";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec26";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec25";
+const ASSET_VER = "20261208-rec26";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -1160,10 +1160,11 @@ function renderStatAllocator() {
   const remain = totalPts - usedPts;
   const pill = $("stat-points-summary");
   pill.textContent = remain >= 0
-    ? `剩餘素質點數：${format(remain)} ／ ${format(totalPts)}（已用 ${format(usedPts)}）`
-    : `超出素質點數：${format(Math.abs(remain))} 點（已用 ${format(usedPts)} ／ ${format(totalPts)}）`;
+    ? `素質點數：已用 ${format(usedPts)} ／ 可用 ${format(totalPts)}（剩餘 ${format(remain)} 點）`
+    : `超出素質點數 ${format(Math.abs(remain))} 點（已用 ${format(usedPts)} ／ 可用 ${format(totalPts)}）`;
   pill.classList.toggle("is-over", remain < 0);
   updateBuildValidationUi();
+  renderBuildProgressBar();
 
   renderStatRadar();
 
@@ -1315,6 +1316,73 @@ function validateCharacter() {
   return {ok: errors.length === 0, errors};
 }
 
+function renderBuildProgressBar() {
+  const bar = $("build-progress-bar");
+  if (!bar || !snapshot?.character) return;
+  const c = snapshot.character;
+  const v = validateCharacter();
+  const totalStatPts = totalStatPointsFor(c.baseLv, currentRebirths);
+  const usedStatPts = spentStatPoints(c.stats);
+  const remainStatPts = totalStatPts - usedStatPts;
+  const freeStats = Boolean($("build-free-stats")?.checked);
+  const jobDef = jobMap.get(c.job);
+  const maxSkillPts = jobDef ? totalSkillPointsFor(jobDef, c.jobLv, currentFirstJobLv) : 0;
+  const skillBd = jobDef ? getSkillTierBreakdown(jobDef, c.skills ?? {}, c.jobLv, currentFirstJobLv) : {totalUsed: 0};
+  const freeSkills = Boolean($("build-free-skills")?.checked);
+
+  let equippedCount = 0;
+  let hasWeapon = false;
+  if (equipCatalog) {
+    for (const {id: slot} of equipCatalog.slots) {
+      if (effectiveSlotEntry(slot)?.itemId) {
+        equippedCount++;
+        if (slot === "weapon") hasWeapon = true;
+      }
+    }
+  }
+  const buffCount =
+    ($("active-buffs")?.querySelectorAll("input:checked").length ?? 0) +
+    ($("extra-buffs")?.querySelectorAll(".effect-toggle:checked").length ?? 0);
+
+  const states = {
+    build: (!freeStats && remainStatPts < 0)
+      ? {cls: "is-error", mark: "✕", hint: `超出 ${format(Math.abs(remainStatPts))} 點`}
+      : usedStatPts === 0
+        ? {cls: "is-warn", mark: "⚠", hint: "尚未配點"}
+        : {cls: "is-ok", mark: "✔", hint: `已用 ${format(usedStatPts)}/${format(totalStatPts)}`},
+    skills: (!freeSkills && skillBd.totalUsed > maxSkillPts)
+      ? {cls: "is-error", mark: "✕", hint: `超出 ${skillBd.totalUsed - maxSkillPts} 點`}
+      : skillBd.totalUsed <= 9 && maxSkillPts > 20
+        ? {cls: "is-warn", mark: "⚠", hint: `僅用 ${skillBd.totalUsed}/${maxSkillPts}`}
+        : {cls: "is-ok", mark: "✔", hint: `${skillBd.totalUsed}/${maxSkillPts} 點`},
+    gear: equippedCount === 0
+      ? {cls: "is-warn", mark: "⚠", hint: "未穿裝備"}
+      : !hasWeapon
+        ? {cls: "is-warn", mark: "⚠", hint: `已穿 ${equippedCount} 件（無武器）`}
+        : {cls: "is-ok", mark: "✔", hint: `已穿 ${equippedCount} 件`},
+    buffs: buffCount > 0
+      ? {cls: "is-ok", mark: "✔", hint: `已啟用 ${buffCount} 項`}
+      : {cls: "is-ok", mark: "○", hint: "無額外 Buff"},
+    simulate: !v.ok
+      ? {cls: "is-error", mark: "✕", hint: "配點有誤"}
+      : lastSimContext
+        ? {cls: "is-ok", mark: "✔", hint: `DPS ${format(lastSimContext.dps)}`}
+        : {cls: "is-warn", mark: "⚠", hint: "待試算"},
+  };
+
+  for (const btn of bar.querySelectorAll("[data-progress-tab]")) {
+    const key = btn.dataset.progressTab;
+    const st = states[key];
+    if (!st) continue;
+    btn.classList.remove("is-ok", "is-warn", "is-error");
+    btn.classList.add(st.cls);
+    const mark = btn.querySelector(".progress-mark");
+    const hint = btn.querySelector(".progress-hint");
+    if (mark) mark.textContent = st.mark;
+    if (hint) hint.textContent = st.hint;
+  }
+}
+
 function updateBuildValidationUi() {
   const v = validateCharacter();
   const banner = $("build-validation-banner");
@@ -1331,6 +1399,7 @@ function updateBuildValidationUi() {
     if (!v.ok) btn.title = blockMsg;
     else btn.removeAttribute("title");
   }
+  renderBuildProgressBar();
   return v;
 }
 
@@ -1726,13 +1795,31 @@ function createSkillNodeElement(entry, {c, matchesFilter, isStatic = false, onHo
   if (tierLockReason && lv === 0) node.classList.add("is-tier-locked");
   if (selectedSkillId === entry.id) node.classList.add("is-selected");
   if (!matchesFilter) node.classList.add("is-dimmed");
-  node.title = `${entry.name}${tierTag ? ` [${tierTag}]` : ""} (Lv ${lv}/${entry.maxLv})${tierLockReason ? `\n🔒 ${tierLockReason}` : ""}\n${skillDescriptionAt(entry, lv)}\n左鍵升級、右鍵降級`;
+  const reqLines = entry.requires
+    ? Object.entries(entry.requires).map(([rid, rlv]) => {
+        const cur = c.skills?.[rid] ?? 0;
+        const rName = jobMap.get(c.job)?.skillTree.find(s => s.id === rid)?.name ?? rid;
+        return `${cur >= rlv ? "✔" : "✕"} ${rName} Lv.${rlv}（目前 ${cur}）`;
+      })
+    : [];
+  const stateIcon = lv >= entry.maxLv ? "✓" : lv > 0 ? "●" : (!reqsMet || tierLockReason) ? "🔒" : "○";
+  node.title = [
+    `${stateIcon} ${entry.name}${tierTag ? ` [${tierTag}]` : ""} (Lv ${lv}/${entry.maxLv})`,
+    ...(reqLines.length ? [`前置條件：${reqLines.join("、")}`] : []),
+    ...(tierLockReason ? [`🔒 ${tierLockReason}`] : []),
+    skillDescriptionAt(entry, lv),
+    "左鍵升級、右鍵降級",
+  ].join("\n");
 
   const top = document.createElement("div");
   top.className = "skill-node-top";
   const title = document.createElement("div");
   title.className = "skill-node-title";
-  title.textContent = entry.name;
+  const stSpan = document.createElement("span");
+  stSpan.className = "skill-state-icon";
+  stSpan.setAttribute("aria-hidden", "true");
+  stSpan.textContent = stateIcon;
+  title.append(stSpan, entry.name);
   if (tierTag && breakdown?.isSecondJob) {
     const tBadge = document.createElement("span");
     tBadge.className = `skill-tier-pill ${tierTag === "二轉" ? "is-t2" : "is-t1"}`;
@@ -3594,6 +3681,171 @@ function renderSlotItemOptions(slot, entry) {
     ? [formatItemStatsBrief(def), def.desc].filter(Boolean).join("\n")
     : "目前未裝備任何物品。";
   renderSlotItemCombos(def?.id ?? null);
+
+  // 3-9: Searchable visual equipment picker panel
+  const panel = $("slot-item-panel");
+  if (panel) {
+    const shown = candidates.slice(0, 60);
+    const cards = shown.map(item => {
+      const check = canEquip(item, slot);
+      const isCur = entry?.itemId === item.id;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `slot-item-card${isCur ? " is-current" : ""}`;
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", String(isCur));
+      if (!check.ok && !isCur) btn.disabled = true;
+
+      const nameRow = document.createElement("span");
+      nameRow.className = "slot-item-card-name";
+      nameRow.textContent = `${isCur ? "✓ " : ""}${!check.ok ? "🔒 " : ""}${item.name} #${item.id}`;
+      const statsRow = document.createElement("span");
+      statsRow.className = "slot-item-card-stats";
+      const brief = formatItemStatsBrief(item);
+      const setTag = COMBOS_BY_ITEM_ID.has(item.id) ? " · ★套裝" : "";
+      statsRow.textContent = (brief || "基礎裝備") + setTag + (!check.ok ? ` · ${check.reason}` : "");
+      btn.append(nameRow, statsRow);
+      if (item.desc) {
+        const descRow = document.createElement("span");
+        descRow.className = "slot-item-card-desc";
+        descRow.textContent = item.desc.replace(/\s+/g, " ");
+        btn.append(descRow);
+      }
+      btn.onclick = () => applySlotEquipmentChoice(slot, item.id, {preferOwned: true});
+      return btn;
+    });
+    if (candidates.length > shown.length) {
+      const more = document.createElement("div");
+      more.className = "hint";
+      more.style.gridColumn = "1 / -1";
+      more.textContent = `顯示前 ${shown.length} 件（共 ${candidates.length} 件），輸入關鍵字可立即縮小範圍。`;
+      cards.push(more);
+    }
+    if (!cards.length) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.textContent = "找不到符合關鍵字的裝備。";
+      cards.push(empty);
+    }
+    panel.replaceChildren(...cards);
+  }
+}
+
+function scoreAutoEquipCandidate(item, slot, goal, jobId) {
+  const isMagicJob = /wizard|sage|professor|priest|acolyte|soul|biochemist/.test(jobId || "");
+  const isBowJob = /archer|hunter|sniper|bard|clown|dancer|gypsy/.test(jobId || "");
+  const desc = item.desc || "";
+  let score = 0;
+  if (goal === "survival") {
+    score += (item.def || 0) * 6 + (item.cardSlots || 0) * 14 + (item.refineable ? 10 : 0);
+    if (/HP|VIT|減傷|抗性|MDEF|迴避|完全迴避/.test(desc)) score += 28;
+    if (slot === "weapon") score += (item.atk || 0) * 0.5;
+  } else {
+    if (slot === "weapon") {
+      if (isBowJob && item.weaponType === "bow") score += 90;
+      if (isMagicJob && /MATK|魔攻|INT/.test(desc)) score += 120;
+      score += (item.atk || 0) * (isMagicJob ? 0.4 : 1.5) + (item.cardSlots || 0) * 28 + (item.refineable ? 14 : 0);
+      if (/ATK|暴擊|CRIT|攻速|ASPD|傷害|無視防禦/.test(desc)) score += 30;
+    } else {
+      score += (item.def || 0) * 2 + (item.cardSlots || 0) * 18 + (item.refineable ? 8 : 0);
+      if (isMagicJob && /MATK|INT|詠唱|DEX/.test(desc)) score += 45;
+      else if (/ATK|STR|AGI|DEX|LUK|CRIT|ASPD|遠距離|暴擊|傷害/.test(desc)) score += 45;
+    }
+  }
+  if (COMBOS_BY_ITEM_ID.has(item.id)) score += 12;
+  return score;
+}
+
+async function autoFillRecommendedGear() {
+  if (!snapshot || !equipCatalog) return;
+  const btn = $("gear-autofill-btn");
+  const resultBox = $("gear-autofill-result");
+  const goal = $("gear-autofill-goal")?.value || "dps";
+  const jobId = snapshot.character.job;
+  const monsterId = Number($("monster")?.value) || DUMMY_MONSTER_ID;
+  const prevOverrides = structuredClone(equipOverrides);
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "配裝試算中…";
+  }
+  try {
+    const simBaseOpts = {
+      monsterId,
+      mode: $("mode")?.value || "auto",
+      skill: $("skill")?.value || undefined,
+      level: Number($("skill-level")?.value || 1),
+      seconds: 20,
+      trials: 1,
+      seed: 12345,
+      mobDefense: Boolean($("mob-defense")?.checked),
+      counterattack: false,
+      noSummons: true,
+      invincible: true,
+    };
+    const beforeSim = await engine("simulate", {...simBaseOpts, scenario: readScenario()}).catch(() => null);
+
+    // Choose legal top-scoring piece for each slot (weapon first so 2H vs shield is respected)
+    const slotOrder = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accLeft", "accRight"];
+    const validSlotIds = new Set(equipCatalog.slots.map(s => s.id));
+    const orderedSlots = slotOrder.filter(s => validSlotIds.has(s));
+    const chosenSummary = [];
+    const occupiedHeadSlots = new Set();
+
+    for (const slot of orderedSlots) {
+      if (HEAD_SLOTS.includes(slot) && occupiedHeadSlots.has(slot)) continue;
+      if (slot === "shield") {
+        const w = effectiveSlotEntry("weapon");
+        const wDef = w ? itemMap.get(w.itemId) : null;
+        if (wDef?.weaponType && TWO_HANDED_TYPES.has(wDef.weaponType)) continue;
+      }
+      const legal = equipCatalog.items.filter(item => canEquip(item, slot).ok);
+      if (!legal.length) continue;
+      legal.sort((a, b) => scoreAutoEquipCandidate(b, slot, goal, jobId) - scoreAutoEquipCandidate(a, slot, goal, jobId));
+      const best = legal[0];
+      const refine = best.refineable ? 4 : 0;
+      equipOverrides[slot] = {itemId: best.id, refine, cards: []};
+      if (HEAD_SLOTS.includes(slot)) {
+        for (const hs of best.slots) if (HEAD_SLOTS.includes(hs)) occupiedHeadSlots.add(hs);
+      }
+      const sName = equipCatalog.slots.find(s => s.id === slot)?.name || slot;
+      chosenSummary.push(`${sName}：${refine ? `+${refine} ` : ""}${best.name}`);
+    }
+
+    renderGearGrid();
+    if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+    renderDpsQuickGear();
+    renderGearLoadoutsBars();
+    updateBuildValidationUi();
+    renderBuildProgressBar();
+
+    const afterSim = await engine("simulate", {...simBaseOpts, scenario: readScenario()}).catch(() => null);
+    await showStats();
+    const dpsLine = beforeSim && afterSim
+      ? `DPS ${format(beforeSim.dps)} → ${format(afterSim.dps)}（${afterSim.dps >= beforeSim.dps ? "+" : ""}${format(afterSim.dps - beforeSim.dps)}）`
+      : `已完成 ${chosenSummary.length} 個部位推薦配裝`;
+    if (resultBox) {
+      resultBox.hidden = false;
+      resultBox.textContent = `✨ ${dpsLine} ｜ ${chosenSummary.join("、")}`;
+    }
+    showStudioUndoBanner(`已一鍵配滿 ${chosenSummary.length} 個部位（${dpsLine}）`, () => {
+      equipOverrides = prevOverrides;
+      renderGearGrid();
+      if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+      renderDpsQuickGear();
+      renderGearLoadoutsBars();
+      updateBuildValidationUi();
+      renderBuildProgressBar();
+      scheduleStats();
+      if (resultBox) resultBox.hidden = true;
+      $("status").textContent = "已復原一鍵配裝前的裝備設定。";
+    });
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "一鍵配滿裝備";
+    }
+  }
 }
 
 function renderSlotRefineAndCards(slot, entry, def) {
@@ -5201,6 +5453,7 @@ async function applyLoadedSnapshot(nextSnapshot, {
     renderSkillTree();
     refreshBuffSourceGroups();
     updateBuildValidationUi();
+    renderBuildProgressBar();
 
     if (save && !isExtension) {
       upsertSavedCharacter(snapshot, {
@@ -5417,6 +5670,7 @@ function show(result, {scroll = false} = {}) {
   showDefense(result.defense, result.trials, result.invincible);
   showTimeline(result.timeline, result.timelineCount);
   $("result").hidden = false;
+  renderBuildProgressBar();
   if (scroll) $("result").scrollIntoView({behavior: "smooth", block: "nearest"});
 }
 
@@ -6233,9 +6487,15 @@ $("mobile-stats-toggle").onclick = () => {
   $("mobile-stats-toggle").textContent = expanded ? "收合完整能力" : "展開完整能力";
 };
 
-// Tabs
+// Tabs & 5-step progress bar click-to-jump (3-11)
 for (const btn of document.querySelectorAll(".tab-btn")) {
   btn.onclick = () => switchTab(btn.dataset.tab);
+}
+for (const stepBtn of document.querySelectorAll("[data-progress-tab]")) {
+  stepBtn.onclick = () => switchTab(stepBtn.dataset.progressTab);
+}
+if ($("gear-autofill-btn")) {
+  $("gear-autofill-btn").onclick = () => { void autoFillRecommendedGear(); };
 }
 $("quick-go-sim").onclick = () => switchTab("simulate");
 
