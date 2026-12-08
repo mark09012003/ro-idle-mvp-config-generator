@@ -1,7 +1,7 @@
 # Studio 第三階段：篩選、Buff 詳情與裝備插卡重構
 
-- 測試分支：`qa/studio-ux-phase2`
-- 測試基準：`1d9281d`（`fix(studio): sync buff detail and dark contrast`）
+- 測試分支：`qa/studio-ux-phase2`（最終 `e5ebc77`，已推送）
+- 測試基準：`1d9281d`（`fix(studio): sync buff detail and dark contrast`）；已合併遠端 `b773343` 的 Buff 篩選／導覽提交
 - 測試時間：2026-12-08 23:30–2026-12-09 00:40（Asia/Taipei）
 - 測試者：守門員（遊戲網站 QA 與相容性工程師）
 - 環境：Windows 11、Google Chrome 158.0.8127.108、Playwright 1.65.2、Node.js 24.14.0、Chromium headless、WebKit smoke
@@ -9,6 +9,8 @@
 ## 結論
 
 **本輪 88／88 新檢查通過，既有回歸 63／63、50／50、13／13 全部通過，0 個 JS／page error；建議在 staging 驗收後放行，尚未發布正式站。**
+
+遠端既有的 `b773343` Buff 篩選／導覽實作已合併；最終保留較緊湊、符合規格的三組短標籤版本，並吸收其「停用後即時保存」行為。
 
 ## 本輪變更
 
