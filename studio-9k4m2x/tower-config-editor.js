@@ -1469,8 +1469,8 @@ export function createTowerConfigEditor(ctx) {
           ])
         : null;
 
-      const sameAttack = ordered ? indicesOfUse("attack") : [];
-      const atkPos = ordered ? sameAttack.indexOf(idx) : -1;
+      const sameOrder = ordered ? indicesOfUse(rule.use) : [];
+      const orderPos = ordered ? sameOrder.indexOf(idx) : -1;
 
       return el("div", { class: `tower-sk-item${rule.enabled === false ? " is-disabled" : ""}` }, [
         el("div", { class: "tower-rule-main" }, [
@@ -1536,10 +1536,10 @@ export function createTowerConfigEditor(ctx) {
             : null,
           el("div", { class: "tower-rule-ops" }, [
             ordered
-              ? el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: atkPos <= 0, onClick: () => moveSkillSameUse(idx, -1) }, ["▲"])
+              ? el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: orderPos <= 0, onClick: () => moveSkillSameUse(idx, -1) }, ["▲"])
               : null,
             ordered
-              ? el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: atkPos >= sameAttack.length - 1, onClick: () => moveSkillSameUse(idx, 1) }, ["▼"])
+              ? el("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: orderPos >= sameOrder.length - 1, onClick: () => moveSkillSameUse(idx, 1) }, ["▼"])
               : null,
             el("button", {
               class: "btn btn-sm btn-danger-ghost", type: "button", title: "移除規則",
@@ -1687,9 +1687,38 @@ export function createTowerConfigEditor(ctx) {
         return !lacks.includes(r.skill) && !anyLacks.includes(r.skill);
       });
 
-      // Ensemble trap #2: check if a Bard/Dancer teammate ALSO has an enabled ensemble rule without BD_ADAPTATION (performingSec >= 3)
+      // Ensemble trap #2: check party prerequisites (opposite partner exists, partner learned the skill, >= 3 members, and partner leader conflict)
       const partnerWarnings = [];
-      for (const mate of ctx.getParty()) {
+      const myJob = member.snapshot?.character?.job || "";
+      const isBardClass = j => j === "bard" || j === "clown";
+      const isDancerClass = j => j === "dancer" || j === "gypsy";
+      const wantPartner = isBardClass(myJob) ? isDancerClass : (isDancerClass(myJob) ? isBardClass : null);
+      const allParty = ctx.getParty();
+      const oppositePartners = wantPartner
+        ? allParty.filter(m => m && m.id !== member.id && wantPartner(m.snapshot?.character?.job || ""))
+        : [];
+      const allEnabledEnsembles = [...enabledEnsembleBuffRules, ...enabledContinuousEnsembleRules];
+      if (allEnabledEnsembles.length) {
+        if (wantPartner && !oppositePartners.length) {
+          const needRole = isBardClass(myJob) ? "舞孃／冷豔舞姬" : "吟遊詩人／搞笑藝人";
+          partnerWarnings.push(`目前隊伍裡沒有同隊的「${needRole}」，合奏無法發動！`);
+        } else if (oppositePartners.length) {
+          for (const r of allEnabledEnsembles) {
+            const learnedByPartner = oppositePartners.some(p => (p.snapshot?.character?.skills?.[r.skill] ?? 0) > 0);
+            if (!learnedByPartner) {
+              const sName = learnedById.get(r.skill)?.name || statusLabelOf(r.skill, towerInfo);
+              const pNames = oppositePartners.map(p => p.name).join("、");
+              partnerWarnings.push(`搭檔「${pNames}」尚未在技能配點學習合奏「${sName}」，合奏無法發動！（搭檔只需點出該合奏技能即可自動跟唱，不需在搭檔掛機設定勾選）`);
+            }
+          }
+        }
+        const needThird = enabledEnsembleBuffRules.filter(r => !songsMeta[r.skill]?.performers);
+        if (needThird.length && allParty.length < 3) {
+          const sNames = needThird.map(r => learnedById.get(r.skill)?.name || statusLabelOf(r.skill, towerInfo)).join("、");
+          partnerWarnings.push(`目前隊伍僅 ${allParty.length} 人：合奏「${sNames}」不給兩位演奏者自己，需至少 3 人（有第 3 位隊友）才會發動！`);
+        }
+      }
+      for (const mate of allParty) {
         if (!mate || mate.id === member.id) continue;
         const mSkills = Array.isArray(mate.towerSettings?.skills) ? mate.towerSettings.skills : [];
         const mateEnsembles = mSkills.filter(r => r.use === "buff" && r.enabled !== false && songsMeta[r.skill]?.ensemble);
@@ -1706,6 +1735,11 @@ export function createTowerConfigEditor(ctx) {
             `隊友「${mate.name}」也勾選了相同合奏（${mateEnsNames}）。合奏只需「主導者一方」勾選規則，搭檔只要有學技能就會自動加入，避免兩邊搶著發起合奏。`,
           );
         }
+      }
+      if (adaptRule && adaptSec >= 3 && enabledBuffSongRules.length >= 2 && enabledBuffSongRules.length * (adaptSec + 1) > 20) {
+        partnerWarnings.push(
+          `目前共 ${enabledBuffSongRules.length} 首輪唱 × 臨機應變 ${adaptSec} 秒已超過 20 秒殘留期，最後一首唱完前第一首可能先中斷；建議將臨機應變改為 3～4 秒（最多可穩定重疊 4 首）。`,
+        );
       }
 
       // Ensemble trap #3: continuous/enemy ensembles (月光水車/海羅默德/洛奇/永遠的混沌/搖籃曲) have no 20s party buff linger
@@ -1813,6 +1847,14 @@ export function createTowerConfigEditor(ctx) {
                     r.cond = { ...(r.cond || {}), allyAnyLacks: [...anyLacks, r.skill] };
                   }
                 }
+                // Ensure continuous/enemy ensembles sit AFTER rotatable buff songs so buff songs get cast first
+                const contSet = new Set(enabledContinuousEnsembleRules);
+                if (contSet.size) {
+                  draft.skills = [
+                    ...draft.skills.filter(r => !contSet.has(r)),
+                    ...draft.skills.filter(r => contSet.has(r)),
+                  ];
+                }
                 inlineMsg = {
                   ok: true,
                   text: `已一鍵套用歌舞輪唱條件（${songNames}；臨機應變 4 秒＋合奏設「隊友身上沒有」／獨奏設「有隊友身上沒有」），記得按「儲存」。`,
@@ -1847,13 +1889,23 @@ export function createTowerConfigEditor(ctx) {
                     el("input", {
                       type: "checkbox", checked: false, disabled: fullSkills,
                       onChange: () => {
-                        draft.skills.push({
+                        const newRule = {
                           skill: s.id,
                           lv: s.maxLv,
                           use,
                           percent: DEFAULT_PERCENT[use],
                           enabled: true,
-                        });
+                        };
+                        // If rotation mode (BD_ADAPTATION with performingSec >= 3) is already active,
+                        // auto-populate the right condition for newly checked buff songs (ensemble -> allyLacks, solo -> allyAnyLacks)
+                        if (use === "buff") {
+                          const activeAdapt = draft.skills.find(r => r.use === "buff" && r.enabled !== false && r.skill === "BD_ADAPTATION" && Number(r.cond?.performingSec ?? 0) >= 3);
+                          if (activeAdapt) {
+                            if (isEnsembleBuffSong(s.id)) newRule.cond = { allyLacks: [s.id] };
+                            else if (isSoloBuffSong(s.id)) newRule.cond = { allyAnyLacks: [s.id] };
+                          }
+                        }
+                        draft.skills.push(newRule);
                         render();
                       },
                     }),
@@ -1862,8 +1914,9 @@ export function createTowerConfigEditor(ctx) {
                 ]);
               }
               const canAddMore = use === "buff" && supportScope[s.id] === "single" && !fullSkills;
+              const isSongRow = use === "buff" && Boolean(songsMeta[s.id]);
               return el("div", { class: "tower-sk-checked-group" }, [
-                ...idxs.map(i => renderSkillRow(i, { ordered: false })),
+                ...idxs.map(i => renderSkillRow(i, { ordered: isSongRow })),
                 canAddMore
                   ? el("button", {
                       type: "button", class: "btn btn-sm btn-ghost tower-sk-more-btn",
