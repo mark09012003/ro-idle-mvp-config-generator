@@ -4828,12 +4828,7 @@ function visibleBuffRows() {
   );
 }
 
-function syncBuffDetailNav() {
-  const rows = visibleBuffRows();
-  const selectedIndex = rows.findIndex(row => row.dataset.effect === selectedBuffId);
-  $("buff-detail-prev").disabled = selectedIndex <= 0;
-  $("buff-detail-next").disabled = selectedIndex < 0 || selectedIndex >= rows.length - 1;
-}
+
 
 function updateBuffDetailState() {
   const row = getBuffRow();
@@ -4911,7 +4906,6 @@ function renderBuffDetail({focusMobile = false} = {}) {
     close.hidden = true;
     backdrop.hidden = true;
     document.body.classList.remove("buff-detail-open");
-    syncBuffDetailNav();
     return;
   }
 
@@ -4938,7 +4932,6 @@ function renderBuffDetail({focusMobile = false} = {}) {
   close.hidden = !mobile;
   backdrop.hidden = !mobile;
   updateBuffDetailState();
-  syncBuffDetailNav();
   if (focusMobile && mobile) close.focus();
 }
 
@@ -5024,7 +5017,6 @@ function filterEffects(type) {
     }
     updateBuffSelectionUi();
     $("buff-no-results").hidden = visible > 0;
-    syncBuffDetailNav();
   }
   $(`${type}-count`).textContent = `顯示 ${visible} 項 · 已勾選 ${selected} 項` +
     (hiddenSelected ? `（${hiddenSelected} 項被篩選隱藏）` : "");
@@ -7411,35 +7403,25 @@ $("buff-filter-clear").onclick = () => {
 };
 $("status-filter").oninput = () => filterEffects("status");
 
-for (const pill of document.querySelectorAll("[data-buff-src]")) {
-  pill.onclick = () => {
-    buffSourceFilter = pill.dataset.buffSrc;
-    for (const p of document.querySelectorAll("[data-buff-src]")) {
-      p.classList.toggle("is-active", p === pill);
-      p.setAttribute("aria-pressed", String(p === pill));
-    }
-    filterEffects("buff");
-  };
-}
-for (const pill of document.querySelectorAll("[data-buff-cat]")) {
-  pill.onclick = () => {
-    buffCategoryFilter = pill.dataset.buffCat;
-    for (const p of document.querySelectorAll("[data-buff-cat]")) {
-      p.classList.toggle("is-active", p === pill);
-      p.setAttribute("aria-pressed", String(p === pill));
-    }
-    filterEffects("buff");
-  };
-}
-for (const pill of document.querySelectorAll("[data-buff-view]")) {
-  pill.onclick = () => {
-    buffViewFilter = pill.dataset.buffView;
-    for (const p of document.querySelectorAll("[data-buff-view]")) {
-      p.classList.toggle("is-active", p === pill);
-      p.setAttribute("aria-pressed", String(p === pill));
-    }
-    filterEffects("buff");
-  };
+for (const group of document.querySelectorAll(".segmented-control")) {
+  for (const btn of group.querySelectorAll(".segmented-btn")) {
+    const kind = btn.dataset.buffSrc ? "buffSrc"
+      : btn.dataset.buffCat ? "buffCategory"
+      : btn.dataset.buffView ? "buffView"
+      : null;
+    if (!kind) continue;
+    btn.onclick = () => {
+      if (kind === "buffSrc") buffSourceFilter = btn.dataset.buffSrc;
+      else if (kind === "buffCategory") buffCategoryFilter = btn.dataset.buffCat;
+      else if (kind === "buffView") buffViewFilter = btn.dataset.buffView;
+      for (const p of group.querySelectorAll(".segmented-btn")) {
+        const active = p === btn;
+        p.setAttribute("aria-checked", String(active));
+        p.classList.toggle("is-selected", active);
+      }
+      filterEffects("buff");
+    };
+  }
 }
 $("buff-select-all").onclick = () => {
   for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
@@ -7457,11 +7439,9 @@ $("buff-select-all").onclick = () => {
 };
 $("buff-groups-expand").onclick = () => {
   for (const group of $("extra-buffs").querySelectorAll(".buff-group")) group.open = true;
-  syncBuffDetailNav();
 };
 $("buff-groups-collapse").onclick = () => {
   for (const group of $("extra-buffs").querySelectorAll(".buff-group")) group.open = false;
-  syncBuffDetailNav();
 };
 const clearManualBuffs = () => {
   for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
@@ -7488,15 +7468,22 @@ $("buff-detail-enable").onchange = () => {
     checkbox.dispatchEvent(new Event("change", {bubbles: true}));
   }
 };
-$("buff-detail-prev").onclick = () => {
-  const rows = visibleBuffRows();
-  const index = rows.findIndex(row => row.dataset.effect === selectedBuffId);
-  if (index > 0) selectBuffRow(rows[index - 1]);
-};
-$("buff-detail-next").onclick = () => {
-  const rows = visibleBuffRows();
-  const index = rows.findIndex(row => row.dataset.effect === selectedBuffId);
-  if (index >= 0 && index < rows.length - 1) selectBuffRow(rows[index + 1]);
+$("buff-detail-disable").onclick = () => {
+  const row = getBuffRow();
+  const checkbox = row?.querySelector(".effect-toggle");
+  if (!checkbox || !checkbox.checked) return;
+  checkbox.checked = false;
+  checkbox.dispatchEvent(new Event("change", {bubbles: true}));
+  updateBuffDetailState();
+  updateBuffCard(row);
+  updateBuffDetailSummary(row);
+  updateBuffSelectionUi();
+  showBuffSaveFeedback(row, "Buff 已停用。");
+  scheduleStats();
+  scheduleSaveDpsSettings();
+  saveDpsSettings();
+  saveStudioDraftIfDirty();
+  scheduleAutoSim(160);
 };
 $("buff-detail-apply").onclick = () => {
   const row = getBuffRow();

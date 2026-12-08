@@ -1340,9 +1340,106 @@ button.set-piece-chip:hover { border-color: var(--accent); color: var(--accent);
 .buff-detail .effect-parameters input { min-height: var(--control-h); }
 .buff-detail .effect-hint { color: var(--muted); }
 .buff-detail-save-status { min-height: 18px; margin: 6px 0 0; color: var(--muted); font-size: 11px; }
-.buff-detail-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.buff-detail-actions .btn { min-height: var(--control-h); }
+.buff-detail-action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.buff-detail-action-bar .btn { min-height: var(--control-h); }
 .buff-detail-backdrop { display: none; }
+
+/* Segmented controls：三組有標籤的緊湊篩選區段（Buff 頁） */
+.buff-filter-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: start;
+  margin-bottom: 6px;
+}
+.segmented-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+}
+.segmented-legend {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+  padding: 0;
+}
+.segmented-control {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.segmented-btn {
+  position: relative;
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-left-width: 0;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.segmented-btn:first-child { border-left-width: 1px; border-radius: 7px 0 0 7px; }
+.segmented-btn:last-child { border-radius: 0 7px 7px 0; }
+.segmented-btn:hover:not([aria-checked="true"]) { border-color: var(--border-strong); background: var(--surface-2); }
+.segmented-btn[aria-checked="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+  z-index: 1;
+}
+:root[data-theme="dark"] .segmented-btn[aria-checked="true"] {
+  color: #0b111c;
+  background: var(--accent);
+}
+.segmented-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.segmented-btn[aria-disabled="true"],
+.segmented-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 手機：segmented control 水平捲動或規整換行，觸控目標 44px */
+@media (max-width: 768px) {
+  .segmented-control { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+  .segmented-btn { min-height: var(--control-h-touch); scroll-snap-align: start; }
+}
+@media (pointer: coarse) {
+  .segmented-btn { min-height: var(--control-h-touch); }
+}
+
+/* Buff 詳情：連續表單卡＋底部集中 action bar */
+.buff-detail-form-card { display: flex; flex-direction: column; gap: 8px; }
+.buff-detail-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.buff-detail-fields { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); align-items: start; }
+.buff-detail-fields .field { min-width: 0; }
+.buff-detail-fields .field > span { font-size: 12px; font-weight: 600; color: var(--muted); }
+.buff-detail-fields input { min-height: var(--control-h); font-size: 12.5px; }
+@media (pointer: coarse) {
+  .buff-detail-fields input { min-height: var(--control-h-touch); }
+}
+.buff-detail-save-status { min-height: 18px; margin: 2px 0 0; color: var(--muted); font-size: 11px; }
+
 :root[data-theme="dark"] .buff-toolbar .pill.is-active,
 :root[data-theme="dark"] #buff-detail-apply {
   background: var(--accent-soft);

@@ -556,22 +556,33 @@
                       <input id="buff-filter" type="search" aria-label="搜尋 Buff 名稱或代碼" placeholder="搜尋 Buff 名稱或代碼">
                       <button id="buff-filter-clear" class="btn btn-ghost btn-sm" type="button" aria-label="清除搜尋" hidden>清除</button>
                     </label>
-                    <div class="filter-pills" id="buff-source-pills" role="group" aria-label="依施放來源篩選">
-                      <button class="pill is-active" type="button" data-buff-src="all" aria-pressed="true">全部來源</button>
-                      <button class="pill" type="button" data-buff-src="self" aria-pressed="false">自放（本職／道具）</button>
-                      <button class="pill" type="button" data-buff-src="party" aria-pressed="false">隊友放（外部輔助）</button>
-                    </div>
-                    <div class="filter-pills" id="buff-category-pills" role="group" aria-label="依 Buff 分類篩選">
-                      <button class="pill is-active" type="button" data-buff-cat="all" aria-pressed="true">全部</button>
-                      <button class="pill" type="button" data-buff-cat="skill" aria-pressed="false">技能</button>
-                      <button class="pill" type="button" data-buff-cat="element" aria-pressed="false">屬性附加</button>
-                      <button class="pill" type="button" data-buff-cat="item" aria-pressed="false">藥水・料理</button>
-                      <button class="pill" type="button" data-buff-cat="song" aria-pressed="false">歌舞</button>
-                      <button class="pill" type="button" data-buff-cat="gospel" aria-pressed="false">聖音</button>
-                    </div>
-                    <div class="filter-pills" id="buff-view-pills" role="group" aria-label="Buff 顯示範圍">
-                      <button class="pill is-active" type="button" data-buff-view="all" aria-pressed="true">顯示全部</button>
-                      <button class="pill" type="button" data-buff-view="selected" aria-pressed="false">只看已選</button>
+                    <div class="buff-filter-groups" role="group" aria-label="Buff 篩選群組">
+                      <fieldset class="segmented-group">
+                        <legend class="segmented-legend">施放來源</legend>
+                        <div class="segmented-control" role="radiogroup" aria-label="施放來源">
+                          <button type="button" class="segmented-btn is-selected" role="radio" aria-checked="true" data-buff-src="all">全部來源</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-src="self">自放（本職／道具）</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-src="party">隊友放（外部輔助）</button>
+                        </div>
+                      </fieldset>
+                      <fieldset class="segmented-group">
+                        <legend class="segmented-legend">Buff 分類</legend>
+                        <div class="segmented-control" role="radiogroup" aria-label="Buff 分類">
+                          <button type="button" class="segmented-btn is-selected" role="radio" aria-checked="true" data-buff-cat="all">全部</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-cat="skill">技能</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-cat="element">屬性附加</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-cat="item">藥水・料理</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-cat="song">歌舞</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-cat="gospel">聖音</button>
+                        </div>
+                      </fieldset>
+                      <fieldset class="segmented-group">
+                        <legend class="segmented-legend">顯示範圍</legend>
+                        <div class="segmented-control" role="radiogroup" aria-label="Buff 顯示範圍">
+                          <button type="button" class="segmented-btn is-selected" role="radio" aria-checked="true" data-buff-view="all">顯示全部</button>
+                          <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-buff-view="selected">只看已選</button>
+                        </div>
+                      </fieldset>
                     </div>
                     <div class="buff-group-tools">
                       <button id="buff-groups-expand" class="btn btn-ghost btn-sm" type="button">展開全部分類</button>
@@ -585,27 +596,28 @@
 
                 <button id="buff-detail-backdrop" class="buff-detail-backdrop" type="button" aria-label="關閉 Buff 設定" hidden></button>
                 <aside id="buff-detail" class="buff-detail" aria-labelledby="buff-detail-title">
-                  <div class="buff-detail-header">
-                    <div class="buff-detail-heading">
-                      <span id="buff-detail-source" class="buff-detail-source">Buff 設定</span>
-                      <h3 id="buff-detail-title">請從左側選擇一個 Buff</h3>
+                  <section class="buff-detail-form-card" aria-labelledby="buff-detail-title">
+                    <header class="buff-detail-card-head">
+                      <div>
+                        <span id="buff-detail-source" class="buff-detail-source">Buff 設定</span>
+                        <h3 id="buff-detail-title">請從左側選擇一個 Buff</h3>
+                      </div>
+                      <label class="check buff-detail-enable" id="buff-detail-enable-wrap" hidden>
+                        <input id="buff-detail-enable" type="checkbox" aria-label="啟用此 Buff"> 啟用 Buff
+                      </label>
+                    </header>
+                    <p id="buff-detail-summary" class="buff-detail-summary">選擇後可查看來源、狀態與參數。</p>
+                    <div class="buff-detail-status">
+                      <span id="buff-detail-state" class="buff-detail-state">尚未設定任何 Buff</span>
                     </div>
-                    <button id="buff-detail-close" class="btn btn-outline btn-sm" type="button" aria-label="關閉 Buff 設定" hidden>關閉</button>
-                  </div>
-                  <p id="buff-detail-summary" class="buff-detail-summary">選擇後可查看來源、狀態與參數。</p>
-                  <div class="buff-detail-status">
-                    <span id="buff-detail-state" class="buff-detail-state">尚未設定任何 Buff</span>
-                    <label class="check inline-check buff-detail-enable" id="buff-detail-enable-wrap" hidden>
-                      <input id="buff-detail-enable" type="checkbox" aria-label="啟用此 Buff"> 啟用 Buff
-                    </label>
-                  </div>
-                  <div id="buff-detail-fields" class="buff-detail-fields" aria-live="polite"></div>
-                  <p id="buff-detail-save-status" class="buff-detail-save-status" aria-live="polite"></p>
-                  <div class="buff-detail-actions">
-                    <button id="buff-detail-prev" class="btn btn-outline btn-sm" type="button" disabled>上一個 Buff</button>
-                    <button id="buff-detail-apply" class="btn btn-primary btn-sm" type="button" disabled>套用參數</button>
-                    <button id="buff-detail-next" class="btn btn-outline btn-sm" type="button" disabled>下一個 Buff</button>
-                  </div>
+                    <div id="buff-detail-fields" class="buff-detail-fields" aria-live="polite"></div>
+                    <p id="buff-detail-save-status" class="buff-detail-save-status" aria-live="polite"></p>
+                    <div class="buff-detail-action-bar">
+                      <button id="buff-detail-disable" class="btn btn-outline btn-sm" type="button">停用 Buff</button>
+                      <button id="buff-detail-apply" class="btn btn-primary btn-sm" type="button" disabled>套用參數</button>
+                      <button id="buff-detail-close" class="btn btn-outline btn-sm" type="button" aria-label="關閉 Buff 設定">關閉</button>
+                    </div>
+                  </section>
                 </aside>
               </div>
             </div>
