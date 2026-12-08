@@ -361,8 +361,8 @@ for (const dark of [false, true]) {
       hasCenter: Boolean(document.querySelector("#gear-center, .gear-doll-frame")),
     };
   });
-  check(`${prefix}: gear is one column in the specified row-major order without a character graphic`,
-    mobileGear.cols === 1 && mobileGear.cards === 10 && !mobileGear.hasCenter &&
+  check(`${prefix}: gear stays two columns by five rows without a character graphic`,
+    mobileGear.cols === 2 && mobileGear.cards === 10 && !mobileGear.hasCenter &&
     mobileGear.labels.join("|") === "頭上|頭中|頭下|鎧甲|武器|副手|披肩|鞋子|飾品 1|飾品 2",
     fmt(mobileGear));
   check(`${prefix}: duplicate gear stat table is absent`,

@@ -2593,7 +2593,7 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   .form-grid-2, .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .pet-picker-controls { grid-template-columns: minmax(0, 1fr); }
   .skill-tree-list { grid-template-columns: minmax(0, 1fr); }
-  .gear-layout { grid-template-columns: minmax(0, 1fr); padding: 7px; gap: 7px; }
+  .gear-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 7px; gap: 7px; }
   .gear-window-sub { display: none; }
   .gear-slot-card { padding: 7px 7px 6px; }
   .gear-slot-icon { flex-basis: 38px; width: 38px; height: 38px; }
