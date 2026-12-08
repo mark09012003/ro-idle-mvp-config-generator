@@ -2463,6 +2463,7 @@ function runSingleTrial(
                 const performance = actor.state.buffs.find(b => b.id === bid)?.perform;
                 if (performance && !performance.follower) {
                   const name = towerSkillName(performance.skill);
+                  const isEns = Boolean(SONGS[performance.skill]?.ensemble);
                   const audit = actor.performanceAudit.get(performance.skill)
                     ?? { skill: performance.skill, name, entryStatus: null, starts: 0 };
                   audit.starts++;
@@ -2471,7 +2472,7 @@ function runSingleTrial(
                     actor: actor.name,
                     kind: "buff",
                     key: true,
-                    text: `${actor.name} 開始演奏 ${name} Lv.${performance.lv}`,
+                    text: `${actor.name} ${isEns ? "發起合奏" : "開始演奏"} ${name} Lv.${performance.lv}`,
                     hp,
                     sp,
                   });
@@ -2493,6 +2494,17 @@ function runSingleTrial(
                   sp,
                 });
               }
+            } else if (type === "ensembleJoin") {
+              const skName = towerSkillName(String(ev.skill ?? ""));
+              const leader = String(ev.by ?? "搭檔");
+              pushFloorLog({
+                actor: actor.name,
+                kind: "buff",
+                key: true,
+                text: `${actor.name} 加入合奏 ${skName} Lv.${ev.lv ?? 1}（由 ${leader} 主導；僅主導者可用臨機應變中斷）`,
+                hp,
+                sp,
+              });
             } else if (type === "buffEnd") {
               const bid = String(ev.buffId ?? "");
               if (bid) {

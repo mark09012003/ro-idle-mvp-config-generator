@@ -1638,57 +1638,139 @@ export function createTowerConfigEditor(ctx) {
       ]),
     ]);
 
-    // Helper banner for Bard/Dancer solo song rotation (獨奏輪唱)
+    // Helper banner for Bard/Dancer solo + ensemble song rotation (獨奏／合奏輪唱)
     const songsMeta = towerInfo?.songs || {};
-    const isSoloAllySong = id => {
+    const isSoloBuffSong = id => {
       const sm = songsMeta[id];
       return Boolean(sm && !sm.ensemble && !sm.enemy);
     };
-    const learnedSoloSongs = learned.filter(s => isSoloAllySong(s.id));
-    const enabledSoloSongRules = draft.skills.filter(r => r.use === "buff" && r.enabled !== false && isSoloAllySong(r.skill));
+    const isEnsembleBuffSong = id => {
+      const sm = songsMeta[id];
+      return Boolean(sm && sm.ensemble && !sm.enemy);
+    };
+    const isContinuousEnsemble = id => {
+      const sm = songsMeta[id];
+      return Boolean(sm && sm.ensemble && sm.enemy);
+    };
+    const isRotatableBuffSong = id => isSoloBuffSong(id) || isEnsembleBuffSong(id);
+    const learnedBuffSongs = learned.filter(s => isRotatableBuffSong(s.id));
+    const enabledSoloSongRules = draft.skills.filter(r => r.use === "buff" && r.enabled !== false && isSoloBuffSong(r.skill));
+    const enabledEnsembleBuffRules = draft.skills.filter(r => r.use === "buff" && r.enabled !== false && isEnsembleBuffSong(r.skill));
+    const enabledContinuousEnsembleRules = draft.skills.filter(r => r.use === "buff" && r.enabled !== false && isContinuousEnsemble(r.skill));
+    const enabledBuffSongRules = [...enabledEnsembleBuffRules, ...enabledSoloSongRules];
+
     const buildSoloRotationBanner = () => {
-      if (learnedSoloSongs.length < 2 && enabledSoloSongRules.length < 2) return null;
+      const hasAnyEnsembleEnabled = enabledEnsembleBuffRules.length > 0 || enabledContinuousEnsembleRules.length > 0;
+      if (learnedBuffSongs.length < 2 && enabledBuffSongRules.length < 2 && !hasAnyEnsembleEnabled) return null;
+
       const adaptRule = draft.skills.find(r => r.use === "buff" && r.enabled !== false && r.skill === "BD_ADAPTATION");
       const adaptSec = Number(adaptRule?.cond?.performingSec ?? 0);
       const hasAdaptLearned = (member.snapshot?.character?.skills?.BD_ADAPTATION ?? 0) > 0;
-      const songsMissingCond = enabledSoloSongRules.filter(r => {
+
+      // Ensemble trap #1: non-performers ensembles (齊格弗里德/戰鼓/觸媒/尼貝隆根) using allyAnyLacks will ALWAYS trigger
+      // because the ensemble partner never receives the buff -> infinite loop hogging both performers!
+      const ensemblesWithAnyLacksTrap = enabledEnsembleBuffRules.filter(r => {
+        const sm = songsMeta[r.skill];
+        const anyLacks = Array.isArray(r.cond?.allyAnyLacks) ? r.cond.allyAnyLacks : [];
+        return !sm?.performers && anyLacks.includes(r.skill);
+      });
+      const ensemblesMissingLacks = enabledEnsembleBuffRules.filter(r => {
+        const sm = songsMeta[r.skill];
+        const lacks = Array.isArray(r.cond?.allyLacks) ? r.cond.allyLacks : [];
+        const anyLacks = Array.isArray(r.cond?.allyAnyLacks) ? r.cond.allyAnyLacks : [];
+        if (sm?.performers) return !lacks.includes(r.skill) && !anyLacks.includes(r.skill);
+        return !lacks.includes(r.skill);
+      });
+      const solosMissingCond = enabledSoloSongRules.filter(r => {
         const lacks = Array.isArray(r.cond?.allyLacks) ? r.cond.allyLacks : [];
         const anyLacks = Array.isArray(r.cond?.allyAnyLacks) ? r.cond.allyAnyLacks : [];
         return !lacks.includes(r.skill) && !anyLacks.includes(r.skill);
       });
+
+      // Ensemble trap #2: check if a Bard/Dancer teammate ALSO has an enabled ensemble rule without BD_ADAPTATION (performingSec >= 3)
+      const partnerWarnings = [];
+      for (const mate of ctx.getParty()) {
+        if (!mate || mate.id === member.id) continue;
+        const mSkills = Array.isArray(mate.towerSettings?.skills) ? mate.towerSettings.skills : [];
+        const mateEnsembles = mSkills.filter(r => r.use === "buff" && r.enabled !== false && songsMeta[r.skill]?.ensemble);
+        if (!mateEnsembles.length) continue;
+        const mateAdapt = mSkills.find(r => r.use === "buff" && r.enabled !== false && r.skill === "BD_ADAPTATION");
+        const mateAdaptSec = Number(mateAdapt?.cond?.performingSec ?? 0);
+        const mateEnsNames = mateEnsembles.map(r => statusLabelOf(r.skill, towerInfo)).join("、");
+        if (!mateAdapt || mateAdaptSec < 3) {
+          partnerWarnings.push(
+            `隊友「${mate.name}」有勾選合奏（${mateEnsNames}）但未設定「臨機應變（演奏已超過 ≥ 3 秒）」！若由對方先發起合奏，本角色會變成搭檔（合奏由搭檔決定）無法中斷而整段獨佔；請改為只讓其中一人勾選合奏規則，或兩人都套用輪唱設定。`,
+          );
+        } else if (enabledEnsembleBuffRules.some(r => mateEnsembles.some(me => me.skill === r.skill))) {
+          partnerWarnings.push(
+            `隊友「${mate.name}」也勾選了相同合奏（${mateEnsNames}）。合奏只需「主導者一方」勾選規則，搭檔只要有學技能就會自動加入，避免兩邊搶著發起合奏。`,
+          );
+        }
+      }
+
+      // Ensemble trap #3: continuous/enemy ensembles (月光水車/海羅默德/洛奇/永遠的混沌/搖籃曲) have no 20s party buff linger
+      const continuousWarnings = [];
+      if (enabledContinuousEnsembleRules.length && (enabledBuffSongRules.length > 0 || adaptRule)) {
+        const contNames = enabledContinuousEnsembleRules.map(r => learnedById.get(r.skill)?.name || r.skill).join("、");
+        continuousWarnings.push(
+          `「${contNames}」屬於持續型／對怪合奏，沒有 20 秒殘留效果（中斷就立刻消失）。若未加「樓層／Boss」條件，會和輪唱衝突或一直被臨機應變中斷。`,
+        );
+      }
+
+      const needsRotation = enabledBuffSongRules.length >= 2 || enabledEnsembleBuffRules.length >= 1;
       const partySupportOff = draft.partySupport === false;
-      const isReady = enabledSoloSongRules.length >= 2 && Boolean(adaptRule) && adaptSec >= 3 && songsMissingCond.length === 0 && !partySupportOff;
 
-      if (enabledSoloSongRules.length < 2) {
+      if (!needsRotation) {
+        if (!continuousWarnings.length && !partnerWarnings.length) {
+          return el("div", { class: "tower-carry-notes", role: "note" }, [
+            el("strong", {}, ["♪ 歌舞輪唱提示："]),
+            el("span", {}, [
+              "若要輪唱多首獨奏或搭配合奏（不死神齊格弗里德／戰鼓震天等），勾選對應歌舞後即可在此一鍵套用輪唱條件（合奏會自動使用「隊友身上沒有」避免搭檔沒吃到而無限獨佔）。",
+            ]),
+          ]);
+        }
         return el("div", { class: "tower-carry-notes", role: "note" }, [
-          el("strong", {}, ["♪ 獨奏輪唱提示："]),
-          el("span", {}, [
-            "若要單人輪唱 2 首以上獨奏（利用結束後 20 秒殘留疊歌），請先勾選 2 首以上獨奏，再點擊此處的一鍵套用輪唱條件（或手動加「臨機應變：演奏已超過 4 秒」＋各首「有隊友身上沒有」）。",
-          ]),
+          el("strong", {}, ["♪ 合奏提醒："]),
+          el("ul", {}, [...partnerWarnings, ...continuousWarnings].map(w => el("li", {}, [w]))),
         ]);
       }
 
-      const songNames = enabledSoloSongRules.map(r => learnedById.get(r.skill)?.name || r.skill).join(" → ");
-      if (isReady) {
-        return el("div", { class: "tower-cfg-msg is-ok", role: "status" }, [
-          `♪ 獨奏輪唱已就緒（${songNames}；臨機應變 ${adaptSec} 秒中斷，殘留 20 秒疊加）`,
-        ]);
-      }
-
+      const songNames = enabledBuffSongRules.map(r => learnedById.get(r.skill)?.name || r.skill).join(" → ");
       const missingReasons = [];
-      if (!hasAdaptLearned && !adaptRule) missingReasons.push("角色尚未學會「臨機應變」Lv.1（無法中斷目前演奏）");
-      else if (!adaptRule) missingReasons.push("尚未啟用「臨機應變」");
+      if (!hasAdaptLearned && !adaptRule) missingReasons.push("角色尚未學會「臨機應變」Lv.1（無法中斷目前演奏，會一直獨佔到時間結束）");
+      else if (!adaptRule) missingReasons.push("尚未啟用「臨機應變」（沒有中斷機制，合奏／獨奏會一直獨佔無法輪唱）");
       else if (adaptSec < 3) missingReasons.push(`「臨機應變」需設條件「演奏已超過 ≥ 3 秒」（目前 ${adaptSec || "未設"}；前 3 秒引擎禁止中斷）`);
-      if (songsMissingCond.length) {
-        const missNames = songsMissingCond.map(r => learnedById.get(r.skill)?.name || r.skill).join("、");
-        missingReasons.push(`${missNames} 尚未設「有隊友身上沒有」或「隊友身上沒有」，中斷後只會重唱第一首`);
+
+      if (ensemblesWithAnyLacksTrap.length) {
+        const trapNames = ensemblesWithAnyLacksTrap.map(r => learnedById.get(r.skill)?.name || r.skill).join("、");
+        missingReasons.push(`⚠ 合奏「${trapNames}」不可用「有隊友身上沒有（allyAnyLacks）」：合奏搭檔身上永遠不會有該效果，會導致中斷後立刻重唱並獨佔兩人！請改用「隊友身上沒有（allyLacks）」`);
+      }
+      if (ensemblesMissingLacks.length) {
+        const missEns = ensemblesMissingLacks.map(r => learnedById.get(r.skill)?.name || r.skill).join("、");
+        missingReasons.push(`合奏「${missEns}」尚未設「隊友身上沒有（allyLacks）」，中斷後會立刻重唱合奏並獨佔兩人`);
+      }
+      if (solosMissingCond.length) {
+        const missSolo = solosMissingCond.map(r => learnedById.get(r.skill)?.name || r.skill).join("、");
+        missingReasons.push(`獨奏「${missSolo}」尚未設「有隊友身上沒有」或「隊友身上沒有」，中斷後只會重唱第一首`);
       }
       if (partySupportOff) missingReasons.push("未勾選「幫隊友補血、加狀態」（歌舞只對隊友生效）");
 
+      const isSelfReady = missingReasons.length === 0;
+      if (isSelfReady && !partnerWarnings.length && !continuousWarnings.length) {
+        return el("div", { class: "tower-cfg-msg is-ok", role: "status" }, [
+          `♪ 歌舞輪唱已就緒（${songNames}；臨機應變 ${adaptSec} 秒中斷，殘留 20 秒疊加）`,
+        ]);
+      }
+
+      const allNotices = [...missingReasons, ...partnerWarnings, ...continuousWarnings];
       return el("div", { class: "tower-carry-notes", role: "note" }, [
-        el("strong", {}, ["♪ 目前勾選了多首獨奏，但尚未設定輪唱條件（只會一直唱第一首）："]),
-        el("ul", {}, missingReasons.map(r => el("li", {}, [r]))),
-        hasAdaptLearned
+        el("strong", {}, [
+          isSelfReady
+            ? `♪ 本角色輪唱已就緒（${songNames}），但請注意以下合奏衝突：`
+            : `♪ 偵測到歌舞輪唱設定不完整（合奏或第一首歌會一直獨佔）：`,
+        ]),
+        el("ul", {}, allNotices.map(r => el("li", {}, [r]))),
+        !isSelfReady && hasAdaptLearned
           ? el("button", {
               type: "button",
               class: "btn btn-sm btn-primary",
@@ -1711,6 +1793,19 @@ export function createTowerConfigEditor(ctx) {
                     enabled: true,
                   });
                 }
+                // For ensembles: MUST use allyLacks (and strip allyAnyLacks self-id trap!)
+                for (const r of enabledEnsembleBuffRules) {
+                  const nextCond = { ...(r.cond || {}) };
+                  if (Array.isArray(nextCond.allyAnyLacks)) {
+                    const filtered = nextCond.allyAnyLacks.filter(x => x !== r.skill);
+                    if (filtered.length) nextCond.allyAnyLacks = filtered;
+                    else delete nextCond.allyAnyLacks;
+                  }
+                  const lacks = Array.isArray(nextCond.allyLacks) ? nextCond.allyLacks : [];
+                  if (!lacks.includes(r.skill)) nextCond.allyLacks = [...lacks, r.skill];
+                  r.cond = nextCond;
+                }
+                // For solo songs: use allyAnyLacks if neither allyLacks nor allyAnyLacks is set
                 for (const r of enabledSoloSongRules) {
                   const lacks = Array.isArray(r.cond?.allyLacks) ? r.cond.allyLacks : [];
                   const anyLacks = Array.isArray(r.cond?.allyAnyLacks) ? r.cond.allyAnyLacks : [];
@@ -1718,11 +1813,14 @@ export function createTowerConfigEditor(ctx) {
                     r.cond = { ...(r.cond || {}), allyAnyLacks: [...anyLacks, r.skill] };
                   }
                 }
-                inlineMsg = { ok: true, text: `已一鍵套用獨奏輪唱條件（${songNames}；臨機應變 4 秒＋各首設「有隊友身上沒有」），記得按「儲存」。` };
+                inlineMsg = {
+                  ok: true,
+                  text: `已一鍵套用歌舞輪唱條件（${songNames}；臨機應變 4 秒＋合奏設「隊友身上沒有」／獨奏設「有隊友身上沒有」），記得按「儲存」。`,
+                };
                 render();
               },
-            }, ["♪ 一鍵套用獨奏輪唱（臨機應變 4 秒＋隊友缺少切換）"])
-          : el("span", { class: "hint" }, ["請先到角色技能配點學習「臨機應變」Lv.1，即可使用獨奏輪唱。"]),
+            }, ["♪ 一鍵套用歌舞輪唱（臨機應變 4 秒＋合奏／獨奏自動切換）"])
+          : (!isSelfReady ? el("span", { class: "hint" }, ["請先到角色技能配點學習「臨機應變」Lv.1，即可中斷並輪唱。"]) : null),
       ]);
     };
 
