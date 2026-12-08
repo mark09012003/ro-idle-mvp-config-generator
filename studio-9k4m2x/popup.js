@@ -1,5 +1,5 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec27";
+import {createTowerController} from "./tower-ui.js?v=20261209-rec29";
 import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261208-rec27";
 
 const $ = id => document.getElementById(id);
@@ -92,6 +92,29 @@ const ELEMENT_BUFF_IDS = new Set([
   "SA_LIGHTNINGLOADER", "SA_SEISMICWEAPON", "itemEndowWater",
 ]);
 const ITEM_BUFF_PREFIXES = ["atkPotion", "matkPotion", "speedup", "aspdPotion", "resist", "strFood", "agiFood", "vitFood", "intFood", "dexFood", "lukFood"];
+// Matches official ro-idle.app consumable useJobs / useLevel restrictions (ITEMS 656, 657).
+const ITEM_BUFF_RESTRICTIONS = {
+  aspdPotion2: {
+    useLevel: 40,
+    useJobs: new Set([
+      "alchemist", "archer", "assassin", "blacksmith", "crusader", "hunter", "knight", "mage",
+      "merchant", "monk", "novice", "rogue", "sage", "supernovice", "swordman", "thief", "wizard",
+      "creator", "archer_high", "assassin_cross", "whitesmith", "paladin", "sniper", "lord_knight",
+      "mage_high", "merchant_high", "champion", "novice_high", "stalker", "professor",
+      "swordman_high", "thief_high", "high_wizard",
+    ]),
+    ruleSummary: "Lv.40 以上；服事／祭司／神官與詩人／舞孃系不可使用",
+  },
+  aspdPotion3: {
+    useLevel: 85,
+    useJobs: new Set([
+      "alchemist", "blacksmith", "crusader", "knight", "mage", "merchant", "rogue", "swordman", "wizard",
+      "creator", "whitesmith", "paladin", "lord_knight", "mage_high", "merchant_high", "stalker",
+      "swordman_high", "high_wizard",
+    ]),
+    ruleSummary: "Lv.85 以上；限劍士系、商人系、法師／巫師系、流氓／神行太保使用",
+  },
+};
 
 let worker, snapshot, originalImportedSnapshot = null;
 let scenario, equipCatalog, builderInfo, targets = [], skills = [], sequence = 0;
@@ -1529,12 +1552,21 @@ async function handleJobOrLevelChange({jobChanged = false} = {}) {
   renderSkillTree();
   await refreshDerivedCatalogs();
   const pruned = pruneInvalidEquipment();
+  const prunedBuffs = refreshBuffEligibility();
+  const notices = [];
   if (pruned.length) {
     renderGearGrid();
     if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
     renderDpsQuickGear();
+    notices.push(`不合規裝備：${pruned.join("、")}`);
+  }
+  if (prunedBuffs.length) {
+    scheduleSaveDpsSettings();
+    notices.push(`不合規藥水 Buff：${prunedBuffs.join("、")}`);
+  }
+  if (notices.length) {
     scheduleStats();
-    $("status").textContent = `職業或等級變更，已自動卸下不合規裝備：${pruned.join("、")}。`;
+    $("status").textContent = `職業或等級變更，已自動移除${notices.join("；")}。`;
   }
   updateBuildValidationUi();
 }
@@ -4855,6 +4887,60 @@ function buffSourceGroupOf(def) {
   return "party";
 }
 
+function getBuffRestriction(buffId, character = snapshot?.character) {
+  const rule = ITEM_BUFF_RESTRICTIONS[buffId];
+  if (!rule || !character) {
+    return {restricted: false, reason: "", shortReason: "", ruleSummary: rule?.ruleSummary ?? ""};
+  }
+  const jobId = character.job;
+  const baseLv = Number(character.baseLv ?? 99);
+  const jobAllowed = !rule.useJobs || rule.useJobs.has(jobId);
+  const levelAllowed = !rule.useLevel || baseLv >= rule.useLevel;
+  if (jobAllowed && levelAllowed) {
+    return {restricted: false, reason: "", shortReason: "", ruleSummary: rule.ruleSummary};
+  }
+  const jobName = jobMap.get(jobId)?.name ?? jobId ?? "目前職業";
+  let reason = "";
+  let shortReason = "";
+  if (!jobAllowed && !levelAllowed) {
+    reason = `目前職業（${jobName}）無法使用，且需 Base Lv.${rule.useLevel} 以上（目前 Lv.${baseLv}）`;
+    shortReason = `職業／Lv.${rule.useLevel} 限制`;
+  } else if (!jobAllowed) {
+    reason = `目前職業（${jobName}）無法使用`;
+    shortReason = "職業限制";
+  } else {
+    reason = `需要 Base Lv.${rule.useLevel} 以上（目前 Lv.${baseLv}）`;
+    shortReason = `需 Lv.${rule.useLevel}`;
+  }
+  return {restricted: true, reason, shortReason, ruleSummary: rule.ruleSummary};
+}
+
+function refreshBuffEligibility() {
+  const host = $("extra-buffs");
+  if (!host) return [];
+  const pruned = [];
+  for (const row of host.querySelectorAll(".effect-row")) {
+    const info = getBuffRestriction(row.dataset.effect);
+    const cb = row.querySelector(".effect-toggle");
+    if (cb) {
+      if (info.restricted && cb.checked) {
+        cb.checked = false;
+        pruned.push(row.dataset.name || row.dataset.effect);
+      }
+      cb.disabled = info.restricted;
+      cb.title = info.restricted ? `${info.reason}（${info.ruleSummary}）` : "";
+    }
+    updateBuffCard(row);
+  }
+  if (selectedBuffId && getBuffRow()) {
+    updateBuffDetailSummary();
+    updateBuffDetailState();
+  }
+  updateBuffSelectionUi();
+  updateBuffTabBadge();
+  return pruned;
+}
+
 function refreshBuffSourceGroups() {
   const host = $("extra-buffs");
   if (!host || !scenario?.buffs) return;
@@ -4863,6 +4949,7 @@ function refreshBuffSourceGroups() {
     const def = defById.get(row.dataset.effect);
     if (def) row.dataset.sourceGroup = buffSourceGroupOf(def);
   }
+  refreshBuffEligibility();
   filterEffects("buff");
 }
 
@@ -4961,6 +5048,13 @@ function effectRow(definition, isBuff = false) {
   if (!isBuff) row.append(label, settings);
   select.onchange = () => {
     if (isBuff) {
+      const restriction = getBuffRestriction(definition.id);
+      if (restriction.restricted && select.checked) {
+        select.checked = false;
+        updateBuffCard(row);
+        if (row.dataset.effect === selectedBuffId) updateBuffDetailState();
+        return;
+      }
       updateBuffCard(row);
       if (row.dataset.effect === selectedBuffId) updateBuffDetailState();
       filterEffects("buff");
@@ -5041,15 +5135,29 @@ function buffSettingsFor(row) {
 
 function updateBuffCard(row) {
   if (!row) return;
-  const enabled = Boolean(row.querySelector(".effect-toggle")?.checked);
+  const restriction = getBuffRestriction(row.dataset.effect);
+  const checkbox = row.querySelector(".effect-toggle");
+  if (checkbox) {
+    if (restriction.restricted && checkbox.checked) checkbox.checked = false;
+    checkbox.disabled = restriction.restricted;
+    checkbox.title = restriction.restricted ? `${restriction.reason}（${restriction.ruleSummary}）` : "";
+  }
+  const enabled = Boolean(checkbox?.checked) && !restriction.restricted;
   const button = row._buffCardButton;
   row.classList.toggle("is-selected", row.dataset.effect === selectedBuffId);
+  row.classList.toggle("is-restricted", restriction.restricted);
   if (button) button.setAttribute("aria-pressed", String(row.dataset.effect === selectedBuffId));
-  if (row._buffCardState) row._buffCardState.textContent = enabled ? "已啟用" : "停用";
+  if (row._buffCardState) {
+    row._buffCardState.textContent = restriction.restricted ? "不可用" : (enabled ? "已啟用" : "停用");
+  }
   const secondsInput = buffSettingsFor(row)?.querySelector('[data-parameter="seconds"]');
   if (row._buffCardDuration) {
-    const secondsValue = Number(secondsInput?.value ?? 0);
-    row._buffCardDuration.textContent = secondsValue > 0 ? `${secondsValue} 秒` : "常駐";
+    if (restriction.restricted) {
+      row._buffCardDuration.textContent = restriction.shortReason;
+    } else {
+      const secondsValue = Number(secondsInput?.value ?? 0);
+      row._buffCardDuration.textContent = secondsValue > 0 ? `${secondsValue} 秒` : "常駐";
+    }
   }
 }
 
@@ -5061,20 +5169,28 @@ function updateBuffDetailState() {
   const row = getBuffRow();
   const checkbox = row?.querySelector(".effect-toggle");
   if (!checkbox) return;
-  const enabled = checkbox.checked;
+  const restriction = getBuffRestriction(row.dataset.effect);
+  if (restriction.restricted && checkbox.checked) checkbox.checked = false;
+  const enabled = checkbox.checked && !restriction.restricted;
   const state = $("buff-detail-state");
-  state.textContent = enabled ? "已啟用" : "停用";
+  state.textContent = restriction.restricted ? "不符限制" : (enabled ? "已啟用" : "停用");
   state.classList.toggle("is-enabled", enabled);
+  state.classList.toggle("is-restricted", restriction.restricted);
   const settings = buffSettingsFor(row);
   if (settings) settings.disabled = !enabled;
   const disableBtn = $("buff-detail-disable");
   disableBtn.hidden = !enabled;
   disableBtn.textContent = "停用此 Buff";
   const applyBtn = $("buff-detail-apply");
-  applyBtn.textContent = enabled ? "套用參數" : "啟用並套用";
-  $("buff-detail-save-status").textContent = enabled
-    ? "參數修改會即時儲存。"
-    : "啟用後即可調整參數；變更會即時儲存。";
+  applyBtn.disabled = restriction.restricted;
+  applyBtn.textContent = restriction.restricted ? "目前角色不可使用" : (enabled ? "套用參數" : "啟用並套用");
+  const statusEl = $("buff-detail-save-status");
+  statusEl.classList.toggle("is-restricted", restriction.restricted);
+  statusEl.textContent = restriction.restricted
+    ? `無法啟用：${restriction.reason}（${restriction.ruleSummary}）。`
+    : enabled
+      ? "參數修改會即時儲存。"
+      : "啟用後即可調整參數；變更會即時儲存。";
 }
 
 function showBuffSaveFeedback(row, message = "已即時儲存。") {
@@ -5109,6 +5225,8 @@ function updateBuffDetailSummary(row = getBuffRow()) {
     .filter(Boolean);
   if (performerStats.length) summary.push(performerStats.join("／"));
   if (value("lesson")) summary.push(`課程 ${value("lesson")}`);
+  const restriction = getBuffRestriction(definition.id);
+  if (restriction.ruleSummary) summary.push(`限制：${restriction.ruleSummary}`);
   $("buff-detail-source").textContent = `${source} · ${category}`;
   $("buff-detail-title").textContent = definition.name;
   $("buff-detail-summary").textContent = summary.join("；");
@@ -5257,8 +5375,9 @@ function filterEffects(type) {
 }
 
 function readEffects(container) {
+  const isBuff = container === "extra-buffs";
   return [...$(container).querySelectorAll(".effect-row")]
-    .filter(row => row.querySelector(".effect-toggle").checked)
+    .filter(row => row.querySelector(".effect-toggle").checked && (!isBuff || !getBuffRestriction(row.dataset.effect).restricted))
     .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
     .map(row => {
       const settings = buffSettingsFor(row);
@@ -5427,6 +5546,7 @@ function renderScenario() {
     $("monster-statuses").replaceChildren(...scenario.statuses.map(d => effectRow(d, false)));
   }
   syncActiveBuffControls();
+  refreshBuffEligibility();
   filterEffects("buff");
   filterEffects("status");
   renderBuffDetail();
@@ -6564,7 +6684,8 @@ function applyEffectsRaw(containerId, savedList) {
     const fs = buffSettingsFor(row);
     if (!cb || !fs) continue;
     const savedParams = map.get(row.dataset.effect);
-    if (savedParams) {
+    const blocked = isBuff && getBuffRestriction(row.dataset.effect).restricted;
+    if (savedParams && !blocked) {
       cb.checked = true;
       fs.hidden = isBuff;
       fs.disabled = isBuff;
@@ -7720,6 +7841,10 @@ $("buff-detail-apply").onclick = () => {
   const row = getBuffRow();
   const checkbox = row?.querySelector(".effect-toggle");
   if (!checkbox) return;
+  if (getBuffRestriction(row.dataset.effect).restricted) {
+    updateBuffDetailState();
+    return;
+  }
   if (!checkbox.checked) {
     checkbox.checked = true;
     checkbox.dispatchEvent(new Event("change", {bubbles: true}));

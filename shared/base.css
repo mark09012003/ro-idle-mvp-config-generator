@@ -127,7 +127,7 @@ input:disabled {
   .btn:not(.tiny):not(.btn-xs),
   .tab-btn,
   .mode-tab,
-  .pill,
+  button.pill,
   select:not(.tower-mini-select),
   input[type="text"],
   input[type="number"],

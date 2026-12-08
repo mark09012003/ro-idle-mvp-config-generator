@@ -1947,7 +1947,7 @@ export function createTowerController(ctx) {
               f.bossNames.length ? el("div", { class: "tower-boss-name" }, [f.bossNames.join("、")]) : null,
               el("span", { class: "hint" }, [`${f.mobTotal} 隻`]),
             ]),
-            el("td", {}, [el("span", { class: `pill ${stCls}` }, [stLabel])]),
+            el("td", {}, [el("span", { class: `pill tower-status-pill ${stCls}` }, [stLabel])]),
             el("td", {}, [fmtTime(f.elapsedMs)]),
             el("td", { class: "tower-num-cell tower-col-desktop" }, [`${fmtNum(f.damageDealt)} / ${fmtNum(f.damageTaken)} / ${fmtNum(f.healingDone)}`]),
             el("td", { class: "tower-num-cell tower-col-desktop" }, [
@@ -2248,7 +2248,7 @@ export function createTowerController(ctx) {
       return el("div", { class: "tower-history-row" }, [
         el("div", { class: "tower-history-meta" }, [
           el("strong", {}, [rec.label]),
-          el("span", { class: `pill ${rec.outcome === "cleared" ? "pill-ok" : "pill-danger"}` }, [outcomeText]),
+          el("span", { class: `pill tower-status-pill ${rec.outcome === "cleared" ? "pill-ok" : "pill-danger"}` }, [outcomeText]),
           el("span", { class: "hint" }, [
             `${fmtSavedAt(rec.savedAt)} · 耗時 ${fmtTime(rec.avgElapsedMs)} · 陣亡 ${Number(rec.avgDeaths || 0).toFixed(1)} 次`,
           ]),
