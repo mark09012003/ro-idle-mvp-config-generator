@@ -980,12 +980,11 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
       var(--surface-2);
   }
 }
-/* RO-style equipment doll: left/right slots around a central summary */
+/* RO-style equipment list: fixed two-column, five-row slot order. */
 .gear-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
-  grid-template-areas: "left center right";
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
   padding: 10px;
   border: 1px solid var(--gold-border);
   border-radius: 0 0 10px 10px;
@@ -994,45 +993,6 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
     color-mix(in srgb, var(--surface-2) 82%, var(--bg));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface) 60%, transparent);
 }
-.gear-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.gear-column-left { grid-area: left; }
-.gear-column-right { grid-area: right; }
-.gear-center {
-  grid-area: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 100%;
-  padding: 14px 10px;
-  border: 1px solid color-mix(in srgb, var(--gold-border) 72%, var(--border));
-  border-radius: 10px;
-  background:
-    radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--gold-soft) 55%, transparent), transparent 68%),
-    var(--surface);
-  text-align: center;
-}
-.gear-doll-frame {
-  width: min(150px, 76%);
-  aspect-ratio: 120 / 170;
-  display: grid;
-  place-items: center;
-  color: var(--gold-text);
-}
-.gear-doll-frame svg {
-  width: 100%;
-  height: 100%;
-  fill: color-mix(in srgb, var(--gold-soft) 42%, var(--surface));
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-.gear-doll-name { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-.gear-doll-job { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
-.gear-doll-count { color: var(--muted); font-size: 12px; }
-.gear-doll-count strong { color: var(--gold-text); font-size: 14px; }
-.gear-doll-hint { max-width: 210px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .gear-layout .gear-slot-card {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
@@ -2520,11 +2480,7 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   }
 }
 @media (max-width: 1199px) {
-  .gear-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "center center" "left right";
-  }
-  .gear-center { min-height: 0; padding: 12px 10px; }
+  .gear-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (min-width: 1360px) {
@@ -2637,7 +2593,7 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   .form-grid-2, .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .pet-picker-controls { grid-template-columns: minmax(0, 1fr); }
   .skill-tree-list { grid-template-columns: minmax(0, 1fr); }
-  .gear-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "center" "left" "right"; padding: 7px; gap: 7px; }
+  .gear-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 7px; gap: 7px; }
   .gear-window-sub { display: none; }
   .gear-slot-card { padding: 7px 7px 6px; }
   .gear-slot-icon { flex-basis: 38px; width: 38px; height: 38px; }

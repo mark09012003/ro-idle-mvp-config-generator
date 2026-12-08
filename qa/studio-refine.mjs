@@ -353,36 +353,28 @@ for (const dark of [false, true]) {
   await openGear(page);
   const mobileGear = await page.evaluate(() => {
     const grid = document.querySelector("#gear-grid");
-    const left = document.querySelector("#gear-col-left").getBoundingClientRect();
-    const center = document.querySelector("#gear-center").getBoundingClientRect();
-    const right = document.querySelector("#gear-col-right").getBoundingClientRect();
+    const cards = [...grid.querySelectorAll(".gear-slot-card")];
     return {
       cols: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
-      cards: document.querySelectorAll("#gear-grid .gear-slot-card").length,
-      leftTop: Math.round(left.top),
-      centerTop: Math.round(center.top),
-      rightTop: Math.round(right.top),
-      leftW: Math.round(left.width),
-      centerW: Math.round(center.width),
+      cards: cards.length,
+      labels: cards.map(card => card.querySelector(".gear-slot-top > span")?.textContent?.trim()),
+      hasCenter: Boolean(document.querySelector("#gear-center, .gear-doll-frame")),
     };
   });
-  check(`${prefix}: gear is one readable column (summary → left → right)`,
-    mobileGear.cols === 1 && mobileGear.cards === 10 && mobileGear.centerTop < mobileGear.leftTop && mobileGear.leftTop < mobileGear.rightTop,
+  check(`${prefix}: gear stays two columns by five rows without a character graphic`,
+    mobileGear.cols === 2 && mobileGear.cards === 10 && !mobileGear.hasCenter &&
+    mobileGear.labels.join("|") === "頭上|頭中|頭下|鎧甲|武器|副手|披肩|鞋子|飾品 1|飾品 2",
     fmt(mobileGear));
-  check(`${prefix}: 14-stat table stays in the phone layout`, await page.evaluate(() => {
-    const cells = [...document.querySelectorAll("#gear-stat-panel .gear-stat-cell")];
-    return cells.length === 14 && cells.every(cell => cell.getBoundingClientRect().width > 60);
-  }));
+  check(`${prefix}: duplicate gear stat table is absent`,
+    (await page.locator("#gear-stat-panel").count()) === 0);
   check(`${prefix}: gear page has no horizontal overflow`, (await pageMetrics(page)).scrollW <= 390 + 1);
   if (dark) {
     const darkColors = await page.evaluate(() => ({
       theme: document.documentElement.dataset.theme || "system",
       bg: getComputedStyle(document.body).backgroundColor,
-      panel: getComputedStyle(document.querySelector("#gear-stat-panel")).backgroundColor,
-      text: getComputedStyle(document.querySelector(".gear-stat-value")).color,
     }));
     check("390 dark: system dark palette is applied to the gear page",
-      darkColors.bg === "rgb(15, 22, 33)" && darkColors.panel !== darkColors.bg, fmt(darkColors));
+      darkColors.bg === "rgb(15, 22, 33)", fmt(darkColors));
   }
   await shot(page, dark ? "07-390-dark-gear" : "05-390-light-gear");
   check(`${prefix}: no page errors`, errors.page.length === 0, errors.page.join(" | "));
@@ -395,24 +387,20 @@ for (const dark of [false, true]) {
   await openGear(page);
   const tablet = await page.evaluate(() => {
     const grid = document.querySelector("#gear-grid");
-    const left = document.querySelector("#gear-col-left").getBoundingClientRect();
-    const center = document.querySelector("#gear-center").getBoundingClientRect();
-    const right = document.querySelector("#gear-col-right").getBoundingClientRect();
+    const cards = [...grid.querySelectorAll(".gear-slot-card")];
     return {
       cols: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
-      cards: document.querySelectorAll("#gear-grid .gear-slot-card").length,
-      centerTop: Math.round(center.top),
-      leftTop: Math.round(left.top),
-      centerW: Math.round(center.width),
-      leftW: Math.round(left.width),
-      rightW: Math.round(right.width),
+      cards: cards.length,
+      labels: cards.map(card => card.querySelector(".gear-slot-top > span")?.textContent?.trim()),
+      hasCenter: Boolean(document.querySelector("#gear-center, .gear-doll-frame")),
       overflow: document.documentElement.scrollWidth <= innerWidth + 1,
     };
   });
-  check("768: gear uses two slot columns below a centered summary",
-    tablet.cols === 2 && tablet.cards === 10 && tablet.centerTop < tablet.leftTop && tablet.centerW > tablet.leftW * 1.5 && tablet.overflow,
+  check("768: gear uses the specified two-column five-row order without a center summary",
+    tablet.cols === 2 && tablet.cards === 10 && !tablet.hasCenter && tablet.overflow &&
+    tablet.labels.join("|") === "頭上|頭中|頭下|鎧甲|武器|副手|披肩|鞋子|飾品 1|飾品 2",
     fmt(tablet));
-  check("768: 14-stat table renders", (await page.locator("#gear-stat-panel .gear-stat-cell").count()) === 14);
+  check("768: duplicate gear stat table is absent", (await page.locator("#gear-stat-panel").count()) === 0);
   await shot(page, "08-768-gear");
   check("768: no page errors", errors.page.length === 0, errors.page.join(" | "));
   await context.close();
@@ -423,20 +411,21 @@ for (const dark of [false, true]) {
   const {page, context, errors} = await newPage({width: 1920, height: 1080}, "light");
   await openGear(page);
   const wide = await page.evaluate(() => {
-    const left = document.querySelector("#gear-col-left").getBoundingClientRect();
-    const center = document.querySelector("#gear-center").getBoundingClientRect();
-    const right = document.querySelector("#gear-col-right").getBoundingClientRect();
+    const grid = document.querySelector("#gear-grid");
+    const cards = [...grid.querySelectorAll(".gear-slot-card")];
     return {
-      cols: getComputedStyle(document.querySelector("#gear-grid")).gridTemplateColumns.split(" ").length,
-      leftX: Math.round(left.left), centerX: Math.round(center.left), rightX: Math.round(right.left),
-      leftTop: Math.round(left.top), centerTop: Math.round(center.top), rightTop: Math.round(right.top),
+      cols: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+      cards: cards.length,
+      labels: cards.map(card => card.querySelector(".gear-slot-top > span")?.textContent?.trim()),
+      rowTops: cards.map(card => Math.round(card.getBoundingClientRect().top)),
+      hasCenter: Boolean(document.querySelector("#gear-center, .gear-doll-frame")),
       overflow: document.documentElement.scrollWidth <= innerWidth + 1,
     };
   });
-  check("1920: left column → center summary → right column stays side by side",
-    wide.cols === 3 && wide.leftX < wide.centerX && wide.centerX < wide.rightX &&
-    Math.max(wide.leftTop, wide.centerTop, wide.rightTop) - Math.min(wide.leftTop, wide.centerTop, wide.rightTop) <= 2 &&
-    wide.overflow,
+  check("1920: gear stays two columns by five rows in the specified order",
+    wide.cols === 2 && wide.cards === 10 && !wide.hasCenter && wide.overflow &&
+    wide.labels.join("|") === "頭上|頭中|頭下|鎧甲|武器|副手|披肩|鞋子|飾品 1|飾品 2" &&
+    new Set(wide.rowTops).size === 5,
     fmt(wide));
   await shot(page, "09-1920-gear");
   check("1920: no page errors", errors.page.length === 0, errors.page.join(" | "));
@@ -464,13 +453,8 @@ for (const dark of [false, true]) {
   check("gear rows: every filled row exposes a direct 卸下 control",
     filledRows.length >= 8 && rows.filter(row => !/無裝備/.test(row.name || "") && !/佔用/.test(row.name || "")).every(row => row.remove),
     `${filledRows.length} filled`);
-  check("gear stats: all 14 requested values are present",
-    (await page.locator("#gear-stat-panel .gear-stat-label").allInnerTexts()).join(",") ===
-    "STR,AGI,VIT,INT,DEX,LUK,ATK,MATK,HIT,CRIT,DEF,MDEF,FLEE,ASPD");
-  const statValues = await page.locator("#gear-stat-panel .gear-stat-value").allInnerTexts();
-  check("gear stats: values are populated after autofill",
-    statValues.length === 14 && statValues.every(value => value.trim().length > 0) && statValues[6].includes("+"),
-    fmt(statValues));
+  check("gear page: duplicate stat table remains absent after autofill",
+    (await page.locator("#gear-stat-panel").count()) === 0);
 
   const itemWithCards = await page.evaluate(() => [...document.querySelectorAll("#gear-grid .gear-slot-card")]
     .map(card => ({slot: card.dataset.slot, name: card.querySelector(".gear-slot-name")?.textContent.trim()}))

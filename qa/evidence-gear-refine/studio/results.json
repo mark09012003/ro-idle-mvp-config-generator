@@ -1,5 +1,5 @@
 {
-  "base": "http://127.0.0.1:4180/studio-9k4m2x/",
+  "base": "http://127.0.0.1:4173/studio-9k4m2x/",
   "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "passed": 88,
   "total": 88,
@@ -226,9 +226,9 @@
       "detail": ""
     },
     {
-      "name": "390 light: gear is one readable column (summary → left → right)",
+      "name": "390 light: gear is one column in the specified row-major order without a character graphic",
       "ok": true,
-      "detail": "{\"cols\":1,\"cards\":10,\"leftTop\":1420,\"centerTop\":1083,\"rightTop\":1931,\"leftW\":328,\"centerW\":328}"
+      "detail": "{\"cols\":1,\"cards\":10,\"labels\":[\"頭上\",\"頭中\",\"頭下\",\"鎧甲\",\"武器\",\"副手\",\"披肩\",\"鞋子\",\"飾品 1\",\"飾品 2\"],\"hasCenter\":false}"
     },
     {
       "name": "390 light: 14-stat table stays in the phone layout",
@@ -291,9 +291,9 @@
       "detail": ""
     },
     {
-      "name": "390 dark: gear is one readable column (summary → left → right)",
+      "name": "390 dark: gear is one column in the specified row-major order without a character graphic",
       "ok": true,
-      "detail": "{\"cols\":1,\"cards\":10,\"leftTop\":1420,\"centerTop\":1083,\"rightTop\":1931,\"leftW\":328,\"centerW\":328}"
+      "detail": "{\"cols\":1,\"cards\":10,\"labels\":[\"頭上\",\"頭中\",\"頭下\",\"鎧甲\",\"武器\",\"副手\",\"披肩\",\"鞋子\",\"飾品 1\",\"飾品 2\"],\"hasCenter\":false}"
     },
     {
       "name": "390 dark: 14-stat table stays in the phone layout",
@@ -316,9 +316,9 @@
       "detail": ""
     },
     {
-      "name": "768: gear uses two slot columns below a centered summary",
+      "name": "768: gear uses the specified two-column five-row order without a center summary",
       "ok": true,
-      "detail": "{\"cols\":2,\"cards\":10,\"centerTop\":909,\"leftTop\":1249,\"centerW\":691,\"leftW\":341,\"rightW\":341,\"overflow\":true}"
+      "detail": "{\"cols\":2,\"cards\":10,\"labels\":[\"頭上\",\"頭中\",\"頭下\",\"鎧甲\",\"武器\",\"副手\",\"披肩\",\"鞋子\",\"飾品 1\",\"飾品 2\"],\"hasCenter\":false,\"overflow\":true}"
     },
     {
       "name": "768: 14-stat table renders",
@@ -331,9 +331,9 @@
       "detail": ""
     },
     {
-      "name": "1920: left column → center summary → right column stays side by side",
+      "name": "1920: gear stays two columns by five rows in the specified order",
       "ok": true,
-      "detail": "{\"cols\":3,\"leftX\":412,\"centerX\":888,\"rightX\":1400,\"leftTop\":640,\"centerTop\":640,\"rightTop\":640,\"overflow\":true}"
+      "detail": "{\"cols\":2,\"cards\":10,\"labels\":[\"頭上\",\"頭中\",\"頭下\",\"鎧甲\",\"武器\",\"副手\",\"披肩\",\"鞋子\",\"飾品 1\",\"飾品 2\"],\"rowTops\":[640,640,742,742,844,844,946,946,1048,1048],\"hasCenter\":false,\"overflow\":true}"
     },
     {
       "name": "1920: no page errors",
@@ -343,7 +343,7 @@
     {
       "name": "gear rows: every slot keeps an icon, name and change CTA",
       "ok": true,
-      "detail": "[{\"slot\":\"headTop\",\"icon\":true,\"name\":\"+4 巴基力頭具 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"headMid\",\"icon\":true,\"name\":\"+4 獅子假面 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"headLow\",\"icon\":true,\"name\":\"河回假面\",\"cta\":true,\"remove\":true},{\"slot\":\"armor\",\"icon\":true,\"name\":\"+4 魔王的鎧甲 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"garment\",\"icon\":true,\"name\":\"+4 魔王的斗篷 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"weapon\",\"icon\":true,\"name\":\"+4 狂暴颶風斧 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"shield\",\"icon\":true,\"name\":\"（雙手武器（狂暴颶風斧）佔用）\",\"cta\":true,\"remove\":false},{\"slot\":\"shoes\",\"icon\":true,\"name\":\"+4 巴基力的長靴 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"accessory1\",\"icon\":true,\"name\":\"髮夾 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"accessory2\",\"icon\":true,\"name\":\"髮夾 [1]\",\"cta\":true,\"remove\":true}]"
+      "detail": "[{\"slot\":\"headTop\",\"icon\":true,\"name\":\"+4 巴基力頭具 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"headMid\",\"icon\":true,\"name\":\"+4 獅子假面 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"headLow\",\"icon\":true,\"name\":\"河回假面\",\"cta\":true,\"remove\":true},{\"slot\":\"armor\",\"icon\":true,\"name\":\"+4 魔王的鎧甲 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"weapon\",\"icon\":true,\"name\":\"+4 狂暴颶風斧 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"shield\",\"icon\":true,\"name\":\"（雙手武器（狂暴颶風斧）佔用）\",\"cta\":true,\"remove\":false},{\"slot\":\"garment\",\"icon\":true,\"name\":\"+4 魔王的斗篷 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"shoes\",\"icon\":true,\"name\":\"+4 巴基力的長靴 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"accessory1\",\"icon\":true,\"name\":\"髮夾 [1]\",\"cta\":true,\"remove\":true},{\"slot\":\"accessory2\",\"icon\":true,\"name\":\"髮夾 [1]\",\"cta\":true,\"remove\":true}]"
     },
     {
       "name": "gear rows: every filled row exposes a direct 卸下 control",
@@ -408,12 +408,12 @@
     {
       "name": "card flow: inserting a card refreshes the live preview within the recalc window",
       "ok": true,
-      "detail": "170ms"
+      "detail": "165ms"
     },
     {
       "name": "card flow: card change does not shift the equipment grid",
       "ok": true,
-      "detail": "[[\"headTop\",375,804,161,108],[\"headMid\",375,918,161,108],[\"headLow\",375,1032,161,108]]"
+      "detail": "[[\"headTop\",375,804,252,108],[\"headMid\",637,804,252,108],[\"headLow\",375,918,252,108]]"
     },
     {
       "name": "card flow: replace swaps the card in place without leaving the slot",

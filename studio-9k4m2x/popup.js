@@ -2942,8 +2942,13 @@ function closeSlotEditor({clearSelection = true} = {}) {
   setSlotEditorOverlay(false);
 }
 
-const GEAR_LAYOUT_LEFT = ["headTop", "headMid", "headLow", "armor", "garment"];
-const GEAR_LAYOUT_RIGHT = ["weapon", "shield", "shoes", "accessory1", "accessory2"];
+const GEAR_DISPLAY_ORDER = [
+  "headTop", "headMid",
+  "headLow", "armor",
+  "weapon", "shield",
+  "garment", "shoes",
+  "accessory1", "accessory2",
+];
 let lastGearStats = null;
 
 function buildGearSlotCard(id, name, blocked) {
@@ -3075,34 +3080,6 @@ function buildGearSlotCard(id, name, blocked) {
   return card;
 }
 
-function renderGearCenter() {
-  const host = $("gear-center");
-  if (!host) return;
-  const c = snapshot?.character;
-  const jobName = jobMap.get(c?.job)?.name ?? c?.job ?? "自訂角色";
-  const slots = equipCatalog?.slots ?? [];
-  const filled = slots.filter(({id}) => effectiveSlotEntry(id)).length;
-  const frame = document.createElement("div");
-  frame.className = "gear-doll-frame";
-  frame.innerHTML = `<svg viewBox="0 0 120 170" role="img" aria-label="原創冒險者剪影"><circle cx="60" cy="30" r="16"/><path d="M60 46c-16 0-26 9-30 25l-6 30h12l4 55h14l3-48h6l3 48h14l4-55h12l-6-30c-4-16-14-25-30-25Z"/><path d="M32 74 12 96l6 8 20-18M88 74l20 22-6 8-20-18"/><path d="M44 118h32M45 132h30"/></svg>`;
-  const name = document.createElement("strong");
-  name.className = "gear-doll-name";
-  name.textContent = c?.name ?? "冒險者";
-  const job = document.createElement("span");
-  job.className = "gear-doll-job";
-  job.textContent = `${jobName} · Base ${c?.baseLv ?? "—"}／Job ${c?.jobLv ?? "—"}`;
-  const count = document.createElement("span");
-  count.className = "gear-doll-count";
-  count.append("已裝備 ");
-  const strong = document.createElement("strong");
-  strong.textContent = String(filled);
-  count.append(strong, ` / ${slots.length || 10} 部位`);
-  const hint = document.createElement("span");
-  hint.className = "gear-doll-hint";
-  hint.textContent = "點左右部位更換；下方為即時能力總表。";
-  host.replaceChildren(frame, name, job, count, hint);
-}
-
 function gearStatValue(key, base, current) {
   const active = current?.[key] ?? base?.[key] ?? 0;
   return {active, original: base?.[key] ?? active};
@@ -3181,15 +3158,12 @@ function renderGearGrid() {
   tabBadge.textContent = String(modifiedCount);
 
   const slotById = new Map(equipCatalog.slots.map(slot => [slot.id, slot]));
-  const left = GEAR_LAYOUT_LEFT.map(id => slotById.get(id)).filter(Boolean);
-  const right = GEAR_LAYOUT_RIGHT.map(id => slotById.get(id)).filter(Boolean);
-  const used = new Set([...left, ...right].map(slot => slot.id));
+  const ordered = GEAR_DISPLAY_ORDER.map(id => slotById.get(id)).filter(Boolean);
+  const used = new Set(ordered.map(slot => slot.id));
   for (const slot of equipCatalog.slots) {
-    if (!used.has(slot.id)) right.push(slot);
+    if (!used.has(slot.id)) ordered.push(slot);
   }
-  $("gear-col-left").replaceChildren(...left.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
-  $("gear-col-right").replaceChildren(...right.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
-  renderGearCenter();
+  $("gear-grid").replaceChildren(...ordered.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
   const filled = equipCatalog.slots.filter(({id}) => effectiveSlotEntry(id)).length;
   const sub = $("gear-window-sub");
   if (sub) sub.textContent = `已裝備 ${filled}／${equipCatalog.slots.length} 部位 · 換裝後即時試算`;
