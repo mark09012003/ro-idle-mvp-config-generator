@@ -1,6 +1,7 @@
 # Buff master-detail 重做 — QA 報告
 
-- 分支：`qa/studio-ux-buff-master-detail`（基底 `qa/studio-ux-phase2` @ `087641f`）
+- 分支：`qa/studio-ux-buff-master-detail`（HEAD `63b2e13`，基底 `qa/studio-ux-phase2` @ `087641f`）
+- PR 入口：https://github.com/mark09012003/ro-idle-mvp-config-generator/compare/qa/studio-ux-phase2...qa/studio-ux-buff-master-detail?expand=1
 - 範圍：`studio-9k4m2x/index.html`、`popup.css`、`popup.js` 的「角色 Buff」頁；未動引擎、資料與其他頁面
 - 狀態：**可審查，未發布正式站**；無阻擋問題
 - 日期：2026-12-08
