@@ -80,7 +80,7 @@
     {
       "name": "gear: recalculation lands within the 130ms-debounce contract window",
       "ok": true,
-      "detail": "171ms"
+      "detail": "158ms"
     },
     {
       "name": "gear: one-click fill covers every legal slot",

@@ -408,7 +408,7 @@
     {
       "name": "card flow: inserting a card refreshes the live preview within the recalc window",
       "ok": true,
-      "detail": "160ms"
+      "detail": "170ms"
     },
     {
       "name": "card flow: card change does not shift the equipment grid",
