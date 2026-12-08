@@ -3263,3 +3263,74 @@ select[aria-invalid="true"] {
   background: var(--amber-soft);
   border-color: var(--amber);
 }
+
+/* ==========================================================================
+   P2: IndexedDB History & 2-Run Comparison, Sticky Sidebar Scroll, Toast & Skill Zoom
+   ========================================================================== */
+.tower-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tower-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.tower-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.tower-compare-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tower-delta-good {
+  color: var(--green);
+  font-weight: 700;
+}
+.tower-delta-bad {
+  color: var(--red);
+  font-weight: 700;
+}
+
+/* Desktop sticky left stats sidebar with independent internal scroll */
+@media (min-width: 960px) {
+  .sidebar,
+  #character-panel {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Skill tree zoom button */
+.skill-zoom-btn {
+  margin-left: auto;
+}
+
+/* Compact non-blocking status toast styling */
+.status-banner:not(:empty),
+#status:not(:empty) {
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+}

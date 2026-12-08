@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261208-rec22">
-  <script type="module" src="popup.js?v=20261208-rec22"></script>
+  <link rel="stylesheet" href="popup.css?v=20261208-rec23">
+  <script type="module" src="popup.js?v=20261208-rec23"></script>
 </head>
 <body>
   <div class="shell">
@@ -305,6 +305,7 @@
             <div class="skill-mode-bar" role="group" aria-label="技能顯示方式">
               <button id="skill-view-tree" class="mode-tab is-active" type="button" data-skill-view="tree">⊞ 圖示化技能樹（含箭頭）</button>
               <button id="skill-view-list" class="mode-tab" type="button" data-skill-view="list">☰ 清單模式</button>
+              <button id="skill-tree-zoom" class="btn btn-sm btn-ghost skill-zoom-btn" type="button" title="縮放技能樹以適應窄螢幕">縮放：100%</button>
             </div>
             <div class="skill-toolbar">
               <input id="skill-tree-search" type="search" placeholder="搜尋技能名稱或說明…" autocomplete="off">
@@ -1080,6 +1081,7 @@
             <section id="tower-config-editor" class="panel tower-config-editor" hidden aria-label="角色專屬終結塔掛機設定"></section>
 
             <section id="tower-result" class="panel tower-result-panel" hidden aria-live="polite"></section>
+            <section id="tower-history" class="panel tower-history-panel" hidden aria-label="終結塔歷史模擬與對比"></section>
           </div>
         </section>
       </main>

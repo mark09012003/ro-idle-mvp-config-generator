@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec22";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec23";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec22";
+const ASSET_VER = "20261208-rec23";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -167,11 +167,14 @@ let skillFilterMode = "all";
 let skillViewMode = (() => {
   try {
     const saved = localStorage.getItem(SKILL_VIEW_STORAGE_KEY);
-    return saved === "list" || saved === "tree" ? saved : "tree";
+    if (saved === "list" || saved === "tree") return saved;
+    if (typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches) return "list";
+    return "tree";
   } catch {
     return "tree";
   }
 })();
+let skillTreeZoom = 1;
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
 let lastPreview = null;
@@ -2461,17 +2464,19 @@ function renderGearGrid() {
       tag.textContent = "已改";
       badges.append(tag);
     }
-    const pinBtn = document.createElement("button");
-    pinBtn.type = "button";
-    pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
-    pinBtn.textContent = isPinned ? "已釘選" : "釘選";
-    pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
-    pinBtn.setAttribute("aria-pressed", String(isPinned));
-    pinBtn.onclick = e => {
-      e.stopPropagation();
-      togglePinSlot(id);
-    };
-    badges.append(pinBtn);
+    if (def || isPinned) {
+      const pinBtn = document.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
+      pinBtn.textContent = isPinned ? "已釘選" : "釘選";
+      pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
+      pinBtn.setAttribute("aria-pressed", String(isPinned));
+      pinBtn.onclick = e => {
+        e.stopPropagation();
+        togglePinSlot(id);
+      };
+      badges.append(pinBtn);
+    }
     top.append(slotLabel, badges);
 
     const title = document.createElement("div");
@@ -5834,14 +5839,38 @@ async function copyCompareSummary() {
 // Event Wiring
 // =========================================================================
 
-// Theme toggle
+// Theme toggle with explicit current-mode label (P2)
+function syncThemeToggleLabel() {
+  const btn = $("theme-toggle");
+  if (!btn) return;
+  const forced = document.documentElement.dataset.theme;
+  const isDark = forced === "dark" || (!forced && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+  btn.textContent = isDark ? "🌙 深色" : "☀ 淺色";
+  btn.title = isDark ? "目前為深色模式，點擊切換為淺色" : "目前為淺色模式，點擊切換為深色";
+  btn.setAttribute("aria-pressed", String(isDark));
+}
+syncThemeToggleLabel();
 $("theme-toggle").onclick = () => {
   const isDark = document.documentElement.dataset.theme === "dark" ||
     (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
   const next = isDark ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch {}
+  syncThemeToggleLabel();
 };
+
+// Skill tree zoom toggle for narrow screens (P2)
+if ($("skill-tree-zoom")) {
+  $("skill-tree-zoom").onclick = () => {
+    skillTreeZoom = skillTreeZoom === 1 ? 0.75 : 1;
+    $("skill-tree-zoom").textContent = `縮放：${Math.round(skillTreeZoom * 100)}%`;
+    const canvas = $("skill-graph-canvas");
+    if (canvas) {
+      canvas.style.transform = skillTreeZoom === 1 ? "" : `scale(${skillTreeZoom})`;
+      canvas.style.transformOrigin = "top left";
+    }
+  };
+}
 
 // Mobile stats expand/collapse
 $("mobile-stats-toggle").onclick = () => {

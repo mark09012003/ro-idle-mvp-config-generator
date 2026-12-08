@@ -1,5 +1,6 @@
-import { createTowerConfigEditor, normalizeTowerSettingsSchema } from "./tower-config-editor.js?v=20261208-rec22";
-import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261208-rec22";
+import { createTowerConfigEditor, normalizeTowerSettingsSchema } from "./tower-config-editor.js?v=20261208-rec23";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261208-rec23";
+import { listTowerRunHistory, saveTowerRunHistory, clearTowerRunHistory, compareTowerRuns } from "./tower-history.js?v=20261208-rec23";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
@@ -354,6 +355,9 @@ export function createTowerController(ctx) {
   const LOG_PAGE_SIZE = 150;
   let expandedMembers = new Set();
   let aiPreviewOpen = false;
+  let runHistory = [];
+  let compareRunAId = "";
+  let compareRunBId = "";
 
   const configEditor = createTowerConfigEditor({
     $: ctx.$,
@@ -2188,6 +2192,142 @@ export function createTowerController(ctx) {
     host.replaceChildren(...parts);
   }
 
+  async function refreshRunHistory() {
+    runHistory = await listTowerRunHistory();
+    if (runHistory.length >= 2) {
+      if (!runHistory.some(r => r.id === compareRunBId)) compareRunBId = runHistory[0].id;
+      if (!runHistory.some(r => r.id === compareRunAId) || compareRunAId === compareRunBId) {
+        compareRunAId = runHistory.find(r => r.id !== compareRunBId)?.id || "";
+      }
+    } else {
+      compareRunAId = "";
+      compareRunBId = "";
+    }
+    renderHistoryPanel();
+  }
+
+  function renderHistoryPanel() {
+    const host = ctx.$("tower-history");
+    if (!host) return;
+    if (!runHistory.length) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    host.hidden = false;
+
+    const fmtSavedAt = ts => new Date(ts).toLocaleString("zh-TW", {
+      hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+    const fmtDelta = (val, unit = "", invertGood = false) => {
+      if (!val) return `0${unit}`;
+      const sign = val > 0 ? "+" : "";
+      const cls = (invertGood ? val < 0 : val > 0) ? "tower-delta-good" : "tower-delta-bad";
+      return el("span", { class: cls }, [`${sign}${fmtNum(val)}${unit}`]);
+    };
+
+    const head = el("div", { class: "panel-head" }, [
+      el("div", {}, [
+        el("h3", {}, [`歷史模擬紀錄（保留最近 ${runHistory.length} / 10 場）`]),
+        el("p", { class: "hint" }, ["重整頁面不遺失；可載入任一場檢視，或選兩場比較改動前後的通關樓層、耗時與陣亡變化。"]),
+      ]),
+      el("button", {
+        type: "button", class: "btn btn-sm btn-danger-ghost",
+        onClick: async () => {
+          if (!confirm("確定清除全部終結塔歷史模擬紀錄？")) return;
+          await clearTowerRunHistory();
+          await refreshRunHistory();
+        },
+      }, ["清除歷史"]),
+    ]);
+
+    const listRows = runHistory.map(rec => {
+      const outcomeText = rec.outcome === "cleared" ? `通關 ${rec.highestClearedFloor}F` : `止步 ${rec.stoppedAtFloor ?? "?"}F`;
+      const isA = compareRunAId === rec.id;
+      const isB = compareRunBId === rec.id;
+      return el("div", { class: "tower-history-row" }, [
+        el("div", { class: "tower-history-meta" }, [
+          el("strong", {}, [rec.label]),
+          el("span", { class: `pill ${rec.outcome === "cleared" ? "pill-ok" : "pill-danger"}` }, [outcomeText]),
+          el("span", { class: "hint" }, [
+            `${fmtSavedAt(rec.savedAt)} · 耗時 ${fmtTime(rec.avgElapsedMs)} · 陣亡 ${Number(rec.avgDeaths || 0).toFixed(1)} 次`,
+          ]),
+        ]),
+        el("div", { class: "btn-row" }, [
+          el("button", {
+            type: "button", class: "btn btn-sm btn-outline",
+            onClick: () => {
+              lastResult = rec.result;
+              selectedTrialIdx = 0;
+              const fls = rec.result.runs?.[0]?.floors ?? [];
+              selectedLogFloor = fls.length ? fls[fls.length - 1].floor : null;
+              logPage = 0;
+              renderResults();
+              ctx.$("tower-result")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+            },
+          }, ["載入檢視"]),
+          runHistory.length >= 2 ? el("button", {
+            type: "button", class: `btn btn-sm ${isA ? "btn-primary" : "btn-ghost"}`,
+            onClick: () => { compareRunAId = rec.id; renderHistoryPanel(); },
+          }, [isA ? "基準 A ✓" : "設為 A"]) : null,
+          runHistory.length >= 2 ? el("button", {
+            type: "button", class: `btn btn-sm ${isB ? "btn-primary" : "btn-ghost"}`,
+            onClick: () => { compareRunBId = rec.id; renderHistoryPanel(); },
+          }, [isB ? "比較 B ✓" : "設為 B"]) : null,
+        ]),
+      ]);
+    });
+
+    const nodes = [head, el("div", { class: "tower-history-list" }, listRows)];
+
+    if (runHistory.length >= 2 && compareRunAId && compareRunBId && compareRunAId !== compareRunBId) {
+      const recA = runHistory.find(r => r.id === compareRunAId);
+      const recB = runHistory.find(r => r.id === compareRunBId);
+      const diff = compareTowerRuns(recA, recB);
+      if (diff) {
+        const secDiff = Math.round(diff.deltas.elapsedMs / 1000);
+        nodes.push(el("div", { class: "tower-compare-box" }, [
+          el("strong", {}, [`兩場比較：A（${diff.a.label}）vs B（${diff.b.label}）`]),
+          el("div", { class: "kpi-grid" }, [
+            el("div", { class: "kpi-card" }, [
+              el("span", { class: "kpi-label" }, ["最高樓層變化 (B−A)"]),
+              el("strong", { class: "kpi-val kpi-val-sm" }, [`${diff.a.highestFloor}F → ${diff.b.highestFloor}F (`, fmtDelta(diff.deltas.highestFloor, "F"), ")"]),
+            ]),
+            el("div", { class: "kpi-card" }, [
+              el("span", { class: "kpi-label" }, ["總耗時變化 (B−A)"]),
+              el("strong", { class: "kpi-val kpi-val-sm" }, [`${fmtTime(diff.a.elapsedMs)} → ${fmtTime(diff.b.elapsedMs)} (`, fmtDelta(secDiff, "s", true), ")"]),
+            ]),
+            el("div", { class: "kpi-card" }, [
+              el("span", { class: "kpi-label" }, ["總陣亡變化 (B−A)"]),
+              el("strong", { class: "kpi-val kpi-val-sm" }, [`${diff.a.deaths} → ${diff.b.deaths} (`, fmtDelta(diff.deltas.deaths, "次", true), ")"]),
+            ]),
+          ]),
+          diff.memberDiffs.length ? el("details", { class: "mini-details" }, [
+            el("summary", {}, [`查看逐隊員輸出／承傷／陣亡差異（${diff.memberDiffs.length} 人）`]),
+            el("div", { class: "table-scroll" }, [
+              el("table", {}, [
+                el("thead", {}, [el("tr", {}, [
+                  el("th", {}, ["隊員"]),
+                  el("th", {}, ["DPS 變化"]),
+                  el("th", {}, ["承傷變化"]),
+                  el("th", {}, ["陣亡變化"]),
+                ])]),
+                el("tbody", {}, diff.memberDiffs.map(md => el("tr", {}, [
+                  el("td", {}, [md.name]),
+                  el("td", {}, [`${fmtNum(md.dpsA)} → ${fmtNum(md.dpsB)} (`, fmtDelta(md.dpsDelta), ")"]),
+                  el("td", {}, [`${fmtNum(md.takenA)} → ${fmtNum(md.takenB)} (`, fmtDelta(md.takenDelta, "", true), ")"]),
+                  el("td", {}, [`${md.deathsA} → ${md.deathsB} (`, fmtDelta(md.deathsDelta, "", true), ")"]),
+                ]))),
+              ]),
+            ]),
+          ]) : null,
+        ]));
+      }
+    }
+
+    host.replaceChildren(...nodes);
+  }
+
   async function runSimulation() {
     if (running) return;
     if (!party.length) {
@@ -2239,11 +2379,14 @@ export function createTowerController(ctx) {
       );
       lastResult = result;
       selectedTrialIdx = 0;
+      logPage = 0;
+      logShowAll = false;
       const firstRunFloors = result.runs?.[0]?.floors ?? [];
       selectedLogFloor = firstRunFloors.length ? firstRunFloors[firstRunFloors.length - 1].floor : null;
       if (progBar) progBar.style.width = "100%";
       if (progText) progText.textContent = "模擬完成！";
       renderResults();
+      saveTowerRunHistory(result, party.map(m => m.name)).then(() => refreshRunHistory()).catch(() => {});
       ctx.$("tower-result")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
     } catch (err) {
       setTowerStatus(`模擬中止：${err?.message || err}`, "error");
@@ -2482,6 +2625,7 @@ export function createTowerController(ctx) {
       syncSavedSelect();
       renderEditingBanner();
       renderParty();
+      void refreshRunHistory();
     },
     async onTabOpen() {
       syncSavedSelect();
