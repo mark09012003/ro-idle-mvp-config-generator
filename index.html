@@ -8,11 +8,10 @@
 <link rel="stylesheet" href="shared/base.css?v=20261208-rec27">
 <script>
 try {
-  if (localStorage.getItem("ro-idle-route-theme") === "dark") {
-    document.documentElement.dataset.theme = "dark";
-  }
+  const savedTheme = localStorage.getItem("ro-idle-route-theme");
+  document.documentElement.dataset.theme = savedTheme === "dark" ? "dark" : "light";
 } catch {
-  // The toggle still works when browser storage is unavailable.
+  document.documentElement.dataset.theme = "light";
 }
 </script>
 <style>
@@ -23,13 +22,20 @@ try {
   --dim: #4f5b69;
   --title: #1e2833;
   --green: #3d9a5a;
-  --danger: #c45050;
-  --line: #e3e8ee;
+  --danger: #b42318;
+  --line: #d7e0eb;
   --paper: #ffffff;
-  --head: #f7f9fc;
-  --using: #e7f2fb;
+  --head: #f5f8fc;
+  --using: #e8f0fe;
   --gold: #c8922a;
-  --accent: #3d7ab5;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --surface: #ffffff;
+  --surface-2: #f5f8fc;
+  --border: #d7e0eb;
+  --border-strong: #bac7d8;
+  --text: #1c2430;
+  --muted: #5a687a;
   font-family: "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
   font-size: 14px;
 }
@@ -1419,17 +1425,24 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --face: #121923;
-  --paper: #1b2432;
-  --head: #222e3e;
-  --using: #253e55;
-  --line: #3c4c61;
-  --ink: #e1e8f0;
+  --face: #0f1621;
+  --paper: #17202e;
+  --head: #1e2a3c;
+  --using: #1b2f4b;
+  --line: #2a3a50;
+  --ink: #e8eff8;
   --title: #f2f5fa;
-  --dim: #b0bed0;
-  --accent: #8bc1ff;
+  --dim: #94a6bd;
+  --accent: #5b9bff;
+  --accent-hover: #80b5ff;
+  --surface: #17202e;
+  --surface-2: #1e2a3c;
+  --border: #2a3a50;
+  --border-strong: #3c506b;
+  --text: #e8eff8;
+  --muted: #94a6bd;
   --gold: #e5b757;
-  --danger: #ff9a91;
+  --danger: #ff8e88;
 }
 :root[data-theme="dark"], [data-theme="dark"] body { background: var(--face); }
 [data-theme="dark"] :is(section, table, .btn) { background: var(--paper); }
@@ -1555,7 +1568,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 }
 
 /* Batch 2: Unified primary blue CTA, 2-row mobile header, section index, sticky footer bar, touch targets */
-.btn.primary {
+.btn.primary:not(:disabled) {
   background: var(--accent, #2563eb) !important;
   border-color: var(--accent, #2563eb) !important;
   color: #ffffff !important;
@@ -1564,6 +1577,15 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   background: var(--accent-hover, #1d4ed8) !important;
   border-color: var(--accent-hover, #1d4ed8) !important;
 }
+[data-theme="dark"] .btn.primary:not(:disabled) {
+  background: #2563eb !important;
+  border-color: #3b82f6 !important;
+  color: #ffffff !important;
+}
+[data-theme="dark"] .btn.primary:hover:not(:disabled) {
+  background: #1d4ed8 !important;
+  border-color: #60a5fa !important;
+}
 .btn:disabled {
   background: var(--surface-2, #f5f8fc) !important;
   color: var(--muted, #5a687a) !important;
@@ -1571,8 +1593,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   opacity: 1 !important;
 }
 .btn.tiny {
-  min-height: var(--control-h-sm, 32px);
-  padding: 4px 10px;
+  min-height: 28px;
+  padding: 3px 9px;
   font-size: var(--fs-caption, 12px);
 }
 .header-actions {
@@ -1592,15 +1614,18 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   margin: 0 0 10px;
   border-radius: var(--radius-sm, 8px);
   border: 1px solid var(--border, #d7e0eb);
-  background: color-mix(in srgb, var(--surface, #ffffff) 94%, transparent);
-  backdrop-filter: blur(6px);
+  background: var(--surface, #ffffff);
   box-shadow: var(--shadow-1);
+}
+main:has(#generator[data-guided]) .section-index-bar,
+#generator[data-guided] .sticky-action-bar {
+  display: none;
 }
 .section-index-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 10px;
   border-radius: var(--radius-pill, 999px);
   border: 1px solid var(--border, #d7e0eb);
@@ -1608,6 +1633,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   color: var(--text, #1c2430);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
   text-decoration: none;
   cursor: pointer;
 }
@@ -1630,33 +1657,32 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .section-index-chip.has-error .section-index-dot { display: inline-block; }
 .sticky-action-bar {
   position: sticky;
-  bottom: 8px;
+  bottom: 0;
   z-index: 35;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 6px 10px;
   margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius, 12px);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm, 8px);
   border: 1px solid var(--border-strong, #bac7d8);
-  background: color-mix(in srgb, var(--surface, #ffffff) 96%, transparent);
-  backdrop-filter: blur(8px);
-  box-shadow: var(--shadow-2);
+  background: var(--surface, #ffffff);
+  box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.08);
 }
 .sticky-action-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 6px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 .sticky-action-btns {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 .preset-more-menu { position: relative; display: inline-block; }
 .preset-more-menu > summary { list-style: none; cursor: pointer; }
@@ -1681,32 +1707,49 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .caption {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 6px;
   }
   .header-actions {
     width: 100%;
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
   .header-actions .btn,
   .header-actions a.btn {
-    min-height: 44px;
-    flex: 1 1 auto;
+    min-height: 38px;
     justify-content: center;
   }
+  .section-index-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px;
+  }
+  .section-index-bar::-webkit-scrollbar { display: none; }
   .section-index-chip {
-    min-height: 36px;
-    padding: 0 8px;
+    min-height: 32px;
+    padding: 0 9px;
   }
   .sticky-action-bar {
-    bottom: 4px;
-    padding: 8px 10px;
+    bottom: 0;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .sticky-action-summary {
+    width: 100%;
+    justify-content: space-between;
   }
   .sticky-action-btns {
     width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
   .sticky-action-btns .btn {
-    flex: 1 1 auto;
-    min-height: 44px;
+    min-height: 38px;
+    justify-content: center;
   }
 }
 
@@ -5968,6 +6011,14 @@ function renderRouteVisualBoard() {
     addPill(isOfficial && rotLeaveAfterMvp
       ? `均站 ${formatDuration(timing.estStopSec)} · 上限 ${formatDuration(timing.maxLoopSec)}`
       : `每站約 ${formatDuration(timing.estStopSec)}`);
+    const rvRoleId = byId("combatMode")?.value || "output";
+    const rvPfx = rvRoleId === "output" ? "" : `role-${rvRoleId}-`;
+    const rvCustomCombat = checked(`${rvPfx}customCombat`);
+    const rvOnlyMvp = rvCustomCombat ? checked(`${rvPfx}onlyMvp`) : rvRoleId !== "support";
+    const rvTargetAction = rvCustomCombat ? value(`${rvPfx}targetAction`) : "";
+    const rvTargetEscape = rvCustomCombat ? value(`${rvPfx}targetEscape`) : "";
+    const hasCombatConflict = rvCustomCombat && rvOnlyMvp && rvRoleId === "output" &&
+      (rvTargetAction === "defend" || rvTargetEscape === "sight");
     if (hasCombatConflict) {
       addPill("⚠ 攻擊／逃生衝突：實際擊殺預估 0 隻／時（請修正主目標規則）", "is-error");
     } else if (timing.totalMaxKillsPerHour > 0) {

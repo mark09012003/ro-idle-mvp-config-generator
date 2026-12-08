@@ -121,17 +121,14 @@ input:disabled {
   cursor: not-allowed;
 }
 
-/* Touch targets >= 44px on coarse pointers (2-7) */
+/* Touch targets >= 44px on coarse pointers — scoped to primary controls so tiny inline/graph-node buttons stay proportional */
 @media (pointer: coarse) {
   .site-nav-link,
-  .btn,
-  .btn-sm,
-  .btn.tiny,
+  .btn:not(.tiny):not(.btn-xs),
   .tab-btn,
   .mode-tab,
   .pill,
-  button,
-  select,
+  select:not(.tower-mini-select),
   input[type="text"],
   input[type="number"],
   input[type="search"],
@@ -142,16 +139,23 @@ input:disabled {
 
 @media (max-width: 640px) {
   .site-nav-strip {
-    padding: 8px 10px;
+    padding: 6px 8px;
+    gap: 6px;
   }
   .site-nav-links {
     width: 100%;
+    gap: 4px;
   }
   .site-nav-link {
     flex: 1 1 auto;
     justify-content: center;
-    min-height: var(--control-h-touch, 44px);
+    min-height: 38px;
     padding: 0 8px;
     font-size: var(--fs-caption, 12px);
+    white-space: nowrap;
+  }
+  .site-nav-meta {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
