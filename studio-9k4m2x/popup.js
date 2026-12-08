@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec20";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec21";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec20";
+const ASSET_VER = "20261208-rec21";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -494,22 +494,33 @@ function charStorageKey(snap, isCustom) {
   return `${isCustom ? "custom" : "import"}::${snap.character.name}::${snap.character.job ?? ""}`;
 }
 
-function loadSavedList() {
+function safeSetStorageWithBackup(key, valStr) {
   try {
-    const raw = localStorage.getItem(SAVED_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter(e => e?.key && e?.snapshot?.character?.name) : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistSavedList() {
-  try {
-    localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedCharacters));
+    const prev = localStorage.getItem(key);
+    if (prev !== null) {
+      try { localStorage.setItem(`${key}-backup`, prev); } catch {}
+    }
+    localStorage.setItem(key, valStr);
   } catch {
     // Ignore storage quota errors cleanly.
   }
+}
+
+function loadSavedList() {
+  const tryKey = key => {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed.filter(e => e?.key && e?.snapshot?.character?.name) : null;
+    } catch {
+      return null;
+    }
+  };
+  return tryKey(SAVED_STORAGE_KEY) || tryKey(`${SAVED_STORAGE_KEY}-backup`) || [];
+}
+
+function persistSavedList() {
+  safeSetStorageWithBackup(SAVED_STORAGE_KEY, JSON.stringify(savedCharacters));
 }
 
 function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, overrides, preserveKey} = {}) {
@@ -1964,7 +1975,7 @@ function gearPatchKey(entry) {
 }
 
 function saveSlotGearMemory() {
-  try { localStorage.setItem(SLOT_MEMORY_STORAGE_KEY, JSON.stringify(slotGearMemory)); } catch {}
+  safeSetStorageWithBackup(SLOT_MEMORY_STORAGE_KEY, JSON.stringify(slotGearMemory));
 }
 
 function commitSlotMemory(slot, entry, {pin = false, togglePin = false} = {}) {
@@ -2053,7 +2064,7 @@ function clearUnpinnedSlotMemory(slot) {
 }
 
 function saveGearLoadouts() {
-  try { localStorage.setItem(GEAR_LOADOUTS_STORAGE_KEY, JSON.stringify(savedGearLoadouts.slice(0, 20))); } catch {}
+  safeSetStorageWithBackup(GEAR_LOADOUTS_STORAGE_KEY, JSON.stringify(savedGearLoadouts.slice(0, 20)));
 }
 
 function overridesSignature(ov) {

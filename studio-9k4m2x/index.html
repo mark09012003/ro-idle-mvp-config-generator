@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261208-rec20">
-  <script type="module" src="popup.js?v=20261208-rec20"></script>
+  <link rel="stylesheet" href="popup.css?v=20261208-rec21">
+  <script type="module" src="popup.js?v=20261208-rec21"></script>
 </head>
 <body>
   <div class="shell">
@@ -940,48 +940,13 @@
         <!-- TAB 6: Endless Tower Multi-Character Party Simulator -->
         <section id="tab-tower" class="tab-panel" role="tabpanel" hidden>
           <div class="tower-workspace">
-            <section class="panel tower-party-panel">
-              <div class="panel-head">
-                <div>
-                  <h2>魔物終結塔 · 模擬隊伍（1～12 人）</h2>
-                  <p class="hint">使用官方完整 1～101 樓怪物資料與多人戰鬥引擎。可加入目前角色、套用 99 轉生隊友範本，並隨時按「在 Studio 編輯」自由捏配點、技能與神裝卡片。</p>
-                </div>
-                <span id="tower-party-count" class="pill">目前 0 / 12 人</span>
-              </div>
-
-              <div class="tower-toolbar">
-                <button id="tower-add-current" class="btn btn-primary" type="button">＋ 加入目前 Studio 角色</button>
-                <div class="tower-saved-adder">
-                  <select id="tower-saved-select" aria-label="從已存角色選擇"></select>
-                  <button id="tower-add-saved" class="btn btn-outline" type="button">加入</button>
-                </div>
-                <select id="tower-preset-select" aria-label="快速新增 99 轉生隊友範本"></select>
-                <button id="tower-export-party" class="btn btn-ghost" type="button">匯出隊伍</button>
-                <label class="btn btn-ghost file-label">匯入隊伍 JSON<input id="tower-import-party" type="file" accept=".json,application/json" multiple hidden></label>
-                <button id="tower-clear-party" class="btn btn-danger-ghost" type="button">清空</button>
-              </div>
-
-              <details id="tower-import-party-panel">
-                <summary>貼上隊伍 JSON</summary>
-                <div class="tower-json-import-box">
-                  <p class="hint">可貼上終結塔隊伍 JSON 或角色 JSON 陣列，也可從上方一次選取多個 Studio 角色檔。</p>
-                  <textarea id="tower-import-party-json" rows="5" aria-label="隊伍 JSON" spellcheck="false"></textarea>
-                  <button id="tower-import-party-paste" class="btn btn-outline" type="button">匯入整隊</button>
-                </div>
-              </details>
-
-              <p id="tower-status" class="tower-status-msg" role="status" hidden></p>
-              <div id="tower-party-list" class="tower-party-list"></div>
-            </section>
-
-            <section id="tower-config-editor" class="panel tower-config-editor" hidden aria-label="角色專屬終結塔掛機設定"></section>
-
             <section class="panel tower-config-panel">
               <div class="panel-head">
                 <div>
-                  <h2>樓層與模擬條件</h2>
-                  <p class="hint">支援完整 1～101F 或指定單層／區間測試；多輪模擬可看出通關率與最常團滅／卡關樓層。</p>
+                  <h2>魔物終結塔 · 樓層與模擬條件</h2>
+                  <p class="hint">官方完整 1～101 樓怪物資料與多人戰鬥引擎；支援單層／區間測試與多輪穩定度統計。</p>
                 </div>
+                <span id="tower-party-count" class="pill">目前 0 / 12 人</span>
               </div>
 
               <div class="tower-quick-ranges" role="group" aria-label="常用樓層區間">
@@ -1023,6 +988,8 @@
                 </label>
               </div>
 
+              <p id="tower-opts-error" class="tower-opts-error" role="alert" hidden></p>
+
               <div class="tower-opts-checks">
                 <label class="check-chip">
                   <input id="tower-infinite-supplies" type="checkbox">
@@ -1037,6 +1004,7 @@
               <div class="tower-run-row">
                 <button id="tower-run" class="btn btn-primary btn-lg" type="button">▶ 開始魔物終結塔模擬</button>
                 <button id="tower-stop" class="btn btn-danger-ghost" type="button" hidden>⏹ 停止模擬</button>
+                <button id="tower-preset-12p" class="btn btn-outline" type="button" title="一鍵建立 1 坦 2 神官 1 詩 1 舞 4 神射 1 超魔 1 神工 1 十字刺的 12 人標準團">⚡ 套用標準 12 人隊</button>
               </div>
 
               <div id="tower-progress-wrap" class="tower-progress-wrap" hidden>
@@ -1052,6 +1020,44 @@
                 <div id="tower-floor-preview-body"></div>
               </details>
             </section>
+
+            <section class="panel tower-party-panel">
+              <div class="panel-head">
+                <div>
+                  <h2>模擬隊伍名單（1～12 人）</h2>
+                  <p class="hint">點擊隊員列可展開編輯藥水與開關；已設定「⚙ 塔掛機設定」的成員會與快速欄位雙向同步。</p>
+                </div>
+                <div class="btn-row">
+                  <button id="tower-toggle-all-cards" class="btn btn-sm btn-ghost" type="button">展開全部</button>
+                </div>
+              </div>
+
+              <div class="tower-toolbar">
+                <button id="tower-add-current" class="btn btn-primary" type="button">＋ 加入目前 Studio 角色</button>
+                <div class="tower-saved-adder">
+                  <select id="tower-saved-select" aria-label="從已存角色選擇"></select>
+                  <button id="tower-add-saved" class="btn btn-outline" type="button">加入</button>
+                </div>
+                <select id="tower-preset-select" aria-label="快速新增 99 轉生隊友範本"></select>
+                <button id="tower-export-party" class="btn btn-ghost" type="button">匯出隊伍</button>
+                <label class="btn btn-ghost file-label">匯入隊伍 JSON<input id="tower-import-party" type="file" accept=".json,application/json" multiple hidden></label>
+                <button id="tower-clear-party" class="btn btn-danger-ghost" type="button">清空</button>
+              </div>
+
+              <details id="tower-import-party-panel">
+                <summary>貼上隊伍 JSON</summary>
+                <div class="tower-json-import-box">
+                  <p class="hint">可貼上終結塔隊伍 JSON 或角色 JSON 陣列，也可從上方一次選取多個 Studio 角色檔。匯入前會自動備份原隊伍。</p>
+                  <textarea id="tower-import-party-json" rows="5" aria-label="隊伍 JSON" spellcheck="false"></textarea>
+                  <button id="tower-import-party-paste" class="btn btn-outline" type="button">匯入整隊</button>
+                </div>
+              </details>
+
+              <p id="tower-status" class="tower-status-msg" role="status" hidden></p>
+              <div id="tower-party-list" class="tower-party-list"></div>
+            </section>
+
+            <section id="tower-config-editor" class="panel tower-config-editor" hidden aria-label="角色專屬終結塔掛機設定"></section>
 
             <section id="tower-result" class="panel tower-result-panel" hidden aria-live="polite"></section>
           </div>

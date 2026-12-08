@@ -189,60 +189,107 @@ function defaultEmptyTowerSettings(defaultLootItems = []) {
   };
 }
 
-function normalizeDraft(raw, defaultLootItems = []) {
+export function normalizeTowerSettingsSchema(raw, defaultLootItems = []) {
   const base = defaultEmptyTowerSettings(defaultLootItems);
-  const d = { ...base, ...structuredClone(raw || {}) };
-  d.skills = Array.isArray(d.skills)
-    ? d.skills.map(rawRule => {
+  const filledFields = [];
+  const errors = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    errors.push("設定根節點必須是 JSON 物件");
+    return { settings: base, filledFields: [], errors };
+  }
+  const src = structuredClone(raw);
+  const requiredDefaults = ["targetFirst", "sit", "equipRules", "buffPotion", "cureItems", "recovery", "hpPotion", "spPotion", "fountain", "loot"];
+  for (const field of requiredDefaults) {
+    if (src[field] === undefined || src[field] === null) filledFields.push(field);
+  }
+  const d = { ...base, ...src };
+  if (src.skills !== undefined && !Array.isArray(src.skills)) {
+    errors.push("欄位 skills 必須是陣列");
+  }
+  d.skills = Array.isArray(src.skills)
+    ? src.skills.reduce((acc, rawRule, i) => {
+        if (!rawRule || typeof rawRule !== "object") {
+          errors.push(`skills[${i}] 不是有效物件`);
+          return acc;
+        }
+        if (typeof rawRule.skill !== "string" || !rawRule.skill.trim()) {
+          errors.push(`skills[${i}].skill 缺少技能代碼`);
+          return acc;
+        }
         const r = { ...rawRule };
         if (r.target === "ally") r.target = "allies";
         else if (r.target === "both" || r.target === "enemy") delete r.target;
+        if (!["attack", "buff", "heal", "escape"].includes(r.use)) r.use = "buff";
         if (r.percent === undefined) r.percent = DEFAULT_PERCENT[r.use] ?? 0;
         const c = migrateCondObj(r.cond);
         if (c) r.cond = c; else delete r.cond;
-        return r;
-      })
+        acc.push(r);
+        return acc;
+      }, [])
     : [];
-  d.equipRules = Array.isArray(d.equipRules)
-    ? d.equipRules.map(rawRule => {
+  if (src.equipRules !== undefined && !Array.isArray(src.equipRules)) {
+    errors.push("欄位 equipRules 必須是陣列");
+  }
+  d.equipRules = Array.isArray(src.equipRules)
+    ? src.equipRules.reduce((acc, rawRule, i) => {
+        if (!rawRule || typeof rawRule !== "object") {
+          errors.push(`equipRules[${i}] 不是有效物件`);
+          return acc;
+        }
         const r = { ...rawRule };
         const c = migrateCondObj(r.cond);
         if (c) r.cond = c; else delete r.cond;
-        return r;
-      })
+        acc.push(r);
+        return acc;
+      }, [])
     : [];
   if (Array.isArray(d.macros)) {
     d.macros = d.macros.map(m => ({ ...m, ...(migrateCondObj(m.cond) ? { cond: migrateCondObj(m.cond) } : { cond: undefined }) }));
   }
-  d.targetFirst = Array.isArray(d.targetFirst) ? d.targetFirst : [];
-  d.cureItems = Array.isArray(d.cureItems) ? d.cureItems : [];
+  d.targetFirst = Array.isArray(d.targetFirst) ? d.targetFirst.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
+  d.cureItems = Array.isArray(d.cureItems) ? d.cureItems.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
   const normPot = (p, def) => {
-    const o = { ...def, ...(p || {}) };
+    const o = { ...def, ...(p && typeof p === "object" ? p : {}) };
+    o.enabled = Boolean(o.enabled);
+    o.belowPercent = Number.isFinite(Number(o.belowPercent)) ? Math.max(0, Math.min(99, Number(o.belowPercent))) : def.belowPercent;
+    o.items = Array.isArray(o.items) ? o.items.map(Number).filter(n => Number.isFinite(n) && n > 0) : [...def.items];
     const c = migrateCondObj(o.cond);
     if (c) o.cond = c; else delete o.cond;
     return o;
   };
-  d.hpPotion = normPot(d.hpPotion, { enabled: false, belowPercent: 55, items: [547] });
-  d.spPotion = normPot(d.spPotion, { enabled: false, belowPercent: 20, items: [505] });
-  d.buffPotion = normPot(d.buffPotion, { enabled: false, belowPercent: 0, items: [] });
-  const sitRaw = d.sit || {};
+  d.hpPotion = normPot(src.hpPotion, { enabled: false, belowPercent: 55, items: [547] });
+  d.spPotion = normPot(src.spPotion, { enabled: false, belowPercent: 20, items: [505] });
+  d.buffPotion = normPot(src.buffPotion, { enabled: false, belowPercent: 0, items: [] });
+  const sitRaw = src.sit && typeof src.sit === "object" ? src.sit : {};
   const sitCond = migrateCondObj(sitRaw.cond);
   d.sit = {
     enabled: Boolean(sitRaw.enabled),
-    hpBelow: sitRaw.hpBelow ?? 40,
-    spBelow: sitRaw.spBelow ?? 20,
-    hpUntil: sitRaw.hpUntil ?? sitRaw.hpTo ?? 90,
-    spUntil: sitRaw.spUntil ?? sitRaw.spTo ?? 90,
+    hpBelow: Number.isFinite(Number(sitRaw.hpBelow)) ? Number(sitRaw.hpBelow) : 40,
+    spBelow: Number.isFinite(Number(sitRaw.spBelow)) ? Number(sitRaw.spBelow) : 20,
+    hpUntil: Number.isFinite(Number(sitRaw.hpUntil)) ? Number(sitRaw.hpUntil) : (Number.isFinite(Number(sitRaw.hpTo)) ? Number(sitRaw.hpTo) : 90),
+    spUntil: Number.isFinite(Number(sitRaw.spUntil)) ? Number(sitRaw.spUntil) : (Number.isFinite(Number(sitRaw.spTo)) ? Number(sitRaw.spTo) : 90),
     ...(sitCond ? { cond: sitCond } : {}),
   };
-  const recRaw = d.recovery || {};
+  const recRaw = src.recovery && typeof src.recovery === "object" ? src.recovery : {};
   d.recovery = {
     order: recRaw.order === "skillFirst" ? "skillFirst" : "itemFirst",
     hysteresis: Number.isFinite(Number(recRaw.hysteresis)) ? Math.max(0, Math.min(50, Number(recRaw.hysteresis))) : 5,
   };
-  d.fountain = { hpBelow: 100, spBelow: 100, ...(d.fountain || {}) };
+  d.fountain = {
+    hpBelow: Number.isFinite(Number(src.fountain?.hpBelow)) ? Number(src.fountain.hpBelow) : 100,
+    spBelow: Number.isFinite(Number(src.fountain?.spBelow)) ? Number(src.fountain.spBelow) : 100,
+  };
   if (!d.loot || typeof d.loot !== "object") d.loot = base.loot;
-  return d;
+  d.bossFirst = src.bossFirst !== false;
+  d.partyAssist = src.partyAssist !== false;
+  d.partySupport = src.partySupport !== false;
+  d.skillOnly = Boolean(src.skillOnly);
+  if (!["arrival", "exp", "loot"].includes(d.targetOrder)) d.targetOrder = "arrival";
+  return { settings: d, filledFields, errors };
+}
+
+function normalizeDraft(raw, defaultLootItems = []) {
+  return normalizeTowerSettingsSchema(raw, defaultLootItems).settings;
 }
 
 export function createTowerConfigEditor(ctx) {
@@ -875,9 +922,17 @@ export function createTowerConfigEditor(ctx) {
                 try {
                   const parsed = JSON.parse(raw);
                   const obj = parsed?.settings && typeof parsed.settings === "object" ? parsed.settings : parsed;
-                  draft = normalizeDraft(obj, defaultLootItems);
+                  const { settings: norm, filledFields, errors } = normalizeTowerSettingsSchema(obj, defaultLootItems);
+                  if (errors.length) {
+                    inlineMsg = { ok: false, text: `JSON 欄位錯誤：${errors.slice(0, 3).join("；")}` };
+                    render();
+                    return;
+                  }
+                  try { localStorage.setItem(`ro-idle-tower-cfg-bak-${member.id}`, raw); } catch {}
+                  draft = norm;
                   showJsonImport = false;
-                  inlineMsg = { ok: true, text: "已匯入 JSON（尚未儲存）。" };
+                  const fillNote = filledFields.length ? `（已自動補齊預設欄位：${filledFields.join("、")}）` : "";
+                  inlineMsg = { ok: true, text: `已匯入 JSON${fillNote}（尚未儲存）。` };
                   render();
                 } catch (err) {
                   inlineMsg = { ok: false, text: `JSON 格式錯誤：${err.message}` };
@@ -954,6 +1009,19 @@ export function createTowerConfigEditor(ctx) {
           el("button", {
             class: "btn btn-sm btn-primary", type: "button",
             onClick: () => {
+              // Keep quick-bar supplies in 100% sync with towerSettings (single source of truth)
+              draftSupplies = {
+                ...(draftSupplies || {}),
+                hpPotionId: draft.hpPotion?.enabled ? (draft.hpPotion.items?.[0] ?? 0) : 0,
+                hpBelow: draft.hpPotion?.belowPercent ?? 55,
+                spPotionId: draft.spPotion?.enabled ? (draft.spPotion.items?.[0] ?? 0) : 0,
+                spBelow: draft.spPotion?.belowPercent ?? 20,
+                bossFirst: draft.bossFirst !== false,
+                partyAssist: draft.partyAssist !== false,
+                partySupport: draft.partySupport !== false,
+                skillOnly: Boolean(draft.skillOnly),
+                autoResurrect: draft.skills.some(s => s.skill === "ALL_RESURRECTION" && s.use === "heal" && s.enabled !== false),
+              };
               ctx.saveMemberTowerSettings(member.id, structuredClone(draft), structuredClone(draftSupplies));
               savedSnapshotJson = JSON.stringify(draft);
               close();

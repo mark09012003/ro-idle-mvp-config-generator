@@ -976,17 +976,54 @@ function resolveMemberTowerSettings(
   const mode = member.mode ?? (member.towerSettings ? "tower" : (idleConfig.skills?.length ? "idle" : "auto"));
   let settings: TowerMemberSettings;
   if (mode === "tower" && member.towerSettings) {
-    settings = structuredClone(member.towerSettings);
-    // Normalize legacy sit/recovery field names if loaded from older saved drafts
-    const sitRaw = settings.sit as Record<string, unknown> | undefined;
-    if (sitRaw) {
-      if (sitRaw.hpUntil === undefined && typeof sitRaw.hpTo === "number") sitRaw.hpUntil = sitRaw.hpTo;
-      if (sitRaw.spUntil === undefined && typeof sitRaw.spTo === "number") sitRaw.spUntil = sitRaw.spTo;
-    }
-    const recRaw = settings.recovery as Record<string, unknown> | undefined;
-    if (!recRaw || (recRaw.order !== "itemFirst" && recRaw.order !== "skillFirst")) {
-      settings.recovery = { order: "itemFirst", hysteresis: 5 };
-    }
+    const baseAuto = defaultAutoConfig();
+    const raw = structuredClone(member.towerSettings) as Record<string, unknown>;
+    const sitRaw = (raw.sit && typeof raw.sit === "object" ? raw.sit : {}) as Record<string, unknown>;
+    const sitNorm = {
+      enabled: Boolean(sitRaw.enabled),
+      hpBelow: Number.isFinite(Number(sitRaw.hpBelow)) ? Number(sitRaw.hpBelow) : 40,
+      spBelow: Number.isFinite(Number(sitRaw.spBelow)) ? Number(sitRaw.spBelow) : 20,
+      hpUntil: Number.isFinite(Number(sitRaw.hpUntil)) ? Number(sitRaw.hpUntil)
+        : Number.isFinite(Number(sitRaw.hpTo)) ? Number(sitRaw.hpTo) : 90,
+      spUntil: Number.isFinite(Number(sitRaw.spUntil)) ? Number(sitRaw.spUntil)
+        : Number.isFinite(Number(sitRaw.spTo)) ? Number(sitRaw.spTo) : 90,
+      ...(sitRaw.cond && typeof sitRaw.cond === "object" ? { cond: sitRaw.cond } : {}),
+    };
+    const recRaw = (raw.recovery && typeof raw.recovery === "object" ? raw.recovery : {}) as Record<string, unknown>;
+    const normPot = (p: unknown, fallback: AutoConfig["hpPotion"]) => {
+      const o = (p && typeof p === "object" ? p : {}) as Record<string, unknown>;
+      return {
+        enabled: typeof o.enabled === "boolean" ? o.enabled : fallback.enabled,
+        belowPercent: Number.isFinite(Number(o.belowPercent)) ? Number(o.belowPercent) : fallback.belowPercent,
+        items: Array.isArray(o.items) ? o.items.map(Number).filter(n => Number.isFinite(n) && n > 0) : [...fallback.items],
+        ...(o.cond && typeof o.cond === "object" ? { cond: o.cond } : {}),
+      };
+    };
+    settings = {
+      ...(raw as unknown as TowerMemberSettings),
+      skills: Array.isArray(raw.skills) ? (raw.skills as AutoSkill[]) : [],
+      skillOnly: Boolean(raw.skillOnly),
+      hpPotion: normPot(raw.hpPotion, { ...baseAuto.hpPotion, enabled: false }),
+      spPotion: normPot(raw.spPotion, { ...baseAuto.spPotion, enabled: false }),
+      buffPotion: normPot(raw.buffPotion, { ...baseAuto.buffPotion, enabled: false }),
+      cureItems: Array.isArray(raw.cureItems) ? raw.cureItems.map(Number).filter(n => Number.isFinite(n) && n > 0) : [],
+      recovery: {
+        order: recRaw.order === "skillFirst" ? "skillFirst" : "itemFirst",
+        hysteresis: Number.isFinite(Number(recRaw.hysteresis)) ? Math.max(0, Math.min(50, Number(recRaw.hysteresis))) : 5,
+      },
+      sit: sitNorm as TowerMemberSettings["sit"],
+      partyAssist: raw.partyAssist !== false,
+      partySupport: raw.partySupport !== false,
+      equipRules: Array.isArray(raw.equipRules) ? (raw.equipRules as TowerMemberSettings["equipRules"]) : [],
+      loot: (raw.loot && typeof raw.loot === "object" ? raw.loot : { auto: false }) as TowerMemberSettings["loot"],
+      targetFirst: Array.isArray(raw.targetFirst) ? raw.targetFirst.map(Number).filter(n => Number.isFinite(n) && n > 0) : [],
+      bossFirst: raw.bossFirst !== false,
+      targetOrder: (raw.targetOrder === "exp" || raw.targetOrder === "loot" ? raw.targetOrder : "arrival"),
+      fountain: {
+        hpBelow: Number.isFinite(Number((raw.fountain as Record<string, unknown> | undefined)?.hpBelow)) ? Number((raw.fountain as Record<string, unknown>).hpBelow) : 100,
+        spBelow: Number.isFinite(Number((raw.fountain as Record<string, unknown> | undefined)?.spBelow)) ? Number((raw.fountain as Record<string, unknown>).spBelow) : 100,
+      },
+    };
     const migrateCond = (cond: Record<string, unknown> | undefined) => {
       if (!cond) return;
       if (cond.towerFloors && !cond.floors) {
@@ -1403,19 +1440,26 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number, s
     if (countItem(state.inventory, 7135) === 0) ensureInventoryItemWithinWeight(state, 7135, 30, 88);
     if (countItem(state.inventory, 7136) === 0) ensureInventoryItemWithinWeight(state, 7136, 30, 88);
   }
-  if (sup.hpPotionId && (sup.hpPotionQty ?? 0) > 0) {
-    ensureInventoryItemWithinWeight(state, sup.hpPotionId, sup.hpPotionQty!, 88);
-  }
-  if (sup.spPotionId && (sup.spPotionQty ?? 0) > 0) {
-    ensureInventoryItemWithinWeight(state, sup.spPotionId, sup.spPotionQty!, 88);
-  }
-
   const idleConfig: AutoConfig = {
     ...defaultAutoConfig(),
     ...(snap.config ? structuredClone(snap.config) : {}),
   };
   const towerSettings = resolveMemberTowerSettings(state, member, idleConfig, partySize);
   materializeTowerEquipRules(state, towerSettings);
+  // Single source of truth for starter HP/SP potion stock:
+  // In "tower" mode, carry the primary potion configured in towerSettings (not a stale supplies.hpPotionId)
+  const effectiveHpPotId = member.mode === "tower" && member.towerSettings
+    ? (towerSettings.hpPotion?.enabled ? (towerSettings.hpPotion.items?.[0] ?? 0) : 0)
+    : (sup.hpPotionId ?? (towerSettings.hpPotion?.enabled ? (towerSettings.hpPotion.items?.[0] ?? 0) : 0));
+  const effectiveSpPotId = member.mode === "tower" && member.towerSettings
+    ? (towerSettings.spPotion?.enabled ? (towerSettings.spPotion.items?.[0] ?? 0) : 0)
+    : (sup.spPotionId ?? (towerSettings.spPotion?.enabled ? (towerSettings.spPotion.items?.[0] ?? 0) : 0));
+  if (effectiveHpPotId > 0 && (sup.hpPotionQty ?? 0) > 0) {
+    ensureInventoryItemWithinWeight(state, effectiveHpPotId, sup.hpPotionQty!, 88);
+  }
+  if (effectiveSpPotId > 0 && (sup.spPotionQty ?? 0) > 0) {
+    ensureInventoryItemWithinWeight(state, effectiveSpPotId, sup.spPotionQty!, 88);
+  }
   // Ensure configured buff potions & cure items have starter stock (within 88% weight)
   if (towerSettings.buffPotion?.enabled) {
     for (const pid of towerSettings.buffPotion.items ?? []) {
@@ -1424,19 +1468,6 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number, s
   }
   for (const cid of towerSettings.cureItems ?? []) {
     if (countItem(state.inventory, cid) === 0) ensureInventoryItemWithinWeight(state, cid, 15, 88);
-  }
-  // If towerSettings specifies HP/SP potions that aren't in bag yet for a custom char, seed them safely
-  if (towerSettings.hpPotion?.enabled && (towerSettings.hpPotion.items?.length ?? 0) > 0) {
-    const p0 = towerSettings.hpPotion.items[0];
-    if (countItem(state.inventory, p0) === 0 && (sup.hpPotionQty ?? 0) > 0) {
-      ensureInventoryItemWithinWeight(state, p0, sup.hpPotionQty!, 88);
-    }
-  }
-  if (towerSettings.spPotion?.enabled && (towerSettings.spPotion.items?.length ?? 0) > 0) {
-    const p0 = towerSettings.spPotion.items[0];
-    if (countItem(state.inventory, p0) === 0 && (sup.spPotionQty ?? 0) > 0) {
-      ensureInventoryItemWithinWeight(state, p0, sup.spPotionQty!, 88);
-    }
   }
 
   state.party = { id: 1, self: member.id, expShare: "even", itemShare: "each" };
