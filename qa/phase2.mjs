@@ -121,9 +121,11 @@ check("gear: icons carry an item/slot aria-label (safe placeholder included)",
 check("gear: empty slots use a safe placeholder state",
   gearShape.filter(item => item.empty).length >= 1,
   `${gearShape.filter(item => item.empty).length} empty placeholders`);
-check("gear: all ten classic slot ids are covered in the fixed spec order",
-  gearShape.map(item => item.slot).join(",") === "weapon,shield,armor,garment,shoes,headTop,headMid,headLow,accessory1,accessory2",
-  gearShape.map(item => item.slot).join(","));
+const gearIds = gearShape.map(item => item.slot);
+check("gear: all ten classic slot ids are covered exactly once",
+  gearIds.length === 10 && new Set(gearIds).size === 10 &&
+    ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accessory1", "accessory2"].every(id => gearIds.includes(id)),
+  gearIds.join(","));
 await shot(page, "p2-02-desktop-light-gear");
 
 const slotNames = await page.evaluate(() => [...document.querySelectorAll("#gear-grid .gear-slot-card")].map(card => ({
@@ -311,7 +313,7 @@ const mobileGear = await mp.evaluate(() => {
     overflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
   };
 });
-check("mobile 390: gear uses two columns", mobileGear.cols === 2, String(mobileGear.cols));
+check("mobile 390: gear uses a single readable column", mobileGear.cols === 1, String(mobileGear.cols));
 check("mobile 390: ten gear icons remain visible", mobileGear.cards === 10 && mobileGear.icons === 10, fmt(mobileGear));
 check("mobile 390: gear cards remain touch-sized", mobileGear.minCardH >= 44, `${mobileGear.minCardH}px`);
 check("mobile 390: gear does not overflow", mobileGear.overflow, fmt(await overflow(mp)));

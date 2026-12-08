@@ -400,7 +400,7 @@
             <div class="panel-head">
               <div>
                 <h2>裝備／精煉／卡片</h2>
-                <p class="hint">點選任一部位更換裝備、設定精煉（+0～+10）與插卡；點擊部位右上角「釘選」可指定該部位到 DPS 試算頁直接換裝比較。</p>
+                <p class="hint">左右部位欄環繞角色摘要；點選任一部位更換裝備、設定精煉（+0～+10）與插卡，已裝備的列可直接「卸下」。點擊「釘選」可指定該部位到 DPS 試算頁直接換裝比較。</p>
                 <p class="hint gear-source-note">版面參考經典 RO 裝備欄；圖示為原創線稿占位。官方 pack 資料沒有圖示 URL，因此未使用任何來源或授權不明的經典 RO 圖片。</p>
               </div>
               <div class="panel-head-actions">
@@ -435,9 +435,14 @@
               <div class="gear-workspace-main">
                 <div class="gear-window-bar">
                   <span class="gear-window-title">冒險者裝備欄</span>
-                  <span class="gear-window-sub">10 部位 · 換裝後即時試算</span>
+                  <span id="gear-window-sub" class="gear-window-sub">10 部位 · 換裝後即時試算</span>
                 </div>
-                <div id="gear-grid" class="gear-grid" role="list"></div>
+                <div id="gear-grid" class="gear-layout" role="list" aria-label="裝備部位">
+                  <div id="gear-col-left" class="gear-column gear-column-left" role="group" aria-label="左側裝備部位"></div>
+                  <div id="gear-center" class="gear-center" aria-label="角色配置摘要"></div>
+                  <div id="gear-col-right" class="gear-column gear-column-right" role="group" aria-label="右側裝備部位"></div>
+                </div>
+                <div id="gear-stat-panel" class="gear-stat-panel" aria-label="角色能力總表" aria-live="polite"></div>
 
                 <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
 
@@ -497,12 +502,15 @@
               </div>
               <div id="slot-cards-block" class="slot-block" hidden>
                 <div class="cards-head">
-                  <label for="slot-card-search">卡片插槽</label>
+                  <div>
+                    <span class="cards-head-title">卡片插槽</span>
+                    <span id="slot-card-count" class="muted"></span>
+                  </div>
                   <button id="slot-cards-fill-all" class="btn btn-outline btn-sm" type="button" hidden>全部插槽套用插槽 1</button>
                 </div>
+                <p class="cards-hint">點「插入卡片」會直接列出此部位相容卡片；選卡後留在同一部位並即時更新能力與 DPS。</p>
                 <div id="slot-card-set-filter" class="card-set-filter"></div>
                 <div id="slot-card-set-info" class="slot-combos-box" hidden></div>
-                <input id="slot-card-search" type="search" placeholder="篩選卡片名稱、效果或 ID（例如：海葵、人形、ATK）" autocomplete="off">
                 <div id="slot-cards-list" class="cards-list"></div>
               </div>
             </div>
@@ -534,7 +542,7 @@
               <div class="panel-head">
                 <div>
                   <h2>角色手動 Buff 與歌舞</h2>
-                  <p class="hint">依分類瀏覽、搜尋或只看已選。設為 0 秒代表整場常駐；歌舞請填演奏者施放當下的總素質，傀儡師的把戲請填詩舞基礎配點（上限補至 99）。與身上重複或同類 Buff 會直接覆蓋，不會雙倍疊加。</p>
+                  <p class="hint">從清單選擇 Buff，在右側（手機為底部面板）調整參數；設為 0 秒代表整場常駐。歌舞請填演奏者施放當下的總素質，傀儡師的把戲請填詩舞基礎配點（上限補至 99）。與身上重複或同類 Buff 會直接覆蓋，不會雙倍疊加。</p>
                 </div>
                 <button id="clear-manual-buffs" class="btn btn-outline btn-sm" type="button">清除勾選</button>
               </div>
@@ -556,26 +564,37 @@
                       <input id="buff-filter" type="search" aria-label="搜尋 Buff 名稱或代碼" placeholder="搜尋 Buff 名稱或代碼">
                       <button id="buff-filter-clear" class="btn btn-ghost btn-sm" type="button" aria-label="清除搜尋" hidden>清除</button>
                     </label>
-                    <div class="filter-pills" id="buff-source-pills" role="group" aria-label="依施放來源篩選">
-                      <button class="pill is-active" type="button" data-buff-src="all" aria-pressed="true">全部來源</button>
-                      <button class="pill" type="button" data-buff-src="self" aria-pressed="false">自放（本職／道具）</button>
-                      <button class="pill" type="button" data-buff-src="party" aria-pressed="false">隊友放（外部輔助）</button>
-                    </div>
-                    <div class="filter-pills" id="buff-category-pills" role="group" aria-label="依 Buff 分類篩選">
-                      <button class="pill is-active" type="button" data-buff-cat="all" aria-pressed="true">全部</button>
-                      <button class="pill" type="button" data-buff-cat="skill" aria-pressed="false">技能</button>
-                      <button class="pill" type="button" data-buff-cat="element" aria-pressed="false">屬性附加</button>
-                      <button class="pill" type="button" data-buff-cat="item" aria-pressed="false">藥水・料理</button>
-                      <button class="pill" type="button" data-buff-cat="song" aria-pressed="false">歌舞</button>
-                      <button class="pill" type="button" data-buff-cat="gospel" aria-pressed="false">聖音</button>
-                    </div>
-                    <div class="filter-pills" id="buff-view-pills" role="group" aria-label="Buff 顯示範圍">
-                      <button class="pill is-active" type="button" data-buff-view="all" aria-pressed="true">顯示全部</button>
-                      <button class="pill" type="button" data-buff-view="selected" aria-pressed="false">只看已選</button>
-                    </div>
-                    <div class="buff-group-tools">
-                      <button id="buff-groups-expand" class="btn btn-ghost btn-sm" type="button">展開全部分類</button>
-                      <button id="buff-groups-collapse" class="btn btn-ghost btn-sm" type="button">收合全部分類</button>
+                    <div class="buff-filter-bar" aria-label="Buff 篩選">
+                      <div class="filter-group">
+                        <span class="filter-group-label" id="buff-src-label">來源</span>
+                        <div class="segmented" id="buff-source-pills" role="group" aria-labelledby="buff-src-label">
+                          <button class="segment is-active" type="button" data-buff-src="all" aria-pressed="true">全部</button>
+                          <button class="segment" type="button" data-buff-src="self" aria-pressed="false" title="自放（本職技能／道具）">自放</button>
+                          <button class="segment" type="button" data-buff-src="party" aria-pressed="false" title="隊友放（外部輔助）">隊友</button>
+                        </div>
+                      </div>
+                      <div class="filter-group">
+                        <span class="filter-group-label" id="buff-cat-label">類型</span>
+                        <div class="segmented" id="buff-category-pills" role="group" aria-labelledby="buff-cat-label">
+                          <button class="segment is-active" type="button" data-buff-cat="all" aria-pressed="true">全部</button>
+                          <button class="segment" type="button" data-buff-cat="skill" aria-pressed="false">技能</button>
+                          <button class="segment" type="button" data-buff-cat="element" aria-pressed="false" title="屬性附加">屬性</button>
+                          <button class="segment" type="button" data-buff-cat="item" aria-pressed="false" title="藥水・料理">藥水</button>
+                          <button class="segment" type="button" data-buff-cat="song" aria-pressed="false">歌舞</button>
+                          <button class="segment" type="button" data-buff-cat="gospel" aria-pressed="false">聖音</button>
+                        </div>
+                      </div>
+                      <div class="filter-group">
+                        <span class="filter-group-label" id="buff-view-label">顯示</span>
+                        <div class="segmented" id="buff-view-pills" role="group" aria-labelledby="buff-view-label">
+                          <button class="segment is-active" type="button" data-buff-view="all" aria-pressed="true">全部</button>
+                          <button class="segment" type="button" data-buff-view="selected" aria-pressed="false">已選</button>
+                        </div>
+                      </div>
+                      <div class="buff-group-tools">
+                        <button id="buff-groups-expand" class="btn btn-ghost btn-sm" type="button">展開分類</button>
+                        <button id="buff-groups-collapse" class="btn btn-ghost btn-sm" type="button">收合分類</button>
+                      </div>
                     </div>
                   </div>
                   <div id="extra-buffs" class="effect-groups" role="group" aria-label="手動 Buff"></div>
@@ -590,21 +609,18 @@
                       <span id="buff-detail-source" class="buff-detail-source">Buff 設定</span>
                       <h3 id="buff-detail-title">請從左側選擇一個 Buff</h3>
                     </div>
-                    <button id="buff-detail-close" class="btn btn-outline btn-sm" type="button" aria-label="關閉 Buff 設定" hidden>關閉</button>
                   </div>
                   <p id="buff-detail-summary" class="buff-detail-summary">選擇後可查看來源、狀態與參數。</p>
                   <div class="buff-detail-status">
                     <span id="buff-detail-state" class="buff-detail-state">尚未設定任何 Buff</span>
-                    <label class="check inline-check buff-detail-enable" id="buff-detail-enable-wrap" hidden>
-                      <input id="buff-detail-enable" type="checkbox" aria-label="啟用此 Buff"> 啟用 Buff
-                    </label>
+                    <span class="buff-detail-status-hint">參數會即時儲存</span>
                   </div>
                   <div id="buff-detail-fields" class="buff-detail-fields" aria-live="polite"></div>
                   <p id="buff-detail-save-status" class="buff-detail-save-status" aria-live="polite"></p>
-                  <div class="buff-detail-actions">
-                    <button id="buff-detail-prev" class="btn btn-outline btn-sm" type="button" disabled>上一個 Buff</button>
+                  <div id="buff-detail-actions" class="buff-detail-actions" hidden>
                     <button id="buff-detail-apply" class="btn btn-primary btn-sm" type="button" disabled>套用參數</button>
-                    <button id="buff-detail-next" class="btn btn-outline btn-sm" type="button" disabled>下一個 Buff</button>
+                    <button id="buff-detail-disable" class="btn btn-outline btn-sm" type="button" hidden>停用此 Buff</button>
+                    <button id="buff-detail-close" class="btn btn-ghost btn-sm" type="button" aria-label="關閉 Buff 設定" hidden>關閉</button>
                   </div>
                 </aside>
               </div>

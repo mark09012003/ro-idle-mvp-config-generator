@@ -1,5 +1,5 @@
 {
-  "base": "http://127.0.0.1:4173/studio-9k4m2x/",
+  "base": "http://127.0.0.1:4180/studio-9k4m2x/",
   "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "results": [
     {
@@ -40,7 +40,7 @@
     {
       "name": "stat: points meter reflects usage",
       "ok": true,
-      "detail": "246.5px"
+      "detail": "556.812px"
     },
     {
       "name": "stat: reset restores all base values to 1",
@@ -133,7 +133,12 @@
       "detail": ""
     },
     {
-      "name": "buffs: checking buff reveals parameters",
+      "name": "buffs: parameters stay in fixed detail pane",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buffs: draft persists extraBuffs and activeBuffIndices",
       "ok": true,
       "detail": ""
     },
@@ -143,7 +148,7 @@
       "detail": ""
     },
     {
-      "name": "buffs: selected tray shows selection",
+      "name": "buffs: pinned selection summary shows selection",
       "ok": true,
       "detail": ""
     },
@@ -158,7 +163,7 @@
       "detail": ""
     },
     {
-      "name": "buffs: selected tray hides when empty",
+      "name": "buffs: pinned summary stays fixed when empty",
       "ok": true,
       "detail": ""
     },
@@ -218,9 +223,9 @@
       "detail": "1"
     },
     {
-      "name": "mobile: gear grid is 2 columns",
+      "name": "mobile: gear layout stacks in one column",
       "ok": true,
-      "detail": "2"
+      "detail": "1"
     },
     {
       "name": "mobile: slot editor opens and is on-screen",

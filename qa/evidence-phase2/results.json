@@ -1,5 +1,5 @@
 {
-  "base": "http://127.0.0.1:4183/studio-9k4m2x/",
+  "base": "http://127.0.0.1:4180/studio-9k4m2x/",
   "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "results": [
     {
@@ -45,17 +45,17 @@
     {
       "name": "gear: every slot has an icon with drawn paths",
       "ok": true,
-      "detail": "[\"weapon:sword/3\",\"shield:shield/2\",\"armor:armor/2\",\"garment:garment/1\",\"shoes:shoes/2\",\"headTop:helmet/4\",\"headMid:mid/3\",\"headLow:low/2\",\"accessory1:accessory/2\",\"accessory2:accessory/2\"]"
+      "detail": "[\"headTop:helmet/4\",\"headMid:mid/3\",\"headLow:low/2\",\"armor:armor/2\",\"garment:garment/1\",\"weapon:sword/3\",\"shield:shield/2\",\"shoes:shoes/2\",\"accessory1:accessory/2\",\"accessory2:accessory/2\"]"
     },
     {
       "name": "gear: every icon stays inside its card and is at least 38px",
       "ok": true,
-      "detail": "[\"weapon:44x44/true\",\"shield:44x44/true\",\"armor:44x44/true\",\"garment:44x44/true\",\"shoes:44x44/true\",\"headTop:44x44/true\",\"headMid:44x44/true\",\"headLow:44x44/true\",\"accessory1:44x44/true\",\"accessory2:44x44/true\"]"
+      "detail": "[\"headTop:38x38/true\",\"headMid:38x38/true\",\"headLow:38x38/true\",\"armor:38x38/true\",\"garment:38x38/true\",\"weapon:38x38/true\",\"shield:38x38/true\",\"shoes:38x38/true\",\"accessory1:38x38/true\",\"accessory2:38x38/true\"]"
     },
     {
       "name": "gear: icons carry an item/slot aria-label (safe placeholder included)",
       "ok": true,
-      "detail": "[\"weapon:武器 圖示（預覽占位）\",\"shield:副手 圖示（預覽占位）\",\"armor:鎧甲 圖示（預覽占位）\",\"garment:披肩 圖示（預覽占位）\",\"shoes:鞋子 圖示（預覽占位）\",\"headTop:頭上 圖示（預覽占位）\",\"headMid:頭中 圖示（預覽占位）\",\"headLow:頭下 圖示（預覽占位）\",\"accessory1:飾品 1 圖示（預覽占位）\",\"accessory2:飾品 2 圖示（預覽占位）\"]"
+      "detail": "[\"headTop:頭上 圖示（預覽占位）\",\"headMid:頭中 圖示（預覽占位）\",\"headLow:頭下 圖示（預覽占位）\",\"armor:鎧甲 圖示（預覽占位）\",\"garment:披肩 圖示（預覽占位）\",\"weapon:武器 圖示（預覽占位）\",\"shield:副手 圖示（預覽占位）\",\"shoes:鞋子 圖示（預覽占位）\",\"accessory1:飾品 1 圖示（預覽占位）\",\"accessory2:飾品 2 圖示（預覽占位）\"]"
     },
     {
       "name": "gear: empty slots use a safe placeholder state",
@@ -63,14 +63,14 @@
       "detail": "10 empty placeholders"
     },
     {
-      "name": "gear: all ten classic slot ids are covered in the fixed spec order",
+      "name": "gear: all ten classic slot ids are covered exactly once",
       "ok": true,
-      "detail": "weapon,shield,armor,garment,shoes,headTop,headMid,headLow,accessory1,accessory2"
+      "detail": "headTop,headMid,headLow,armor,garment,weapon,shield,shoes,accessory1,accessory2"
     },
     {
       "name": "gear: all ten slots open their editor with item choices",
       "ok": true,
-      "detail": "[{\"slot\":\"weapon\",\"name\":\"武器\",\"title\":\"編輯部位：武器\",\"choices\":60},{\"slot\":\"shield\",\"name\":\"副手\",\"title\":\"編輯部位：副手\",\"choices\":15},{\"slot\":\"armor\",\"name\":\"鎧甲\",\"title\":\"編輯部位：鎧甲\",\"choices\":34},{\"slot\":\"garment\",\"name\":\"披肩\",\"title\":\"編輯部位：披肩\",\"choices\":24},{\"slot\":\"shoes\",\"name\":\"鞋子\",\"title\":\"編輯部位：鞋子\",\"choices\":21},{\"slot\":\"headTop\",\"name\":\"頭上\",\"title\":\"編輯部位：頭上\",\"choices\":60},{\"slot\":\"headMid\",\"name\":\"頭中\",\"title\":\"編輯部位：頭中\",\"choices\":27},{\"slot\":\"headLow\",\"name\":\"頭下\",\"title\":\"編輯部位：頭下\",\"choices\":26},{\"slot\":\"accessory1\",\"name\":\"飾品 1\",\"title\":\"編輯部位：飾品 1\",\"choices\":44},{\"slot\":\"accessory2\",\"name\":\"飾品 2\",\"title\":\"編輯部位：飾品 2\",\"choices\":44}]"
+      "detail": "[{\"slot\":\"headTop\",\"name\":\"頭上\",\"title\":\"編輯部位：頭上\",\"choices\":60},{\"slot\":\"headMid\",\"name\":\"頭中\",\"title\":\"編輯部位：頭中\",\"choices\":27},{\"slot\":\"headLow\",\"name\":\"頭下\",\"title\":\"編輯部位：頭下\",\"choices\":26},{\"slot\":\"armor\",\"name\":\"鎧甲\",\"title\":\"編輯部位：鎧甲\",\"choices\":34},{\"slot\":\"garment\",\"name\":\"披肩\",\"title\":\"編輯部位：披肩\",\"choices\":24},{\"slot\":\"weapon\",\"name\":\"武器\",\"title\":\"編輯部位：武器\",\"choices\":60},{\"slot\":\"shield\",\"name\":\"副手\",\"title\":\"編輯部位：副手\",\"choices\":15},{\"slot\":\"shoes\",\"name\":\"鞋子\",\"title\":\"編輯部位：鞋子\",\"choices\":21},{\"slot\":\"accessory1\",\"name\":\"飾品 1\",\"title\":\"編輯部位：飾品 1\",\"choices\":44},{\"slot\":\"accessory2\",\"name\":\"飾品 2\",\"title\":\"編輯部位：飾品 2\",\"choices\":44}]"
     },
     {
       "name": "gear: equipping refreshes the live preview",
@@ -80,7 +80,7 @@
     {
       "name": "gear: recalculation lands within the 130ms-debounce contract window",
       "ok": true,
-      "detail": "345ms"
+      "detail": "171ms"
     },
     {
       "name": "gear: one-click fill covers every legal slot",
@@ -90,12 +90,12 @@
     {
       "name": "gear: accessory slots receive items from one-click fill",
       "ok": true,
-      "detail": "[\"weapon\",\"armor\",\"garment\",\"shoes\",\"headTop\",\"headMid\",\"headLow\",\"accessory1\",\"accessory2\"]"
+      "detail": "[\"headTop\",\"headMid\",\"headLow\",\"armor\",\"garment\",\"weapon\",\"shoes\",\"accessory1\",\"accessory2\"]"
     },
     {
       "name": "gear: filled slots keep non-empty icons and item names",
       "ok": true,
-      "detail": "[{\"slot\":\"weapon\",\"icon\":\"axe\",\"name\":\"+4 狂暴颶風斧 [1]\"},{\"slot\":\"armor\",\"icon\":\"armor\",\"name\":\"+4 魔王的鎧甲 [1]\"},{\"slot\":\"garment\",\"icon\":\"garment\",\"name\":\"+4 魔王的斗篷 [1]\"},{\"slot\":\"shoes\",\"icon\":\"shoes\",\"name\":\"+4 巴基力的長靴 [1]\"},{\"slot\":\"headTop\",\"icon\":\"helmet\",\"name\":\"+4 巴基力頭具 [1]\"},{\"slot\":\"headMid\",\"icon\":\"mid\",\"name\":\"+4 獅子假面 [1]\"},{\"slot\":\"headLow\",\"icon\":\"low\",\"name\":\"河回假面\"},{\"slot\":\"accessory1\",\"icon\":\"accessory\",\"name\":\"髮夾 [1]\"},{\"slot\":\"accessory2\",\"icon\":\"accessory\",\"name\":\"髮夾 [1]\"}]"
+      "detail": "[{\"slot\":\"headTop\",\"icon\":\"helmet\",\"name\":\"+4 巴基力頭具 [1]\"},{\"slot\":\"headMid\",\"icon\":\"mid\",\"name\":\"+4 獅子假面 [1]\"},{\"slot\":\"headLow\",\"icon\":\"low\",\"name\":\"河回假面\"},{\"slot\":\"armor\",\"icon\":\"armor\",\"name\":\"+4 魔王的鎧甲 [1]\"},{\"slot\":\"garment\",\"icon\":\"garment\",\"name\":\"+4 魔王的斗篷 [1]\"},{\"slot\":\"weapon\",\"icon\":\"axe\",\"name\":\"+4 狂暴颶風斧 [1]\"},{\"slot\":\"shoes\",\"icon\":\"shoes\",\"name\":\"+4 巴基力的長靴 [1]\"},{\"slot\":\"accessory1\",\"icon\":\"accessory\",\"name\":\"髮夾 [1]\"},{\"slot\":\"accessory2\",\"icon\":\"accessory\",\"name\":\"髮夾 [1]\"}]"
     },
     {
       "name": "gear: six-stat breakdown stays consistent after mass equip",
@@ -188,19 +188,19 @@
       "detail": "1 -> 2"
     },
     {
-      "name": "mobile 390: gear uses two columns",
+      "name": "mobile 390: gear uses a single readable column",
       "ok": true,
-      "detail": "2"
+      "detail": "1"
     },
     {
       "name": "mobile 390: ten gear icons remain visible",
       "ok": true,
-      "detail": "{\"cols\":2,\"icons\":10,\"cards\":10,\"minCardH\":97.5,\"overflow\":true}"
+      "detail": "{\"cols\":1,\"icons\":10,\"cards\":10,\"minCardH\":96,\"overflow\":true}"
     },
     {
       "name": "mobile 390: gear cards remain touch-sized",
       "ok": true,
-      "detail": "97.5px"
+      "detail": "96px"
     },
     {
       "name": "mobile 390: gear does not overflow",
@@ -225,7 +225,7 @@
     {
       "name": "tablet 768: gear reflows without overflow",
       "ok": true,
-      "detail": "{\"cols\":3,\"icons\":10,\"overflow\":true}"
+      "detail": "{\"cols\":2,\"icons\":10,\"overflow\":true}"
     },
     {
       "name": "tablet 768: ten icons render",

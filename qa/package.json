@@ -8,7 +8,8 @@
     "audit": "node audit.mjs",
     "audit:edge": "node audit.mjs",
     "audit:webkit": "node webkit-smoke.mjs",
-    "audit:phase2": "node phase2.mjs"
+    "audit:phase2": "node phase2.mjs",
+    "audit:refine": "node studio-refine.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.2",

@@ -185,7 +185,7 @@ await page.click('[data-buff-src="all"]');
 await shot("04-desktop-light-buffs");
 // Open the fixed detail pane, enable one Buff and check badge/parameters/tray.
 await page.locator("#extra-buffs .buff-card-select").first().click();
-await page.locator("#buff-detail-enable").check();
+await page.locator("#buff-detail-apply").click();
 await page.waitForTimeout(350);
 const detailHasParameters = await page.locator("#buff-detail-fields .effect-parameters").isVisible();
 const masterHasInlineParameters = await page.locator("#extra-buffs .effect-row fieldset").count() > 0;
@@ -308,7 +308,7 @@ await mp.screenshot({path: path.join(OUT, "09-mobile-light-build.png"), fullPage
 await mp.click('[data-tab="gear"]');
 await mp.waitForTimeout(700);
 const gearCols = await mp.evaluate(() => getComputedStyle(document.querySelector("#gear-grid")).gridTemplateColumns.split(" ").length);
-check("mobile: gear grid is 2 columns", gearCols === 2, String(gearCols));
+check("mobile: gear layout stacks in one column", gearCols === 1, String(gearCols));
 await mp.screenshot({path: path.join(OUT, "10-mobile-light-gear.png"), fullPage: true});
 await mp.locator("#gear-grid .gear-slot-card").first().click();
 await mp.waitForTimeout(600);

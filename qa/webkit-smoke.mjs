@@ -44,7 +44,7 @@ check("webkit-iphone: grouped buffs render", (await page.locator("#extra-buffs .
 check("webkit-iphone: pinned summary is present when empty", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "0");
 await page.locator("#extra-buffs .buff-card-select").first().click();
 check("webkit-iphone: Buff detail opens as a bottom sheet", await page.locator("#buff-detail").isVisible() && await page.locator("#buff-detail").evaluate(el => getComputedStyle(el).position === "fixed"));
-await page.locator("#buff-detail-enable").check();
+await page.locator("#buff-detail-apply").click();
 await page.waitForTimeout(450);
 check("webkit-iphone: enabling Buff updates the pinned summary", await page.locator("#buff-selected-tray").isVisible() && (await page.locator("#buff-selected-count").innerText()).trim() === "1");
 await page.screenshot({path: path.join(OUT, "02-iphone13-buffs.png"), fullPage: false});

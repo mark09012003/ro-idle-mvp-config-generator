@@ -36,12 +36,17 @@
       "detail": ""
     },
     {
-      "name": "webkit-iphone: selected tray is hidden initially",
+      "name": "webkit-iphone: pinned summary is present when empty",
       "ok": true,
       "detail": ""
     },
     {
-      "name": "webkit-iphone: selecting buff shows tray",
+      "name": "webkit-iphone: Buff detail opens as a bottom sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webkit-iphone: enabling Buff updates the pinned summary",
       "ok": true,
       "detail": ""
     },
