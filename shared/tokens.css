@@ -1,0 +1,94 @@
+/* RO 放置仙境靜態站 — 全站共用 Design Tokens (Section 5) */
+:root {
+  --bg: #eef2f7;
+  --surface: #ffffff;
+  --surface-2: #f5f8fc;
+  --surface-3: #e8eef6;
+  --border: #d7e0eb;
+  --border-strong: #bac7d8;
+  --text: #1c2430;
+  --muted: #5a687a;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #e8f0fe;
+  --gold-text: #8a5a00;
+  --gold-fill: #b45309;
+  --gold-soft: #fdf3dd;
+  --success: #147a44;
+  --danger: #b42318;
+  --focus: #2563eb;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-pill: 999px;
+  --control-h: 36px;
+  --control-h-sm: 32px;
+  --control-h-touch: 44px;
+
+  --fs-badge: 11px;
+  --fs-caption: 12px;
+  --fs-label: 13px;
+  --fs-body: 14px;
+  --fs-section: 16px;
+  --fs-app-title: 18px;
+  --fs-doc-title: 28px;
+  --fs-hero: 32px;
+  --lh-body: 1.5;
+  --lh-dense: 1.35;
+  --lh-title: 1.2;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-2: 0 3px 10px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] {
+  --bg: #0f1621;
+  --surface: #17202e;
+  --surface-2: #1e2a3c;
+  --surface-3: #26354c;
+  --border: #2a3a50;
+  --border-strong: #3c506b;
+  --text: #e8eff8;
+  --muted: #94a6bd;
+  --accent: #5b9bff;
+  --accent-hover: #80b5ff;
+  --accent-soft: #1b2f4b;
+  --gold-text: #f0b84c;
+  --gold-fill: #b45309;
+  --gold-soft: #362b16;
+  --success: #6be29f;
+  --danger: #ff8e88;
+  --focus: #5fa0ff;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1621;
+    --surface: #17202e;
+    --surface-2: #1e2a3c;
+    --surface-3: #26354c;
+    --border: #2a3a50;
+    --border-strong: #3c506b;
+    --text: #e8eff8;
+    --muted: #94a6bd;
+    --accent: #5b9bff;
+    --accent-hover: #80b5ff;
+    --accent-soft: #1b2f4b;
+    --gold-text: #f0b84c;
+    --gold-fill: #b45309;
+    --gold-soft: #362b16;
+    --success: #6be29f;
+    --danger: #ff8e88;
+    --focus: #5fa0ff;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 3px 10px rgba(0, 0, 0, 0.45);
+  }
+}

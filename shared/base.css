@@ -1,0 +1,157 @@
+/* RO 放置仙境靜態站 — 全站共用基礎元件、導覽列、頁尾與無障礙規則 (Section 6) */
+
+:focus-visible {
+  outline: 2px solid var(--focus, #2563eb);
+  outline-offset: 2px;
+}
+
+/* Shared cross-site top navigation strip (2-1) */
+.site-nav-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius, 12px);
+  border: 1px solid var(--border, #d7e0eb);
+  background: var(--surface, #ffffff);
+  box-shadow: var(--shadow-1, 0 1px 2px rgba(15, 23, 42, 0.05));
+  font-size: var(--fs-label, 13px);
+}
+.site-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.site-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-sm, 32px);
+  padding: 0 12px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid transparent;
+  color: var(--text, #1c2430);
+  text-decoration: none;
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.site-nav-link:hover {
+  background: var(--surface-2, #f5f8fc);
+  border-color: var(--border, #d7e0eb);
+}
+.site-nav-link[aria-current="page"] {
+  background: var(--accent, #2563eb);
+  color: #ffffff;
+  border-color: var(--accent, #2563eb);
+}
+.site-nav-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted, #5a687a);
+  font-size: var(--fs-caption, 12px);
+}
+.site-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--gold-fill, #b45309);
+  color: #ffffff;
+  font-size: var(--fs-badge, 11px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Shared site footer (3-5) */
+.site-footer {
+  margin-top: 24px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border, #d7e0eb);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--muted, #5a687a);
+  font-size: var(--fs-caption, 12px);
+}
+.site-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.site-footer a {
+  color: var(--accent, #2563eb);
+  text-decoration: none;
+  font-weight: 600;
+}
+.site-footer a:hover {
+  text-decoration: underline;
+}
+
+/* Canonical alert & empty state */
+.alert-error {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1.5px solid var(--danger, #b42318);
+  background: color-mix(in srgb, var(--danger, #b42318) 10%, var(--surface, #ffffff));
+  color: var(--danger, #b42318);
+  font-size: var(--fs-label, 13px);
+  font-weight: 600;
+}
+.empty-state {
+  padding: 20px 16px;
+  border-radius: var(--radius, 12px);
+  border: 1px dashed var(--border-strong, #bac7d8);
+  background: var(--surface-2, #f5f8fc);
+  text-align: center;
+  color: var(--muted, #5a687a);
+}
+
+/* Unified neutral disabled styling (3-4) */
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
+/* Touch targets >= 44px on coarse pointers (2-7) */
+@media (pointer: coarse) {
+  .site-nav-link,
+  .btn,
+  .btn-sm,
+  .btn.tiny,
+  .tab-btn,
+  .mode-tab,
+  .pill,
+  button,
+  select,
+  input[type="text"],
+  input[type="number"],
+  input[type="search"],
+  label.check {
+    min-height: var(--control-h-touch, 44px);
+  }
+}
+
+@media (max-width: 640px) {
+  .site-nav-strip {
+    padding: 8px 10px;
+  }
+  .site-nav-links {
+    width: 100%;
+  }
+  .site-nav-link {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: var(--control-h-touch, 44px);
+    padding: 0 8px;
+    font-size: var(--fs-caption, 12px);
+  }
+}

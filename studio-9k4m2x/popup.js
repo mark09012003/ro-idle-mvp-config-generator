@@ -1,8 +1,8 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec24";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec25";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec24";
+const ASSET_VER = "20261208-rec25";
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -177,6 +177,7 @@ let skillViewMode = (() => {
 let skillTreeZoom = 1;
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
+let buffSourceFilter = "all";
 let lastPreview = null;
 let towerCtrl = null;
 let useDirectEngine = false;
@@ -4180,13 +4181,36 @@ function numberField(text, name, initial, min, max) {
   return label;
 }
 
+function buffSourceGroupOf(def) {
+  const cat = buffCategoryOf(def);
+  if (cat === "item") return "self";
+  if (cat === "song" || cat === "gospel") return "party";
+  const jobDef = jobMap.get(snapshot?.character?.job);
+  if (jobDef?.skillTree?.some(s => s.id === def.id)) return "self";
+  return "party";
+}
+
+function refreshBuffSourceGroups() {
+  const host = $("extra-buffs");
+  if (!host || !scenario?.buffs) return;
+  const defById = new Map(scenario.buffs.map(d => [d.id, d]));
+  for (const row of host.children) {
+    const def = defById.get(row.dataset.effect);
+    if (def) row.dataset.sourceGroup = buffSourceGroupOf(def);
+  }
+  filterEffects("buff");
+}
+
 function effectRow(definition, isBuff = false) {
   const row = document.createElement("div");
   row.className = "effect-row";
   row.dataset.effect = definition.id;
   row.dataset.name = definition.name;
   if (definition.group) row.dataset.group = definition.group;
-  if (isBuff) row.dataset.category = buffCategoryOf(definition);
+  if (isBuff) {
+    row.dataset.category = buffCategoryOf(definition);
+    row.dataset.sourceGroup = buffSourceGroupOf(definition);
+  }
 
   const label = document.createElement("label");
   label.className = "check";
@@ -4244,7 +4268,8 @@ function filterEffects(type) {
   for (const row of rows) {
     const textMatch = `${row.dataset.name} ${row.dataset.effect}`.normalize("NFKC").toLowerCase().includes(term);
     const catMatch = type !== "buff" || buffCategoryFilter === "all" || row.dataset.category === buffCategoryFilter;
-    const match = textMatch && catMatch;
+    const srcMatch = type !== "buff" || buffSourceFilter === "all" || row.dataset.sourceGroup === buffSourceFilter;
+    const match = textMatch && catMatch && srcMatch;
     row.hidden = !match;
     if (match) visible++;
     if (row.querySelector(".effect-toggle").checked) {
@@ -5174,6 +5199,7 @@ async function applyLoadedSnapshot(nextSnapshot, {
     }
     renderBuildTab();
     renderSkillTree();
+    refreshBuffSourceGroups();
     updateBuildValidationUi();
 
     if (save && !isExtension) {
@@ -6163,16 +6189,39 @@ $("theme-toggle").onclick = () => {
   syncThemeToggleLabel();
 };
 
-// Skill tree zoom toggle for narrow screens (P2)
-if ($("skill-tree-zoom")) {
-  $("skill-tree-zoom").onclick = () => {
-    skillTreeZoom = skillTreeZoom === 1 ? 0.75 : 1;
+// Skill tree zoom / fit / focus controls (2-8)
+function applySkillTreeZoom(nextZoom) {
+  skillTreeZoom = Math.max(0.45, Math.min(1, Number(nextZoom) || 1));
+  if ($("skill-tree-zoom")) {
     $("skill-tree-zoom").textContent = `縮放：${Math.round(skillTreeZoom * 100)}%`;
+  }
+  const canvas = $("skill-graph-canvas");
+  if (canvas) {
+    canvas.style.transform = skillTreeZoom >= 0.99 ? "" : `scale(${skillTreeZoom})`;
+    canvas.style.transformOrigin = "top left";
+  }
+}
+if ($("skill-tree-zoom")) {
+  $("skill-tree-zoom").onclick = () => applySkillTreeZoom(skillTreeZoom >= 0.99 ? 0.75 : 1);
+}
+if ($("skill-tree-fit")) {
+  $("skill-tree-fit").onclick = () => {
     const canvas = $("skill-graph-canvas");
-    if (canvas) {
-      canvas.style.transform = skillTreeZoom === 1 ? "" : `scale(${skillTreeZoom})`;
-      canvas.style.transformOrigin = "top left";
-    }
+    const scroller = canvas?.parentElement;
+    if (!canvas || !scroller) return;
+    const cw = canvas.scrollWidth || canvas.offsetWidth || 1180;
+    const vw = scroller.clientWidth || 340;
+    applySkillTreeZoom(Math.min(1, Math.max(0.45, (vw - 16) / cw)));
+    scroller.scrollLeft = 0;
+  };
+}
+if ($("skill-tree-focus")) {
+  $("skill-tree-focus").onclick = () => {
+    const target =
+      (selectedSkillId && document.querySelector(`.skill-node[data-skill-id="${selectedSkillId}"]`)) ||
+      document.querySelector(".skill-node.is-learned") ||
+      document.querySelector(".skill-node");
+    target?.scrollIntoView?.({behavior: "smooth", block: "center", inline: "center"});
   };
 }
 
@@ -6543,6 +6592,13 @@ $("active-buffs-none").onclick = () => { setAllActiveBuffs(false); scheduleSaveD
 $("buff-filter").oninput = () => filterEffects("buff");
 $("status-filter").oninput = () => filterEffects("status");
 
+for (const pill of document.querySelectorAll("[data-buff-src]")) {
+  pill.onclick = () => {
+    buffSourceFilter = pill.dataset.buffSrc;
+    for (const p of document.querySelectorAll("[data-buff-src]")) p.classList.toggle("is-active", p === pill);
+    filterEffects("buff");
+  };
+}
 for (const pill of document.querySelectorAll("[data-buff-cat]")) {
   pill.onclick = () => {
     buffCategoryFilter = pill.dataset.buffCat;

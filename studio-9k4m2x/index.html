@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RO 放置仙境 · 配點與單怪 DPS 試算</title>
+  <title>RO 放置仙境 · 配點、DPS 與魔物終結塔模擬器</title>
   <script>
     try {
       const savedTheme = localStorage.getItem("ro-idle-dps-theme");
@@ -12,17 +12,29 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="popup.css?v=20261208-rec24">
-  <script type="module" src="popup.js?v=20261208-rec24"></script>
+  <link rel="stylesheet" href="../shared/tokens.css?v=20261208-rec25">
+  <link rel="stylesheet" href="../shared/base.css?v=20261208-rec25">
+  <link rel="stylesheet" href="popup.css?v=20261208-rec25">
+  <script type="module" src="popup.js?v=20261208-rec25"></script>
 </head>
 <body>
   <div class="shell">
+    <nav class="site-nav-strip" aria-label="全站工具切換">
+      <div class="site-nav-links">
+        <a class="site-nav-link" href="../">巡迴配置產生器</a>
+        <a class="site-nav-link" href="../RO-idle-dps/">單怪 DPS 試算</a>
+        <a class="site-nav-link" href="./" aria-current="page">配點與魔物終結塔</a>
+      </div>
+      <div class="site-nav-meta">
+        <span class="site-ver-pill">v20261208-rec25</span>
+      </div>
+    </nav>
     <!-- Top App Bar -->
     <header class="topbar">
       <div class="topbar-brand">
         <div class="brand-mark" aria-hidden="true">⚔</div>
         <div class="brand-text">
-          <h1>RO 放置仙境 · 配點＆DPS 試算</h1>
+          <h1>RO 放置仙境 · 配點、DPS 與魔物終結塔</h1>
           <p id="role" class="brand-sub">正在準備模擬工作室…</p>
         </div>
       </div>
@@ -321,6 +333,8 @@
               <button id="skill-view-tree" class="mode-tab is-active" type="button" data-skill-view="tree">⊞ 圖示化技能樹（含箭頭）</button>
               <button id="skill-view-list" class="mode-tab" type="button" data-skill-view="list">☰ 清單模式</button>
               <button id="skill-tree-zoom" class="btn btn-sm btn-ghost skill-zoom-btn" type="button" title="縮放技能樹以適應窄螢幕">縮放：100%</button>
+              <button id="skill-tree-fit" class="btn btn-sm btn-ghost" type="button" title="依容器寬度自動縮放整張技能樹">符合寬度</button>
+              <button id="skill-tree-focus" class="btn btn-sm btn-ghost" type="button" title="捲動回已選取或已學習的技能節點">回到節點</button>
             </div>
             <div class="skill-toolbar">
               <input id="skill-tree-search" type="search" placeholder="搜尋技能名稱或說明…" autocomplete="off">
@@ -489,6 +503,11 @@
               </div>
               <div class="buff-toolbar">
                 <input id="buff-filter" type="search" aria-label="篩選 Buff" placeholder="篩選 Buff 名稱或代碼">
+                <div class="filter-pills" id="buff-source-pills" role="group" aria-label="依施放來源篩選">
+                  <button class="pill is-active" type="button" data-buff-src="all">全部來源</button>
+                  <button class="pill" type="button" data-buff-src="self">自放（本職／道具）</button>
+                  <button class="pill" type="button" data-buff-src="party">隊友放（外部輔助）</button>
+                </div>
                 <div class="filter-pills" id="buff-category-pills">
                   <button class="pill is-active" type="button" data-buff-cat="all">全部</button>
                   <button class="pill" type="button" data-buff-cat="skill">技能</button>
@@ -1101,6 +1120,16 @@
         </section>
       </main>
     </div>
+    <footer class="site-footer">
+      <div class="site-footer-links">
+        <a href="../">巡迴配置產生器</a>
+        <a href="../RO-idle-dps/">單怪 DPS 試算</a>
+        <a href="./">配點與魔物終結塔</a>
+        <a href="../privacy.html">隱私權政策</a>
+        <a href="https://github.com/mark09012003/ro-idle-mvp-config-generator" target="_blank" rel="noopener">GitHub</a>
+      </div>
+      <span>RO 放置仙境開源工具站 · v20261208-rec25</span>
+    </footer>
   </div>
 </body>
 </html>
