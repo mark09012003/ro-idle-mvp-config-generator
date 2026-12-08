@@ -179,6 +179,14 @@ let skillTreeZoom = 1;
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
 let buffSourceFilter = "all";
+let buffViewFilter = "all";
+const BUFF_CATEGORY_META = [
+  {id: "skill", label: "技能", desc: "本職與輔助技能"},
+  {id: "element", label: "屬性附加", desc: "武器屬性與附加效果"},
+  {id: "item", label: "藥水・料理", desc: "消耗品與料理加成"},
+  {id: "song", label: "歌舞", desc: "詩舞演奏與合奏"},
+  {id: "gospel", label: "聖音", desc: "聖音與範圍靈氣"},
+];
 let lastPreview = null;
 let towerCtrl = null;
 let useDirectEngine = false;
@@ -889,6 +897,10 @@ function switchTab(tabId) {
   for (const panel of document.querySelectorAll(".tab-panel")) {
     panel.hidden = panel.id !== `tab-${tabId}`;
   }
+  if (tabId !== "gear" && selectedSlot) {
+    closeSlotEditor();
+    if (equipCatalog) renderGearGrid();
+  }
   if (tabId === "simulate" && simDirty && $("auto-sim-toggle")?.checked && snapshot && !batchSimRunning) {
     scheduleAutoSim(90);
   }
@@ -1085,6 +1097,44 @@ function renderStatRadar() {
   svg.replaceChildren(...nodes);
 }
 
+function bindRepeatingStep(button, step) {
+  let holdTimer = null;
+  let repeatTimer = null;
+  let suppressClick = false;
+  const stop = () => {
+    clearTimeout(holdTimer);
+    clearInterval(repeatTimer);
+    holdTimer = repeatTimer = null;
+  };
+  const stopFromDocument = () => {
+    stop();
+    document.removeEventListener("pointerup", stopFromDocument, true);
+    document.removeEventListener("pointercancel", stopFromDocument, true);
+  };
+  button.addEventListener("pointerdown", event => {
+    if (button.disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
+    suppressClick = false;
+    stop();
+    document.addEventListener("pointerup", stopFromDocument, true);
+    document.addEventListener("pointercancel", stopFromDocument, true);
+    holdTimer = setTimeout(() => {
+      suppressClick = true;
+      step();
+      // The allocator re-renders on each step, so keep the interval detached
+      // from the original button and stop it from the document-level pointerup.
+      repeatTimer = setInterval(step, 95);
+    }, 380);
+  });
+  button.addEventListener("click", () => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    step();
+  });
+  window.addEventListener("blur", stopFromDocument);
+}
+
 function renderStatAllocator() {
   if (!snapshot) return;
   const c = snapshot.character;
@@ -1097,6 +1147,14 @@ function renderStatAllocator() {
     ? `素質點數：已用 ${format(usedPts)} ／ 可用 ${format(totalPts)}（剩餘 ${format(remain)} 點）`
     : `超出素質點數 ${format(Math.abs(remain))} 點（已用 ${format(usedPts)} ／ 可用 ${format(totalPts)}）`;
   pill.classList.toggle("is-over", remain < 0);
+  const meter = $("stat-points-meter");
+  const meterFill = $("stat-points-meter-fill");
+  if (meter && meterFill) {
+    const ratio = totalPts > 0 ? usedPts / totalPts : 0;
+    meterFill.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
+    meter.classList.toggle("is-over", remain < 0);
+    meter.title = `已用 ${format(usedPts)}／可用 ${format(totalPts)} 點`;
+  }
   updateBuildValidationUi();
   renderBuildProgressBar();
 
@@ -1142,9 +1200,11 @@ function renderStatAllocator() {
       b.type = "button";
       b.className = "stat-step-btn";
       b.textContent = label;
+      b.title = `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點（按住可連續調整）`;
+      b.setAttribute("aria-label", `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點`);
       if (delta < 0 && val <= 1) b.disabled = true;
       if (delta > 0 && (val >= 99 || (!freeMode && remain < cost1))) b.disabled = true;
-      b.onclick = () => adjustStat(key, delta);
+      bindRepeatingStep(b, () => adjustStat(key, delta));
       return b;
     };
 
@@ -1153,11 +1213,18 @@ function renderStatAllocator() {
     input.className = "stat-input";
     input.min = "1";
     input.max = "99";
+    input.inputMode = "numeric";
     input.value = String(val);
-    input.setAttribute("aria-label", `${upperKey} 基礎值`);
+    input.setAttribute("aria-label", `${upperKey} 基礎值（輸入後按 Enter 或移開焦點套用）`);
     input.onchange = () => {
       const target = Math.max(1, Math.min(99, Math.trunc(Number(input.value) || 1)));
       setStatExact(key, target);
+    };
+    input.onkeydown = event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        input.blur();
+      }
     };
 
     controls.append(mkBtn("−10", -10), mkBtn("−1", -1), input, mkBtn("+1", 1), mkBtn("+10", 10));
@@ -2737,6 +2804,22 @@ function formatItemStatsBrief(item) {
   return parts.join(" · ");
 }
 
+function setSlotEditorOverlay(open) {
+  const backdrop = $("slot-editor-backdrop");
+  if (!backdrop) return;
+  const mobile = window.matchMedia("(max-width: 959px)").matches;
+  const show = Boolean(open && mobile);
+  backdrop.hidden = !show;
+  document.body.classList.toggle("slot-editor-open", show);
+}
+
+function closeSlotEditor({clearSelection = true} = {}) {
+  if (clearSelection) selectedSlot = null;
+  const editor = $("slot-editor");
+  if (editor) editor.hidden = true;
+  setSlotEditorOverlay(false);
+}
+
 function renderGearGrid() {
   if (!equipCatalog) return;
   const blocked = computeBlockedSlots();
@@ -2814,17 +2897,28 @@ function renderGearGrid() {
       sub.textContent = "點擊選擇裝備";
     }
 
+    const cta = document.createElement("span");
+    cta.className = "gear-slot-cta";
+    cta.textContent = def ? "更換 →" : "選擇裝備 →";
+    const foot = document.createElement("div");
+    foot.className = "gear-slot-foot";
+    foot.append(sub, cta);
+
     const openSlot = () => {
       selectedSlot = selectedSlot === id ? null : id;
       renderGearGrid();
       if (selectedSlot) {
         renderSlotEditor(selectedSlot, {preserveSearch: false});
-        $("slot-editor").scrollIntoView({behavior: "smooth", block: "nearest"});
+        if (window.matchMedia("(max-width: 959px)").matches) {
+          setSlotEditorOverlay(true);
+        } else {
+          $("slot-editor").scrollIntoView({behavior: "smooth", block: "nearest"});
+        }
       } else {
-        $("slot-editor").hidden = true;
+        closeSlotEditor();
       }
     };
-    card.append(top, title, sub);
+    card.append(top, title, foot);
     card.onclick = openSlot;
     card.onkeydown = e => {
       if (e.key === "Enter" || e.key === " ") {
@@ -3329,7 +3423,7 @@ function renderSlotCardSetFilter(slot, entry, def) {
 
 function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   if (!equipCatalog || !slot) {
-    $("slot-editor").hidden = true;
+    closeSlotEditor({clearSelection: false});
     return;
   }
   const slotInfo = equipCatalog.slots.find(s => s.id === slot);
@@ -3339,7 +3433,15 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   const isPinned = pinnedSlots.has(slot);
 
   $("slot-editor").hidden = false;
+  setSlotEditorOverlay(true);
   $("slot-editor-title").textContent = `編輯部位：${slotInfo?.name ?? slot}`;
+  const currentLabel = currentDef
+    ? `${entry.refine > 0 ? `+${entry.refine} ` : ""}${currentDef.name}` +
+      `${(entry.cards ?? []).filter(Boolean).length ? ` · ${(entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`).join("、")}` : ""}` +
+      `${isModified ? "（自訂）" : ""}`
+    : "未裝備";
+  const currentEl = $("slot-editor-current");
+  if (currentEl) currentEl.textContent = `目前：${currentLabel}`;
   const pinBtn = $("slot-pin-dps");
   pinBtn.textContent = isPinned ? "已釘選於 DPS 頁" : "釘選到 DPS 頁";
   pinBtn.classList.toggle("btn-pinned", isPinned);
@@ -4380,7 +4482,7 @@ function refreshBuffSourceGroups() {
   const host = $("extra-buffs");
   if (!host || !scenario?.buffs) return;
   const defById = new Map(scenario.buffs.map(d => [d.id, d]));
-  for (const row of host.children) {
+  for (const row of host.querySelectorAll(".effect-row")) {
     const def = defById.get(row.dataset.effect);
     if (def) row.dataset.sourceGroup = buffSourceGroupOf(def);
   }
@@ -4438,7 +4540,7 @@ function effectRow(definition, isBuff = false) {
   }
   select.onchange = () => {
     settings.hidden = settings.disabled = !select.checked;
-    filterEffects(row.parentElement.id === "extra-buffs" ? "buff" : "status");
+    filterEffects(row.closest("#extra-buffs") ? "buff" : "status");
     updateBuffTabBadge();
   };
   row.append(label, settings);
@@ -4447,15 +4549,99 @@ function effectRow(definition, isBuff = false) {
 
 const effectLists = {buff: "extra-buffs", status: "monster-statuses"};
 
+function renderBuffGroups() {
+  const host = $("extra-buffs");
+  if (!host || !scenario?.buffs) return;
+  const grouped = new Map(BUFF_CATEGORY_META.map(meta => [meta.id, []]));
+  for (const def of scenario.buffs) {
+    const cat = buffCategoryOf(def);
+    if (!grouped.has(cat)) grouped.set(cat, []);
+    grouped.get(cat).push(def);
+  }
+  const sections = [];
+  for (const meta of BUFF_CATEGORY_META) {
+    const defs = grouped.get(meta.id) ?? [];
+    if (!defs.length) continue;
+    const section = document.createElement("details");
+    section.className = "buff-group";
+    section.dataset.category = meta.id;
+    // Desktop shows every category; mobile starts with the first open so the
+    // page stays scannable and each category is one tap away.
+    section.open = window.matchMedia("(min-width: 960px)").matches || sections.length === 0;
+    const summary = document.createElement("summary");
+    const chevron = document.createElement("span");
+    chevron.className = "buff-group-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.textContent = "▶";
+    const title = document.createElement("span");
+    title.className = "buff-group-title";
+    title.textContent = meta.label;
+    const desc = document.createElement("span");
+    desc.className = "buff-group-desc";
+    desc.textContent = meta.desc;
+    const stats = document.createElement("span");
+    stats.className = "buff-group-stats";
+    const count = document.createElement("span");
+    count.className = "buff-group-count";
+    count.textContent = `共 ${defs.length} 項`;
+    const picked = document.createElement("span");
+    picked.className = "buff-group-picked";
+    picked.textContent = "已選 0";
+    picked.hidden = true;
+    stats.append(count, picked);
+    summary.append(chevron, title, desc, stats);
+    const body = document.createElement("div");
+    body.className = "buff-group-body";
+    body.append(...defs.map(def => {
+      const row = effectRow(def, true);
+      // Grouping is visual only; keep the engine's original buff order when
+      // reading the selection back for simulation.
+      row.dataset.buffOrder = String(scenario.buffs.indexOf(def));
+      return row;
+    }));
+    section.append(summary, body);
+    sections.push(section);
+  }
+  host.replaceChildren(...sections);
+}
+
+function updateBuffSelectionUi() {
+  const host = $("extra-buffs");
+  if (!host) return;
+  const rows = [...host.querySelectorAll(".effect-row")];
+  const selectedRows = rows.filter(row => row.querySelector(".effect-toggle")?.checked);
+  const tray = $("buff-selected-tray");
+  if (tray) tray.hidden = selectedRows.length === 0;
+  const countEl = $("buff-selected-count");
+  if (countEl) countEl.textContent = String(selectedRows.length);
+  const namesEl = $("buff-selected-names");
+  if (namesEl) {
+    const names = selectedRows.map(row => row.dataset.name).filter(Boolean);
+    namesEl.textContent = names.length
+      ? `${names.slice(0, 6).join("、")}${names.length > 6 ? ` 等 ${names.length} 項` : ""}`
+      : "尚未選擇 Buff";
+  }
+  for (const group of host.querySelectorAll(".buff-group")) {
+    const picked = group.querySelectorAll(".effect-toggle:checked").length;
+    const badge = group.querySelector(".buff-group-picked");
+    if (!badge) continue;
+    badge.hidden = picked === 0;
+    badge.textContent = `已選 ${picked}`;
+  }
+}
+
 function filterEffects(type) {
-  const term = $(`${type}-filter`).value.trim().normalize("NFKC").toLowerCase().replace(/魁儡/g, "傀儡");
-  const rows = [...$(effectLists[type]).children];
+  const activeTerm = $(`${type}-filter`).value.trim().normalize("NFKC").toLowerCase().replace(/魁儡/g, "傀儡");
+  const container = $(effectLists[type]);
+  const rows = [...container.querySelectorAll(".effect-row")];
+  const term = activeTerm;
   let visible = 0, selected = 0, hiddenSelected = 0;
   for (const row of rows) {
     const textMatch = `${row.dataset.name} ${row.dataset.effect}`.normalize("NFKC").toLowerCase().includes(term);
     const catMatch = type !== "buff" || buffCategoryFilter === "all" || row.dataset.category === buffCategoryFilter;
     const srcMatch = type !== "buff" || buffSourceFilter === "all" || row.dataset.sourceGroup === buffSourceFilter;
-    const match = textMatch && catMatch && srcMatch;
+    const viewMatch = type !== "buff" || buffViewFilter !== "selected" || row.querySelector(".effect-toggle")?.checked;
+    const match = textMatch && catMatch && srcMatch && viewMatch;
     row.hidden = !match;
     if (match) visible++;
     if (row.querySelector(".effect-toggle").checked) {
@@ -4463,13 +4649,31 @@ function filterEffects(type) {
       if (!match) hiddenSelected++;
     }
   }
+  if (type === "buff") {
+    for (const group of container.querySelectorAll(".buff-group")) {
+      const groupRows = [...group.querySelectorAll(".effect-row")];
+      const groupVisible = groupRows.filter(row => !row.hidden).length;
+      group.hidden = groupVisible === 0;
+      if (groupVisible > 0 && (activeTerm || buffCategoryFilter !== "all" || buffSourceFilter !== "all" || buffViewFilter !== "all")) {
+        group.open = true;
+      }
+      const count = group.querySelector(".buff-group-count");
+      if (count) {
+        count.textContent = activeTerm || buffCategoryFilter !== "all" || buffSourceFilter !== "all" || buffViewFilter !== "all"
+          ? `顯示 ${groupVisible} 項`
+          : `共 ${groupRows.length} 項`;
+      }
+    }
+    updateBuffSelectionUi();
+  }
   $(`${type}-count`).textContent = `顯示 ${visible} 項 · 已勾選 ${selected} 項` +
     (hiddenSelected ? `（${hiddenSelected} 項被篩選隱藏）` : "");
 }
 
 function readEffects(container) {
-  return [...$(container).children]
+  return [...$(container).querySelectorAll(".effect-row")]
     .filter(row => row.querySelector(".effect-toggle").checked)
+    .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
     .map(row => {
       const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
         [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, Number(input.value)])
@@ -4581,7 +4785,7 @@ function syncActiveBuffControls() {
     if (entry.id) activeIds.add(entry.id);
     if (entry.group) activeGroups.add(entry.group);
   }
-  for (const row of $("extra-buffs").children) {
+  for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
     const tag = row.querySelector(".effect-active-tag");
     if (!tag) continue;
     const sameId = activeIds.has(row.dataset.effect);
@@ -4630,8 +4834,8 @@ function renderScenario() {
     return label;
   }));
 
-  if (!$("extra-buffs").children.length) {
-    $("extra-buffs").replaceChildren(...scenario.buffs.map(d => effectRow(d, true)));
+  if (!$("extra-buffs").querySelector(".effect-row")) {
+    renderBuffGroups();
     $("monster-statuses").replaceChildren(...scenario.statuses.map(d => effectRow(d, false)));
   }
   syncActiveBuffControls();
@@ -5741,8 +5945,9 @@ function saveCompareRecords() {
 function readEffectsRaw(containerId) {
   const el = $(containerId);
   if (!el) return [];
-  return [...el.children]
+  return [...el.querySelectorAll(".effect-row")]
     .filter(row => row.querySelector(".effect-toggle")?.checked)
+    .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
     .map(row => ({
       id: row.dataset.effect,
       params: Object.fromEntries(
@@ -5755,7 +5960,7 @@ function applyEffectsRaw(containerId, savedList) {
   const el = $(containerId);
   if (!el || !Array.isArray(savedList)) return;
   const map = new Map(savedList.filter(x => x && typeof x.id === "string").map(x => [x.id, x.params ?? {}]));
-  for (const row of el.children) {
+  for (const row of el.querySelectorAll(".effect-row")) {
     const cb = row.querySelector(".effect-toggle");
     const fs = row.querySelector(".effect-parameters");
     if (!cb || !fs) continue;
@@ -6652,6 +6857,20 @@ $("skills-reset").onclick = () => {
 };
 
 // Gear tab events
+$("slot-editor-close")?.addEventListener("click", () => {
+  closeSlotEditor();
+  renderGearGrid();
+});
+$("slot-editor-backdrop")?.addEventListener("click", () => {
+  closeSlotEditor();
+  renderGearGrid();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("slot-editor")?.hidden) {
+    closeSlotEditor();
+    renderGearGrid();
+  }
+});
 $("gear-reset-all").onclick = () => {
   if (!Object.keys(equipOverrides).length) return;
   if (!window.confirm(`確定要還原全部 ${Object.keys(equipOverrides).length} 個自訂裝備部位嗎？`)) return;
@@ -6810,8 +7029,21 @@ for (const pill of document.querySelectorAll("[data-buff-cat]")) {
     filterEffects("buff");
   };
 }
-$("clear-manual-buffs").onclick = () => {
-  for (const row of $("extra-buffs").children) {
+for (const pill of document.querySelectorAll("[data-buff-view]")) {
+  pill.onclick = () => {
+    buffViewFilter = pill.dataset.buffView;
+    for (const p of document.querySelectorAll("[data-buff-view]")) p.classList.toggle("is-active", p === pill);
+    filterEffects("buff");
+  };
+}
+$("buff-groups-expand").onclick = () => {
+  for (const group of $("extra-buffs").querySelectorAll(".buff-group")) group.open = true;
+};
+$("buff-groups-collapse").onclick = () => {
+  for (const group of $("extra-buffs").querySelectorAll(".buff-group")) group.open = false;
+};
+const clearManualBuffs = () => {
+  for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
     const cb = row.querySelector(".effect-toggle");
     if (cb.checked) {
       cb.checked = false;
@@ -6824,6 +7056,8 @@ $("clear-manual-buffs").onclick = () => {
   scheduleStats();
   scheduleSaveDpsSettings();
 };
+$("clear-manual-buffs").onclick = clearManualBuffs;
+$("buff-selected-clear").onclick = clearManualBuffs;
 $("clear-monster-statuses").onclick = () => {
   for (const row of $("monster-statuses").children) {
     const cb = row.querySelector(".effect-toggle");

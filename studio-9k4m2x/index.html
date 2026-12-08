@@ -12,10 +12,10 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="../shared/tokens.css?v=20261208-rec27">
-  <link rel="stylesheet" href="../shared/base.css?v=20261208-rec27">
-  <link rel="stylesheet" href="popup.css?v=20261208-rec27">
-  <script type="module" src="popup.js?v=20261208-rec27"></script>
+  <link rel="stylesheet" href="../shared/tokens.css?v=20261208-rec28">
+  <link rel="stylesheet" href="../shared/base.css?v=20261208-rec28">
+  <link rel="stylesheet" href="popup.css?v=20261208-rec28">
+  <script type="module" src="popup.js?v=20261208-rec28"></script>
 </head>
 <body>
   <div class="shell">
@@ -26,7 +26,7 @@
         <a class="site-nav-link" href="./" aria-current="page">配點與魔物終結塔</a>
       </div>
       <div class="site-nav-meta">
-        <span class="site-ver-pill">v20261208-rec27</span>
+        <span class="site-ver-pill">v20261208-rec28</span>
       </div>
     </nav>
     <!-- Top App Bar -->
@@ -301,7 +301,10 @@
             <div class="panel-head">
               <div>
                 <h2>六圍屬性配點與雷達圖</h2>
-                <p id="stat-points-summary" class="points-pill">剩餘素質點數：—</p>
+                <p id="stat-points-summary" class="points-pill" role="status" aria-live="polite">剩餘素質點數：—</p>
+                <div id="stat-points-meter" class="stat-points-meter" aria-hidden="true">
+                  <span id="stat-points-meter-fill" class="stat-points-meter-fill"></span>
+                </div>
               </div>
               <div class="panel-head-actions">
                 <label class="check inline-check"><input id="build-free-stats" type="checkbox"> 自由配點（不限上限）</label>
@@ -426,6 +429,7 @@
             </div>
 
             <div class="gear-workspace-grid">
+              <div id="slot-editor-backdrop" class="slot-editor-backdrop" hidden></div>
               <div class="gear-workspace-main">
                 <div id="gear-grid" class="gear-grid" role="list"></div>
 
@@ -436,8 +440,12 @@
 
               <div id="slot-editor" class="slot-editor" hidden>
               <div class="slot-editor-head">
-                <h3 id="slot-editor-title">編輯部位</h3>
+                <div class="slot-editor-heading">
+                  <h3 id="slot-editor-title">編輯部位</h3>
+                  <p id="slot-editor-current" class="slot-editor-current">目前：未裝備</p>
+                </div>
                 <div class="slot-editor-actions">
+                  <button id="slot-editor-close" class="btn btn-outline btn-sm slot-editor-close" type="button" aria-label="關閉裝備編輯">關閉</button>
                   <button id="slot-memory-pin" class="btn btn-outline btn-sm" type="button" title="將目前此部位裝備（含精煉與插卡）收藏至常用清單">★ 收藏此配置</button>
                   <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">釘選到 DPS 頁</button>
                   <button id="slot-unequip" class="btn btn-outline btn-sm" type="button">卸下裝備</button>
@@ -516,16 +524,25 @@
               <div id="active-buffs" class="active-buffs-grid"></div>
             </div>
 
-            <div class="panel">
+            <div class="panel buff-library-panel">
               <div class="panel-head">
                 <div>
                   <h2>角色手動 Buff 與歌舞</h2>
-                  <p class="hint">設為 0 秒代表整場常駐。歌舞請填演奏者施放當下的總素質；傀儡師的把戲請填詩舞基礎配點（上限補至 99）。與身上重複或同類 Buff 會直接覆蓋，不會雙倍疊加。</p>
+                  <p class="hint">依分類瀏覽、搜尋或只看已選。設為 0 秒代表整場常駐；歌舞請填演奏者施放當下的總素質，傀儡師的把戲請填詩舞基礎配點（上限補至 99）。與身上重複或同類 Buff 會直接覆蓋，不會雙倍疊加。</p>
                 </div>
                 <button id="clear-manual-buffs" class="btn btn-outline btn-sm" type="button">清除勾選</button>
               </div>
+
+              <div id="buff-selected-tray" class="buff-selected-tray" hidden>
+                <div class="buff-selected-copy">
+                  <strong>已選 <span id="buff-selected-count">0</span> 項</strong>
+                  <span id="buff-selected-names" class="buff-selected-names">尚未選擇 Buff</span>
+                </div>
+                <button id="buff-selected-clear" class="btn btn-ghost btn-sm" type="button">全部取消</button>
+              </div>
+
               <div class="buff-toolbar">
-                <input id="buff-filter" type="search" aria-label="篩選 Buff" placeholder="篩選 Buff 名稱或代碼">
+                <input id="buff-filter" type="search" aria-label="篩選 Buff" placeholder="搜尋 Buff 名稱、代碼或效果…">
                 <div class="filter-pills" id="buff-source-pills" role="group" aria-label="依施放來源篩選">
                   <button class="pill is-active" type="button" data-buff-src="all">全部來源</button>
                   <button class="pill" type="button" data-buff-src="self">自放（本職／道具）</button>
@@ -539,8 +556,16 @@
                   <button class="pill" type="button" data-buff-cat="song">歌舞</button>
                   <button class="pill" type="button" data-buff-cat="gospel">聖音</button>
                 </div>
+                <div class="filter-pills" id="buff-view-pills" role="group" aria-label="Buff 顯示範圍">
+                  <button class="pill is-active" type="button" data-buff-view="all">顯示全部</button>
+                  <button class="pill" type="button" data-buff-view="selected">只看已選</button>
+                </div>
+                <div class="buff-group-tools">
+                  <button id="buff-groups-expand" class="btn btn-ghost btn-sm" type="button">展開全部分類</button>
+                  <button id="buff-groups-collapse" class="btn btn-ghost btn-sm" type="button">收合全部分類</button>
+                </div>
               </div>
-              <div id="extra-buffs" class="effect-list" aria-label="手動 Buff"></div>
+              <div id="extra-buffs" class="effect-groups" aria-label="手動 Buff"></div>
               <p class="filter-count" id="buff-count" aria-live="polite"></p>
               <label class="check"><input id="auto-buffs" type="checkbox" checked> 允許使用 Buff 道具及掛機模式自補 Buff</label>
             </div>
@@ -1151,7 +1176,7 @@
         <a href="../privacy.html">隱私權政策</a>
         <a href="https://github.com/mark09012003/ro-idle-mvp-config-generator" target="_blank" rel="noopener">GitHub</a>
       </div>
-      <span>RO 放置仙境開源工具站 · v20261208-rec27</span>
+      <span>RO 放置仙境開源工具站 · v20261208-rec28</span>
     </footer>
   </div>
 </body>
