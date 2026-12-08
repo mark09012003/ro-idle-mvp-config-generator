@@ -1,0 +1,260 @@
+{
+  "base": "http://127.0.0.1:4183/studio-9k4m2x/",
+  "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "results": [
+    {
+      "name": "stats: six stat rows render",
+      "ok": true,
+      "detail": "6"
+    },
+    {
+      "name": "stats: each row separates base/equip/final",
+      "ok": true,
+      "detail": "[[\"基礎\",\"裝備\",\"最終\"],[\"基礎\",\"裝備\",\"最終\"],[\"基礎\",\"裝備\",\"最終\"],[\"基礎\",\"裝備\",\"最終\"],[\"基礎\",\"裝備\",\"最終\"],[\"基礎\",\"裝備\",\"最終\"]]"
+    },
+    {
+      "name": "stats: every breakdown value is readable and non-empty",
+      "ok": true,
+      "detail": "[[\"1@15px\",\"+15@15px\",\"16@16px\"],[\"1@15px\",\"+8@15px\",\"9@16px\"],[\"1@15px\",\"+8@15px\",\"9@16px\"],[\"1@15px\",\"+2@15px\",\"3@16px\"],[\"1@15px\",\"+9@15px\",\"10@16px\"],[\"1@15px\",\"+3@15px\",\"4@16px\"]]"
+    },
+    {
+      "name": "stats: row aria-label names base, equip and final",
+      "ok": true,
+      "detail": "力量：基礎 1，裝備加成 +15，最終 16"
+    },
+    {
+      "name": "stats: final = base + equipment when no buffs are active",
+      "ok": true,
+      "detail": "[{\"stat\":\"str\",\"base\":1,\"equip\":15,\"final\":16},{\"stat\":\"agi\",\"base\":1,\"equip\":8,\"final\":9},{\"stat\":\"vit\",\"base\":1,\"equip\":8,\"final\":9},{\"stat\":\"int\",\"base\":1,\"equip\":2,\"final\":3},{\"stat\":\"dex\",\"base\":1,\"equip\":9,\"final\":10},{\"stat\":\"luk\",\"base\":1,\"equip\":3,\"final\":4}]"
+    },
+    {
+      "name": "stats: equipment contributes at least one stat on the default build",
+      "ok": true,
+      "detail": "[\"str+15\",\"agi+8\",\"vit+8\",\"int+2\",\"dex+9\",\"luk+3\"]"
+    },
+    {
+      "name": "stats: +1 updates the base column",
+      "ok": true,
+      "detail": "1 -> 2"
+    },
+    {
+      "name": "gear: ten slots render",
+      "ok": true,
+      "detail": "10"
+    },
+    {
+      "name": "gear: every slot has an icon with drawn paths",
+      "ok": true,
+      "detail": "[\"weapon:sword/3\",\"shield:shield/2\",\"armor:armor/2\",\"garment:garment/1\",\"shoes:shoes/2\",\"headTop:helmet/4\",\"headMid:mid/3\",\"headLow:low/2\",\"accessory1:accessory/2\",\"accessory2:accessory/2\"]"
+    },
+    {
+      "name": "gear: every icon stays inside its card and is at least 38px",
+      "ok": true,
+      "detail": "[\"weapon:44x44/true\",\"shield:44x44/true\",\"armor:44x44/true\",\"garment:44x44/true\",\"shoes:44x44/true\",\"headTop:44x44/true\",\"headMid:44x44/true\",\"headLow:44x44/true\",\"accessory1:44x44/true\",\"accessory2:44x44/true\"]"
+    },
+    {
+      "name": "gear: icons carry an item/slot aria-label (safe placeholder included)",
+      "ok": true,
+      "detail": "[\"weapon:武器 圖示（預覽占位）\",\"shield:副手 圖示（預覽占位）\",\"armor:鎧甲 圖示（預覽占位）\",\"garment:披肩 圖示（預覽占位）\",\"shoes:鞋子 圖示（預覽占位）\",\"headTop:頭上 圖示（預覽占位）\",\"headMid:頭中 圖示（預覽占位）\",\"headLow:頭下 圖示（預覽占位）\",\"accessory1:飾品 1 圖示（預覽占位）\",\"accessory2:飾品 2 圖示（預覽占位）\"]"
+    },
+    {
+      "name": "gear: empty slots use a safe placeholder state",
+      "ok": true,
+      "detail": "10 empty placeholders"
+    },
+    {
+      "name": "gear: all ten classic slot ids are covered in the fixed spec order",
+      "ok": true,
+      "detail": "weapon,shield,armor,garment,shoes,headTop,headMid,headLow,accessory1,accessory2"
+    },
+    {
+      "name": "gear: all ten slots open their editor with item choices",
+      "ok": true,
+      "detail": "[{\"slot\":\"weapon\",\"name\":\"武器\",\"title\":\"編輯部位：武器\",\"choices\":60},{\"slot\":\"shield\",\"name\":\"副手\",\"title\":\"編輯部位：副手\",\"choices\":15},{\"slot\":\"armor\",\"name\":\"鎧甲\",\"title\":\"編輯部位：鎧甲\",\"choices\":34},{\"slot\":\"garment\",\"name\":\"披肩\",\"title\":\"編輯部位：披肩\",\"choices\":24},{\"slot\":\"shoes\",\"name\":\"鞋子\",\"title\":\"編輯部位：鞋子\",\"choices\":21},{\"slot\":\"headTop\",\"name\":\"頭上\",\"title\":\"編輯部位：頭上\",\"choices\":60},{\"slot\":\"headMid\",\"name\":\"頭中\",\"title\":\"編輯部位：頭中\",\"choices\":27},{\"slot\":\"headLow\",\"name\":\"頭下\",\"title\":\"編輯部位：頭下\",\"choices\":26},{\"slot\":\"accessory1\",\"name\":\"飾品 1\",\"title\":\"編輯部位：飾品 1\",\"choices\":44},{\"slot\":\"accessory2\",\"name\":\"飾品 2\",\"title\":\"編輯部位：飾品 2\",\"choices\":44}]"
+    },
+    {
+      "name": "gear: equipping refreshes the live preview",
+      "ok": true,
+      "detail": "目前：未裝備 => 目前：長劍（自訂）"
+    },
+    {
+      "name": "gear: recalculation lands within the 130ms-debounce contract window",
+      "ok": true,
+      "detail": "345ms"
+    },
+    {
+      "name": "gear: one-click fill covers every legal slot",
+      "ok": true,
+      "detail": "9 filled + 1 blocked"
+    },
+    {
+      "name": "gear: accessory slots receive items from one-click fill",
+      "ok": true,
+      "detail": "[\"weapon\",\"armor\",\"garment\",\"shoes\",\"headTop\",\"headMid\",\"headLow\",\"accessory1\",\"accessory2\"]"
+    },
+    {
+      "name": "gear: filled slots keep non-empty icons and item names",
+      "ok": true,
+      "detail": "[{\"slot\":\"weapon\",\"icon\":\"axe\",\"name\":\"+4 狂暴颶風斧 [1]\"},{\"slot\":\"armor\",\"icon\":\"armor\",\"name\":\"+4 魔王的鎧甲 [1]\"},{\"slot\":\"garment\",\"icon\":\"garment\",\"name\":\"+4 魔王的斗篷 [1]\"},{\"slot\":\"shoes\",\"icon\":\"shoes\",\"name\":\"+4 巴基力的長靴 [1]\"},{\"slot\":\"headTop\",\"icon\":\"helmet\",\"name\":\"+4 巴基力頭具 [1]\"},{\"slot\":\"headMid\",\"icon\":\"mid\",\"name\":\"+4 獅子假面 [1]\"},{\"slot\":\"headLow\",\"icon\":\"low\",\"name\":\"河回假面\"},{\"slot\":\"accessory1\",\"icon\":\"accessory\",\"name\":\"髮夾 [1]\"},{\"slot\":\"accessory2\",\"icon\":\"accessory\",\"name\":\"髮夾 [1]\"}]"
+    },
+    {
+      "name": "gear: six-stat breakdown stays consistent after mass equip",
+      "ok": true,
+      "detail": "[{\"stat\":\"str\",\"base\":1,\"equip\":15,\"final\":16},{\"stat\":\"agi\",\"base\":1,\"equip\":8,\"final\":9},{\"stat\":\"vit\",\"base\":1,\"equip\":8,\"final\":9},{\"stat\":\"int\",\"base\":1,\"equip\":2,\"final\":3},{\"stat\":\"dex\",\"base\":1,\"equip\":9,\"final\":10},{\"stat\":\"luk\",\"base\":1,\"equip\":3,\"final\":4}]"
+    },
+    {
+      "name": "gear: unknown slot falls back to the safe original glyph",
+      "ok": true,
+      "detail": "{\"key\":\"unknown\",\"paths\":3,\"empty\":true}"
+    },
+    {
+      "name": "gear: all 16 weapon categories map to a distinct/safe glyph",
+      "ok": true,
+      "detail": "{\"1hSword\":{\"expected\":\"sword\",\"actual\":\"sword\"},\"2hSword\":{\"expected\":\"sword\",\"actual\":\"sword\"},\"dagger\":{\"expected\":\"dagger\",\"actual\":\"dagger\"},\"1hAxe\":{\"expected\":\"axe\",\"actual\":\"axe\"},\"2hAxe\":{\"expected\":\"axe\",\"actual\":\"axe\"},\"1hSpear\":{\"expected\":\"spear\",\"actual\":\"spear\"},\"2hSpear\":{\"expected\":\"spear\",\"actual\":\"spear\"},\"mace\":{\"expected\":\"mace\",\"actual\":\"mace\"},\"bow\":{\"expected\":\"bow\",\"actual\":\"bow\"},\"staff\":{\"expected\":\"staff\",\"actual\":\"staff\"},\"2hStaff\":{\"expected\":\"staff\",\"actual\":\"staff\"},\"book\":{\"expected\":\"book\",\"actual\":\"book\"},\"knuckle\":{\"expected\":\"knuckle\",\"actual\":\"knuckle\"},\"instrument\":{\"expected\":\"instrument\",\"actual\":\"instrument\"},\"whip\":{\"expected\":\"whip\",\"actual\":\"whip\"},\"katar\":{\"expected\":\"katar\",\"actual\":\"katar\"}}"
+    },
+    {
+      "name": "keyboard: Enter opens the equipment editor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "keyboard: Escape closes the equipment editor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "keyboard: Space opens the equipment editor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "dark: theme switches to dark",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "dark: stat values keep >= 4.5 contrast",
+      "ok": true,
+      "detail": "{\"value\":\"5.58\",\"icon\":\"8.04\"}"
+    },
+    {
+      "name": "dark: equipment glyphs keep >= 3 contrast",
+      "ok": true,
+      "detail": "{\"value\":\"5.58\",\"icon\":\"8.04\"}"
+    },
+    {
+      "name": "regression: buff groups still render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "regression: skill tree still renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "regression: DPS simulation returns a value",
+      "ok": true,
+      "detail": "138.82"
+    },
+    {
+      "name": "regression: tower tab renders content",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390: no horizontal overflow",
+      "ok": true,
+      "detail": "{\"vw\":390,\"scrollW\":390}"
+    },
+    {
+      "name": "mobile 390: six stats in a single column",
+      "ok": true,
+      "detail": "{\"cols\":1,\"rows\":6,\"cellsFit\":true,\"stepMin\":44,\"overflow\":true}"
+    },
+    {
+      "name": "mobile 390: stat cells fit without clipping",
+      "ok": true,
+      "detail": "{\"cols\":1,\"rows\":6,\"cellsFit\":true,\"stepMin\":44,\"overflow\":true}"
+    },
+    {
+      "name": "mobile 390: stat step controls stay >= 44px",
+      "ok": true,
+      "detail": "44px"
+    },
+    {
+      "name": "mobile 390: touch step updates the base stat",
+      "ok": true,
+      "detail": "1 -> 2"
+    },
+    {
+      "name": "mobile 390: gear uses two columns",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "mobile 390: ten gear icons remain visible",
+      "ok": true,
+      "detail": "{\"cols\":2,\"icons\":10,\"cards\":10,\"minCardH\":97.5,\"overflow\":true}"
+    },
+    {
+      "name": "mobile 390: gear cards remain touch-sized",
+      "ok": true,
+      "detail": "97.5px"
+    },
+    {
+      "name": "mobile 390: gear does not overflow",
+      "ok": true,
+      "detail": "{\"vw\":390,\"scrollW\":390}"
+    },
+    {
+      "name": "mobile 390: tapping a slot opens the bottom sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390: close button dismisses the sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 dark: no horizontal overflow",
+      "ok": true,
+      "detail": "{\"vw\":390,\"scrollW\":390}"
+    },
+    {
+      "name": "tablet 768: gear reflows without overflow",
+      "ok": true,
+      "detail": "{\"cols\":3,\"icons\":10,\"overflow\":true}"
+    },
+    {
+      "name": "tablet 768: ten icons render",
+      "ok": true,
+      "detail": "10"
+    },
+    {
+      "name": "tablet 768 dark: editor is a bottom sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tablet 768 dark: Escape closes the sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop: no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop: no unexpected console errors",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": {
+    "page": [],
+    "console": []
+  }
+}
