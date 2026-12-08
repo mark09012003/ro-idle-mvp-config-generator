@@ -2630,12 +2630,12 @@ export function createTowerController(ctx) {
     async onTabOpen() {
       syncSavedSelect();
       renderPresetSelect();
-      renderParty();
       try {
         await ensureTowerCatalog();
         renderParty();
         renderFloorPreview();
       } catch (err) {
+        renderParty();
         setTowerStatus(`載入終結塔資料失敗：${err?.message || err}`, "error");
       }
     },

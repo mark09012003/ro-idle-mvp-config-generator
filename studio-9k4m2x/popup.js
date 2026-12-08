@@ -1,8 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261208-rec26";
+import {createTowerController} from "./tower-ui.js?v=20261208-rec27";
+import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261208-rec27";
 
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec26";
+const ASSET_VER = SITE_ASSET_VERSION;
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -187,92 +188,25 @@ let builderPromise = null;
 const requests = new Map();
 
 // =========================================================================
-// Engine Worker + Direct Main-Thread Fallback
+// Shared Engine Worker Client (4-2: task-level isolation & version handshake)
 // =========================================================================
 
-async function runDirectEngine(action, options, extra) {
-  if (!directEnginePromise) {
-    directEnginePromise = import(`../RO-idle-dps/engine.js?v=${ASSET_VER}`);
-  }
-  const eng = await directEnginePromise;
-  return {
-    targets: () => eng.targets,
-    builder: () => eng.builderCatalog(),
-    towerCatalog: () => eng.towerCatalog(),
-    suggestTowerSettings: () => eng.suggestTowerSettings(options.snapshot, options.partySize),
-    copyTowerFromIdle: () => eng.copyTowerFromIdle(options.snapshot),
-    simulateTower: () => eng.simulateTower(options.members, options.simOptions, extra?.onProgress),
-    skills: () => eng.attackSkills(snapshot),
-    scenario: () => eng.scenarioCatalog(snapshot),
-    equipment: () => eng.equipmentCatalog(snapshot),
-    character: () => eng.previewCharacter(snapshot, options.scenario, options.mode, options.monsterId),
-    mobSkills: () => eng.monsterSkills(options.monsterId),
-    testMobSkill: () => eng.testMonsterSkill(snapshot, options),
-    testSkill: () => eng.testPlayerSkill(snapshot, options),
-    recommendOneStep: () => eng.recommendOneStep(snapshot, options),
-    simulate: () => eng.simulate(snapshot, options),
-  }[action]();
-}
-
-function fallbackToDirectEngine() {
-  useDirectEngine = true;
-  worker?.terminate();
-  worker = null;
-  const pending = [...requests.values()];
-  requests.clear();
-  for (const task of pending) {
-    clearTimeout(task.timeout);
-    runDirectEngine(task.action, task.options, task.extra).then(task.resolve, task.reject);
-  }
-}
-
-function getWorker() {
-  if (worker) return worker;
-  worker = new Worker(`worker.js?v=${ASSET_VER}`, {type:"module"});
-  worker.onmessage = ({data}) => {
-    const task = requests.get(data.id);
-    if (!task) return;
-    if (data.progress) {
-      task.extra?.onProgress?.(data.progress);
-      return;
-    }
-    requests.delete(data.id);
-    clearTimeout(task.timeout);
-    if (data.error) task.reject(new Error(data.error));
-    else task.resolve(data.result);
-  };
-  worker.onerror = () => fallbackToDirectEngine();
-  return worker;
-}
+const engineClient = createEngineClient({
+  workerUrl: `worker.js?v=${ASSET_VER}`,
+  engineUrl: `../RO-idle-dps/engine.js?v=${ASSET_VER}`,
+  getSnapshot: () => snapshot,
+  onVersionMismatch: (actual, expected) => {
+    const st = $("status");
+    if (st) st.textContent = `⚠ 偵測到引擎快取版本不一致（目前 ${actual}，預期 ${expected}），建議按 Ctrl+Shift+R 強制重新整理以確保結果準確。`;
+  },
+});
 
 function resetWorker(message) {
-  worker?.terminate();
-  worker = null;
-  for (const task of requests.values()) {
-    clearTimeout(task.timeout);
-    task.reject(new Error(message));
-  }
-  requests.clear();
+  engineClient.cancelTower(message);
 }
 
 function engine(action, options, extra) {
-  if (useDirectEngine) return runDirectEngine(action, options, extra);
-  return new Promise((resolve, reject) => {
-    let thread;
-    try {
-      thread = getWorker();
-    } catch {
-      useDirectEngine = true;
-      runDirectEngine(action, options, extra).then(resolve, reject);
-      return;
-    }
-    const id = ++sequence;
-    const timeoutMs = extra?.timeoutMs ?? 25000;
-    const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), timeoutMs);
-    requests.set(id, {resolve, reject, timeout, action, options, extra});
-    const noSnap = action === "targets" || action === "builder" || action === "mobSkills" || action === "towerCatalog" || action === "simulateTower" || action === "suggestTowerSettings" || action === "copyTowerFromIdle";
-    thread.postMessage({id, action, snapshot: noSnap ? undefined : snapshot, options});
-  });
+  return engineClient.call(action, options, extra);
 }
 
 function ensureTargets() {
@@ -3775,7 +3709,7 @@ async function autoFillRecommendedGear() {
       mode: $("mode")?.value || "auto",
       skill: $("skill")?.value || undefined,
       level: Number($("skill-level")?.value || 1),
-      seconds: 20,
+      seconds: 30,
       trials: 1,
       seed: 12345,
       mobDefense: Boolean($("mob-defense")?.checked),
@@ -5617,7 +5551,17 @@ function show(result, {scroll = false} = {}) {
   $("summon-summary").hidden = result.summons.count === 0;
   $("summon-summary").textContent = `${result.trials} 次合計召喚 ${format(result.summons.count)} 隻、擊倒 ${format(result.summons.kills)} 隻`;
   $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}${result.infiniteSp ? " · 永遠滿 SP" : ""}${result.keepAllBuffs ? " · Buff 不掉" : ""}`;
-  $("combat-stats").textContent = `起始普攻：${element[panel.element] ?? panel.element}屬性 ×${format(panel.modifier / 100)} · 攻擊間隔 ${seconds(panel.interval)}`;
+  const diag = buildDpsDiagnostics(result, {elementMap: element, raceMap: race, sizeMap: size, fmt: format});
+  const combatEl = $("combat-stats");
+  combatEl.replaceChildren();
+  if (diag.zeroReason) {
+    const alertDiv = document.createElement("div");
+    alertDiv.className = "alert-error";
+    alertDiv.style.marginBottom = "8px";
+    alertDiv.textContent = `⚠ ${diag.zeroReason}`;
+    combatEl.append(alertDiv);
+  }
+  combatEl.append(`起始普攻：${diag.breakdown} · 攻擊間隔 ${seconds(panel.interval)}`);
   const normalAttacks = result.normalAttacks;
   if (normalAttacks?.doubleProcs) {
     $("combat-stats").append(document.createElement("br"),

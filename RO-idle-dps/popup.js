@@ -1,5 +1,7 @@
+import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261208-rec27";
+
 const $ = id => document.getElementById(id);
-const ASSET_VER = "20261208-rec26";
+const ASSET_VER = SITE_ASSET_VERSION;
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
   zero: {def: 0, vit: 0, mdef: 0, int: 0, lv: 99, agi: 1, luk: 0, element: "neutral", elementLv: 1, race: "formless", size: "medium", boss: false},
@@ -70,81 +72,17 @@ let builderPromise = null;
 const requests = new Map();
 
 // =========================================================================
-// Engine Worker + Direct Main-Thread Fallback
+// Shared Engine Worker Client (4-2)
 // =========================================================================
 
-async function runDirectEngine(action, options) {
-  if (!directEnginePromise) {
-    directEnginePromise = import(`./engine.js?v=${ASSET_VER}`);
-  }
-  const eng = await directEnginePromise;
-  return {
-    targets: () => eng.targets,
-    builder: () => eng.builderCatalog(),
-    skills: () => eng.attackSkills(snapshot),
-    scenario: () => eng.scenarioCatalog(snapshot),
-    character: () => eng.previewCharacter(snapshot, options.scenario, options.mode, options.monsterId),
-    mobSkills: () => eng.monsterSkills(options.monsterId),
-    testMobSkill: () => eng.testMonsterSkill(snapshot, options),
-    testSkill: () => eng.testPlayerSkill(snapshot, options),
-    simulate: () => eng.simulate(snapshot, options),
-  }[action]();
-}
-
-function fallbackToDirectEngine() {
-  useDirectEngine = true;
-  worker?.terminate();
-  worker = null;
-  const pending = [...requests.values()];
-  requests.clear();
-  for (const task of pending) {
-    clearTimeout(task.timeout);
-    runDirectEngine(task.action, task.options).then(task.resolve, task.reject);
-  }
-}
-
-function getWorker() {
-  if (worker) return worker;
-  worker = new Worker(`worker.js?v=${ASSET_VER}`, {type:"module"});
-  worker.onmessage = ({data}) => {
-    const task = requests.get(data.id);
-    if (!task) return;
-    requests.delete(data.id);
-    clearTimeout(task.timeout);
-    if (data.error) task.reject(new Error(data.error));
-    else task.resolve(data.result);
-  };
-  worker.onerror = () => fallbackToDirectEngine();
-  return worker;
-}
-
-function resetWorker(message) {
-  worker?.terminate();
-  worker = null;
-  for (const task of requests.values()) {
-    clearTimeout(task.timeout);
-    task.reject(new Error(message));
-  }
-  requests.clear();
-}
+const engineClient = createEngineClient({
+  workerUrl: `worker.js?v=${ASSET_VER}`,
+  engineUrl: `./engine.js?v=${ASSET_VER}`,
+  getSnapshot: () => snapshot,
+});
 
 function engine(action, options) {
-  if (useDirectEngine) return runDirectEngine(action, options);
-  return new Promise((resolve, reject) => {
-    let thread;
-    try {
-      thread = getWorker();
-    } catch {
-      useDirectEngine = true;
-      runDirectEngine(action, options).then(resolve, reject);
-      return;
-    }
-    const id = ++sequence;
-    const timeout = setTimeout(() => resetWorker("本機試算逾時，請改用較短的模擬時間。"), 25000);
-    requests.set(id, {resolve, reject, timeout, action, options});
-    const noSnap = action === "targets" || action === "builder" || action === "mobSkills";
-    thread.postMessage({id, action, snapshot: noSnap ? undefined : snapshot, options});
-  });
+  return engineClient.call(action, options);
 }
 
 function ensureTargets() {
@@ -1760,7 +1698,17 @@ function show(result, {scroll = false} = {}) {
   $("summon-summary").hidden = result.summons.count === 0;
   $("summon-summary").textContent = `${result.trials} 次合計召喚 ${format(result.summons.count)} 隻、擊倒 ${format(result.summons.kills)} 隻`;
   $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}${result.infiniteSp ? " · 永遠滿 SP" : ""}${result.keepAllBuffs ? " · Buff 不掉" : ""}`;
-  $("combat-stats").textContent = `起始普攻：${element[panel.element] ?? panel.element}屬性 ×${format(panel.modifier / 100)} · 攻擊間隔 ${seconds(panel.interval)}`;
+  const diag = buildDpsDiagnostics(result, {elementMap: element, raceMap: race, sizeMap: size, fmt: format});
+  const combatEl = $("combat-stats");
+  combatEl.replaceChildren();
+  if (diag.zeroReason) {
+    const alertDiv = document.createElement("div");
+    alertDiv.className = "alert-error";
+    alertDiv.style.marginBottom = "8px";
+    alertDiv.textContent = `⚠ ${diag.zeroReason}`;
+    combatEl.append(alertDiv);
+  }
+  combatEl.append(`起始普攻：${diag.breakdown} · 攻擊間隔 ${seconds(panel.interval)}`);
   const normalAttacks = result.normalAttacks;
   if (normalAttacks?.doubleProcs) {
     $("combat-stats").append(document.createElement("br"),
