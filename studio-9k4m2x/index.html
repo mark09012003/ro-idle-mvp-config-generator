@@ -305,6 +305,7 @@
                 <div id="stat-points-meter" class="stat-points-meter" aria-hidden="true">
                   <span id="stat-points-meter-fill" class="stat-points-meter-fill"></span>
                 </div>
+                <p class="hint stat-breakdown-hint">六圍分開顯示「基礎配點／裝備加成（含套裝與被動）／最終數值」；最終含 Buff 時以括號標示額外加減。</p>
               </div>
               <div class="panel-head-actions">
                 <label class="check inline-check"><input id="build-free-stats" type="checkbox"> 自由配點（不限上限）</label>
@@ -400,6 +401,7 @@
               <div>
                 <h2>裝備／精煉／卡片</h2>
                 <p class="hint">點選任一部位更換裝備、設定精煉（+0～+10）與插卡；點擊部位右上角「釘選」可指定該部位到 DPS 試算頁直接換裝比較。</p>
+                <p class="hint gear-source-note">版面參考經典 RO 裝備欄；圖示為原創線稿占位。官方 pack 資料沒有圖示 URL，因此未使用任何來源或授權不明的經典 RO 圖片。</p>
               </div>
               <div class="panel-head-actions">
                 <span id="gear-override-badge" class="badge" hidden></span>
@@ -431,6 +433,10 @@
             <div class="gear-workspace-grid">
               <div id="slot-editor-backdrop" class="slot-editor-backdrop" hidden></div>
               <div class="gear-workspace-main">
+                <div class="gear-window-bar">
+                  <span class="gear-window-title">冒險者裝備欄</span>
+                  <span class="gear-window-sub">10 部位 · 換裝後即時試算</span>
+                </div>
                 <div id="gear-grid" class="gear-grid" role="list"></div>
 
                 <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>

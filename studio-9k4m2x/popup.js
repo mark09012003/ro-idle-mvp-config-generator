@@ -1160,17 +1160,32 @@ function renderStatAllocator() {
 
   renderStatRadar();
 
-  const panelTotals = lastPreview?.current ?? lastPreview?.base ?? null;
+  const statNames = {str: "力量", agi: "敏捷", vit: "體力", int: "智力", dex: "靈巧", luk: "幸運"};
+  const panelBase = lastPreview?.base ?? null;
+  const panelFinal = lastPreview?.current ?? panelBase;
   $("stat-allocator").replaceChildren(...STAT_KEYS.map(key => {
     const val = Math.max(1, Math.min(99, Math.trunc(c.stats[key] ?? 1)));
     const upperKey = key.toUpperCase();
-    const totalShown = panelTotals?.[upperKey] ?? val;
-    const bonus = totalShown - val;
+    const baseShown = panelBase?.[upperKey] ?? val;
+    const finalShown = panelFinal?.[upperKey] ?? baseShown;
+    const equipBonus = baseShown - val;
+    const buffBonus = finalShown - baseShown;
     const cost1 = val >= 99 ? 0 : statStepCost(val);
 
     const row = document.createElement("div");
     row.className = "stat-row";
+    row.setAttribute("role", "group");
     row.dataset.stat = key;
+    row.dataset.base = String(val);
+    row.dataset.equip = String(equipBonus);
+    row.dataset.final = String(finalShown);
+    row.setAttribute(
+      "aria-label",
+      `${statNames[key] ?? upperKey}：基礎 ${val}，裝備加成 ${equipBonus >= 0 ? "+" : ""}${equipBonus}，最終 ${finalShown}`
+    );
+    row.title = `基礎配點 ${val}；裝備／被動 ${equipBonus >= 0 ? "+" : ""}${equipBonus}` +
+      (buffBonus !== 0 ? `；Buff ${buffBonus >= 0 ? "+" : ""}${buffBonus}` : "") +
+      `；最終 ${finalShown}`;
 
     const top = document.createElement("div");
     top.className = "stat-top";
@@ -1180,17 +1195,41 @@ function renderStatAllocator() {
     const code = document.createElement("span");
     code.className = "stat-code";
     code.textContent = upperKey;
-    const tot = document.createElement("span");
-    tot.className = "stat-total";
-    const strongTot = document.createElement("strong");
-    strongTot.textContent = String(totalShown);
-    tot.append(`${val}${bonus === 0 ? "" : bonus > 0 ? `+${bonus}` : `−${Math.abs(bonus)}`} ＝ `, strongTot);
-    meta.append(code, tot);
+    const name = document.createElement("span");
+    name.className = "stat-name";
+    name.textContent = statNames[key] ?? "";
+    meta.append(code, name);
 
     const cost = document.createElement("span");
     cost.className = "stat-cost";
     cost.textContent = val >= 99 ? "MAX" : `+1 耗 ${cost1}`;
     top.append(meta, cost);
+
+    const breakdown = document.createElement("div");
+    breakdown.className = "stat-breakdown";
+    const addCell = (label, value, kind) => {
+      const cell = document.createElement("span");
+      cell.className = `stat-cell stat-cell-${kind}`;
+      if (kind === "equip") {
+        cell.title = `裝備、套裝與被動技能合計 ${equipBonus >= 0 ? "+" : ""}${equipBonus}`;
+      }
+      const lab = document.createElement("span");
+      lab.className = "stat-cell-label";
+      lab.textContent = label;
+      const num = document.createElement("span");
+      num.className = "stat-cell-value";
+      if (kind === "equip") {
+        if (equipBonus < 0) num.classList.add("is-negative");
+        else if (equipBonus === 0) num.classList.add("is-zero");
+      }
+      num.textContent = value;
+      cell.append(lab, num);
+      breakdown.append(cell);
+    };
+    addCell("基礎", String(val), "base");
+    addCell("裝備", equipBonus === 0 ? "±0" : `${equipBonus > 0 ? "+" : "−"}${Math.abs(equipBonus)}`, "equip");
+    const finalText = String(finalShown) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
+    addCell("最終", finalText, "final");
 
     const controls = document.createElement("div");
     controls.className = "stat-controls";
@@ -1236,7 +1275,7 @@ function renderStatAllocator() {
     fill.style.width = `${Math.round(val / 99 * 100)}%`;
     bar.append(fill);
 
-    row.append(top, controls, bar);
+    row.append(top, breakdown, controls, bar);
     return row;
   }));
 }
@@ -2804,6 +2843,84 @@ function formatItemStatsBrief(item) {
   return parts.join(" · ");
 }
 
+// Original RO-inspired line icons. No classic-client artwork is bundled: the
+// official ro-idle.app data pack has no icon URL, so every item uses a
+// deterministic slot/category glyph (or the "unknown" fallback).
+const GEAR_SLOT_ORDER = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accessory1", "accessory2"];
+const GEAR_ICON_PATHS = {
+  sword: ["M14 3h7v7L10 21H3v-7L14 3Z", "M7 14l3 3", "M3 21l3-3"],
+  dagger: ["M13 4l6 6-7 7H7v-5l6-8Z", "M9 14l3 3", "M6 17l4 4"],
+  axe: ["M14 4l6 3-3 6-5-3 2-6Z", "M12 8 3 21", "M5 15l4 4"],
+  spear: ["M12 21V3", "M9 6l3-4 3 4-3 3-3-3Z", "M8 12h8"],
+  mace: ["M12 21V10", "M12 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z", "M12 1v2M12 9v2M9 6H7M17 6h-2", "M9.8 3.8 8.4 2.4M15.6 8.2l1.4 1.4"],
+  bow: ["M6 3c8 3 8 15 0 18", "M6 3 3 21", "M5 12h13", "M15 9l3 3-3 3"],
+  staff: ["M12 21V7", "M12 7a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z", "M8 13h8"],
+  book: ["M5 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H5V4Z", "M19 4h-2a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h2V4Z", "M12 7v13"],
+  knuckle: ["M7 9V6a2 2 0 0 1 4 0v3M11 9V5a2 2 0 0 1 4 0v4M15 9V6a2 2 0 0 1 4 0v7a7 7 0 0 1-7 7h-1a6 6 0 0 1-6-6v-3a2 2 0 0 1 4 0"],
+  instrument: ["M9 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M11 14 19 3", "M19 3h2v4h-2z"],
+  whip: ["M4 20c6 0 6-8 12-8 3 0 3 4 0 4", "M4 20l-1 1"],
+  katar: ["M12 3l6 6-6 6-6-6 6-6Z", "M6 9H3v6h3", "M12 9v6"],
+  shield: ["M12 3 20 6v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z", "M12 7v9"],
+  helmet: ["M4 13a8 8 0 0 1 16 0v3H4v-3Z", "M4 16h16", "M9 16v4M15 16v4", "M8 10h8"],
+  mid: ["M3 12h3M18 12h3", "M6 10h4a2 2 0 0 1 0 4H6a2 2 0 0 1 0-4ZM14 10h4a2 2 0 0 1 0 4h-4a2 2 0 0 1 0-4Z", "M10 12h4"],
+  low: ["M5 8h14v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Z", "M8 12h8M9 8V6M15 8V6"],
+  armor: ["M8 4l4 3 4-3 5 4-3 3v9H6v-9L3 8l5-4Z", "M12 7v13"],
+  garment: ["M9 4c2 2 4 2 6 0l4 5-3 2v9H8v-9L5 9l4-5Z"],
+  shoes: ["M7 4v8l-4 5v3h9v-4l4-3V4H7Z", "M7 12h10"],
+  accessory: ["M12 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z", "M12 10l-4 5 4 5 4-5-4-5Z"],
+  ammo: ["M4 20 20 4", "M14 3h7v7", "M6 14l4 4", "M3 21l3-3"],
+  unknown: ["M12 3l9 9-9 9-9-9 9-9Z", "M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 1-1 1.7v.5", "M12 17h.01"],
+};
+
+function gearIconKeyFor(slotId, def) {
+  if (slotId === "weapon") {
+    const type = def?.weaponType ?? "";
+    if (/dagger/.test(type)) return "dagger";
+    if (/axe/i.test(type)) return "axe";
+    if (/spear/i.test(type)) return "spear";
+    if (/mace/i.test(type)) return "mace";
+    if (/bow/i.test(type)) return "bow";
+    if (/staff/i.test(type)) return "staff";
+    if (/book/i.test(type)) return "book";
+    if (/knuckle/i.test(type)) return "knuckle";
+    if (/instrument/i.test(type)) return "instrument";
+    if (/whip/i.test(type)) return "whip";
+    if (/katar/i.test(type)) return "katar";
+    return "sword";
+  }
+  if (slotId === "shield") return "shield";
+  if (slotId === "headTop") return "helmet";
+  if (slotId === "headMid") return "mid";
+  if (slotId === "headLow") return "low";
+  if (slotId === "armor") return "armor";
+  if (slotId === "garment") return "garment";
+  if (slotId === "shoes") return "shoes";
+  if (slotId === "accessory1" || slotId === "accessory2") return "accessory";
+  if (slotId === "ammo") return "ammo";
+  return "unknown";
+}
+
+function createGearSlotIcon(slotId, def, slotName = slotId) {
+  const NS = "http://www.w3.org/2000/svg";
+  const key = gearIconKeyFor(slotId, def);
+  const wrap = document.createElement("span");
+  wrap.className = `gear-slot-icon${def ? "" : " is-empty"}`;
+  wrap.dataset.icon = key;
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", def ? `${def.name}，${slotName}` : `${slotName} 圖示（預覽占位）`);
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("focusable", "false");
+  svg.classList.add("gear-slot-icon-svg");
+  for (const d of GEAR_ICON_PATHS[key] ?? GEAR_ICON_PATHS.unknown) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  wrap.append(svg);
+  return wrap;
+}
+
 function setSlotEditorOverlay(open) {
   const backdrop = $("slot-editor-backdrop");
   if (!backdrop) return;
@@ -2832,7 +2949,12 @@ function renderGearGrid() {
   tabBadge.hidden = modifiedCount === 0;
   tabBadge.textContent = String(modifiedCount);
 
-  $("gear-grid").replaceChildren(...equipCatalog.slots.map(({id, name}) => {
+  const orderedSlots = [...equipCatalog.slots].sort((a, b) => {
+    const ia = GEAR_SLOT_ORDER.indexOf(a.id);
+    const ib = GEAR_SLOT_ORDER.indexOf(b.id);
+    return (ia < 0 ? GEAR_SLOT_ORDER.length : ia) - (ib < 0 ? GEAR_SLOT_ORDER.length : ib);
+  });
+  $("gear-grid").replaceChildren(...orderedSlots.map(({id, name}) => {
     const entry = effectiveSlotEntry(id);
     const def = entry ? itemMap.get(entry.itemId) : null;
     const isModified = Object.hasOwn(equipOverrides, id);
@@ -2857,6 +2979,12 @@ function renderGearGrid() {
       const tag = document.createElement("span");
       tag.className = "gear-slot-tag";
       tag.textContent = "已改";
+      badges.append(tag);
+    }
+    if (blockedBy && !def) {
+      const tag = document.createElement("span");
+      tag.className = "gear-slot-tag is-blocked";
+      tag.textContent = "封鎖";
       badges.append(tag);
     }
     if (def || isPinned) {
@@ -2890,19 +3018,30 @@ function renderGearGrid() {
     sub.className = "gear-slot-cards";
     if (def) {
       const cardNames = (entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`);
+      const statsBrief = formatItemStatsBrief(def);
       if (cardNames.length) sub.textContent = cardNames.join("、");
       else if (def.cardSlots > 0) sub.textContent = `${def.cardSlots} 空插槽`;
-      else sub.textContent = formatItemStatsBrief(def);
+      else sub.textContent = statsBrief || "可更換";
+      if (cardNames.length && statsBrief) sub.title = statsBrief;
     } else {
-      sub.textContent = "點擊選擇裝備";
+      sub.textContent = blockedBy ? "此部位目前無法使用" : "點擊選擇裝備";
     }
+
+    const body = document.createElement("div");
+    body.className = "gear-slot-body";
+    const info = document.createElement("div");
+    info.className = "gear-slot-info";
+    info.append(title, sub);
+    body.append(createGearSlotIcon(id, def, name), info);
 
     const cta = document.createElement("span");
     cta.className = "gear-slot-cta";
     cta.textContent = def ? "更換 →" : "選擇裝備 →";
     const foot = document.createElement("div");
     foot.className = "gear-slot-foot";
-    foot.append(sub, cta);
+    foot.append(cta);
+    card.dataset.slot = id;
+    card.setAttribute("aria-label", `${name}：${def ? "已裝備" : blockedBy || "未裝備"}，點擊更換`);
 
     const openSlot = () => {
       selectedSlot = selectedSlot === id ? null : id;
@@ -2918,7 +3057,7 @@ function renderGearGrid() {
         closeSlotEditor();
       }
     };
-    card.append(top, title, foot);
+    card.append(top, body, foot);
     card.onclick = openSlot;
     card.onkeydown = e => {
       if (e.key === "Enter" || e.key === " ") {
@@ -3822,7 +3961,7 @@ async function autoFillRecommendedGear() {
     const beforeSim = await engine("simulate", {...simBaseOpts, scenario: readScenario()}).catch(() => null);
 
     // Choose legal top-scoring piece for each slot (weapon first so 2H vs shield is respected)
-    const slotOrder = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accLeft", "accRight"];
+    const slotOrder = ["weapon", "shield", "armor", "garment", "shoes", "headTop", "headMid", "headLow", "accessory1", "accessory2"];
     const validSlotIds = new Set(equipCatalog.slots.map(s => s.id));
     const orderedSlots = slotOrder.filter(s => validSlotIds.has(s));
     const chosenSummary = [];
@@ -5402,6 +5541,10 @@ async function showStats() {
     });
     if (version !== statsVersion) return;
     lastPreview = preview;
+    if (window.__studioQa) {
+      window.__studioQa.lastPreviewAt = performance.now();
+      window.__studioQa.lastPreviewCount = (window.__studioQa.lastPreviewCount ?? 0) + 1;
+    }
     const {base, current, names, allocated, hasEquipOverrides, atkDetail, pet} = preview;
     const parts = [];
     if (hasEquipOverrides) parts.push("自訂裝備");
@@ -8052,6 +8195,22 @@ async function init() {
     $("role").textContent = "初始化失敗";
     $("status").textContent = error?.message ?? String(error);
   }
+}
+
+// Read-only hooks for the reproducible QA suite. Only present with ?qa=1.
+if (new URLSearchParams(location.search).has("qa")) {
+  window.__studioQa = {
+    gearIconKeyFor,
+    createGearSlotIcon,
+    gearIconKeys: () => Object.keys(GEAR_ICON_PATHS),
+    slotIds: () => (equipCatalog?.slots ?? []).map(slot => slot.id),
+    statBreakdown: () => [...document.querySelectorAll("#stat-allocator .stat-row")].map(row => ({
+      stat: row.dataset.stat,
+      base: Number(row.dataset.base),
+      equip: Number(row.dataset.equip),
+      final: Number(row.dataset.final),
+    })),
+  };
 }
 
 void init();
