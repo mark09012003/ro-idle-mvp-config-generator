@@ -641,7 +641,7 @@ export function towerCatalog() {
   const mobStatuses = mobStatusIds.map(id => ({ id, name: labelForStatus(id) }));
 
   return {
-    engineVersion: "0d13b1411-rec32",
+    engineVersion: "0d13b1411-rec33",
     topFloor: TOWER_TOP,
     segments: towerSegments(),
     stallMs: STALL_MS,

@@ -142,9 +142,61 @@ replace_once("""    c.hp = Math.max(hpFloor(s), c.hp - dmg);
 replace_once("function autoEquipFor(", "export function autoEquipFor(")
 replace_once("function monsterAttack(", "export function monsterAttack(")
 
+# Apply optional simulation overrides (__simOverrides: aspd up to 193, critRate, hitRate) cleanly inside derived() and damage.ts.
+sim_override_helper = """
+function applySimOverrides(s: GameState, d: DerivedStats): DerivedStats {
+  const ov = (s as unknown as { __simOverrides?: { critRate?: number | null; aspd?: number | null; hitRate?: number | null } }).__simOverrides;
+  if (!ov) return d;
+  let out = d;
+  if (typeof ov.aspd === 'number' && Number.isFinite(ov.aspd)) {
+    const aspd = Math.max(100, Math.min(193, ov.aspd));
+    const amotion = Math.max(70, Math.round((200 - aspd) * 10));
+    const attackIntervalMs = Math.max(140, Math.round((200 - aspd) * 20));
+    out = { ...out, aspd, amotion, attackIntervalMs };
+  }
+  if (typeof ov.critRate === 'number' && Number.isFinite(ov.critRate)) {
+    const crit = Math.max(0, Math.min(100, ov.critRate));
+    out = { ...out, crit, __critRateOverride: crit } as DerivedStats;
+  }
+  if (typeof ov.hitRate === 'number' && Number.isFinite(ov.hitRate)) {
+    const hitRate = Math.max(0, Math.min(100, ov.hitRate));
+    out = { ...out, __hitRateOverride: hitRate } as DerivedStats;
+  }
+  return out;
+}
+"""
+replace_once("export function derived(s: GameState): DerivedStats {", sim_override_helper + "\nexport function derived(s: GameState): DerivedStats {")
+replace_once("  if (same && !VERIFY_DERIVED) return prev!;", "  if (same && !VERIFY_DERIVED) return applySimOverrides(s, prev!);")
+replace_once("""  fast.value = value;
+  return value;
+}""", """  fast.value = value;
+  return applySimOverrides(s, value);
+}""")
+
 # Preserve the actual skill critical roll in the emitted event for the simulation log.
 damage_path = path.parent.parent / "combat" / "damage.ts"
 damage_source = damage_path.read_text()
+
+for old_d, new_d in [
+    (
+        "export function playerHitRate(d: DerivedStats, mob: MonsterDef): number {\n  return clampHitRate(withHitBonus(d, 80 + d.hit - monsterFlee(mob)), PLAYER_VS_MONSTER_HIT_MAX);\n}",
+        "export function playerHitRate(d: DerivedStats, mob: MonsterDef): number {\n  const __ov = (d as unknown as { __hitRateOverride?: number }).__hitRateOverride;\n  if (typeof __ov === 'number') return __ov;\n  return clampHitRate(withHitBonus(d, 80 + d.hit - monsterFlee(mob)), PLAYER_VS_MONSTER_HIT_MAX);\n}",
+    ),
+    (
+        "function critRateVs(d: DerivedStats, race: MonsterDef['race'], luk: number, skillAdd = 0): number {\n  // CriticalAddRace",
+        "function critRateVs(d: DerivedStats, race: MonsterDef['race'], luk: number, skillAdd = 0): number {\n  const __ov = (d as unknown as { __critRateOverride?: number }).__critRateOverride;\n  if (typeof __ov === 'number') return __ov;\n  // CriticalAddRace",
+    ),
+    (
+        "  const hitRate = clampHitRate(withHitBonus(d, 80 + d.hit + (double ? d.passive.doubleAttackHit : 0) - t.flee), t.hitCap);",
+        "  const __hitOv = (d as unknown as { __hitRateOverride?: number }).__hitRateOverride;\n  const hitRate = typeof __hitOv === 'number' ? __hitOv : clampHitRate(withHitBonus(d, 80 + d.hit + (double ? d.passive.doubleAttackHit : 0) - t.flee), t.hitCap);",
+    ),
+    (
+        "  if (!critical && !o.ignoreFlee && !chancePercent(rng, Math.min(100, clampHitRate(base + Math.floor((base * o.hitBonus) / 100), t.hitCap) + (o.hitAfterCap ?? 0)))) {",
+        "  const __hitOv = (d as unknown as { __hitRateOverride?: number }).__hitRateOverride;\n  const __skillHit = typeof __hitOv === 'number' ? __hitOv : Math.min(100, clampHitRate(base + Math.floor((base * o.hitBonus) / 100), t.hitCap) + (o.hitAfterCap ?? 0));\n  if (!critical && !o.ignoreFlee && !chancePercent(rng, __skillHit)) {",
+    ),
+]:
+    assert damage_source.count(old_d) == 1, f"damage.ts anchor changed: {old_d}"
+    damage_source = damage_source.replace(old_d, new_d)
 old_return = """  if (!o.noCards) dmg = applyCardRates(dmg, d, mob, o.noEnchants);
   return { kind: 'hit', damage: dmg * o.hits, elementMod, hits: o.hits };"""
 assert damage_source.count(old_return) == 1

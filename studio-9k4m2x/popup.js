@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261209-rec32";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec32";
+import {createTowerController} from "./tower-ui.js?v=20261209-rec33";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec33";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -5566,7 +5566,7 @@ function readSimOverrides() {
     return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : null;
   };
   const critRate = parseVal("override-crit", 0, 100);
-  const aspd = parseVal("override-aspd", 100, 190);
+  const aspd = parseVal("override-aspd", 100, 193);
   const hitRate = parseVal("override-hit", 0, 100);
   return critRate === null && aspd === null && hitRate === null ? undefined : {critRate, aspd, hitRate};
 }

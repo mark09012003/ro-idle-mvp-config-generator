@@ -535,7 +535,7 @@ function normalizeSimOverrides(raw?: SimOverrides): SimOverrides | null {
     return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : null;
   };
   const critRate = parse(raw.critRate, 0, 100);
-  const aspd = parse(raw.aspd, 100, 190);
+  const aspd = parse(raw.aspd, 100, 193);
   const hitRate = parse(raw.hitRate, 0, 100);
   return critRate === null && aspd === null && hitRate === null ? null : {critRate, aspd, hitRate};
 }
