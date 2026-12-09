@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261209-rec33";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec33";
+import {createTowerController} from "./tower-ui.js?v=20261209-rec34";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec34";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -292,6 +292,26 @@ function spentStatPoints(stats) {
     for (let v = 1; v < val; v++) spent += statStepCost(v);
   }
   return spent;
+}
+
+function inferRebirthsFromSnapshot(snap, jobDef) {
+  const c = snap?.character;
+  if (!c) return 0;
+  // Official ro-idle.app schema: character.rebirth = { from, at, pointsOk?, count? }
+  // 1st rebirth has count undefined/0 (= 1轉); re-rebirths have count = 1..10 (= 2轉..11轉).
+  if (c.rebirth && typeof c.rebirth === "object") {
+    const extra = Number.isFinite(Number(c.rebirth.count)) ? Math.max(0, Math.trunc(Number(c.rebirth.count))) : 0;
+    return Math.max(1, Math.min(MAX_REBIRTHS, 1 + extra));
+  }
+  if (!jobDef?.upper) return 0;
+  // Fallback: infer from actual stat points spent + unspent when character.rebirth is absent
+  const base1 = totalStatPointsFor(c.baseLv ?? 99, 1);
+  const actual = spentStatPoints(c.stats ?? {}) + Math.max(0, Math.trunc(Number(c.statPoints ?? 0) || 0));
+  if (actual > base1) {
+    const extra = Math.ceil((actual - base1) / EXTRA_STAT_PER_REBIRTH);
+    return Math.max(1, Math.min(MAX_REBIRTHS, 1 + extra));
+  }
+  return 1;
 }
 
 function totalSkillPointsFor(jobDef, jobLv, firstJobLv) {
@@ -676,7 +696,7 @@ function checkAndOfferStudioDraft() {
 function upsertSavedCharacter(snap, {isCustom = false, rebirths, firstJobLv, overrides, simPreset, preserveKey} = {}) {
   const key = preserveKey || charStorageKey(snap, isCustom);
   const jobDef = jobMap.get(snap.character.job);
-  const inferredRebirths = rebirths ?? (jobDef?.upper ? 1 : 0);
+  const inferredRebirths = rebirths ?? inferRebirthsFromSnapshot(snap, jobDef);
   const prevList = savedCharacters;
   const prevActiveKey = activeSavedKey;
   const isNewKey = !savedCharacters.some(item => item.key === key);
@@ -6328,7 +6348,11 @@ async function applyLoadedSnapshot(nextSnapshot, {
     currentIsCustom = Boolean(isCustom);
     originalImportedSnapshot = isCustom ? null : structuredClone(snapshot);
     const jobDef = jobMap.get(snapshot.character.job);
-    currentRebirths = Math.max(0, Math.min(MAX_REBIRTHS, Math.trunc(rebirths ?? (jobDef?.upper ? 1 : 0))));
+    const inferredRebirths = inferRebirthsFromSnapshot(snapshot, jobDef);
+    const resolvedRebirths = rebirths == null
+      ? inferredRebirths
+      : (!isCustom && snapshot.character?.rebirth && inferredRebirths > rebirths ? inferredRebirths : rebirths);
+    currentRebirths = Math.max(0, Math.min(MAX_REBIRTHS, Math.trunc(resolvedRebirths)));
     currentFirstJobLv = firstJobLv ?? 50;
     selectedSkillId = null;
 
@@ -7491,6 +7515,16 @@ function setRebirthCount(nextCount) {
   const wasUpper = currentRebirths >= 1;
   const nowUpper = clamped >= 1;
   currentRebirths = clamped;
+  if (clamped === 0) {
+    delete snapshot.character.rebirth;
+  } else {
+    const prevRb = snapshot.character.rebirth && typeof snapshot.character.rebirth === "object"
+      ? snapshot.character.rebirth
+      : {from: UPPER_TO_NORMAL[snapshot.character.job] ?? snapshot.character.job, at: 0};
+    snapshot.character.rebirth = clamped > 1
+      ? {...prevRb, count: clamped - 1}
+      : (({count: _c, ...rest}) => rest)(prevRb);
+  }
   let jobChanged = false;
   if (wasUpper !== nowUpper) {
     const curJob = snapshot.character.job;

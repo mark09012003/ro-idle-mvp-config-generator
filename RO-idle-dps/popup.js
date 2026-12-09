@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec33";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec34";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -1580,7 +1580,14 @@ async function applyLoadedSnapshot(nextPayload, {save = true, sourceLabel = "", 
     const isWrapped = Boolean(nextPayload?.snapshot && (nextPayload?.isBuild || nextPayload?.roDpsBuild));
     snapshot = normalizeSnapshot(isWrapped ? nextPayload.snapshot : nextPayload);
     currentEquipOverrides = cleanEquipOverrides(overrides ?? (isWrapped ? nextPayload.equipOverrides : {})) ?? {};
-    currentRebirths = rebirths ?? (isWrapped ? nextPayload.rebirths : undefined);
+    const rbObj = snapshot.character?.rebirth;
+    const inferredRb = rbObj && typeof rbObj === "object"
+      ? Math.max(1, Math.min(11, 1 + (Number.isFinite(Number(rbObj.count)) ? Math.max(0, Math.trunc(Number(rbObj.count))) : 0)))
+      : (jobMap.get(snapshot.character?.job)?.upper ? 1 : 0);
+    const passedRb = rebirths ?? (isWrapped ? nextPayload.rebirths : undefined);
+    currentRebirths = passedRb == null
+      ? inferredRb
+      : (rbObj && inferredRb > passedRb ? inferredRb : passedRb);
     currentFirstJobLv = firstJobLv ?? (isWrapped ? nextPayload.firstJobLv : 50) ?? 50;
     const resolvedSimPreset = simPreset ?? (isWrapped ? nextPayload.simPreset : null) ?? null;
 
