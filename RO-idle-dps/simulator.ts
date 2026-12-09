@@ -1495,18 +1495,20 @@ function simulateSupport(snapshot: GameSnapshot, options: Options) {
   let actualAllyMaxSp = allyMaxSp;
   let mapNameText: string | undefined;
 
-  const timeline: {time: number; text: string; actor?: "player" | "monster" | "system"}[] = [];
+  const timeline: {at: number; text: string; hp: number; sp: number; kind: string}[] = [];
   let timelineCount = 0;
-  const maxTimeline = 300;
+  const maxTimeline = 1000;
   const infiniteSp = Boolean(options.scenario?.infiniteSp);
 
   for (let trial = 0; trial < trials; trial++) {
     const state = setup(snapshot, {...options, mode: "support"}, (seed + trial * 2654435761) >>> 0);
     const keepTrialLog = trial === 0;
-    const record = (text: string, actor?: "player" | "monster" | "system") => {
+    const record = (text: string, kind: "player" | "monster" | "system" = "system") => {
       if (!keepTrialLog) return;
       timelineCount++;
-      if (timeline.length < maxTimeline) timeline.push({time: state.time, text, ...(actor ? {actor} : {})});
+      if (timeline.length < maxTimeline) {
+        timeline.push({at: state.time, text, hp: Math.max(0, state.character.hp), sp: Math.max(0, state.character.sp), kind});
+      }
     };
 
     const lockedBuffs = options.scenario?.keepAllBuffs
@@ -1893,6 +1895,9 @@ function simulateSupport(snapshot: GameSnapshot, options: Options) {
 
   const bottlenecks: string[] = [];
   if (selected.id === "PF_SOULCHANGE") {
+    if (infiniteSp) {
+      bottlenecks.push("目前已勾選「永遠滿 SP」，換魔後自身 SP 會立即補滿並略過 HP轉換循環；若要實測真實「心神互換＋HP轉換」回魔量，請取消勾選「永遠滿 SP」。");
+    }
     if (avgHpWaitMs >= 500) {
       bottlenecks.push(`自身 HP 不足（低於 10% 無法 HP轉換）共等待 ${(avgHpWaitMs / 1000).toFixed(1)} 秒，目前隊友補血量（需求約 ${Math.round(requiredHealHps)} HP/秒）是主要瓶頸。`);
     }

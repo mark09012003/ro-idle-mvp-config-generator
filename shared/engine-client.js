@@ -1,7 +1,7 @@
 // Shared RO Idle Engine Worker Client + Zero-DPS Diagnostics (Batch 4: 4-1, 4-2, 4-7)
 
-export const SITE_ASSET_VERSION = "20261209-rec31";
-export const EXPECTED_ENGINE_VERSION = "0d13b1411-rec31";
+export const SITE_ASSET_VERSION = "20261209-rec32";
+export const EXPECTED_ENGINE_VERSION = "0d13b1411-rec32";
 
 const NO_SNAPSHOT_ACTIONS = new Set([
   "targets",

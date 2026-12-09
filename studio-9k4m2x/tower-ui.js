@@ -1,6 +1,6 @@
-import { createTowerConfigEditor, normalizeTowerSettingsSchema } from "./tower-config-editor.js?v=20261209-rec31";
-import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261209-rec31";
-import { listTowerRunHistory, saveTowerRunHistory, clearTowerRunHistory, compareTowerRuns } from "./tower-history.js?v=20261209-rec31";
+import { createTowerConfigEditor, normalizeTowerSettingsSchema } from "./tower-config-editor.js?v=20261209-rec32";
+import { buildTowerAiMarkdown, buildTowerFloorAiMarkdown, buildTowerAiJson } from "./tower-ai-report.js?v=20261209-rec32";
+import { listTowerRunHistory, saveTowerRunHistory, clearTowerRunHistory, compareTowerRuns } from "./tower-history.js?v=20261209-rec32";
 
 const TOWER_PARTY_STORAGE_KEY = "ro-idle-dps-tower-party-v1";
 const TOWER_OPTS_STORAGE_KEY = "ro-idle-dps-tower-opts-v1";
