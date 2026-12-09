@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createGameState, type GameState, type ActiveMonster, type ActiveBuff } from "./src/game/sim/state";
-import { autoEquipFor, derived, monsterAttack, moveTime, nextEventTime, observeDamage, performMobSkill, plagiarizable, processAt, receiveHealing, refillAmmo, setDamageImmunity } from "./src/game/sim/engine";
+import { attachPartyHooks, autoEquipFor, derived, monsterAttack, moveTime, nextEventTime, observeDamage, performMobSkill, plagiarizable, processAt, receiveHealing, refillAmmo, setDamageImmunity, skillItemsAt, type Ally } from "./src/game/sim/engine";
 import { SONGS, type PerformerCtx } from "./src/game/combat/songs";
 import { defaultAutoConfig } from "./src/game/ai/config";
 import { MONSTERS, type MonsterDef } from "./src/game/data/monsters";
@@ -9,7 +9,7 @@ import { MAPS } from "./src/game/data/maps";
 import { JOBS } from "./src/game/data/jobs";
 import { baseJobOf, isUpper } from "./src/game/data/jobFamily";
 import { SKILLS, atLv } from "./src/game/data/skills";
-import { canAttackWithSkill, kyrieShield, safetywallHits, SAGE_FIELDS, SKILL_BUFFS, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
+import { canAttackWithSkill, kyrieShield, POTION_PITCHER_POTIONS, safetywallHits, SAGE_FIELDS, sanctuaryHeal, SKILL_BUFFS, SKILL_EFFECTS, slimPotionAt, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
 import { attackerElementMod, cardfixPermille, monsterDefender, playerHitRate, playerCritRate } from "./src/game/combat/damage";
 import { effectiveMonster, POISON_INTERVAL_MS, STATUS_NAMES, type MobStatusId, type MobStatuses } from "./src/game/combat/monsterStatus";
 import { buffDisplayName, getBuff, isKnownBuff } from "./src/game/data/buffs";
@@ -227,6 +227,100 @@ export function attackSkills(snapshot: GameSnapshot) {
     const skill = SKILLS.get(id);
     return skill && lv > 0 && canAttackWithSkill(id) ? [{id, name: skill.name, lv, descs: skill.descs ?? []}] : [];
   });
+}
+
+export type SupportSkillKind = "sp" | "heal" | "buff";
+export type SupportSelfHealMode = "autoFull" | "periodic" | "potion" | "none";
+export type SupportOptions = {
+  autoHpConversion?: boolean;
+  hpConversionLv?: number;
+  soulChangeThresholdPct?: number;
+  selfHealMode?: SupportSelfHealMode;
+  selfHealAmount?: number;
+  selfHealInterval?: number;
+  allyMaxHp?: number;
+  allyMaxSp?: number;
+  allySpRemain?: number;
+  allyVit?: number;
+  allyInt?: number;
+  allyCount?: number;
+};
+
+const SUPPORT_SP_SKILLS = new Set(["PF_SOULCHANGE", "PF_HPCONVERSION", "MO_ABSORBSPIRITS"]);
+const SUPPORT_HEAL_SKILLS = new Set(["AL_HEAL", "PR_SANCTUARY", "AM_POTIONPITCHER", "CR_SLIMPITCHER", "NV_FIRSTAID"]);
+const SUPPORT_EXCLUDED_SKILLS = new Set([
+  "LK_TENSIONRELAX", "TF_HIDING", "AS_CLOAKING", "ST_CHASEWALK",
+  "MO_BLADESTOP", "CG_MARIONETTE", "CR_DEVOTION", "HP_BASILICA",
+  "AL_TELEPORT", "AL_WARP", "AL_RUWACH", "MG_SIGHT", "HT_DETECTING",
+  "TF_PICKSTONE", "MC_IDENTIFY", "MC_VENDING", "MC_CHANGECART",
+  "AM_PHARMACY", "AM_CALLHOMUN", "AM_REST", "AM_RESURRECTHOMUN",
+  "AM_CANNIBALIZE", "AM_SPHEREMINE", "SA_ABRACADABRA", "SA_AUTOSPELL",
+  "MO_CALLSPIRITS", "CH_SOULCOLLECT",
+]);
+const SUPPORT_PRIORITY_ORDER: Record<string, number> = {
+  PF_SOULCHANGE: 1,
+  PF_HPCONVERSION: 2,
+  AM_POTIONPITCHER: 3,
+  MO_ABSORBSPIRITS: 4,
+  AL_HEAL: 10,
+  PR_SANCTUARY: 11,
+  CR_SLIMPITCHER: 12,
+  NV_FIRSTAID: 13,
+};
+
+export function supportSkills(snapshot: GameSnapshot) {
+  const learned = {...snapshot.character.skills};
+  const copy = snapshot.character.plagiarized;
+  if (copy && plagiarizable(copy.skill)) {
+    learned[copy.skill] = Math.max(learned[copy.skill] ?? 0, Math.min(copy.lv, learned.RG_PLAGIARISM ?? 0));
+  }
+  const list: {
+    id: string;
+    name: string;
+    lv: number;
+    kind: SupportSkillKind;
+    spAtLv5?: boolean;
+    targetType: "ally" | "party" | "self";
+    hpConversionMaxLv?: number;
+    hasSoulCollect?: boolean;
+    descs: string[];
+  }[] = [];
+  for (const [id, lv] of Object.entries(learned)) {
+    if (!(lv > 0) || SUPPORT_EXCLUDED_SKILLS.has(id)) continue;
+    const skill = SKILLS.get(id);
+    if (!skill || skill.kind === "passive") continue;
+    const eff = SKILL_EFFECTS[id];
+    if (!eff) continue;
+    let kind: SupportSkillKind | null = null;
+    if (SUPPORT_SP_SKILLS.has(id)) kind = "sp";
+    else if (SUPPORT_HEAL_SKILLS.has(id)) kind = "heal";
+    else if (eff.type === "buff" && !Object.hasOwn(SONGS, id)) kind = "buff";
+    else if (eff.type === "cure") kind = "buff";
+    if (!kind) continue;
+    const scope = SUPPORT_SCOPE[id];
+    const targetType: "ally" | "party" | "self" =
+      scope === "party" || id === "PR_SANCTUARY" || id === "CR_SLIMPITCHER" ? "party"
+      : (scope === "others" || scope === "single" || id === "AL_HEAL" || id === "AM_POTIONPITCHER") ? "ally"
+      : "self";
+    list.push({
+      id,
+      name: skill.name,
+      lv,
+      kind,
+      ...(id === "AM_POTIONPITCHER" ? {spAtLv5: true} : {}),
+      targetType,
+      ...(id === "PF_SOULCHANGE" ? {hpConversionMaxLv: learned.PF_HPCONVERSION ?? 0} : {}),
+      ...(id === "MO_ABSORBSPIRITS" ? {hasSoulCollect: (learned.CH_SOULCOLLECT ?? 0) > 0} : {}),
+      descs: skill.descs ?? [],
+    });
+  }
+  const kindOrder: Record<SupportSkillKind, number> = {sp: 0, heal: 1, buff: 2};
+  list.sort((a, b) => {
+    const pa = SUPPORT_PRIORITY_ORDER[a.id] ?? (100 + kindOrder[a.kind] * 10 + (a.targetType === "self" ? 2 : 0));
+    const pb = SUPPORT_PRIORITY_ORDER[b.id] ?? (100 + kindOrder[b.kind] * 10 + (b.targetType === "self" ? 2 : 0));
+    return pa - pb || a.name.localeCompare(b.name, "zh-Hant");
+  });
+  return list;
 }
 
 const GOSPEL_PULSE_ID = "PA_GOSPEL";
@@ -563,7 +657,7 @@ function initialStatuses(effects: Effect[], time: number): MobStatuses {
   return status;
 }
 
-type Options = {monsterId: number; mode: "normal" | "skill" | "auto"; skill?: string; level?: number; seconds: number; trials?: number; seed?: number; counterattack?: boolean; invincible?: boolean; mobDefense?: boolean; noSummons?: boolean; soulChange?: ({interval: number; spBelow?: never} | {spBelow: number; interval?: never}) & {casterDex: number; casterMaxHp: number; casterMaxSp: number; casterMinSp: number; healAmount?: number; healInterval?: number}; scenario?: Scenario};
+type Options = {monsterId: number; mode: "normal" | "skill" | "auto" | "support"; skill?: string; level?: number; seconds: number; trials?: number; seed?: number; counterattack?: boolean; invincible?: boolean; mobDefense?: boolean; noSummons?: boolean; soulChange?: ({interval: number; spBelow?: never} | {spBelow: number; interval?: never}) & {casterDex: number; casterMaxHp: number; casterMaxSp: number; casterMinSp: number; healAmount?: number; healInterval?: number}; scenario?: Scenario; supportOptions?: SupportOptions};
 type HitRange = {min: number; max: number; count: number};
 type AttackDetails = {doubleAttack?: true; dualBeforeDefense?: {right: number; left: number}};
 type BreakerDetails = {breaker?: {physical: number; intelligence: number; missed: boolean}};
@@ -1295,7 +1389,629 @@ export function testPlayerSkill(
   };
 }
 
+function buildSupportAlly(seed: number, mapId: string, allyMaxHp: number, allyMaxSp: number, allyVit: number, allyInt: number): GameState {
+  const ally = createGameState("測試隊友", seed, {exp: 0, drop: 0});
+  ally.character.baseLv = 99;
+  ally.character.jobLv = 70;
+  ally.character.stats.vit = allyVit;
+  ally.character.stats.int = allyInt;
+  ally.mapId = mapId;
+  ally.saveMap = mapId;
+  ally.activity = {kind: "idle", until: NEVER};
+  ally.party = {id: 1, self: "ally", expShare: "each", itemShare: "each"};
+  const baseD = derived(ally);
+  const deltaHp = allyMaxHp - baseD.maxHp;
+  const deltaSp = allyMaxSp - baseD.maxSp;
+  if (deltaHp !== 0 || deltaSp !== 0) {
+    ally.buffs.push({
+      id: MARIONETTE_BUFF_ID,
+      lv: 1,
+      until: NEVER,
+      bonuses: {
+        ...(deltaHp !== 0 ? {maxHp: deltaHp} : {}),
+        ...(deltaSp !== 0 ? {maxSp: deltaSp} : {}),
+      },
+    });
+  }
+  const finalD = derived(ally);
+  ally.character.hp = finalD.maxHp;
+  ally.character.sp = finalD.maxSp;
+  return ally;
+}
+
+function simulateSupport(snapshot: GameSnapshot, options: Options) {
+  if (![30, 60, 120].includes(options.seconds)) throw new Error("請選擇有效試算時間（30／60／120 秒）。");
+  registerItemDefs(snapshot.heldItems ?? []);
+  const available = supportSkills(snapshot);
+  const selected = available.find(skill => skill.id === options.skill);
+  const level = Math.trunc(options.level ?? selected?.lv ?? 0);
+  if (!selected || !Number.isInteger(level) || level < 1 || level > selected.lv) {
+    throw new Error("請選擇角色已學會的輔助技能與等級。");
+  }
+  const effectiveKind: SupportSkillKind = selected.id === "AM_POTIONPITCHER" && level >= 5 ? "sp" : selected.kind;
+  const duration = options.seconds * 1000;
+  const rngSkill = selected.id === "AM_POTIONPITCHER" || selected.id === "CR_SLIMPITCHER";
+  const trials = options.trials ? Math.max(1, Math.min(32, Math.trunc(options.trials))) : (rngSkill ? 8 : 1);
+  const seed = (options.seed ?? 91237) >>> 0;
+
+  const sup = options.supportOptions ?? {};
+  const clampInt = (v: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.trunc(n))) : fallback;
+  };
+  const clampFloat = (v: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+  };
+  const learnedConvLv = snapshot.character.skills?.PF_HPCONVERSION ?? 0;
+  const autoHpConversion = selected.id === "PF_SOULCHANGE" && learnedConvLv > 0 && sup.autoHpConversion !== false;
+  const hpConversionLv = learnedConvLv > 0 ? clampInt(sup.hpConversionLv, learnedConvLv, 1, learnedConvLv) : 0;
+  const soulChangeThresholdPct = clampInt(sup.soulChangeThresholdPct, 80, 10, 100);
+  const selfHealMode: SupportSelfHealMode =
+    sup.selfHealMode === "periodic" || sup.selfHealMode === "potion" || sup.selfHealMode === "none" ? sup.selfHealMode : "autoFull";
+  const selfHealAmount = clampInt(sup.selfHealAmount, 2500, 100, 99999);
+  const selfHealInterval = clampFloat(sup.selfHealInterval, 2, 0.5, 30);
+  const allyMaxHp = clampInt(sup.allyMaxHp, 15000, 500, 999999);
+  const allyMaxSp = clampInt(sup.allyMaxSp, 3000, 100, 99999);
+  const allySpRemain = clampInt(sup.allySpRemain, 0, 0, Math.max(0, allyMaxSp - 10));
+  const allyVit = clampInt(sup.allyVit, 50, 1, 200);
+  const allyInt = clampInt(sup.allyInt, 50, 1, 200);
+  const allyCount = selected.targetType === "party" ? clampInt(sup.allyCount, 1, 1, 12) : 1;
+
+  const songs = (options.scenario?.buffs ?? []).filter(effect => songIds.includes(effect.id)).map(effect => {
+    effectTime(effect, maximumBuffLevel(effect.id));
+    return {id: effect.id, name: buffDisplayName(effect.id), ...songParameters(effect)};
+  });
+
+  type SupportCastStat = {id: string; name: string; casts: number; castMs: number; delayMs: number; cooldownMs: number; totalSp: number; totalHeal: number};
+  const castStats = new Map<string, SupportCastStat>();
+  const castEntry = (id: string) => {
+    if (!castStats.has(id)) {
+      castStats.set(id, {id, name: skillDisplayName(id), casts: 0, castMs: 0, delayMs: 0, cooldownMs: 0, totalSp: 0, totalHeal: 0});
+    }
+    return castStats.get(id)!;
+  };
+  const consumablesMap = new Map<number, number>();
+  const addConsumable = (itemId: number, qty: number) => {
+    if (qty > 0) consumablesMap.set(itemId, (consumablesMap.get(itemId) ?? 0) + qty);
+  };
+
+  let totalPrimary = 0;
+  let totalHpConsumed = 0;
+  let totalSelfHealed = 0;
+  let totalSpSpent = 0;
+  let totalSelfSpConverted = 0;
+  let totalHpWaitMs = 0;
+  let totalSpWaitMs = 0;
+  let totalEndingHp = 0;
+  let totalEndingSp = 0;
+  let totalCastsAll = 0;
+  let totalOverflowSp = 0;
+  let casterMaxHp = 0;
+  let casterMaxSp = 0;
+  let casterDex = 0;
+  let casterInt = 0;
+  let actualAllyMaxHp = allyMaxHp;
+  let actualAllyMaxSp = allyMaxSp;
+  let mapNameText: string | undefined;
+
+  const timeline: {time: number; text: string; actor?: "player" | "monster" | "system"}[] = [];
+  let timelineCount = 0;
+  const maxTimeline = 300;
+  const infiniteSp = Boolean(options.scenario?.infiniteSp);
+
+  for (let trial = 0; trial < trials; trial++) {
+    const state = setup(snapshot, {...options, mode: "support"}, (seed + trial * 2654435761) >>> 0);
+    const keepTrialLog = trial === 0;
+    const record = (text: string, actor?: "player" | "monster" | "system") => {
+      if (!keepTrialLog) return;
+      timelineCount++;
+      if (timeline.length < maxTimeline) timeline.push({time: state.time, text, ...(actor ? {actor} : {})});
+    };
+
+    const lockedBuffs = options.scenario?.keepAllBuffs
+      ? state.buffs
+        .filter(buff => !(effectiveKind === "buff" && buff.id === selected.id))
+        .map(buff => structuredClone(buff))
+      : null;
+    if (effectiveKind === "buff") {
+      state.buffs = state.buffs.filter(buff => buff.id !== selected.id);
+    }
+
+    const d0 = derived(state);
+    if (trial === 0) {
+      casterMaxHp = d0.maxHp;
+      casterMaxSp = d0.maxSp;
+      casterDex = d0.total.dex;
+      casterInt = d0.total.int;
+      mapNameText = MAPS.get(state.mapId)?.name;
+    }
+
+    state.character.hp = d0.maxHp;
+    state.character.sp = d0.maxSp;
+    state.party = {id: 1, self: "self", expShare: "each", itemShare: "each"};
+    state.config.partySupport = true;
+    state.config.partyAssist = false;
+    state.config.sit = {...state.config.sit, enabled: false};
+    state.config.hpPotion = selfHealMode === "potion"
+      ? {enabled: true, belowPercent: 80, items: [547]}
+      : {...state.config.hpPotion, enabled: false};
+    state.config.spPotion = {...state.config.spPotion, enabled: false};
+    state.timers.nextAmbush = NEVER;
+    state.monsters = [];
+    state.targetUid = null;
+    state.activity = {kind: "idle", until: 0};
+
+    const allyState = buildSupportAlly((seed + trial * 17 + 101) >>> 0, state.mapId, allyMaxHp, allyMaxSp, allyVit, allyInt);
+    const allyD0 = derived(allyState);
+    if (trial === 0) {
+      actualAllyMaxHp = allyD0.maxHp;
+      actualAllyMaxSp = allyD0.maxSp;
+    }
+
+    // Build real engine AutoSkill rules for the chosen support skill
+    const rules: GameState["config"]["skills"] = [];
+    if (selected.id === "PF_SOULCHANGE") {
+      rules.push({
+        skill: "PF_SOULCHANGE",
+        lv: level,
+        use: "buff",
+        percent: 0,
+        ...(autoHpConversion ? {cond: {spAbove: soulChangeThresholdPct}} : {}),
+      });
+      if (autoHpConversion && hpConversionLv > 0) {
+        rules.push({skill: "PF_HPCONVERSION", lv: hpConversionLv, use: "buff", percent: 0});
+      }
+    } else if (selected.id === "PF_HPCONVERSION") {
+      rules.push({skill: "PF_HPCONVERSION", lv: level, use: "buff", percent: 0});
+    } else if (selected.id === "MO_ABSORBSPIRITS") {
+      const hasSoulCollect = (state.character.skills.CH_SOULCOLLECT ?? 0) > 0;
+      rules.push({
+        skill: "MO_ABSORBSPIRITS",
+        lv: level,
+        use: "heal",
+        percent: 100,
+        ...(hasSoulCollect ? {cond: {spheresAtLeast: 5}} : {}),
+      });
+      if (hasSoulCollect) {
+        rules.push({skill: "CH_SOULCOLLECT", lv: 1, use: "buff", percent: 0});
+      }
+    } else if (effectiveKind === "heal" || selected.id === "AM_POTIONPITCHER") {
+      rules.push({skill: selected.id, lv: level, use: "heal", percent: 99});
+    } else {
+      rules.push({skill: selected.id, lv: level, use: "buff", percent: 0});
+    }
+    state.config.skills = rules;
+
+    // Collect required consumable item IDs so we can keep light non-overweight stacks
+    const trackedItems = new Set<number>();
+    for (const rule of rules) {
+      for (const need of skillItemsAt(rule.skill, rule.lv)) trackedItems.add(need.itemId);
+    }
+    if (selfHealMode === "potion") trackedItems.add(547);
+
+    const ensureConsumables = () => {
+      for (const itemId of trackedItems) {
+        const have = state.inventory.items.filter(i => i.itemId === itemId).reduce((sum, i) => sum + i.qty, 0);
+        if (have < 5) {
+          const add = 5 - have;
+          const existing = state.inventory.items.find(i => i.itemId === itemId);
+          if (existing) existing.qty += add;
+          else state.inventory.items.push({uid: state.inventory.nextUid++, itemId, qty: add});
+        }
+      }
+    };
+    const snapshotTrackedCounts = () => {
+      const m = new Map<number, number>();
+      for (const itemId of trackedItems) {
+        m.set(itemId, state.inventory.items.filter(i => i.itemId === itemId).reduce((sum, i) => sum + i.qty, 0));
+      }
+      return m;
+    };
+
+    const prepareTargets = () => {
+      allyState.time = state.time;
+      const dNow = derived(state);
+      const adNow = derived(allyState);
+      allyState.buffs = allyState.buffs.filter(b => b.until > state.time);
+
+      if (selected.id === "PF_SOULCHANGE") {
+        allyState.character.hp = adNow.maxHp;
+        allyState.character.sp = Math.min(adNow.maxSp - 1, allySpRemain);
+      } else if (selected.id === "PF_HPCONVERSION") {
+        const convGain = Math.floor(Math.max(1, Math.floor(dNow.maxHp / 10)) * 10 * level / 100);
+        const convCost = atLv(SKILLS.get("PF_HPCONVERSION")?.sp ?? [], level) ?? 5;
+        if (state.character.sp + convGain > dNow.maxSp) {
+          state.character.sp = Math.min(dNow.maxSp - 1, Math.max(convCost + 5, 10));
+        }
+      } else if (selected.id === "MO_ABSORBSPIRITS") {
+        if (state.character.sp + 35 > dNow.maxSp) {
+          state.character.sp = Math.min(dNow.maxSp - 1, Math.max(40, Math.floor(dNow.maxSp * 0.3)));
+        }
+      } else if (selected.id === "AM_POTIONPITCHER" && level >= 5) {
+        allyState.character.hp = adNow.maxHp;
+        allyState.character.sp = 0;
+      } else if (selected.id === "AL_HEAL" || selected.id === "AM_POTIONPITCHER" || selected.id === "CR_SLIMPITCHER") {
+        allyState.character.hp = 1;
+        allyState.character.sp = adNow.maxSp;
+        state.character.hp = dNow.maxHp;
+      } else if (selected.id === "PR_SANCTUARY") {
+        const sHeal = sanctuaryHeal(level);
+        allyState.character.hp = 1;
+        state.character.hp = Math.max(1, dNow.maxHp - sHeal - 100);
+      } else if (selected.id === "NV_FIRSTAID") {
+        state.character.hp = Math.max(1, dNow.maxHp - 50);
+      } else if (effectiveKind === "buff") {
+        allyState.character.hp = adNow.maxHp;
+        allyState.character.sp = adNow.maxSp;
+        allyState.buffs = allyState.buffs.filter(b => b.id !== selected.id);
+        state.buffs = state.buffs.filter(b => b.id !== selected.id);
+      }
+      if (selfHealMode === "autoFull" && (selected.id === "PF_SOULCHANGE" || selected.id === "PF_HPCONVERSION")) {
+        if (state.character.hp < dNow.maxHp) {
+          totalSelfHealed += dNow.maxHp - state.character.hp;
+          state.character.hp = dNow.maxHp;
+        }
+      }
+    };
+
+    const allyObj: Ally = {state: allyState, emit: () => {}};
+    attachPartyHooks(state, {
+      onKill() {},
+      release() { return []; },
+      allies() { return [allyObj]; },
+      member() { return undefined; },
+    });
+
+    const pulses = songs.filter(song => song.heal > 0).map(song => ({
+      ...song, at: song.interval, buff: state.buffs.find(buff => buff.id === song.id),
+    }));
+    let nextSelfHealAt = selfHealMode === "periodic" ? Math.round(selfHealInterval * 1000) : NEVER;
+    let lastWaitCheckAt = 0;
+
+    try {
+      prepareTargets();
+      ensureConsumables();
+      const profNote = selected.id === "PF_SOULCHANGE"
+        ? `（自身 MaxHP ${d0.maxHp}／MaxSP ${d0.maxSp}，隊友 MaxSP ${allyD0.maxSp}，殘留 ${allySpRemain} SP）`
+        : effectiveKind === "heal"
+          ? `（自身 INT ${d0.total.int}／DEX ${d0.total.dex}，隊友 MaxHP ${allyD0.maxHp}／VIT ${allyD0.total.vit}）`
+          : `（自身 INT ${d0.total.int}／DEX ${d0.total.dex}／MaxSP ${d0.maxSp}）`;
+      record(`開始輔助技能測試：${selected.name} Lv.${level} ${profNote}`, "system");
+
+      for (let steps = 0; steps < 20000; steps++) {
+        if (infiniteSp) state.character.sp = derived(state).maxSp;
+        if (lockedBuffs) restoreLockedBuffs(state, lockedBuffs);
+        ensureConsumables();
+        prepareTargets();
+
+        const pulse = pulses.find(entry => entry.buff && state.buffs.includes(entry.buff) && entry.at < entry.buff.until);
+        const engineTime = nextEventTime(state);
+        const next = Math.min(engineTime, pulse?.at ?? NEVER, nextSelfHealAt);
+        if (next > duration || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
+
+        const prevTime = state.time;
+        const dt = Math.max(0, next - prevTime);
+        // Track idle wait bottleneck time (when not casting and after-cast delay is already over)
+        if (dt > 0 && state.activity.kind === "idle" && prevTime >= state.timers.nextPlayerAttack) {
+          const dWait = derived(state);
+          const hpCost = Math.max(1, Math.floor(dWait.maxHp / 10));
+          if ((selected.id === "PF_SOULCHANGE" && autoHpConversion) || selected.id === "PF_HPCONVERSION") {
+            const convSpCost = atLv(SKILLS.get("PF_HPCONVERSION")?.sp ?? [], hpConversionLv || level) ?? 5;
+            if (state.character.hp <= hpCost) totalHpWaitMs += dt;
+            else if (state.character.sp < convSpCost) totalSpWaitMs += dt;
+          } else {
+            const skSp = atLv(SKILLS.get(selected.id)?.sp ?? [], level) ?? 0;
+            if (skSp > 0 && state.character.sp < skSp) totalSpWaitMs += dt;
+          }
+        }
+
+        moveTime(state, Math.max(state.time, next));
+        allyState.time = state.time;
+
+        if (nextSelfHealAt === next && next < engineTime) {
+          nextSelfHealAt += Math.round(selfHealInterval * 1000);
+          const healed = receiveHealing(state, selfHealAmount);
+          if (healed > 0) {
+            totalSelfHealed += healed;
+            record(`隊友週期補血 · HP +${healed}（HP ${state.character.hp}／${derived(state).maxHp}）`, "player");
+          }
+          if (state.activity.kind === "idle") state.activity = {kind: "idle", until: state.time};
+          continue;
+        }
+        if (pulse && pulse.at <= next && pulse.at < engineTime) {
+          const healed = receiveHealing(state, pulse.heal);
+          if (healed > 0) {
+            totalSelfHealed += healed;
+            record(`${pulse.name} · HP +${healed}`, "player");
+          }
+          pulse.at += pulse.interval;
+          continue;
+        }
+
+        const countsBefore = snapshotTrackedCounts();
+        const hpBefore = state.character.hp;
+        const spBefore = state.character.sp;
+        const allySpBefore = allyState.character.sp;
+        const sancBefore = state.buffs.find(b => b.id === "PR_SANCTUARY")?.nextTick;
+        let buffCountedThisStep = false;
+
+        processAt(state, event => {
+          if (event.type === "skillCast") {
+            const entry = castEntry(event.skill);
+            entry.casts++;
+            entry.castMs += event.castMs;
+            entry.delayMs += event.delayMs ?? 0;
+            const def = SKILLS.get(event.skill);
+            entry.cooldownMs += atLv(def?.cooldownMs ?? [], event.lv) ?? 0;
+            totalCastsAll++;
+            const rawSp = atLv(def?.sp ?? [], event.lv) ?? 0;
+            const dCast = derived(state);
+            const spRate = Math.max(0, 100 + (dCast.bonuses.spCostRate ?? 0));
+            const spCost = rawSp > 0 ? Math.max(1, Math.floor((rawSp * spRate) / 100)) : 0;
+            entry.totalSp += spCost;
+            totalSpSpent += spCost;
+            if (event.castMs > 0) {
+              record(`開始詠唱 ${entry.name} Lv.${event.lv}（${(event.castMs / 1000).toFixed(2)}s，延遲 ${((event.delayMs ?? 0) / 1000).toFixed(2)}s）`, "player");
+            }
+          }
+          if (event.type === "spGain") {
+            const entry = castEntry(event.skill);
+            const gain = event.sp ?? 0;
+            totalSelfSpConverted += gain;
+            if (event.skill === "PF_HPCONVERSION") {
+              const hpUsed = Math.max(0, hpBefore - state.character.hp);
+              totalHpConsumed += hpUsed;
+              record(`${entry.name} Lv.${event.lv} · HP -${hpUsed} → 自身 SP +${gain}（SP ${state.character.sp}／${derived(state).maxSp}）`, "player");
+            } else {
+              record(`${entry.name} Lv.${event.lv} · 自身 SP +${gain}（SP ${state.character.sp}／${derived(state).maxSp}）`, "player");
+            }
+            if (selected.id === "PF_HPCONVERSION" || selected.id === "MO_ABSORBSPIRITS") {
+              totalPrimary += gain;
+              entry.totalHeal += gain;
+            }
+          }
+          if (event.type === "support") {
+            const entry = castEntry(event.skill);
+            if (event.skill === "PF_SOULCHANGE") {
+              const spGiven = Math.max(0, (event.sp ?? allyState.character.sp) - allySpBefore);
+              const overflow = Math.max(0, (spBefore - (atLv(SKILLS.get("PF_SOULCHANGE")?.sp ?? [], event.lv) ?? 5)) - actualAllyMaxSp);
+              totalOverflowSp += overflow;
+              totalPrimary += spGiven;
+              entry.totalHeal += spGiven;
+              record(`心神互換完成 · 隊友淨回 +${spGiven} SP（隊友 ${allySpBefore}→${event.sp ?? allyState.character.sp}，自身 SP ${state.character.sp}）`, "player");
+            } else if (event.skill === "AM_POTIONPITCHER" && (event.sp ?? 0) > 0) {
+              const spGiven = event.sp ?? 0;
+              totalPrimary += spGiven;
+              entry.totalHeal += spGiven;
+              record(`${entry.name} Lv.${event.lv} · 隊友回復 +${spGiven} SP`, "player");
+            } else if ((event.hp ?? 0) > 0) {
+              const hpGiven = event.hp ?? 0;
+              totalPrimary += hpGiven;
+              entry.totalHeal += hpGiven;
+              record(`${entry.name} Lv.${event.lv} · 隊友回復 +${hpGiven} HP`, "player");
+            } else if (effectiveKind === "buff" && event.skill === selected.id && !buffCountedThisStep) {
+              buffCountedThisStep = true;
+              totalPrimary += 1;
+              record(`${selected.name} Lv.${level} 施放完成（對隊友）`, "player");
+            }
+          }
+          if (event.type === "skillHeal") {
+            const entry = castEntry(event.skill);
+            if (event.skill === "NV_FIRSTAID") {
+              const hpGiven = event.hp ?? 0;
+              totalPrimary += hpGiven;
+              entry.totalHeal += hpGiven;
+              record(`${entry.name} Lv.${event.lv} · 回復 +${hpGiven} HP`, "player");
+            }
+          }
+          if (event.type === "useItem" && (event.hp > 0 || event.sp > 0)) {
+            totalSelfHealed += event.hp ?? 0;
+            record(`使用 ${getItem(event.itemId).name} · HP +${event.hp ?? 0}／SP +${event.sp ?? 0}`, "player");
+          }
+          if (event.type === "buffStart" && effectiveKind === "buff" && event.buffId === selected.id && !buffCountedThisStep) {
+            buffCountedThisStep = true;
+            totalPrimary += 1;
+            record(`${selected.name} Lv.${level} 生效`, "player");
+          }
+        });
+
+        // Track PR_SANCTUARY ticks (sanctuaryTick updates state.character.hp directly without emitting an event)
+        if (selected.id === "PR_SANCTUARY") {
+          const sancAfter = state.buffs.find(b => b.id === "PR_SANCTUARY")?.nextTick;
+          if (sancBefore !== undefined && sancAfter !== undefined && sancAfter > sancBefore) {
+            const tickHp = sanctuaryHeal(level);
+            totalPrimary += tickHp;
+            castEntry("PR_SANCTUARY").totalHeal += tickHp;
+            record(`光耀之堂 Lv.${level} 跳補 · 單人 +${tickHp} HP${allyCount > 1 ? `（${allyCount} 人共 +${tickHp * allyCount} HP）` : ""}`, "player");
+          }
+        }
+
+        // Count consumables spent in this step
+        for (const itemId of trackedItems) {
+          const before = countsBefore.get(itemId) ?? 0;
+          const after = state.inventory.items.filter(i => i.itemId === itemId).reduce((sum, i) => sum + i.qty, 0);
+          if (before > after) addConsumable(itemId, before - after);
+        }
+
+        // Prevent monster searching in support test mode: park idle until next actionable moment
+        if (state.activity.kind === "searching") {
+          let wakeAt = NEVER;
+          if (state.timers.nextPlayerAttack > state.time) wakeAt = Math.min(wakeAt, state.timers.nextPlayerAttack);
+          for (const cdUntil of Object.values(state.cooldowns)) {
+            if (cdUntil > state.time) wakeAt = Math.min(wakeAt, cdUntil);
+          }
+          if (selected.id === "PR_SANCTUARY") {
+            const sancBuff = state.buffs.find(b => b.id === "PR_SANCTUARY");
+            if (sancBuff && sancBuff.until > state.time) wakeAt = Math.min(wakeAt, sancBuff.until);
+          }
+          if (state.timers.nextHpRegen > state.time) wakeAt = Math.min(wakeAt, state.timers.nextHpRegen);
+          if (state.timers.nextSpRegen > state.time) wakeAt = Math.min(wakeAt, state.timers.nextSpRegen);
+          if (state.timers.nextSkillRegen > state.time) wakeAt = Math.min(wakeAt, state.timers.nextSkillRegen);
+          if (nextSelfHealAt > state.time) wakeAt = Math.min(wakeAt, nextSelfHealAt);
+          if (wakeAt === NEVER || wakeAt <= state.time) wakeAt = state.time + 500;
+          if (wakeAt === lastWaitCheckAt) wakeAt = state.time + 250;
+          lastWaitCheckAt = wakeAt;
+          state.activity = {kind: "idle", until: Math.min(duration + 1, wakeAt)};
+        }
+        state.timers.nextAmbush = NEVER;
+        if (steps === 19999) throw new Error("輔助模擬事件超過上限，請縮短試算時間。");
+      }
+      totalEndingHp += Math.max(0, state.character.hp);
+      totalEndingSp += Math.max(0, state.character.sp);
+    } finally {
+      attachPartyHooks(state, null);
+    }
+  }
+
+  const avgPrimary = totalPrimary / trials;
+  const primaryPerSecond = avgPrimary / options.seconds;
+  const mainStat = castStats.get(selected.id);
+  const primaryCasts = (mainStat?.casts ?? 0) / trials;
+  const avgPerCast = primaryCasts > 0 ? avgPrimary / primaryCasts : 0;
+  const avgCycleMs = primaryCasts > 0 ? (duration / primaryCasts) : 0;
+  const avgHpConsumed = totalHpConsumed / trials;
+  const requiredHealHps = avgHpConsumed / options.seconds;
+  const avgSelfHealed = totalSelfHealed / trials;
+  const avgSpSpent = totalSpSpent / trials;
+  const avgSelfSpConverted = totalSelfSpConverted / trials;
+  const avgHpWaitMs = totalHpWaitMs / trials;
+  const avgSpWaitMs = totalSpWaitMs / trials;
+  const avgOverflowSp = totalOverflowSp / trials;
+
+  const isPartyMulti = selected.targetType === "party" && allyCount > 1;
+  const partyTotal = isPartyMulti ? avgPrimary * allyCount : null;
+  const partyPerSecond = isPartyMulti ? primaryPerSecond * allyCount : null;
+
+  const primaryLabel = effectiveKind === "sp"
+    ? (selected.id === "PF_SOULCHANGE" ? `${options.seconds} 秒隊友淨回 SP` : selected.id === "AM_POTIONPITCHER" ? `${options.seconds} 秒藍水投擲回 SP` : `${options.seconds} 秒自身總轉 SP`)
+    : effectiveKind === "heal"
+      ? (isPartyMulti ? `${options.seconds} 秒單人補血（${allyCount} 人共 ${Math.round(partyTotal!).toLocaleString()}）` : `${options.seconds} 秒總補血量`)
+      : `${options.seconds} 秒可施放次數`;
+  const primaryUnit = effectiveKind === "sp" ? "SP" : effectiveKind === "heal" ? "HP" : "次";
+  const primaryRateUnit = effectiveKind === "sp" ? "SP/秒" : effectiveKind === "heal" ? "HP/秒" : "次/秒";
+
+  const bottlenecks: string[] = [];
+  if (selected.id === "PF_SOULCHANGE") {
+    if (avgHpWaitMs >= 500) {
+      bottlenecks.push(`自身 HP 不足（低於 10% 無法 HP轉換）共等待 ${(avgHpWaitMs / 1000).toFixed(1)} 秒，目前隊友補血量（需求約 ${Math.round(requiredHealHps)} HP/秒）是主要瓶頸。`);
+    }
+    if (avgSpWaitMs >= 500 && !infiniteSp) {
+      bottlenecks.push(`換魔後自身 SP 低於 HP轉換門檻，等待自然回魔共 ${(avgSpWaitMs / 1000).toFixed(1)} 秒；若搭配聖母之頌歌、或隊友殘留 ≥ 5 SP 即換魔可顯著提速。`);
+    }
+    if (avgOverflowSp > 100 && actualAllyMaxSp > 0) {
+      const recPct = Math.max(10, Math.min(100, Math.floor((actualAllyMaxSp * 100) / Math.max(1, casterMaxSp))));
+      bottlenecks.push(`部分心神互換 SP 超出隊友上限 ${actualAllyMaxSp}（平均溢出 ${Math.round(avgOverflowSp)} SP），可將換魔門檻調降至約 ${recPct}% 縮短循環。`);
+    }
+    if (!autoHpConversion && learnedConvLv > 0) {
+      bottlenecks.push("目前未勾選自動搭配「HP轉換」，僅靠自然回魔再換魔，回 SP 速度會大幅偏低。");
+    }
+    if (!bottlenecks.length) {
+      bottlenecks.push("全程無 HP／SP 斷檔，已達目前詠唱與技能延遲極限（可透過高 DEX、布萊奇之詩或減延遲裝備再往上推）。");
+    }
+  } else if (effectiveKind === "sp" || effectiveKind === "heal" || effectiveKind === "buff") {
+    if (avgHpWaitMs >= 500) {
+      bottlenecks.push(`自身 HP 不足共等待 ${(avgHpWaitMs / 1000).toFixed(1)} 秒，需提高自身補血供給（需求約 ${Math.round(requiredHealHps)} HP/秒）。`);
+    }
+    if (avgSpWaitMs >= 500 && !infiniteSp) {
+      bottlenecks.push(`SP 不足共等待 ${(avgSpWaitMs / 1000).toFixed(1)} 秒（技能平均消耗 ${(avgSpSpent / options.seconds).toFixed(1)} SP/秒），建議搭配聖母之頌歌、回魔裝或智者換魔。`);
+    }
+    if (!bottlenecks.length) {
+      bottlenecks.push(`全程穩定循環無斷檔（平均週期 ${avgCycleMs > 0 ? `${(avgCycleMs / 1000).toFixed(2)} 秒/次` : "—"}），可透過布萊奇之詩、DEX 或減延遲裝備提升頻率。`);
+    }
+  }
+
+  const castsSummary = [...castStats.values()].map(c => ({
+    id: c.id,
+    name: c.name,
+    casts: c.casts / trials,
+    avgCastMs: c.casts > 0 ? c.castMs / c.casts : 0,
+    avgDelayMs: c.casts > 0 ? c.delayMs / c.casts : 0,
+    avgCooldownMs: c.casts > 0 ? c.cooldownMs / c.casts : 0,
+    totalSp: c.totalSp / trials,
+    totalHeal: c.totalHeal / trials,
+  })).sort((a, b) => b.casts - a.casts);
+
+  const consumablesUsed = [...consumablesMap.entries()]
+    .map(([itemId, qty]) => ({itemId, name: ITEMS.get(itemId)?.name ?? `#${itemId}`, qty: qty / trials}))
+    .sort((a, b) => b.qty - a.qty);
+
+  return {
+    monster: {name: "輔助模擬（測試隊友）", lv: 99, hp: actualAllyMaxHp, element: "neutral", elementLv: 1, race: "demihuman", size: "medium"},
+    panel: {
+      element: "neutral", interval: 0, aspd: 0, hit: 100, crit: 0, cardRate: 1, modifier: 100,
+      def: 0, mdef: 0, elementTarget: "neutral", elementLvTarget: 1, map: mapNameText,
+    },
+    defense: null,
+    songs,
+    timeline,
+    timelineCount,
+    normalAttacks: {doubleProcs: 0, doubleLanded: 0},
+    invincible: false,
+    mobDefense: false,
+    noSummons: true,
+    infiniteSp,
+    keepAllBuffs: Boolean(options.scenario?.keepAllBuffs),
+    dps: primaryPerSecond,
+    summons: {count: 0, kills: 0, dps: 0, totalDps: primaryPerSecond},
+    seed,
+    averageKill: null,
+    killedTrials: 0,
+    kills: 0,
+    casts: Math.round(totalCastsAll / trials),
+    endingSp: totalEndingSp / trials,
+    trials,
+    seconds: options.seconds,
+    lines: [],
+    supportReport: {
+      skillId: selected.id,
+      skillName: selected.name,
+      level,
+      kind: effectiveKind,
+      targetType: selected.targetType,
+      seconds: options.seconds,
+      trials,
+      primaryLabel,
+      primaryTotal: avgPrimary,
+      primaryPerSecond,
+      primaryUnit,
+      primaryRateUnit,
+      partyTotal,
+      partyPerSecond,
+      allyCount,
+      primaryCasts,
+      avgPerCast,
+      avgCycleMs,
+      totalHpConsumed: avgHpConsumed,
+      requiredHealHps,
+      totalSelfHealed: avgSelfHealed,
+      totalSpSpent: avgSpSpent,
+      spCostPerSecond: avgSpSpent / options.seconds,
+      selfSpConverted: avgSelfSpConverted,
+      hpWaitMs: avgHpWaitMs,
+      spWaitMs: avgSpWaitMs,
+      endingHp: totalEndingHp / trials,
+      endingSp: totalEndingSp / trials,
+      casterMaxHp,
+      casterMaxSp,
+      casterDex,
+      casterInt,
+      allyMaxHp: actualAllyMaxHp,
+      allyMaxSp: actualAllyMaxSp,
+      allySpRemain,
+      selfHealMode,
+      autoHpConversion,
+      hpConversionLv,
+      soulChangeThresholdPct,
+      casts: castsSummary,
+      consumablesUsed,
+      bottlenecks,
+    },
+  };
+}
+
 export function simulate(snapshot: GameSnapshot, options: Options) {
+  if (options.mode === "support") return simulateSupport(snapshot, options);
   if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
   const monster = MONSTERS.get(options.monsterId);
   if (!monster || ![30, 60, 120].includes(options.seconds)) throw new Error("請選擇有效怪物與試算時間。");

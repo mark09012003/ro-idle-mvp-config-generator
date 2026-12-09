@@ -12,10 +12,10 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="../shared/tokens.css?v=20261209-rec30">
-  <link rel="stylesheet" href="../shared/base.css?v=20261209-rec30">
-  <link rel="stylesheet" href="popup.css?v=20261209-rec30">
-  <script type="module" src="popup.js?v=20261209-rec30"></script>
+  <link rel="stylesheet" href="../shared/tokens.css?v=20261209-rec31">
+  <link rel="stylesheet" href="../shared/base.css?v=20261209-rec31">
+  <link rel="stylesheet" href="popup.css?v=20261209-rec31">
+  <script type="module" src="popup.js?v=20261209-rec31"></script>
 </head>
 <body>
   <div class="shell">
@@ -26,7 +26,7 @@
         <a class="site-nav-link" href="../studio-9k4m2x/">配點與魔物終結塔</a>
       </div>
       <div class="site-nav-meta">
-        <span class="site-ver-pill">v20261209-rec30</span>
+        <span class="site-ver-pill">v20261209-rec31</span>
       </div>
     </nav>
     <!-- Top App Bar -->
@@ -148,7 +148,7 @@
           <section id="live-dps-bar" class="live-dps-bar" aria-label="即時試算與快捷操作">
             <div class="live-dps-readout">
               <div class="live-dps-main">
-                <span class="live-dps-label">對王 DPS</span>
+                <span id="live-dps-label" class="live-dps-label">對王 DPS</span>
                 <strong id="live-dps-val" class="live-dps-val">—</strong>
                 <span id="live-dps-delta" class="compare-delta" hidden></span>
                 <span id="live-dps-busy" class="live-busy-pill" hidden>計算中…</span>
@@ -236,11 +236,12 @@
 
               <div class="form-grid-3">
                 <label class="field">
-                  <span>攻擊方式</span>
+                  <span>測試模式</span>
                   <select id="mode">
                     <option value="auto" selected>依掛機施放設定</option>
                     <option value="normal">純普攻</option>
                     <option value="skill">指定技能＋普攻</option>
+                    <option value="support">輔助／回復技能（回 SP・補血・Buff）</option>
                   </select>
                 </label>
                 <label class="field">
@@ -265,6 +266,80 @@
               </div>
               <p id="skill-prereq-hint" class="skill-prereq-hint" hidden></p>
               <p id="skill-description" class="hint" style="white-space: pre-line" hidden></p>
+
+              <div id="support-fields" class="support-fields" hidden>
+                <div class="form-grid-2">
+                  <label class="field"><span>輔助／回復技能</span><select id="support-skill"></select></label>
+                  <label class="field"><span>技能等級</span><select id="support-skill-level"></select></label>
+                </div>
+                <p id="support-description" class="hint" style="white-space: pre-line" hidden></p>
+                <div id="support-options-box" class="support-options-box">
+                  <div id="support-opt-soulchange" class="support-opt-group" hidden>
+                    <div class="support-opt-row">
+                      <label class="check"><input id="support-auto-hpconv" type="checkbox" checked> 自動搭配「HP轉換」循環補魔</label>
+                      <label id="support-hpconv-lv-wrap" class="field support-inline-field">
+                        <span>HP轉換等級</span>
+                        <select id="support-hpconv-lv"></select>
+                      </label>
+                    </div>
+                    <div class="form-grid-3">
+                      <label class="field">
+                        <span>智者 SP 達幾 % 才互換</span>
+                        <input id="support-sc-threshold" type="number" min="10" max="100" value="80">
+                      </label>
+                      <label class="field">
+                        <span>測試隊友最大 SP</span>
+                        <input id="support-ally-max-sp" type="number" min="100" max="99999" value="3000">
+                      </label>
+                      <label class="field">
+                        <span>隊友換魔前殘留 SP</span>
+                        <input id="support-ally-sp-remain" type="number" min="0" max="9999" value="0" title="0 = 隊友空魔；50 = 隊友剩少許 SP 即換魔（避免換後無法直接 HP轉換）">
+                      </label>
+                    </div>
+                  </div>
+                  <div id="support-opt-selfheal" class="support-opt-group" hidden>
+                    <div class="form-grid-3">
+                      <label class="field">
+                        <span>自身 HP 回復來源</span>
+                        <select id="support-self-heal-mode">
+                          <option value="autoFull" selected>隊友即時補滿（測極限）</option>
+                          <option value="periodic">隊友固定週期補血（神官實戰）</option>
+                          <option value="potion">自動喝白色纖細藥水</option>
+                          <option value="none">無外部補血（純自然回復）</option>
+                        </select>
+                      </label>
+                      <label id="support-self-heal-amount-wrap" class="field" hidden>
+                        <span>每次補血量（HP）</span>
+                        <input id="support-self-heal-amount" type="number" min="100" max="99999" value="2500">
+                      </label>
+                      <label id="support-self-heal-interval-wrap" class="field" hidden>
+                        <span>補血間隔（秒）</span>
+                        <input id="support-self-heal-interval" type="number" min="0.5" max="30" step="0.5" value="2">
+                      </label>
+                    </div>
+                  </div>
+                  <div id="support-opt-ally" class="support-opt-group" hidden>
+                    <div class="form-grid-3">
+                      <label id="support-ally-max-hp-wrap" class="field">
+                        <span>測試隊友最大 HP</span>
+                        <input id="support-ally-max-hp" type="number" min="500" max="999999" value="15000">
+                      </label>
+                      <label id="support-ally-vit-wrap" class="field" hidden>
+                        <span>隊友 VIT（藥水加成）</span>
+                        <input id="support-ally-vit" type="number" min="1" max="200" value="50">
+                      </label>
+                      <label id="support-ally-int-wrap" class="field" hidden>
+                        <span>隊友 INT（藍水加成）</span>
+                        <input id="support-ally-int" type="number" min="1" max="200" value="50">
+                      </label>
+                      <label id="support-ally-count-wrap" class="field" hidden>
+                        <span>受益隊友人數（1–12）</span>
+                        <input id="support-ally-count" type="number" min="1" max="12" value="1">
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
 
               <div class="sim-quick-bar">
                 <label class="check" id="quick-active-buffs-wrap" hidden>
@@ -434,6 +509,9 @@
               </div>
             </div>
 
+            <div id="support-result" class="support-result" hidden></div>
+
+            <div id="combat-result-body">
             <div class="kpi-grid">
               <div class="kpi-card kpi-primary">
                 <span class="kpi-label">對王／主目標 DPS</span>
@@ -475,6 +553,7 @@
                 <thead><tr><th scope="col">傷害來源</th><th scope="col">有效占比</th><th scope="col">單次傷害</th><th scope="col">詠唱／延遲／冷卻</th></tr></thead>
                 <tbody id="damage"></tbody>
               </table>
+            </div>
             </div>
 
             <details id="song-effects" class="mini-details" hidden>
@@ -561,7 +640,7 @@
         <a href="../privacy.html">隱私權政策</a>
         <a href="https://github.com/mark09012003/ro-idle-mvp-config-generator" target="_blank" rel="noopener">GitHub</a>
       </div>
-      <span>RO 放置仙境開源工具站 · v20261209-rec30</span>
+      <span>RO 放置仙境開源工具站 · v20261209-rec31</span>
     </footer>
   </div>
 </body>

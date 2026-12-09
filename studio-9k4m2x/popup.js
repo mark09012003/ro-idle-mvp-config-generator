@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
-import {createTowerController} from "./tower-ui.js?v=20261209-rec30";
-import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec30";
+import {createTowerController} from "./tower-ui.js?v=20261209-rec31";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec31";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -117,7 +117,7 @@ const ITEM_BUFF_RESTRICTIONS = {
 };
 
 let worker, snapshot, originalImportedSnapshot = null;
-let scenario, equipCatalog, builderInfo, targets = [], skills = [], sequence = 0;
+let scenario, equipCatalog, builderInfo, targets = [], skills = [], supportSkillList = [], sequence = 0;
 let equipOverrides = {};
 let selectedSlot = null;
 let cardPickerUi = {slot: null, index: null, term: ""};
@@ -5957,6 +5957,54 @@ function fillSingleHitLevels() {
   lvEl.disabled = false;
 }
 
+function fillSupportLevels() {
+  const skillEl = $("support-skill");
+  const lvEl = $("support-skill-level");
+  if (!skillEl || !lvEl) return;
+  const selected = supportSkillList.find(s => s.id === skillEl.value);
+  const maxLv = selected?.lv ?? 0;
+  lvEl.replaceChildren(...Array.from({length: maxLv}, (_, i) => new Option(`Lv ${i + 1}`, i + 1)));
+  if (maxLv > 0) lvEl.value = String(maxLv);
+  const convLvEl = $("support-hpconv-lv");
+  if (convLvEl) {
+    const convMax = selected?.hpConversionMaxLv ?? 0;
+    const prevConv = convLvEl.value;
+    convLvEl.replaceChildren(...Array.from({length: convMax}, (_, i) => new Option(`Lv ${i + 1}`, i + 1)));
+    if (convMax > 0) {
+      convLvEl.value = prevConv && Number(prevConv) <= convMax ? prevConv : String(convMax);
+    }
+  }
+  syncSupportOptionVisibility($, supportSkillList);
+}
+
+function syncModeFields() {
+  const modeVal = $("mode")?.value || "auto";
+  if ($("skill-fields")) $("skill-fields").hidden = modeVal !== "skill";
+  if ($("support-fields")) $("support-fields").hidden = modeVal !== "support";
+  if (modeVal === "support") syncSupportOptionVisibility($, supportSkillList);
+  else if ($("support-description")) $("support-description").hidden = true;
+}
+
+function renderSupportSkillSelector() {
+  const skillEl = $("support-skill");
+  const lvEl = $("support-skill-level");
+  if (!skillEl || !lvEl) return;
+  const prevSkill = skillEl.value;
+  const prevLevel = lvEl.value;
+  const kindTag = s => s.spAtLv5 ? "[補血／Lv.5回SP]" : s.kind === "sp" ? "[回SP]" : s.kind === "heal" ? "[補血]" : "[Buff]";
+  skillEl.replaceChildren(...supportSkillList.map(s => new Option(`${kindTag(s)} ${s.name}（最高 Lv.${s.lv}）`, s.id)));
+  const keptSame = supportSkillList.some(s => s.id === prevSkill);
+  if (keptSame) skillEl.value = prevSkill;
+  const opt = $("mode")?.querySelector('option[value="support"]');
+  if (opt) opt.disabled = !supportSkillList.length;
+  if (!supportSkillList.length && $("mode")?.value === "support") $("mode").value = "auto";
+  fillSupportLevels();
+  if (keptSame && prevLevel && [...lvEl.options].some(o => o.value === prevLevel)) {
+    lvEl.value = prevLevel;
+  }
+  syncModeFields();
+}
+
 function renderAttackSkillSelector() {
   const prevSkill = $("skill").value;
   const prevLevel = $("skill-level").value;
@@ -5965,7 +6013,7 @@ function renderAttackSkillSelector() {
   if (keptSame) $("skill").value = prevSkill;
   $("mode").querySelector('option[value="skill"]').disabled = !skills.length;
   if (!skills.length && $("mode").value === "skill") $("mode").value = "auto";
-  $("skill-fields").hidden = $("mode").value !== "skill";
+  syncModeFields();
   fillLevels();
   if (keptSame && prevLevel && [...$("skill-level").options].some(o => o.value === prevLevel)) {
     $("skill-level").value = prevLevel;
@@ -6234,16 +6282,21 @@ async function showStats() {
 
 async function refreshAttackSkillsAndStats() {
   if (!snapshot) return;
-  skills = await engine("skills");
+  const [nextSkills, nextSupport] = await Promise.all([engine("skills"), engine("supportSkills")]);
+  skills = nextSkills;
+  supportSkillList = nextSupport;
   renderAttackSkillSelector();
+  renderSupportSkillSelector();
   await showStats();
 }
 
 async function refreshDerivedCatalogs() {
   if (!snapshot) return;
-  const [nextSkills, nextCatalog] = await Promise.all([engine("skills"), engine("equipment")]);
+  const [nextSkills, nextSupport, nextCatalog] = await Promise.all([engine("skills"), engine("supportSkills"), engine("equipment")]);
   skills = nextSkills;
+  supportSkillList = nextSupport;
   renderAttackSkillSelector();
+  renderSupportSkillSelector();
   initEquipmentEditor(nextCatalog, true);
   await showStats();
 }
@@ -6279,19 +6332,22 @@ async function applyLoadedSnapshot(nextSnapshot, {
     currentFirstJobLv = firstJobLv ?? 50;
     selectedSkillId = null;
 
-    const [nextSkills, nextScenario, nextCatalog] = await Promise.all([
+    const [nextSkills, nextSupport, nextScenario, nextCatalog] = await Promise.all([
       engine("skills"),
+      engine("supportSkills"),
       engine("scenario"),
       engine("equipment"),
     ]);
     if (loadId !== snapshotLoadSeq) return;
     skills = nextSkills;
+    supportSkillList = nextSupport;
     scenario = nextScenario;
     renderScenario();
     equipOverrides = overrides ? structuredClone(overrides) : {};
     selectedSlot = null;
     initEquipmentEditor(nextCatalog, true);
     renderAttackSkillSelector();
+    renderSupportSkillSelector();
     fillMonsters();
     if (simPreset && typeof simPreset === "object") {
       restoreDpsSettings(simPreset);
@@ -6418,7 +6474,9 @@ function updateLiveDpsBar({busy = false} = {}) {
   if ($("result")) $("result").classList.toggle("is-updating", busy);
   if (!valEl || !metaEl) return;
 
+  const lblEl = $("live-dps-label");
   if (!lastSimContext) {
+    if (lblEl) lblEl.textContent = $("mode")?.value === "support" ? "輔助效率" : "對王 DPS";
     valEl.textContent = "—";
     if (deltaEl) deltaEl.hidden = true;
     if (resDeltaEl) resDeltaEl.hidden = true;
@@ -6426,9 +6484,18 @@ function updateLiveDpsBar({busy = false} = {}) {
     return;
   }
 
-  valEl.textContent = format(lastSimContext.dps);
-  const ttkStr = lastSimContext.averageKill == null ? "未擊殺" : seconds(lastSimContext.averageKill);
-  metaEl.textContent = `${lastSimContext.monsterName} · ${lastSimContext.modeLabel} · 首殺 ${ttkStr} · 命 ${format(lastSimContext.hit)}% 爆 ${format(lastSimContext.crit)}% 速 ${format(lastSimContext.aspd)}`;
+  const sr = lastSimContext.supportReport;
+  if (sr) {
+    if (lblEl) lblEl.textContent = sr.primaryLabel;
+    valEl.textContent = `${format(Math.round(sr.primaryTotal))} ${sr.primaryUnit}`;
+    const partyTxt = sr.partyTotal != null ? ` · ${sr.allyCount}人共 ${format(Math.round(sr.partyTotal))} ${sr.primaryUnit}` : "";
+    metaEl.textContent = `${sr.skillName} Lv.${sr.level} · 平均 ${format(sr.primaryPerSecond)} ${sr.primaryRateUnit}${partyTxt} · 施放 ${format(sr.primaryCasts)} 次`;
+  } else {
+    if (lblEl) lblEl.textContent = "對王 DPS";
+    valEl.textContent = format(lastSimContext.dps);
+    const ttkStr = lastSimContext.averageKill == null ? "未擊殺" : seconds(lastSimContext.averageKill);
+    metaEl.textContent = `${lastSimContext.monsterName} · ${lastSimContext.modeLabel} · 首殺 ${ttkStr} · 命 ${format(lastSimContext.hit)}% 爆 ${format(lastSimContext.crit)}% 速 ${format(lastSimContext.aspd)}`;
+  }
 
   const baseline = compareRecords.find(r => r.id === compareBaselineId) ?? compareRecords[0] ?? null;
   const applyDelta = el => {
@@ -6453,11 +6520,29 @@ function updateLiveDpsBar({busy = false} = {}) {
     el.title = `與比較基準「${baseline.label}」（${format(baseline.dps)}）相比`;
   };
   applyDelta(deltaEl);
-  applyDelta(resDeltaEl);
+  applyDelta(sr ? $("support-result-delta") : resDeltaEl);
 }
 
 function show(result, {scroll = false} = {}) {
-  const {monster, panel, lines} = result;
+  const {monster, panel, lines, supportReport} = result;
+  if (supportReport) {
+    $("target").textContent = `${supportReport.skillName} Lv.${supportReport.level}（輔助模擬）`;
+    $("monster-stats").textContent = `${supportReport.seconds} 秒實測 · 自身 MaxHP ${format(supportReport.casterMaxHp)}／MaxSP ${format(supportReport.casterMaxSp)} · INT ${supportReport.casterInt}／DEX ${supportReport.casterDex}`;
+    if ($("combat-result-body")) $("combat-result-body").hidden = true;
+    if ($("support-result")) {
+      $("support-result").hidden = false;
+      renderSupportResult($("support-result"), supportReport, {format, seconds});
+    }
+    renderSongEffects(result.songs);
+    showDefense(null, result.trials, false);
+    showTimeline(result.timeline, result.timelineCount);
+    $("result").hidden = false;
+    renderBuildProgressBar();
+    if (scroll) $("result").scrollIntoView({behavior: "smooth", block: "nearest"});
+    return;
+  }
+  if ($("support-result")) $("support-result").hidden = true;
+  if ($("combat-result-body")) $("combat-result-body").hidden = false;
   $("target").textContent = `${monster.name} · Lv ${monster.lv}`;
   $("monster-stats").textContent = `HP ${format(monster.hp)} · ${element[panel.elementTarget] ?? panel.elementTarget} ${panel.elementLvTarget} · ${race[monster.race] ?? monster.race} · ${size[monster.size]} · DEF ${format(panel.def)}／MDEF ${format(panel.mdef)}`;
   $("dps").textContent = format(result.dps);
@@ -6578,6 +6663,10 @@ function describeSimMode(options) {
     const sk = skills.find(s => s.id === options.skill);
     return `${sk?.name ?? options.skill} Lv.${options.level}`;
   }
+  if (options.mode === "support") {
+    const sk = supportSkillList.find(s => s.id === options.skill);
+    return `${sk?.name ?? options.skill} Lv.${options.level}（輔助）`;
+  }
   return "依掛機設定";
 }
 
@@ -6612,6 +6701,7 @@ function captureSimContext(result, options) {
     simOverridesSig: JSON.stringify(options.scenario?.simOverrides ?? null),
     dummySig: options.monsterId === DUMMY_MONSTER_ID ? JSON.stringify(options.scenario?.dummy ?? null) : "",
     dps: result.dps,
+    supportReport: result.supportReport ? structuredClone(result.supportReport) : null,
     summonDps: result.summons?.count ? result.summons.dps : 0,
     combinedDps: result.summons?.count ? result.summons.totalDps : result.dps,
     averageKill: result.averageKill,
@@ -6707,6 +6797,9 @@ function collectDpsSettings() {
     mode: $("mode")?.value ?? "auto",
     skill: $("skill")?.value ?? "",
     skillLevel: $("skill-level")?.value ?? "",
+    supportSkill: $("support-skill")?.value ?? "",
+    supportSkillLevel: $("support-skill-level")?.value ?? "",
+    supportOptions: readSupportOptions($),
     seconds: $("seconds")?.value ?? "60",
     ammoItemId: $("ammo-choice")?.value ?? "",
     mobDefense: Boolean($("mob-defense")?.checked),
@@ -6775,7 +6868,6 @@ function restoreDpsSettings(saved) {
     if (saved.mode && [...$("mode").options].some(o => o.value === saved.mode && !o.disabled)) {
       $("mode").value = saved.mode;
     }
-    $("skill-fields").hidden = $("mode").value !== "skill";
     if (saved.skill && skills.some(s => s.id === saved.skill)) {
       $("skill").value = saved.skill;
       fillLevels();
@@ -6783,6 +6875,15 @@ function restoreDpsSettings(saved) {
         $("skill-level").value = String(saved.skillLevel);
       }
     }
+    if (saved.supportSkill && supportSkillList.some(s => s.id === saved.supportSkill)) {
+      $("support-skill").value = saved.supportSkill;
+      fillSupportLevels();
+      if (saved.supportSkillLevel && [...$("support-skill-level").options].some(o => o.value === String(saved.supportSkillLevel))) {
+        $("support-skill-level").value = String(saved.supportSkillLevel);
+      }
+    }
+    if (saved.supportOptions) applySupportOptions($, saved.supportOptions);
+    syncModeFields();
     updateSkillPrereqHint();
 
     if (typeof saved.mobDefense === "boolean") $("mob-defense").checked = saved.mobDefense;
@@ -6934,8 +7035,8 @@ function renderComparePanel() {
     if (r.id === baseline.id) continue;
     if (r.monsterId !== baseline.monsterId) mismatches.add("目標怪物");
     if (r.monsterId === DUMMY_MONSTER_ID && (r.dummySig ?? "") !== (baseline.dummySig ?? "")) mismatches.add("木樁參數");
-    if (r.mode !== baseline.mode || (r.mode === "skill" && (r.skill !== baseline.skill || r.level !== baseline.level))) {
-      mismatches.add("攻擊方式／技能");
+    if (r.mode !== baseline.mode || ((r.mode === "skill" || r.mode === "support") && (r.skill !== baseline.skill || r.level !== baseline.level))) {
+      mismatches.add("測試模式／技能");
     }
     if (r.seconds !== baseline.seconds) mismatches.add("模擬時間");
     if (Boolean(r.noSummons) !== Boolean(baseline.noSummons)) mismatches.add("召喚小怪設定");
@@ -7026,7 +7127,9 @@ function renderComparePanel() {
     const dpsLine = document.createElement("div");
     const dpsStrong = document.createElement("span");
     dpsStrong.className = "compare-dps-val";
-    dpsStrong.textContent = format(rec.dps);
+    dpsStrong.textContent = rec.supportReport
+      ? `${format(rec.dps)} ${rec.supportReport.primaryRateUnit}`
+      : format(rec.dps);
     dpsLine.append(dpsStrong);
 
     const deltaSpan = document.createElement("span");
@@ -7053,7 +7156,12 @@ function renderComparePanel() {
     barTrack.append(barFill);
     tdDps.append(dpsLine, barTrack);
 
-    if (rec.summonDps > 0) {
+    if (rec.supportReport) {
+      const sub = document.createElement("div");
+      sub.className = "compare-sub-metric";
+      sub.textContent = `${rec.seconds}秒合計：${format(Math.round(rec.supportReport.primaryTotal))} ${rec.supportReport.primaryUnit}（${format(rec.supportReport.primaryCasts)} 次）`;
+      tdDps.append(sub);
+    } else if (rec.summonDps > 0) {
       const sub = document.createElement("div");
       sub.className = "compare-sub-metric";
       sub.textContent = `含召喚總計：${format(rec.combinedDps)}`;
@@ -7928,8 +8036,12 @@ $("search").oninput = fillMonsters;
 $("monster").onchange = () => { updateMonsterPreview(); scheduleStats(); scheduleSaveDpsSettings(); scheduleAutoSim(140); };
 $("skill").onchange = () => { fillLevels(); scheduleSaveDpsSettings(); scheduleAutoSim(160); };
 $("skill-level").addEventListener("change", () => { updateSkillPrereqHint(); scheduleSaveDpsSettings(); scheduleAutoSim(160); });
+$("support-skill")?.addEventListener("change", () => { fillSupportLevels(); scheduleSaveDpsSettings(); scheduleAutoSim(160); });
+$("support-skill-level")?.addEventListener("change", () => { syncSupportOptionVisibility($, supportSkillList); scheduleSaveDpsSettings(); scheduleAutoSim(160); });
+$("support-auto-hpconv")?.addEventListener("change", () => { syncSupportOptionVisibility($, supportSkillList); scheduleSaveDpsSettings(); scheduleAutoSim(160); });
+$("support-self-heal-mode")?.addEventListener("change", () => { syncSupportOptionVisibility($, supportSkillList); scheduleSaveDpsSettings(); scheduleAutoSim(160); });
 $("mode").onchange = () => {
-  $("skill-fields").hidden = $("mode").value !== "skill";
+  syncModeFields();
   updateSkillPrereqHint();
   scheduleStats();
   scheduleSaveDpsSettings();
@@ -7986,12 +8098,15 @@ function buildCurrentSimOptions({reroll = false, overrideSeed, overrideEquip} = 
     const nextSeed = crypto.getRandomValues(new Uint32Array(1))[0];
     seed = nextSeed === (simulationSeed ?? 91237) ? (nextSeed + 1) >>> 0 : nextSeed;
   }
+  const modeVal = $("mode").value;
+  const isSupport = modeVal === "support";
   return {
-    monsterId: Number($("monster").value),
+    monsterId: Number($("monster").value) || DUMMY_MONSTER_ID,
     seed,
-    mode: $("mode").value,
-    skill: $("skill").value,
-    level: Number($("skill-level").value),
+    mode: modeVal,
+    skill: isSupport ? $("support-skill")?.value : $("skill").value,
+    level: isSupport ? Number($("support-skill-level")?.value || 1) : Number($("skill-level").value),
+    supportOptions: isSupport ? readSupportOptions($) : undefined,
     seconds: Number($("seconds").value),
     mobDefense: $("mob-defense").checked,
     counterattack: $("counterattack").checked,
@@ -8017,7 +8132,7 @@ function scheduleAutoSim(delay = 280) {
   if (!snapshot || restoringDpsSettings || batchSimRunning) return;
   if (!$("auto-sim-toggle")?.checked) return;
   if (activeTab !== "simulate") return;
-  if (!$("monster")?.value) return;
+  if ($("mode")?.value !== "support" && !$("monster")?.value) return;
   clearTimeout(autoSimTimer);
   autoSimTimer = setTimeout(() => {
     autoSimTimer = null;
@@ -8029,7 +8144,8 @@ function scheduleAutoSim(delay = 280) {
 
 async function runSimulation({reroll = false, scrollToResult = false, silent = false} = {}) {
   if (!snapshot || batchSimRunning) return;
-  if (!$("monster").value) {
+  const isSupport = $("mode")?.value === "support";
+  if (!isSupport && !$("monster").value) {
     if (!silent) $("status").textContent = "請先選擇目標怪物。";
     return;
   }
@@ -8043,7 +8159,7 @@ async function runSimulation({reroll = false, scrollToResult = false, silent = f
   updateLiveDpsBar({busy: true});
   if (!silent) {
     $("compare-record-feedback").textContent = "";
-    $("status").textContent = "正在本機模擬 16 場戰鬥…";
+    $("status").textContent = isSupport ? "正在本機模擬輔助技能循環…" : "正在本機模擬 16 場戰鬥…";
   }
   try {
     const result = await engine("simulate", options);
@@ -8051,7 +8167,7 @@ async function runSimulation({reroll = false, scrollToResult = false, silent = f
     simulationSeed = result.seed;
     simDirty = false;
     show(result, {scroll: scrollToResult});
-    $("summary").append(` · 亂數種子 ${result.seed}`);
+    if (!result.supportReport) $("summary").append(` · 亂數種子 ${result.seed}`);
     lastSimContext = captureSimContext(result, options);
     updateLiveDpsBar({busy: false});
     if ($("compare-auto-record")?.checked) {

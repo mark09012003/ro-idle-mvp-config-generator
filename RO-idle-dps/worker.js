@@ -1,4 +1,4 @@
-import {attackSkills, builderCatalog, equipmentCatalog, monsterSkills, previewCharacter, scenarioCatalog, simulate, targets, testMonsterSkill, testPlayerSkill} from "./engine.js?v=20261209-rec30";
+import {attackSkills, builderCatalog, equipmentCatalog, monsterSkills, previewCharacter, scenarioCatalog, simulate, supportSkills, targets, testMonsterSkill, testPlayerSkill} from "./engine.js?v=20261209-rec31";
 
 self.onmessage = ({data: {id, action, snapshot, options}}) => {
   try {
@@ -9,6 +9,7 @@ self.onmessage = ({data: {id, action, snapshot, options}}) => {
       testMobSkill: () => testMonsterSkill(snapshot, options),
       testSkill: () => testPlayerSkill(snapshot, options),
       skills: () => attackSkills(snapshot),
+      supportSkills: () => supportSkills(snapshot),
       scenario: () => scenarioCatalog(snapshot),
       equipment: () => equipmentCatalog(snapshot),
       character: () => previewCharacter(snapshot, options.scenario, options.mode, options.monsterId),
