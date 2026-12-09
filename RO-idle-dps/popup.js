@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261208-rec27";
+import {createEngineClient, buildDpsDiagnostics, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec30";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;

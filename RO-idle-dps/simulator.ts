@@ -10,7 +10,7 @@ import { JOBS } from "./src/game/data/jobs";
 import { baseJobOf, isUpper } from "./src/game/data/jobFamily";
 import { SKILLS, atLv } from "./src/game/data/skills";
 import { canAttackWithSkill, kyrieShield, safetywallHits, SAGE_FIELDS, SKILL_BUFFS, SUPPORT_SCOPE } from "./src/game/combat/skillEffects";
-import { cardfixPermille, monsterDefender, playerHitRate, playerCritRate } from "./src/game/combat/damage";
+import { attackerElementMod, cardfixPermille, monsterDefender, playerHitRate, playerCritRate } from "./src/game/combat/damage";
 import { effectiveMonster, POISON_INTERVAL_MS, STATUS_NAMES, type MobStatusId, type MobStatuses } from "./src/game/combat/monsterStatus";
 import { buffDisplayName, getBuff, isKnownBuff } from "./src/game/data/buffs";
 import { elementModifier } from "./src/game/data/elements";
@@ -1206,7 +1206,7 @@ export function testPlayerSkill(
       const def = monsterDefender(eff);
       panelInfo = {
         element: st.attackElement,
-        modifier: elementModifier(st.attackElement, eff.element, eff.elementLv),
+        modifier: attackerElementMod(st, st.attackElement, eff.element, eff.elementLv),
         cardRate: cardfixPermille(st, eff) / 1000,
         hit: playerHitRate(st, eff),
         crit: playerCritRate(st, eff),
@@ -1513,7 +1513,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         element: stats.attackElement, interval: stats.attackIntervalMs, aspd: stats.aspd,
         hit: playerHitRate(stats, target), crit: playerCritRate(stats, target),
         cardRate:cardfixPermille(stats, target) / 1000,
-        modifier: elementModifier(stats.attackElement, target.element, target.elementLv),
+        modifier: attackerElementMod(stats, stats.attackElement, target.element, target.elementLv),
         def: target.def, mdef: defender.mdef, elementTarget:target.element, elementLvTarget:target.elementLv, map: MAPS.get(state.mapId)?.name,
       };
     }
