@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261210-rec35";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261210-rec38";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -33,7 +33,7 @@ const ELEMENT_BUFF_IDS = new Set([
   "PR_ASPERSIO", "AS_ENCHANTPOISON", "SA_FLAMELAUNCHER", "SA_FROSTWEAPON",
   "SA_LIGHTNINGLOADER", "SA_SEISMICWEAPON", "itemEndowFire", "itemEndowWater", "itemEndowEarth", "itemEndowWind",
 ]);
-const ITEM_BUFF_PREFIXES = ["atkPotion", "matkPotion", "speedup", "aspdPotion", "resist", "strFood", "agiFood", "vitFood", "intFood", "dexFood", "lukFood"];
+const ITEM_BUFF_PREFIXES = ["atkPotion", "matkPotion", "speedup", "aspdPotion", "poisonBottleAspd", "resist", "strFood", "agiFood", "vitFood", "intFood", "dexFood", "lukFood"];
 
 let worker, snapshot;
 let currentEquipOverrides = {};
@@ -637,7 +637,7 @@ function effectRow(definition, isBuff = false) {
   settings.hidden = settings.disabled = true;
   settings.append(
     numberField("等級", "level", definition.max, 1, definition.max),
-    numberField("持續（秒）", "seconds", 0, 0, 120)
+    numberField("持續（秒）", "seconds", definition.defaultSeconds ?? 0, 0, 120)
   );
   if (definition.maxCasters) {
     settings.append(numberField("施法者人數", "casterCount", 1, 1, definition.maxCasters));

@@ -359,6 +359,7 @@ function manualBuffIdsFor(job: GameSnapshot["character"]["job"]) {
     ...manualSkillBuffIds.filter(id => id === "CR_PROVIDENCE" ? baseJobOf(job) !== "crusader" :
       Object.hasOwn(SUPPORT_SCOPE, id) || own?.has(id)),
     ...manualItemBuffIds,
+    ...(job === "assassin_cross" && isKnownBuff("poisonBottleAspd") ? ["poisonBottleAspd"] : []),
   ];
 }
 const songStats: Record<string, readonly (keyof PerformerCtx["stats"])[]> = {
@@ -387,7 +388,7 @@ const manualStatuses: Partial<Record<MobStatusId, number>> = {
 const maximumBuffLevel = (id: string) => id === GOSPEL_PULSE_ID ? 10 : id === MARIONETTE_BUFF_ID || Object.hasOwn(GOSPEL_FIXED_BUFFS, id) ? 1 : (SKILLS.get(id)?.maxLv ?? 1);
 const manualBuffLabel = (id: string) => id === GOSPEL_PULSE_ID
   ? "聖音（隊友每 10 秒隨機祝福／減益）"
-  : GOSPEL_FIXED_BUFFS[id]?.name ?? buffDisplayName(id);
+  : id === "poisonBottleAspd" ? "毒藥瓶攻速 +25%" : GOSPEL_FIXED_BUFFS[id]?.name ?? buffDisplayName(id);
 const previewBuffs = (snapshot: GameSnapshot) => snapshot.buffs ?? [];
 
 function ammoChoices(snapshot: GameSnapshot) {
@@ -421,6 +422,7 @@ export function scenarioCatalog(snapshot: GameSnapshot) {
     buffs: [...manualBuffIdsFor(snapshot.character.job), ...songIds, MARIONETTE_BUFF_ID, ...gospelBuffIds].map(id => ({
       id, name: manualBuffLabel(id), max: maximumBuffLevel(id),
       group: id === GOSPEL_PULSE_ID || id === MARIONETTE_BUFF_ID || Object.hasOwn(GOSPEL_FIXED_BUFFS, id) ? undefined : buffGroup({id, lv: maximumBuffLevel(id), until: NEVER} as ActiveBuff),
+      ...(id === "poisonBottleAspd" && {defaultSeconds: 60}),
       ...(id === GOSPEL_PULSE_ID && {maxCasters: MAX_GOSPEL_CASTERS}),
       ...(songIds.includes(id) && {stats:songStats[id], lessonName:id.startsWith("DC_") ? "練習舞蹈等級" : "操控樂器等級"}),
       ...(id === MARIONETTE_BUFF_ID && {
