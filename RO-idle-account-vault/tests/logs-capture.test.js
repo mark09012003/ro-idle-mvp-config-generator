@@ -20,7 +20,7 @@ const context = {
   CombatLogs: {dayKey() {return "2026-11-23";}, category() {return "combat";}},
   window: windowObject,
   location: {origin: "https://ro-idle.app"},
-  document: {querySelector() {return {textContent: "RO放置仙境 - [測試角色]"};}, documentElement: null},
+  document: {querySelector() {return {textContent: "北歐神話：諾倫放置 - [測試角色]"};}, documentElement: null},
   sessionStorage: {getItem() {return "demo_user";}},
   crypto: {randomUUID() {return "uuid";}},
   queueMicrotask,

@@ -5,7 +5,7 @@
   );
 
   const scriptEl = document.currentScript;
-  const toolName = scriptEl?.dataset.toolName || "RO 放置仙境擴充工具";
+  const toolName = scriptEl?.dataset.toolName || "北歐神話：諾倫放置擴充工具";
   const scriptsAttr = scriptEl?.dataset.scripts || "";
 
   if (!hasExtensionRuntime) {

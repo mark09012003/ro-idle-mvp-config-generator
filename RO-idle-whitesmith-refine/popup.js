@@ -274,7 +274,7 @@ async function gameRequest(path, payload) {
           throw new Error("請回到原本的遊戲分頁。");
         }
         const classicName = [...document.querySelectorAll(".xp-title .caption")]
-          .map(caption => caption.textContent.trim().match(/^RO放置仙境 - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
+          .map(caption => caption.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
           .find(Boolean);
         const nameNode = document.querySelector(
           '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]',

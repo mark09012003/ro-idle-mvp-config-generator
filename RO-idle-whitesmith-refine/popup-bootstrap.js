@@ -34,14 +34,14 @@
     badge.textContent = "Chrome 擴充功能專用頁";
 
     const h1 = document.createElement("h1");
-    h1.textContent = "RO 放置仙境精練與工具需從 Chrome 擴充開啟";
+    h1.textContent = "北歐神話：諾倫放置精練與工具需從 Chrome 擴充開啟";
 
     const desc = document.createElement("p");
     desc.textContent = "此工具必須在已安裝擴充功能的 Chrome 瀏覽器中連線至遊戲分頁，因此一般網頁開啟已自動停用表單。";
 
     const steps = document.createElement("ol");
     for (const txt of [
-      "在 Chrome 安裝並啟用「RO 放置仙境工具」擴充功能。",
+      "在 Chrome 安裝並啟用「北歐神話：諾倫放置工具」擴充功能。",
       "前往 ro-idle.app 進入角色畫面。",
       "點擊瀏覽器工具列的擴充圖示開啟使用。",
     ]) {

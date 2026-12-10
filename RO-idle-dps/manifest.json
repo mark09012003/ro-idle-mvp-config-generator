@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "RO 放置仙境 · 單怪 DPS 試算",
+  "name": "北歐神話：諾倫放置 · 單怪 DPS 試算",
   "version": "1.16.2",
   "description": "讀取目前角色資料，在本機試算對指定怪物的 DPS。",
   "permissions": ["activeTab", "scripting"],

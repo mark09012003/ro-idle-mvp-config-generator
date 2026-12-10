@@ -68,7 +68,7 @@ function readPageSnapshot() {
     if (loginInput && loginInput.value.trim()) loginName = loginInput.value.trim();
     const caption = document.querySelector(".xp-title .caption");
     const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
-    const playing = captionText.match(/^RO放置仙境 - \[([^\]]+)\]/);
+    const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[([^\]]+)\]/);
     return {
       localStorageData,
       sessionStorageData,
@@ -374,7 +374,7 @@ async function currentGameCharacter(message, sender) {
     target: {tabId: tab.id},
     func: () => {
       const caption = document.querySelector(".xp-title .caption")?.textContent || "";
-      const match = caption.match(/^RO放置仙境 - \[([^\]]+)\]/);
+      const match = caption.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[([^\]]+)\]/);
       return match ? match[1].trim() : null;
     }
   });
@@ -411,7 +411,7 @@ async function currentMvpStatus(message, sender) {
     args: [character.key.slice(3), character.character],
     func: async (id, name) => {
       const caption = document.querySelector(".xp-title .caption")?.textContent || "";
-      if (caption.match(/^RO放置仙境 - \[([^\]]+)\]/)?.[1].trim() !== name) return null;
+      if (caption.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[([^\]]+)\]/)?.[1].trim() !== name) return null;
       const response = await fetch("/api/characters/" + encodeURIComponent(id) + "?deferCatchup=1", {
         credentials: "same-origin",
         signal: AbortSignal.timeout(7000),

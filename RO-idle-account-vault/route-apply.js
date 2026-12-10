@@ -222,7 +222,7 @@
       throw new Error(`「${sourcePath}」不是有效的 JSON 物件。`);
     }
     if (data.format !== "ro-idle-autoconfig" || !data.config || typeof data.config !== "object") {
-      throw new Error(`「${sourcePath}」不是 RO放置仙境的掛機設定檔（缺少 ro-idle-autoconfig 格式）。`);
+      throw new Error(`「${sourcePath}」不是 北歐神話：諾倫放置的掛機設定檔（缺少 ro-idle-autoconfig 格式）。`);
     }
     if (typeof data.version !== "number" || data.version > 1) {
       throw new Error(`「${sourcePath}」版本過新，請更新擴充功能後再試。`);

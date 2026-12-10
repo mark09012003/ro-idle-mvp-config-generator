@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         RO 放置仙境 — 配置區塊批次套用（原生介面版）
+// @name         北歐神話：諾倫放置 — 配置區塊批次套用（原生介面版）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
 // @version      3.0.0
 // @description  使用 ro-idle.app 原生 xp-window／xp-group／xp-btn 介面樣式，將修改中的掛機設定（可自選大區塊或細項，如自動存倉、倉庫補給、藥水等）一次套用到指定的單一或多個已存配置（01、02、03…）。

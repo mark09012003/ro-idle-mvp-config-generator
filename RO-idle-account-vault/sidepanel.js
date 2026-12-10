@@ -177,7 +177,7 @@ async function readPageSnapshot() {
   if (loginInput && loginInput.value.trim()) loginName = loginInput.value.trim();
   const caption = document.querySelector(".xp-title .caption");
   const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
-  const playing = captionText.match(/^RO放置仙境 - \[([^\]]+)\]/);
+  const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[([^\]]+)\]/);
   return {
     localStorageData,
     sessionStorageData,

@@ -1,4 +1,4 @@
-/* RO 放置仙境靜態站 — 全站共用基礎元件、導覽列、頁尾與無障礙規則 (Section 6) */
+/* 北歐神話：諾倫放置靜態站 — 全站共用基礎元件、導覽列、頁尾與無障礙規則 (Section 6) */
 
 :focus-visible {
   outline: 2px solid var(--focus, #2563eb);

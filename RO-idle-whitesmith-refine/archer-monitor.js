@@ -31,7 +31,7 @@
 
   function displayedCharacter() {
     const classic = [...document.querySelectorAll(".xp-title .caption")]
-      .map(node => node.textContent.trim().match(/^RO放置仙境 - \[(.+)\] .+ Lv\.(\d+) \/ Job (\d+)$/))
+      .map(node => node.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[(.+)\] .+ Lv\.(\d+) \/ Job (\d+)$/))
       .find(Boolean);
     if (classic) return {name: classic[1], levels: `${classic[2]}:${classic[3]}`};
     const node = document.querySelector(
