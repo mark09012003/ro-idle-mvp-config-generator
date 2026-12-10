@@ -60,7 +60,6 @@
     for (const [label, href, primary] of [
       ["回到巡迴配置產生器", "../", true],
       ["單怪 DPS 試算", "../RO-idle-dps/", false],
-      ["配點與魔物終結塔", "../studio-9k4m2x/", false],
     ]) {
       const a = document.createElement("a");
       a.className = `context-gate-btn ${primary ? "context-gate-btn-primary" : "context-gate-btn-outline"}`;
