@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261209-rec34";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261210-rec35";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -31,7 +31,7 @@ const race = {
 const size = {small:"小型", medium:"中型", large:"大型"};
 const ELEMENT_BUFF_IDS = new Set([
   "PR_ASPERSIO", "AS_ENCHANTPOISON", "SA_FLAMELAUNCHER", "SA_FROSTWEAPON",
-  "SA_LIGHTNINGLOADER", "SA_SEISMICWEAPON", "itemEndowWater",
+  "SA_LIGHTNINGLOADER", "SA_SEISMICWEAPON", "itemEndowFire", "itemEndowWater", "itemEndowEarth", "itemEndowWind",
 ]);
 const ITEM_BUFF_PREFIXES = ["atkPotion", "matkPotion", "speedup", "aspdPotion", "resist", "strFood", "agiFood", "vitFood", "intFood", "dexFood", "lukFood"];
 

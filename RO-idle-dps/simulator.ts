@@ -255,6 +255,7 @@ const SUPPORT_EXCLUDED_SKILLS = new Set([
   "TF_PICKSTONE", "MC_IDENTIFY", "MC_VENDING", "MC_CHANGECART",
   "AM_PHARMACY", "AM_CALLHOMUN", "AM_REST", "AM_RESURRECTHOMUN",
   "AM_CANNIBALIZE", "AM_SPHEREMINE", "SA_ABRACADABRA", "SA_AUTOSPELL",
+  "ALL_BUYING_STORE", "SA_CREATECON",
   "MO_CALLSPIRITS", "CH_SOULCOLLECT",
 ]);
 const SUPPORT_PRIORITY_ORDER: Record<string, number> = {
@@ -338,7 +339,8 @@ const GOSPEL_FIXED_BUFFS: Record<string, {name: string; bonuses: Record<string, 
 const gospelBuffIds = [GOSPEL_PULSE_ID, ...Object.keys(GOSPEL_FIXED_BUFFS)];
 
 const manualItemBuffIds = [
-  "itemEndowWater", "atkPotion20", "matkPotion20", "speedup25",
+  "itemEndowFire", "itemEndowWater", "itemEndowEarth", "itemEndowWind",
+  "atkPotion20", "matkPotion20", "speedup25",
   "aspdPotion1", "aspdPotion2", "aspdPotion3", "resistFire", "resistWater", "resistWind", "resistEarth",
   "strFood5", "agiFood5", "vitFood5", "intFood5", "dexFood5", "lukFood5",
 ].filter(isKnownBuff);
