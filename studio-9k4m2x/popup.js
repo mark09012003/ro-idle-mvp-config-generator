@@ -2513,14 +2513,20 @@ function isSameAsOriginal(slot, patch) {
   if (!orig || !patch || patch.itemId === null) return false;
   if (orig.itemId !== patch.itemId) return false;
   if ((orig.refine ?? 0) !== (patch.refine ?? 0)) return false;
-  const a = (orig.cards ?? []).filter(Boolean);
-  const b = (patch.cards ?? []).filter(Boolean);
+  const a = normalizedSocketCards(orig.cards);
+  const b = normalizedSocketCards(patch.cards);
   return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function normalizedSocketCards(cards) {
+  const result = (cards ?? []).map(card => Number(card) || 0);
+  while (result.length && !result.at(-1)) result.pop();
+  return result;
 }
 
 function gearPatchKey(entry) {
   if (!entry || !entry.itemId) return "empty";
-  const cards = (entry.cards ?? []).filter(Boolean);
+  const cards = normalizedSocketCards(entry.cards);
   return `${entry.itemId}:${Math.max(0, Math.min(10, entry.refine ?? 0))}:${cards.join(",")}`;
 }
 
@@ -2533,7 +2539,7 @@ function commitSlotMemory(slot, entry, {pin = false, togglePin = false} = {}) {
   const clean = {
     itemId: Number(entry.itemId),
     refine: Math.max(0, Math.min(10, Number(entry.refine ?? 0))),
-    cards: (entry.cards ?? []).filter(Boolean).map(Number),
+    cards: normalizedSocketCards(entry.cards),
   };
   const key = gearPatchKey(clean);
   const origKey = gearPatchKey(equipCatalog?.equipped?.[slot] ?? null);
@@ -2978,11 +2984,12 @@ function createGearSlotIcon(slotId, def, slotName = slotId) {
   return wrap;
 }
 
+const slotEditorOverlayQuery = window.matchMedia("(width < 1220px)");
+
 function setSlotEditorOverlay(open) {
   const backdrop = $("slot-editor-backdrop");
   if (!backdrop) return;
-  const mobile = window.matchMedia("(max-width: 959px)").matches;
-  const show = Boolean(open && mobile);
+  const show = Boolean(open && slotEditorOverlayQuery.matches);
   backdrop.hidden = !show;
   document.body.classList.toggle("slot-editor-open", show);
 }
@@ -3112,9 +3119,7 @@ function buildGearSlotCard(id, name, blocked) {
     renderGearGrid();
     if (selectedSlot) {
       renderSlotEditor(selectedSlot, {preserveSearch: false});
-      if (window.matchMedia("(max-width: 959px)").matches) {
-        setSlotEditorOverlay(true);
-      } else {
+      if (!slotEditorOverlayQuery.matches) {
         $("slot-editor").scrollIntoView({behavior: "smooth", block: "nearest"});
       }
     } else {
@@ -3293,17 +3298,13 @@ function evaluateCombo(combo, counts) {
   };
 }
 
+function slotsForCardType(slotType) {
+  if (slotType === "weapon") return ["weapon", "shield"];
+  return GEAR_SLOT_ORDER.filter(slot => cardSlotTypeFor(slot, null) === slotType);
+}
+
 function preferredSlotForCardType(slotType) {
-  const orderByType = {
-    weapon: ["weapon", "shield"],
-    shield: ["shield"],
-    armor: ["armor"],
-    garment: ["garment"],
-    shoes: ["shoes"],
-    headgear: ["headTop", "headMid", "headLow"],
-    accessory: ["accLeft", "accRight"],
-  };
-  const candidates = orderByType[slotType] ?? [];
+  const candidates = slotsForCardType(slotType);
   for (const slot of candidates) {
     const entry = effectiveSlotEntry(slot);
     const def = entry ? itemMap.get(entry.itemId) : null;
@@ -3321,21 +3322,13 @@ function jumpToCardSlotWithFilter(cardId, comboId) {
   selectedSlot = targetSlot;
   renderGearGrid();
   renderSlotEditor(targetSlot, {preserveSearch: false});
-  const targetEl = $("slot-cards-block").hidden ? $("slot-editor") : $("slot-cards-block");
+  setSlotView("cards");
+  const targetEl = $("slot-view-cards");
   targetEl.scrollIntoView({behavior: "smooth", block: "nearest"});
 }
 
 function applyJobCardSet(combo) {
   if (!equipCatalog || !combo) return;
-  const slotCandidatesByType = {
-    weapon: ["weapon", "shield"],
-    shield: ["shield"],
-    armor: ["armor"],
-    garment: ["garment"],
-    shoes: ["shoes"],
-    headgear: ["headTop", "headMid", "headLow"],
-    accessory: ["accLeft", "accRight"],
-  };
   const nextBySlot = new Map();
   const getWorking = slot => {
     if (nextBySlot.has(slot)) return nextBySlot.get(slot);
@@ -3363,7 +3356,7 @@ function applyJobCardSet(combo) {
   for (const cardId of combo.items) {
     const cardDef = cardMap.get(cardId);
     if (!cardDef) continue;
-    const slots = (slotCandidatesByType[cardDef.slotType] ?? [])
+    const slots = slotsForCardType(cardDef.slotType)
       .map(getWorking)
       .filter(w => w && w.slotType === cardDef.slotType);
     let placed = false;
@@ -3407,7 +3400,7 @@ function applyJobCardSet(combo) {
   }
 
   for (const w of nextBySlot.values()) {
-    const patch = {itemId: w.itemId, refine: w.refine, cards: w.cards.filter(Boolean)};
+    const patch = {itemId: w.itemId, refine: w.refine, cards: normalizedSocketCards(w.cards)};
     if (isSameAsOriginal(w.slot, patch)) delete equipOverrides[w.slot];
     else equipOverrides[w.slot] = patch;
   }
@@ -3645,7 +3638,7 @@ function cardMatchesSetFilter(card, filterVal) {
   return combo.items.includes(card.id);
 }
 
-function renderSlotCardSetFilter(slot, entry, def) {
+function renderSlotCardSetFilter(slot, def) {
   const bar = $("slot-card-set-filter");
   const infoBox = $("slot-card-set-info");
   if (!bar || !infoBox) return;
@@ -3658,10 +3651,12 @@ function renderSlotCardSetFilter(slot, entry, def) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `pill${slotCardSetFilter === value ? " is-active" : ""}`;
+    btn.setAttribute("aria-pressed", String(slotCardSetFilter === value));
     btn.textContent = label;
     btn.onclick = () => {
       slotCardSetFilter = value;
-      renderSlotCardSetFilter(slot, effectiveSlotEntry(slot), def);
+      renderSlotCardSetFilter(slot, def);
+      bar.querySelector('button[aria-pressed="true"]')?.focus();
       renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
     };
     return btn;
@@ -3678,6 +3673,7 @@ function renderSlotCardSetFilter(slot, entry, def) {
   otherSelect.setAttribute("aria-label", "選擇其他職業套卡篩選");
   otherSelect.append(new Option("其他職業套卡…", ""));
   for (const combo of JOB_CARD_SETS) {
+    if (matchingIds.has(combo.id)) continue;
     const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
     otherSelect.append(new Option(
       `${combo.jobSetName}${slotCount ? `（此部位 ${slotCount} 張）` : "（此部位無）"}`,
@@ -3689,7 +3685,8 @@ function renderSlotCardSetFilter(slot, entry, def) {
     : "";
   otherSelect.onchange = () => {
     slotCardSetFilter = otherSelect.value || "all";
-    renderSlotCardSetFilter(slot, effectiveSlotEntry(slot), def);
+    renderSlotCardSetFilter(slot, def);
+    bar.querySelector("select")?.focus();
     renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
   };
 
@@ -3741,31 +3738,16 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   $("slot-reset").disabled = !isModified;
   $("slot-unequip").disabled = !entry;
 
-  if (cardPickerUi.slot && cardPickerUi.slot !== slot) {
+  if (cardPickerUi.slot && (!preserveSearch || cardPickerUi.slot !== slot)) {
     cardPickerUi = {slot: null, index: null, term: ""};
   }
   if (!preserveSearch) {
     $("slot-item-search").value = "";
-  }
-
-  const ownedMatches = equipCatalog.owned.filter(stack => {
-    const def = itemMap.get(stack.itemId);
-    return def && itemMatchesSlot(def, slot, true);
-  });
-  $("slot-owned-row").hidden = ownedMatches.length === 0;
-  if (ownedMatches.length) {
-    $("slot-owned-select").replaceChildren(
-      new Option("— 從背包挑選裝備套用 —", ""),
-      ...ownedMatches.map(stack => {
-        const def = itemMap.get(stack.itemId);
-        const ref = stack.refine ? `+${stack.refine} ` : "";
-        const cNames = stack.cards.map(cid => cardMap.get(cid)?.name ?? `#${cid}`).join("、");
-        return new Option(
-          `${ref}${def.name}${def.cardSlots ? ` [${def.cardSlots}]` : ""}${cNames ? ` · ${cNames}` : ""}${stack.broken ? "（損壞）" : ""}`,
-          String(stack.uid)
-        );
-      })
-    );
+    $("slot-item-category").value = "";
+    $("slot-item-sockets").value = "";
+    $("slot-item-source").value = "catalog";
+    slotItemPage = 0;
+    setSlotView("equipment");
   }
 
   renderSlotMemoryRow(slot);
@@ -3846,25 +3828,12 @@ function getEquippedItemCountsExcluding(excludeSlot) {
   return counts;
 }
 
-function renderSlotEquipSets(slot, entry) {
-  const block = $("slot-equip-sets-block");
-  const titleEl = $("slot-sets-title");
-  const matchedWrap = $("slot-sets-matched");
-  const selectEl = $("slot-sets-select");
-  if (!block || !matchedWrap || !selectEl || !equipCatalog) return;
-
-  const equippableOnly = $("slot-equippable-only")?.checked ?? true;
+function getSlotSetMatches(slot, items) {
   const otherCounts = getEquippedItemCountsExcluding(slot);
-  const ownedIds = new Set((equipCatalog.owned ?? []).map(st => st.itemId));
-  const curItemId = entry?.itemId ?? null;
-
-  const slotSetEntries = [];
-  for (const item of equipCatalog.items) {
-    if (!itemMatchesSlot(item, slot, !equippableOnly)) continue;
-    if (equippableOnly && !item.equippable && item.id !== curItemId) continue;
+  const matches = new Map();
+  for (const item of items) {
     const combos = (COMBOS_BY_ITEM_ID.get(item.id) ?? []).filter(c => c.kind === "equip" || c.kind === "mixed");
     if (!combos.length) continue;
-
     // Evaluate each combo assuming we put `item` into `slot`
     let bestMatch = null;
     for (const combo of combos) {
@@ -3890,175 +3859,134 @@ function renderSlotEquipSets(slot, entry) {
         bestMatch = {combo, otherMatched, afterCount, total, completes, rank};
       }
     }
-    const partnerNames = [...new Set(bestMatch.combo.items.filter(id => id !== item.id))].map(getComboItemName);
-    slotSetEntries.push({
-      item,
-      owned: ownedIds.has(item.id),
-      isEquipped: item.id === curItemId,
-      partnerNames,
-      ...bestMatch,
-    });
+    matches.set(item.id, bestMatch);
   }
-
-  if (!slotSetEntries.length) {
-    block.hidden = true;
-    matchedWrap.hidden = true;
-    matchedWrap.replaceChildren();
-    selectEl.replaceChildren();
-    return;
-  }
-
-  block.hidden = false;
-  const matched = slotSetEntries
-    .filter(x => x.otherMatched > 0)
-    .sort((a, b) => b.rank - a.rank || Number(b.owned) - Number(a.owned) || a.item.name.localeCompare(b.item.name, "zh-TW"));
-  const others = slotSetEntries
-    .filter(x => x.otherMatched === 0)
-    .sort((a, b) => Number(b.owned) - Number(a.owned) || a.item.name.localeCompare(b.item.name, "zh-TW"));
-
-  if (matched.length) {
-    titleEl.textContent = `此部位套裝快速選擇（偵測到 ${matched.length} 件與身上套裝連動，點選秒換）`;
-    matchedWrap.hidden = false;
-    matchedWrap.replaceChildren(...matched.map(m => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `slot-set-chip${m.isEquipped ? " is-active" : ""}${m.completes && !m.isEquipped ? " is-complete" : ""}`;
-      const badgeText = m.isEquipped
-        ? `已裝備 ${m.afterCount}/${m.total}`
-        : (m.completes ? `湊齊發動 ${m.afterCount}/${m.total} ★` : `連動 ${m.otherMatched}/${m.total}→${m.afterCount}/${m.total}`);
-      btn.title = `搭配：${m.partnerNames.join("、")}\n效果：${m.combo.desc}`;
-
-      const nameSpan = document.createElement("span");
-      nameSpan.className = "slot-set-name";
-      nameSpan.textContent = `${m.isEquipped ? "✓ " : ""}${m.item.name}`;
-
-      const badge = document.createElement("span");
-      badge.className = "slot-set-badge";
-      badge.textContent = badgeText;
-
-      btn.append(nameSpan, badge);
-      if (m.owned && !m.isEquipped) {
-        const bag = document.createElement("span");
-        bag.className = "slot-set-bag";
-        bag.textContent = "背包";
-        btn.append(bag);
-      }
-      btn.onclick = () => applySlotEquipmentChoice(slot, m.item.id, {preferOwned: true});
-      return btn;
-    }));
-  } else {
-    titleEl.textContent = `此部位套裝快速選擇（共 ${slotSetEntries.length} 件套裝裝備）`;
-    matchedWrap.hidden = true;
-    matchedWrap.replaceChildren();
-  }
-
-  const mkOpt = m => {
-    const tag = m.otherMatched > 0
-      ? (m.completes ? `[湊齊 ${m.afterCount}/${m.total}★] ` : `[連動 ${m.otherMatched}→${m.afterCount}/${m.total}] `)
-      : "";
-    const bag = m.owned ? " · 背包" : "";
-    const partners = m.partnerNames.slice(0, 3).join("＋");
-    return new Option(`${tag}${m.item.name}（搭 ${partners}）${bag}`, String(m.item.id));
-  };
-  const opts = [new Option(`— 快速選擇此部位套裝裝備（共 ${slotSetEntries.length} 件）—`, "")];
-  if (matched.length) {
-    const grp = document.createElement("optgroup");
-    grp.label = "★ 身上已穿套裝連動";
-    for (const m of matched) grp.append(mkOpt(m));
-    opts.push(grp);
-  }
-  if (others.length) {
-    const grp = document.createElement("optgroup");
-    grp.label = "此部位其他套裝裝備";
-    for (const m of others) grp.append(mkOpt(m));
-    opts.push(grp);
-  }
-  selectEl.replaceChildren(...opts);
-  selectEl.value = "";
+  return matches;
 }
 
-function renderSlotItemOptions(slot, entry) {
-  renderSlotEquipSets(slot, entry);
-  const term = $("slot-item-search").value.trim().normalize("NFKC").toLowerCase();
+let slotItemPage = 0;
+const SLOT_ITEM_PAGE_SIZE = 36;
+
+function setSlotView(view) {
+  $("slot-editor").scrollTop = 0;
+  for (const name of ["equipment", "cards"]) {
+    const active = name === view;
+    const button = $(`slot-view-${name}`);
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    $(`slot-${name}-view`).hidden = !active;
+  }
+}
+
+function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
+  const search = $("slot-item-search").value.trim().normalize("NFKC").toLowerCase();
   const equippableOnly = $("slot-equippable-only").checked;
-  const candidates = equipCatalog.items.filter(item => {
-    if (!itemMatchesSlot(item, slot, !equippableOnly)) return false;
-    if (equippableOnly && !item.equippable && item.id !== entry?.itemId) return false;
-    if (!term) return true;
-    const combos = COMBOS_BY_ITEM_ID.get(item.id);
-    const comboText = combos ? ` 套裝 ${combos.map(c => c.desc).join(" ")}` : "";
-    return `${item.name} ${item.id} ${item.desc}${comboText}`.normalize("NFKC").toLowerCase().includes(term);
+  const source = $("slot-item-source").value;
+  const items = equipCatalog.items.filter(item => itemMatchesSlot(item, slot, true));
+  const slotName = equipCatalog.slots.find(option => option.id === slot)?.name ?? slot;
+  const categoryOf = item => item.weaponType ?? slot;
+  const categories = [...new Set(items.map(categoryOf))]
+    .map(value => new Option(weaponTypeLabel[value] ?? (value === slot ? slotName : value), value))
+    .sort((a, b) => a.text.localeCompare(b.text, "zh-TW"));
+  const socketCounts = [...new Set(items.map(item => item.cardSlots ?? 0))].sort((a, b) => a - b);
+
+  for (const [select, label, options] of [
+    [$("slot-item-category"), "全部類別", categories],
+    [$("slot-item-sockets"), "不限洞數", socketCounts.map(count => new Option(`${count} 洞`, count))],
+  ]) {
+    const previous = select.value;
+    select.replaceChildren(new Option(label, ""), ...options);
+    select.value = options.some(option => option.value === previous) ? previous : "";
+  }
+
+  const category = $("slot-item-category").value;
+  const sockets = $("slot-item-sockets").value;
+  const setMatches = source === "sets" ? getSlotSetMatches(slot, items) : null;
+  const owned = equipCatalog.owned ?? [];
+  const ownedIds = new Set(owned.map(stack => stack.itemId));
+  const candidates = items.filter(item => {
+    if (equippableOnly && item.id !== entry?.itemId && !canEquip(item, slot).ok) return false;
+    if (category && categoryOf(item) !== category) return false;
+    if (sockets !== "" && (item.cardSlots ?? 0) !== Number(sockets)) return false;
+    if (source === "sets" && !setMatches.has(item.id)) return false;
+    if (!search) return true;
+    const comboText = (COMBOS_BY_ITEM_ID.get(item.id) ?? []).map(combo => combo.desc).join(" ");
+    return `${item.name} ${item.id} ${item.desc ?? ""} ${comboText}`.normalize("NFKC").toLowerCase().includes(search);
   });
-  $("slot-item-count").textContent = `（符合 ${candidates.length} 件）`;
-  const select = $("slot-item-select");
-  select.replaceChildren(
-    new Option("（無裝備／卸下）", ""),
-    ...candidates.map(item => {
-      const brief = formatItemStatsBrief(item);
-      const hasCombo = COMBOS_BY_ITEM_ID.has(item.id);
-      const check = canEquip(item, slot);
-      const opt = new Option(
-        `${item.name}${brief ? ` · ${brief}` : ""}${hasCombo ? " · 套裝" : ""}${!check.ok ? ` [${check.reason}]` : ""} · #${item.id}`,
-        String(item.id)
-      );
-      if (!check.ok && item.id !== entry?.itemId) opt.disabled = true;
-      return opt;
-    })
-  );
-  select.value = entry ? String(entry.itemId) : "";
+  if (setMatches) {
+    candidates.sort((a, b) => setMatches.get(b.id).rank - setMatches.get(a.id).rank ||
+      Number(ownedIds.has(b.id)) - Number(ownedIds.has(a.id)) || a.name.localeCompare(b.name, "zh-TW"));
+  }
+  const candidateIds = new Set(candidates.map(item => item.id));
+  const results = source === "owned"
+    ? owned.filter(stack => candidateIds.has(stack.itemId)).map(stack => ({item: itemMap.get(stack.itemId), stack}))
+    : candidates.map(item => ({item}));
+
+  const pageCount = Math.max(1, Math.ceil(results.length / SLOT_ITEM_PAGE_SIZE));
+  slotItemPage = Math.min(slotItemPage, pageCount - 1);
+  const start = slotItemPage * SLOT_ITEM_PAGE_SIZE;
+  $("slot-item-count").textContent = `符合 ${results.length} 件裝備`;
+  $("slot-item-pages").hidden = pageCount <= 1;
+  $("slot-item-prev").disabled = slotItemPage === 0;
+  $("slot-item-next").disabled = slotItemPage === pageCount - 1;
+  $("slot-item-page").textContent = `${slotItemPage + 1} / ${pageCount}`;
+
   const def = entry ? itemMap.get(entry.itemId) : null;
   $("slot-item-desc").textContent = def
     ? [formatItemStatsBrief(def), def.desc].filter(Boolean).join("\n")
     : "目前未裝備任何物品。";
   renderSlotItemCombos(def?.id ?? null);
 
-  // 3-9: Searchable visual equipment picker panel
   const panel = $("slot-item-panel");
-  if (panel) {
-    const shown = candidates.slice(0, 60);
-    const cards = shown.map(item => {
-      const check = canEquip(item, slot);
-      const isCur = entry?.itemId === item.id;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `slot-item-card${isCur ? " is-current" : ""}`;
-      btn.setAttribute("role", "option");
-      btn.setAttribute("aria-selected", String(isCur));
-      if (!check.ok && !isCur) btn.disabled = true;
+  const buttons = results.slice(start, start + SLOT_ITEM_PAGE_SIZE).map(({item, stack}) => {
+    const check = canEquip(item, slot);
+    const isCurrent = stack
+      ? gearPatchKey(stack) === gearPatchKey(entry)
+      : entry?.itemId === item.id;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `slot-item-card${isCurrent ? " is-current" : ""}`;
+    button.setAttribute("aria-pressed", String(isCurrent));
+    button.disabled = !check.ok;
 
-      const nameRow = document.createElement("span");
-      nameRow.className = "slot-item-card-name";
-      nameRow.textContent = `${isCur ? "✓ " : ""}${!check.ok ? "🔒 " : ""}${item.name} #${item.id}`;
-      const statsRow = document.createElement("span");
-      statsRow.className = "slot-item-card-stats";
-      const brief = formatItemStatsBrief(item);
-      const setTag = COMBOS_BY_ITEM_ID.has(item.id) ? " · ★套裝" : "";
-      statsRow.textContent = (brief || "基礎裝備") + setTag + (!check.ok ? ` · ${check.reason}` : "");
-      btn.append(nameRow, statsRow);
-      if (item.desc) {
-        const descRow = document.createElement("span");
-        descRow.className = "slot-item-card-desc";
-        descRow.textContent = item.desc.replace(/\s+/g, " ");
-        btn.append(descRow);
+    const name = document.createElement("span");
+    name.className = "slot-item-card-name";
+    name.textContent = `${stack?.refine ? `+${stack.refine} ` : ""}${item.name} #${item.id}`;
+    const stats = document.createElement("span");
+    stats.className = "slot-item-card-stats";
+    const match = setMatches?.get(item.id);
+    const setLabel = match?.completes ? "可湊齊套裝" : match?.otherMatched ? `套裝連動 ${match.afterCount}/${match.total}` : "";
+    stats.textContent = [
+      formatItemStatsBrief(item), !item.cardSlots && "0洞", setLabel,
+      ownedIds.has(item.id) && "背包", stack?.broken && "損壞", check.reason,
+    ].filter(Boolean).join(" · ");
+    button.append(name, stats);
+
+    const detail = stack?.cards?.length ? formatCardNamesCompact(stack.cards) : item.desc;
+    if (detail) {
+      const description = document.createElement("span");
+      description.className = "slot-item-card-desc";
+      description.textContent = detail.replace(/\s+/g, " ").trim();
+      button.append(description);
+    }
+    button.onclick = () => {
+      if (stack) {
+        setSlotOverride(slot, {itemId: stack.itemId, refine: stack.refine ?? 0, cards: [...(stack.cards ?? [])]}, {immediateMemory: true});
+      } else if (!isCurrent) {
+        applySlotEquipmentChoice(slot, item.id, {preferOwned: true});
       }
-      btn.onclick = () => applySlotEquipmentChoice(slot, item.id, {preferOwned: true});
-      return btn;
-    });
-    if (candidates.length > shown.length) {
-      const more = document.createElement("div");
-      more.className = "hint";
-      more.style.gridColumn = "1 / -1";
-      more.textContent = `顯示前 ${shown.length} 件（共 ${candidates.length} 件），輸入關鍵字可立即縮小範圍。`;
-      cards.push(more);
-    }
-    if (!cards.length) {
-      const empty = document.createElement("div");
-      empty.className = "hint";
-      empty.textContent = "找不到符合關鍵字的裝備。";
-      cards.push(empty);
-    }
-    panel.replaceChildren(...cards);
+      panel.querySelector(".is-current:not(:disabled)")?.focus({preventScroll: true});
+    };
+    return button;
+  });
+  if (!buttons.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "沒有符合篩選條件的裝備。";
+    buttons.push(empty);
   }
+  panel.replaceChildren(...buttons);
+  if (resetScroll) panel.scrollTop = 0;
 }
 
 function scoreAutoEquipCandidate(item, slot, goal, jobId) {
@@ -4196,13 +4124,14 @@ function renderSlotRefineAndCards(slot, entry, def) {
 
   const cardsBlock = $("slot-cards-block");
   const maxSlots = def?.cardSlots ?? 0;
+  $("slot-cards-empty").hidden = maxSlots > 0;
   if (!def || maxSlots <= 0) {
     cardsBlock.hidden = true;
     return;
   }
   cardsBlock.hidden = false;
   $("slot-cards-fill-all").hidden = maxSlots < 2;
-  renderSlotCardSetFilter(slot, entry, def);
+  renderSlotCardSetFilter(slot, def);
   renderSlotCardPickers(slot, entry, def);
 }
 
@@ -4236,17 +4165,17 @@ function compatibleCardsFor(slot, def, term = "") {
 
 function applyCardToSocket(slot, index, cardId) {
   const latest = effectiveSlotEntry(slot);
-  if (!latest) return;
-  const nextCards = Array.from({length: latest.cards?.length ?? 0}, (_, idx) => latest.cards?.[idx] ?? 0);
-  const maxSlots = itemMap.get(latest.itemId)?.cardSlots ?? 0;
-  while (nextCards.length < maxSlots) nextCards.push(0);
+  const maxSlots = itemMap.get(latest?.itemId)?.cardSlots ?? 0;
+  if (!latest || index < 0 || index >= maxSlots) return;
+  const nextCards = Array.from({length: maxSlots}, (_, idx) => latest.cards?.[idx] ?? 0);
   nextCards[index] = cardId;
   cardPickerUi = {slot: null, index: null, term: ""};
   setSlotOverride(slot, {
     itemId: latest.itemId,
     refine: latest.refine,
-    cards: nextCards.filter(Boolean),
+    cards: normalizedSocketCards(nextCards),
   }, {immediateMemory: true});
+  $("slot-cards-list").querySelector(`[data-card-index="${index}"] .card-slot-actions button`)?.focus({preventScroll: true});
 }
 
 function renderCardPickerOptions(host, slot, def, index) {
@@ -4254,7 +4183,7 @@ function renderCardPickerOptions(host, slot, def, index) {
   const matching = compatibleCardsFor(slot, def, term);
   const list = document.createElement("div");
   list.className = "card-picker-options";
-  list.setAttribute("role", "listbox");
+  list.setAttribute("role", "group");
   list.setAttribute("aria-label", `插槽 ${index + 1} 相容卡片`);
   if (!matching.length) {
     const empty = document.createElement("p");
@@ -4266,7 +4195,7 @@ function renderCardPickerOptions(host, slot, def, index) {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "card-option";
-      option.setAttribute("role", "option");
+      option.setAttribute("aria-pressed", String(effectiveSlotEntry(slot)?.cards?.[index] === card.id));
       option.dataset.cardId = String(card.id);
       const name = document.createElement("span");
       name.className = "card-option-name";
@@ -4377,7 +4306,7 @@ function renderSlotCardPickers(slot, entry, def) {
           event.stopPropagation();
           cardPickerUi = {slot: null, index: null, term: ""};
           renderSlotCardPickers(slot, entry, def);
-          pickBtn.focus();
+          $("slot-cards-list").querySelector(`[data-card-index="${idx}"] .card-slot-actions button`)?.focus();
         }
       };
       const pickerHead = document.createElement("div");
@@ -4394,7 +4323,7 @@ function renderSlotCardPickers(slot, entry, def) {
       closePicker.onclick = () => {
         cardPickerUi = {slot: null, index: null, term: ""};
         renderSlotCardPickers(slot, entry, def);
-        pickBtn.focus();
+        $("slot-cards-list").querySelector(`[data-card-index="${idx}"] .card-slot-actions button`)?.focus();
       };
       pickerHead.append(closePicker);
       picker.append(pickerHead, search, optionsHost);
@@ -7721,6 +7650,7 @@ $("skills-reset").onclick = () => {
 };
 
 // Gear tab events
+slotEditorOverlayQuery.addEventListener("change", () => setSlotEditorOverlay(!$("slot-editor").hidden));
 $("slot-editor-close")?.addEventListener("click", () => {
   closeSlotEditor();
   renderGearGrid();
@@ -7791,34 +7721,29 @@ $("slot-unequip").onclick = () => {
   if (!selectedSlot) return;
   setSlotOverride(selectedSlot, {itemId: null});
 };
-$("slot-owned-select").onchange = () => {
-  if (!selectedSlot || !$("slot-owned-select").value) return;
-  const uid = Number($("slot-owned-select").value);
-  const stack = equipCatalog?.owned.find(item => item.uid === uid);
-  $("slot-owned-select").value = "";
-  if (!stack) return;
-  setSlotOverride(selectedSlot, {itemId: stack.itemId, refine: stack.refine ?? 0, cards: [...(stack.cards ?? [])]});
+$("slot-view-equipment").onclick = () => setSlotView("equipment");
+$("slot-view-cards").onclick = () => setSlotView("cards");
+
+function refreshSlotItemResults() {
+  if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot), {resetScroll: true});
+}
+function resetSlotItemPage() {
+  slotItemPage = 0;
+  refreshSlotItemResults();
+}
+$("slot-item-search").oninput = resetSlotItemPage;
+for (const id of ["slot-equippable-only", "slot-item-category", "slot-item-sockets", "slot-item-source"]) {
+  $(id).onchange = resetSlotItemPage;
+}
+$("slot-item-prev").onclick = () => {
+  slotItemPage--;
+  refreshSlotItemResults();
+  if ($("slot-item-prev").disabled) $("slot-item-next").focus();
 };
-$("slot-item-search").oninput = () => {
-  if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot));
-};
-$("slot-equippable-only").onchange = () => {
-  if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot));
-};
-$("slot-sets-select")?.addEventListener("change", () => {
-  if (!selectedSlot || !$("slot-sets-select").value) return;
-  const itemId = Number($("slot-sets-select").value);
-  $("slot-sets-select").value = "";
-  applySlotEquipmentChoice(selectedSlot, itemId, {preferOwned: true});
-});
-$("slot-item-select").onchange = () => {
-  if (!selectedSlot) return;
-  const val = $("slot-item-select").value;
-  if (!val) {
-    setSlotOverride(selectedSlot, {itemId: null});
-    return;
-  }
-  applySlotEquipmentChoice(selectedSlot, Number(val), {preferOwned: false});
+$("slot-item-next").onclick = () => {
+  slotItemPage++;
+  refreshSlotItemResults();
+  if ($("slot-item-next").disabled) $("slot-item-prev").focus();
 };
 
 function updateRefine(nextRefine) {

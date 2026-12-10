@@ -1,0 +1,6 @@
+---
+description: 本專案完成變更後的 Git 提交與推送規則
+alwaysApply: true
+---
+
+請遵循根目錄 AGENTS.md 的 Git 交付流程。

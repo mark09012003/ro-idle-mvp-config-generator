@@ -1069,7 +1069,6 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 
 /* Inline card-slot management */
 .cards-head-title { font-size: 13px; font-weight: 800; }
-.cards-hint { margin: 4px 0 8px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .card-slot-card {
   display: grid;
   gap: 6px;
@@ -1127,7 +1126,7 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 .card-picker-search { width: 100%; min-height: 32px; }
 .card-picker-options {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
   gap: 5px;
   max-height: 230px;
   overflow: auto;
@@ -1143,7 +1142,8 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
   text-align: left;
   cursor: pointer;
 }
-.card-option:hover { border-color: var(--accent); }
+.card-option:hover, .card-option[aria-pressed="true"] { border-color: var(--accent); }
+.card-option[aria-pressed="true"] { background: var(--accent-soft); }
 .card-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card-option-name { font-size: 12px; font-weight: 750; }
 .card-option-desc {
@@ -1159,15 +1159,14 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 
 .slot-editor-heading { min-width: 0; }
 .slot-editor-current { margin: 2px 0 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
-.slot-editor-close { display: none; }
 .slot-editor-backdrop { display: none; }
 
 .slot-editor {
   margin-top: 12px;
   padding: 12px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  background: var(--surface);
   max-width: 100%;
   overflow-x: clip;
 }
@@ -1178,7 +1177,13 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 .slot-block:first-of-type { margin-top: 0; }
 .slot-block > label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
 .slot-filter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.slot-filter-row input[type="search"] { flex: 1; }
+.slot-filter-row input[type="search"] { flex: 1 1 12rem; min-width: 0; }
+.slot-filter-row { flex-wrap: wrap; }
+.slot-filter-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.slot-filter-selects label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.slot-item-pages { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.slot-view-nav { position: sticky; top: 0; z-index: 1; }
+.card-set-filter button.pill { border-radius: 999px; }
 .item-desc { margin: 5px 0 0; font-size: 12px; color: var(--muted); white-space: pre-line; }
 .refine-controls { display: flex; align-items: center; gap: 6px; max-width: 240px; }
 .refine-controls select { text-align: center; font-weight: 700; }
@@ -2137,7 +2142,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--surface);
   overflow: hidden;
   max-width: 100%;
@@ -2549,18 +2554,7 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
   }
 }
 
-/* Tablet & Mobile Responsive Breakpoints */
-@media (max-width: 959px) {
-  .studio-layout { grid-template-columns: minmax(0, 1fr); }
-  .stats-builder-layout { grid-template-columns: minmax(0, 1fr); }
-  .stats-sidebar { position: static; }
-  .mobile-only { display: inline-flex; }
-  .desktop-only { display: none; }
-  .stats-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
-  .stats-detail-wrap { display: none; margin-top: 10px; }
-  .stats-sidebar.is-expanded .stats-detail-wrap { display: block; }
-  .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .import-grid { grid-template-columns: minmax(0, 1fr); }
+@media (width < 1220px) {
   .slot-editor-backdrop:not([hidden]) {
     display: block;
     position: fixed;
@@ -2585,8 +2579,21 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
     padding: 14px 14px calc(16px + env(safe-area-inset-bottom));
     overscroll-behavior: contain;
   }
-  .slot-editor-close { display: inline-flex; }
   body.slot-editor-open { overflow: hidden; }
+}
+
+/* Tablet & Mobile Responsive Breakpoints */
+@media (max-width: 959px) {
+  .studio-layout { grid-template-columns: minmax(0, 1fr); }
+  .stats-builder-layout { grid-template-columns: minmax(0, 1fr); }
+  .stats-sidebar { position: static; }
+  .mobile-only { display: inline-flex; }
+  .desktop-only { display: none; }
+  .stats-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
+  .stats-detail-wrap { display: none; margin-top: 10px; }
+  .stats-sidebar.is-expanded .stats-detail-wrap { display: block; }
+  .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .import-grid { grid-template-columns: minmax(0, 1fr); }
   .buff-group-body { grid-template-columns: minmax(0, 1fr); }
   .buff-toolbar { align-items: stretch; }
   .buff-toolbar input[type="search"] { flex-basis: 100%; }
@@ -3092,73 +3099,6 @@ select.tower-mini-select { display: inline-block; width: auto; max-width: 205px;
   }
 }
 
-/* Slot Equipment Set Quick-Picker */
-.slot-equip-sets-block {
-  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
-  border: 1px solid var(--gold-border);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.slot-sets-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.slot-set-matched-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.slot-set-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--gold-border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.14s, border-color 0.14s, transform 0.1s;
-}
-.slot-set-chip:hover {
-  border-color: var(--gold);
-  background: var(--gold-soft);
-}
-.slot-set-chip.is-complete {
-  border-color: var(--green);
-  background: var(--green-soft);
-  color: var(--green);
-}
-.slot-set-chip.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.slot-set-badge {
-  font-size: 12px;
-  font-weight: 700;
-  opacity: 0.9;
-}
-.slot-set-bag {
-  font-size: 12px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--muted);
-}
-.slot-set-select {
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 12.5px;
-}
 button.set-piece-chip.is-equip-pick {
   cursor: pointer;
   border-style: dashed;
@@ -3782,6 +3722,7 @@ select[aria-invalid="true"] {
     overflow-x: visible !important;
     padding: 6px !important;
   }
+  .tab-nav.slot-view-nav { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .tab-btn {
     min-height: var(--touch-h) !important;
     padding: 6px 4px !important;
@@ -4322,7 +4263,7 @@ select[aria-invalid="true"] {
 
 .slot-item-panel {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
   gap: 6px;
   max-height: 260px;
   overflow-y: auto;
@@ -4352,7 +4293,7 @@ select[aria-invalid="true"] {
   background: var(--accent-soft);
 }
 .slot-item-card.is-current {
-  border: 2px solid var(--accent);
+  border-color: var(--accent);
   background: var(--accent-soft);
 }
 .slot-item-card:disabled {

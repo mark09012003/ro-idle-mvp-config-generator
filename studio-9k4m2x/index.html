@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=20261210-rec35">
-  <script type="module" src="popup.js?v=20261210-rec35"></script>
+  <link rel="stylesheet" href="popup.css?v=20261210-rec36">
+  <script type="module" src="popup.js?v=20261210-rec37"></script>
 </head>
 <body>
   <div class="shell">
@@ -435,70 +435,82 @@
               </div>
 
               <div id="slot-editor" class="slot-editor" hidden>
-              <div class="slot-editor-head">
-                <div class="slot-editor-heading">
-                  <h3 id="slot-editor-title">編輯部位</h3>
-                  <p id="slot-editor-current" class="slot-editor-current">目前：未裝備</p>
-                </div>
-                <div class="slot-editor-actions">
-                  <button id="slot-editor-close" class="btn btn-outline btn-sm slot-editor-close" type="button" aria-label="關閉裝備編輯">關閉</button>
-                  <button id="slot-memory-pin" class="btn btn-outline btn-sm" type="button" title="將目前此部位裝備（含精煉與插卡）收藏至常用清單">★ 收藏此配置</button>
-                  <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">釘選到 DPS 頁</button>
-                  <button id="slot-unequip" class="btn btn-outline btn-sm" type="button">卸下裝備</button>
-                  <button id="slot-reset" class="btn btn-outline btn-sm" type="button">還原此部位</button>
-                </div>
-              </div>
-              <div id="slot-memory-row" class="slot-block slot-memory-block" hidden>
-                <div class="slot-memory-head">
-                  <span class="slot-memory-title">此部位曾用／收藏裝備（點選秒換）</span>
-                  <button id="slot-memory-clear" class="btn btn-ghost btn-sm" type="button">清除未收藏</button>
-                </div>
-                <div id="slot-memory-list" class="slot-memory-list"></div>
-              </div>
-              <div id="slot-owned-row" class="slot-block" hidden>
-                <label for="slot-owned-select">從角色背包快速套用（含原精煉與卡片）</label>
-                <select id="slot-owned-select"></select>
-              </div>
-              <div id="slot-equip-sets-block" class="slot-block slot-equip-sets-block" hidden>
-                <div class="slot-sets-head">
-                  <span id="slot-sets-title" class="slot-memory-title">此部位套裝快速選擇</span>
-                </div>
-                <div id="slot-sets-matched" class="slot-set-matched-list" hidden></div>
-                <select id="slot-sets-select" class="slot-set-select" aria-label="快速選擇此部位套裝裝備"></select>
-              </div>
-              <div class="slot-block">
-                <div class="slot-filter-row">
-                  <input id="slot-item-search" type="search" placeholder="搜尋裝備名稱、ID 或效果說明" autocomplete="off">
-                  <label class="check inline-check"><input id="slot-equippable-only" type="checkbox" checked> 只顯示可裝備</label>
-                </div>
-                <label for="slot-item-select">選擇裝備 <span id="slot-item-count" class="muted"></span></label>
-                <div id="slot-item-panel" class="slot-item-panel" role="listbox" aria-label="裝備搜尋結果面板"></div>
-                <select id="slot-item-select" aria-label="裝備下拉選單（備用）"></select>
-                <p id="slot-item-desc" class="item-desc"></p>
-                <div id="slot-item-combos" class="slot-combos-box" hidden></div>
-              </div>
-              <div id="slot-refine-block" class="slot-block" hidden>
-                <label for="slot-refine-select">精煉等級</label>
-                <div class="refine-controls">
-                  <button id="slot-refine-minus" class="btn btn-outline" type="button" aria-label="減少精煉">−</button>
-                  <select id="slot-refine-select"></select>
-                  <button id="slot-refine-plus" class="btn btn-outline" type="button" aria-label="增加精煉">＋</button>
-                </div>
-              </div>
-              <div id="slot-cards-block" class="slot-block" hidden>
-                <div class="cards-head">
-                  <div>
-                    <span class="cards-head-title">卡片插槽</span>
-                    <span id="slot-card-count" class="muted"></span>
+                <div class="slot-editor-head">
+                  <div class="slot-editor-heading">
+                    <h3 id="slot-editor-title">編輯部位</h3>
+                    <p id="slot-editor-current" class="slot-editor-current">目前：未裝備</p>
                   </div>
-                  <button id="slot-cards-fill-all" class="btn btn-outline btn-sm" type="button" hidden>全部插槽套用插槽 1</button>
+                  <div class="slot-editor-actions">
+                    <button id="slot-editor-close" class="btn btn-outline btn-sm slot-editor-close" type="button" aria-label="關閉裝備編輯">關閉</button>
+                    <button id="slot-memory-pin" class="btn btn-outline btn-sm" type="button" title="將目前此部位裝備（含精煉與插卡）收藏至常用清單">★ 收藏此配置</button>
+                    <button id="slot-pin-dps" class="btn btn-outline btn-sm" type="button">釘選到 DPS 頁</button>
+                    <button id="slot-unequip" class="btn btn-outline btn-sm" type="button">卸下裝備</button>
+                    <button id="slot-reset" class="btn btn-outline btn-sm" type="button">還原此部位</button>
+                  </div>
                 </div>
-                <p class="cards-hint">點「插入卡片」會直接列出此部位相容卡片；選卡後留在同一部位並即時更新能力與 DPS。</p>
-                <div id="slot-card-set-filter" class="card-set-filter"></div>
-                <div id="slot-card-set-info" class="slot-combos-box" hidden></div>
-                <div id="slot-cards-list" class="cards-list"></div>
+                <div class="tab-nav slot-view-nav" role="group" aria-label="部位編輯">
+                  <button id="slot-view-equipment" class="tab-btn is-active" type="button" aria-controls="slot-equipment-view" aria-pressed="true">換裝／精煉</button>
+                  <button id="slot-view-cards" class="tab-btn" type="button" aria-controls="slot-cards-view" aria-pressed="false">卡片</button>
+                </div>
+                <div id="slot-equipment-view">
+                  <div id="slot-refine-block" class="slot-block" hidden>
+                    <label for="slot-refine-select">精煉等級</label>
+                    <div class="refine-controls">
+                      <button id="slot-refine-minus" class="btn btn-outline" type="button" aria-label="減少精煉">−</button>
+                      <select id="slot-refine-select"></select>
+                      <button id="slot-refine-plus" class="btn btn-outline" type="button" aria-label="增加精煉">＋</button>
+                    </div>
+                  </div>
+                  <div class="slot-block">
+                    <div class="slot-filter-row">
+                      <input id="slot-item-search" type="search" aria-label="搜尋裝備" placeholder="搜尋裝備名稱、ID 或效果說明" autocomplete="off">
+                      <label class="check inline-check"><input id="slot-equippable-only" type="checkbox" checked> 只顯示可裝備</label>
+                    </div>
+                    <div class="slot-filter-row slot-filter-selects">
+                      <label>類別 <select id="slot-item-category"></select></label>
+                      <label>洞數 <select id="slot-item-sockets"></select></label>
+                      <label>來源
+                        <select id="slot-item-source">
+                          <option value="catalog">全部裝備</option>
+                          <option value="owned">背包裝備</option>
+                          <option value="sets">套裝裝備</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div id="slot-item-count" class="muted" role="status"></div>
+                    <div id="slot-item-panel" class="slot-item-panel" role="group" aria-label="裝備搜尋結果"></div>
+                    <div id="slot-item-pages" class="slot-item-pages" hidden>
+                      <button id="slot-item-prev" class="btn btn-outline btn-sm" type="button">上一頁</button>
+                      <span id="slot-item-page" class="muted"></span>
+                      <button id="slot-item-next" class="btn btn-outline btn-sm" type="button">下一頁</button>
+                    </div>
+                    <p id="slot-item-desc" class="item-desc"></p>
+                    <div id="slot-item-combos" class="slot-combos-box" hidden></div>
+                  </div>
+                  <div id="slot-memory-row" class="slot-block slot-memory-block" hidden>
+                    <div class="slot-memory-head">
+                      <span class="slot-memory-title">此部位曾用／收藏裝備（點選秒換）</span>
+                      <button id="slot-memory-clear" class="btn btn-ghost btn-sm" type="button">清除未收藏</button>
+                    </div>
+                    <div id="slot-memory-list" class="slot-memory-list"></div>
+                  </div>
+                </div>
+                <div id="slot-cards-view" hidden>
+                  <p id="slot-cards-empty" class="hint" hidden>目前的裝備沒有卡片插槽。</p>
+                  <div id="slot-cards-block" class="slot-block" hidden>
+                    <div class="cards-head">
+                      <div>
+                        <span class="cards-head-title">卡片插槽</span>
+                        <span id="slot-card-count" class="muted"></span>
+                      </div>
+                      <button id="slot-cards-fill-all" class="btn btn-outline btn-sm" type="button" hidden>全部插槽套用插槽 1</button>
+                    </div>
+                    <div id="slot-card-set-filter" class="card-set-filter"></div>
+                    <div id="slot-cards-list" class="cards-list"></div>
+                    <div id="slot-card-set-info" class="slot-combos-box" hidden></div>
+                  </div>
+                </div>
               </div>
-            </div>
             </div>
           </div>
         </section>
@@ -1296,7 +1308,7 @@
         <a href="../privacy.html">隱私權政策</a>
         <a href="https://github.com/mark09012003/ro-idle-mvp-config-generator" target="_blank" rel="noopener">GitHub</a>
       </div>
-      <span>RO 放置仙境開源工具站 · v20261210-rec35</span>
+      <span>RO 放置仙境開源工具站 · v20261210-rec37</span>
     </footer>
   </div>
 </body>
