@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.1
+// @version      4.1.2
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -564,15 +564,21 @@
     const next = cloneJson(config && typeof config === "object" ? config : {});
     const uniqueMapIds = [...new Set((mapIds || []).filter(Boolean))];
     let totalDrops = 0;
+    let rareDrops = 0;
     let truncatedMaps = 0;
+    let truncatedRareMaps = 0;
     for (const mapId of uniqueMapIds) {
       const drops = getDropsForMap(catalog, mapId)
         .sort((a, b) => (b.maxRate || 0) - (a.maxRate || 0) || a.id - b.id);
       totalDrops += drops.length;
       const result = applyBulkLootAction(next, drops.map((item) => item.id), "priority", mapId);
       if (result.note) truncatedMaps += 1;
+      const rare = drops.filter((item) => item.isCard || item.isMvpDrop || (item.maxRate > 0 && item.maxRate <= 10));
+      rareDrops += rare.length;
+      const rareResult = applyBulkLootAction(next, rare.map((item) => item.id), "rarePickup", mapId);
+      if (rareResult.note) truncatedRareMaps += 1;
     }
-    return { config: next, mapCount: uniqueMapIds.length, totalDrops, truncatedMaps };
+    return { config: next, mapCount: uniqueMapIds.length, totalDrops, rareDrops, truncatedMaps, truncatedRareMaps };
   }
 
   // =========================================================================
@@ -1305,7 +1311,7 @@
         state.lootMapId = rotationMapIds[0];
         state.lootSource = "rotation";
         setStatus(
-          `已將 ${result.mapCount} 張巡迴地圖分別納入 mapOverrides，並把各圖掉落物設為優先撿取${result.truncatedMaps ? `；其中 ${result.truncatedMaps} 張超過單圖 50 項上限，已保留掉落率較高的前 50 項` : ""}。按下方「儲存套用」寫入遊戲。`,
+          `已將 ${result.mapCount} 張巡迴地圖分別納入 mapOverrides：各圖掉落物設為優先撿取，並將卡片、MVP 稀有掉落與掉落率 ≤0.1% 的 ${result.rareDrops} 項設為必撿${result.truncatedMaps ? `；其中 ${result.truncatedMaps} 張的優先撿取超過單圖 50 項上限，已保留掉落率較高的前 50 項` : ""}${result.truncatedRareMaps ? `；另有 ${result.truncatedRareMaps} 張的必撿項目達上限` : ""}。按下方「儲存套用」寫入遊戲。`,
           "ok"
         );
       } catch (err) {
