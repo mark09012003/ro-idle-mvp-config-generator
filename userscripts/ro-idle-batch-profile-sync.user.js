@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.0
+// @version      4.1.1
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -739,17 +739,22 @@
       }
       .rbs-legend-link:hover { opacity: 1; text-decoration: underline; }
       #${BACKDROP_ID} {
-        display: block;
-        width: 100%;
-        margin: 8px 0;
+        position: fixed;
+        inset: 0;
+        z-index: 99995;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px;
+        background: rgba(0, 0, 0, 0.36);
         font-family: var(--ui-font, inherit);
         font-size: 12px;
         color: var(--text);
       }
       #${BACKDROP_ID}[hidden] { display: none; }
       .rbs-win {
-        width: 100%;
-        max-height: none;
+        width: min(860px, 100%);
+        max-height: min(90vh, 840px);
         display: flex;
         flex-direction: column;
       }
@@ -763,7 +768,7 @@
       }
       .rbs-body {
         padding: 8px 10px;
-        overflow-y: visible;
+        overflow-y: auto;
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -952,7 +957,6 @@
       state.selectedLeaves = new Set(preselectLeaves);
     }
     renderModal();
-    requestAnimationFrame(() => backdropEl?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     loadAllData("", Boolean(preselectLeaves && preselectLeaves.length));
   }
 
@@ -2168,9 +2172,6 @@
       anchor.insertAdjacentElement("afterend", mobBtn);
       anchor.insertAdjacentElement("afterend", lootBtn);
     }
-    if (applyBtn?.parentElement && backdropEl && applyBtn.parentElement.nextElementSibling !== backdropEl) {
-      applyBtn.parentElement.insertAdjacentElement("afterend", backdropEl);
-    }
 
     // 3) Subtle inline text links inside each section <legend class="legend">
     const legends = document.querySelectorAll("fieldset.xp-group > legend.legend");
@@ -2223,6 +2224,7 @@
       backdropEl = createEl("div", {
         id: BACKDROP_ID,
         hidden: true,
+        onClick: () => { if (!state.busy) { state.open = false; renderModal(); } },
       });
       document.body.appendChild(backdropEl);
     }
