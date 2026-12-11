@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         北歐神話：諾倫放置 — 配置區塊批次套用（原生介面版）
+// @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      3.0.0
-// @description  使用 ro-idle.app 原生 xp-window／xp-group／xp-btn 介面樣式，將修改中的掛機設定（可自選大區塊或細項，如自動存倉、倉庫補給、藥水等）一次套用到指定的單一或多個已存配置（01、02、03…）。
+// @version      4.0.0
+// @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
 // @homepageURL  https://github.com/mark09012003/ro-idle-mvp-config-generator
@@ -10,7 +10,9 @@
 // @downloadURL  https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js
 // @updateURL    https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js
 // @match        https://ro-idle.app/*
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @connect      mark09012003.github.io
+// @connect      raw.githubusercontent.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -20,6 +22,29 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
+  const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v1";
+  const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
+  const CATALOG_URLS = [
+    "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-drop-catalog.json",
+    "https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/ro-drop-catalog.json",
+  ];
+
+  // Official ro-idle.app mapOverrides limits (src/game/ai/mapOverrides.ts)
+  const MAP_OVERRIDES_MAX = 12;
+  const OVERRIDE_LOOT_MAX = 200;
+  const OVERRIDE_PICK_MAX = 50;
+  const OVERRIDE_MONSTERS_MAX = 40;
+  const MONSTER_RULES_MAX = 200;
+
+  const ITEM_CAT_LABELS = {
+    all: "全部分類",
+    card: "卡片",
+    equipment: "裝備",
+    consumable: "消耗品",
+    material: "材料",
+    etc: "雜物",
+    ammo: "箭矢",
+  };
 
   const SECTION_DEFS = [
     {
@@ -30,7 +55,7 @@
         { id: "items.restock", label: "倉庫補給", keys: ["restock"] },
         { id: "items.townBuy", label: "城鎮購買", keys: ["townBuy", "autoBuy"] },
         { id: "items.autoSell", label: "自動販賣", keys: ["autoSell"] },
-        { id: "items.loot", label: "拾取與篩選", keys: ["autoLoot", "lootFilter", "lootPriority", "rarePickup"] },
+        { id: "items.loot", label: "拾取與篩選（含優先撿／必撿）", keys: ["autoLoot", "lootFilter", "lootPriority", "rarePickup"] },
         { id: "items.misc", label: "負重／修裝／鑑定", keys: ["supplyWeightPercent", "autoRepair", "autoIdentify"] },
       ],
     },
@@ -63,20 +88,12 @@
       id: "map",
       label: "地圖・輪替・選怪規則",
       children: [
-        { id: "map.location", label: "掛機地圖／輪替／覆寫", keys: ["lockMap", "mapRotation", "mapOverrides"] },
+        { id: "map.location", label: "掛機地圖／輪替／依地圖覆寫", keys: ["lockMap", "mapRotation", "mapOverrides"] },
         { id: "map.monsters", label: "選怪／怪物控制／引怪數", keys: ["targets", "monsterRules", "lureCount"] },
       ],
     },
-    {
-      id: "equip",
-      label: "換裝規則",
-      keys: ["equipRules"],
-    },
-    {
-      id: "macros",
-      label: "事件巨集",
-      keys: ["macros"],
-    },
+    { id: "equip", label: "換裝規則", keys: ["equipRules"] },
+    { id: "macros", label: "事件巨集", keys: ["macros"] },
     {
       id: "party",
       label: "組隊行為・寵物／生命體",
@@ -99,16 +116,16 @@
   ];
 
   const LEGEND_TO_LEAVES = [
-    { match: "道具設定", leaves: ["items.autoStorage", "items.autoSell", "items.restock", "items.townBuy", "items.loot"] },
-    { match: "回城與負重", leaves: ["items.autoStorage", "items.autoSell", "items.misc"] },
+    { match: "道具設定", leaves: ["items.autoStorage", "items.autoSell", "items.restock", "items.townBuy", "items.loot"], quickTab: "loot" },
+    { match: "回城與負重", leaves: ["items.autoStorage", "items.autoSell", "items.misc"], quickTab: "loot" },
     { match: "藥水與補給", leaves: ["recovery.hpPotion", "recovery.spPotion", "recovery.buffPotion", "recovery.cureItems", "recovery.recovery", "items.restock", "items.townBuy"] },
     { match: "箭矢與魔力礦石", leaves: ["items.restock", "items.townBuy"] },
-    { match: "休息與撿取", leaves: ["recovery.sit", "items.loot"] },
+    { match: "休息與撿取", leaves: ["recovery.sit", "items.loot"], quickTab: "loot" },
+    { match: "依地圖另外設定", leaves: ["map.location"], quickTab: "loot" },
     { match: "掛機地圖", leaves: ["map.location"] },
     { match: "地圖輪替", leaves: ["map.location"] },
-    { match: "依地圖另外設定", leaves: ["map.location"] },
-    { match: "選怪", leaves: ["map.monsters"] },
-    { match: "怪物控制", leaves: ["map.monsters"] },
+    { match: "選怪", leaves: ["map.monsters"], quickTab: "monsters" },
+    { match: "怪物控制", leaves: ["map.monsters"], quickTab: "monsters" },
     { match: "逃生", leaves: ["escape", "other.limits"] },
     { match: "換裝規則", leaves: ["equip"] },
     { match: "掛機技能", leaves: ["skills.main"] },
@@ -134,6 +151,10 @@
   }
   const LEAF_BY_ID = new Map(LEAF_ITEMS.map((item) => [item.id, item]));
 
+  // =========================================================================
+  // Pure Helpers (also unit-tested under Node)
+  // =========================================================================
+
   function cloneJson(value) {
     if (typeof structuredClone === "function") return structuredClone(value);
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -144,6 +165,20 @@
     if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
     const keys = Object.keys(value).sort();
     return "{" + keys.map((k) => JSON.stringify(k) + ":" + stableStringify(value[k])).join(",") + "}";
+  }
+
+  function uniqueIds(list, max = 5000) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of list) {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n <= 0 || seen.has(n)) continue;
+      seen.add(n);
+      out.push(n);
+      if (out.length >= max) break;
+    }
+    return out;
   }
 
   function mergeSelectedKeys(targetConfig, sourceConfig, selectedLeafIds) {
@@ -187,18 +222,332 @@
     return na.localeCompare(nb, "zh-Hant");
   }
 
-  function resolveLegendLeaves(legendText) {
+  function resolveLegendEntry(legendText) {
     const clean = String(legendText || "").replace(/^[▶▼]\s*/, "").trim();
-    const hit = LEGEND_TO_LEAVES.find((entry) => clean.includes(entry.match));
-    return hit ? hit.leaves : null;
+    return LEGEND_TO_LEAVES.find((entry) => clean.includes(entry.match)) || null;
+  }
+
+  function resolveLegendLeaves(legendText) {
+    return resolveLegendEntry(legendText)?.leaves ?? null;
+  }
+
+  // Ensure a dedicated single-map MapOverride entry exists for mapId without mutating other maps sharing an entry.
+  function ensureSingleMapOverride(config, mapId) {
+    const list = Array.isArray(config.mapOverrides) ? config.mapOverrides : [];
+    const exactIdx = list.findIndex((o) => Array.isArray(o.maps) && o.maps.length === 1 && o.maps[0] === mapId);
+    if (exactIdx >= 0) return list[exactIdx];
+
+    // If mapId is inside a multi-map entry, split it off cleanly so editing mapId doesn't unexpectedly change sibling maps.
+    const sharedIdx = list.findIndex((o) => Array.isArray(o.maps) && o.maps.includes(mapId));
+    if (sharedIdx >= 0) {
+      if (list.length >= MAP_OVERRIDES_MAX) {
+        throw new Error(`依地圖另外設定已達 ${MAP_OVERRIDES_MAX} 組上限；請先在遊戲中合併或刪除一組。`);
+      }
+      const shared = list[sharedIdx];
+      shared.maps = shared.maps.filter((m) => m !== mapId);
+      const splitEntry = cloneJson(shared);
+      splitEntry.maps = [mapId];
+      if (!shared.maps.length) {
+        list.splice(sharedIdx, 1, splitEntry);
+      } else {
+        list.splice(sharedIdx + 1, 0, splitEntry);
+      }
+      config.mapOverrides = list;
+      return splitEntry;
+    }
+
+    if (list.length >= MAP_OVERRIDES_MAX) {
+      throw new Error(`依地圖另外設定已達 ${MAP_OVERRIDES_MAX} 組上限；請先在遊戲中刪除一組。`);
+    }
+    const created = { maps: [mapId] };
+    list.push(created);
+    config.mapOverrides = list;
+    return created;
+  }
+
+  function findMapOverride(config, mapId) {
+    if (!mapId || !Array.isArray(config?.mapOverrides)) return null;
+    return config.mapOverrides.find((o) => Array.isArray(o.maps) && o.maps.includes(mapId)) || null;
+  }
+
+  function cleanupEmptyMapOverrides(config) {
+    if (!Array.isArray(config.mapOverrides)) return;
+    config.mapOverrides = config.mapOverrides.filter((o) => {
+      if (!o || !Array.isArray(o.maps) || !o.maps.length) return false;
+      const hasLoot = Boolean(o.lootFilter);
+      const hasPrio = Boolean(o.lootPriority && (o.lootPriority.rare || o.lootPriority.items?.length));
+      const hasRare = Array.isArray(o.rarePickup) && o.rarePickup.length > 0;
+      const hasMob = Array.isArray(o.monsterRules) && o.monsterRules.length > 0;
+      return hasLoot || hasPrio || hasRare || hasMob;
+    });
+    if (!config.mapOverrides.length) delete config.mapOverrides;
+  }
+
+  /**
+   * Apply a bulk loot action to `itemIds` on `config` (mutates cloned config and returns summary).
+   * action: "storage" | "sell" | "rarePickup" | "priority" | "skip" | "clear"
+   * scopeMapId: "" for global, or a mapId for mapOverrides (note: storage/sell are always global in ro-idle.app).
+   */
+  function applyBulkLootAction(config, itemIds, action, scopeMapId = "") {
+    const ids = uniqueIds(itemIds);
+    if (!ids.length) return { changed: 0, note: "" };
+    const idSet = new Set(ids);
+    let note = "";
+
+    if (action === "storage") {
+      if (!config.autoStorage || typeof config.autoStorage !== "object") {
+        config.autoStorage = { enabled: true, abovePercent: 50, items: [] };
+      }
+      config.autoStorage.enabled = true;
+      config.autoStorage.items = uniqueIds([...(config.autoStorage.items || []), ...ids]);
+      // Avoid conflict with autoSell
+      config.autoSell = uniqueIds((config.autoSell || []).filter((id) => !idSet.has(id)));
+      return { changed: ids.length, note: "已加入自動存倉並從自動販賣移出" };
+    }
+
+    if (action === "sell") {
+      config.autoSell = uniqueIds([...(config.autoSell || []), ...ids]);
+      if (config.autoStorage && Array.isArray(config.autoStorage.items)) {
+        config.autoStorage.items = uniqueIds(config.autoStorage.items.filter((id) => !idSet.has(id)));
+      }
+      return { changed: ids.length, note: "已加入自動販賣並從自動存倉移出" };
+    }
+
+    // Map-scoped or global pickup fields: rarePickup, lootPriority, lootFilter
+    const target = scopeMapId ? ensureSingleMapOverride(config, scopeMapId) : config;
+    const pickMax = scopeMapId ? OVERRIDE_PICK_MAX : 200;
+    const lootMax = scopeMapId ? OVERRIDE_LOOT_MAX : 500;
+
+    if (action === "rarePickup") {
+      const merged = uniqueIds([...(target.rarePickup || []), ...ids], pickMax);
+      target.rarePickup = merged;
+      // Ensure they are not blocked by lootFilter "except"
+      if (target.lootFilter?.mode === "except") {
+        target.lootFilter.items = uniqueIds((target.lootFilter.items || []).filter((id) => !idSet.has(id)), lootMax);
+      }
+      if (ids.length > pickMax || (target.rarePickup.length === pickMax && ids.some((id) => !merged.includes(id)))) {
+        note = `已達單圖必撿上限 ${pickMax} 項，已依目前排序優先保留前 ${pickMax} 項。`;
+      }
+      return { changed: merged.length, note };
+    }
+
+    if (action === "priority") {
+      const prev = target.lootPriority && typeof target.lootPriority === "object" ? target.lootPriority : { items: [] };
+      const merged = uniqueIds([...(prev.items || []), ...ids], pickMax);
+      target.lootPriority = { ...(prev.rare ? { rare: true } : {}), items: merged };
+      if (ids.length > pickMax) {
+        note = `已達優先撿取上限 ${pickMax} 項，已依目前排序保留前 ${pickMax} 項。`;
+      }
+      return { changed: merged.length, note };
+    }
+
+    if (action === "skip") {
+      const curFilter = target.lootFilter && typeof target.lootFilter === "object"
+        ? target.lootFilter
+        : { mode: "except", items: [] };
+      if (curFilter.mode === "only") {
+        curFilter.items = uniqueIds((curFilter.items || []).filter((id) => !idSet.has(id)), lootMax);
+      } else {
+        curFilter.mode = "except";
+        curFilter.items = uniqueIds([...(curFilter.items || []), ...ids], lootMax);
+      }
+      target.lootFilter = curFilter;
+      // Remove from rarePickup & lootPriority so it truly skips
+      if (Array.isArray(target.rarePickup)) {
+        target.rarePickup = target.rarePickup.filter((id) => !idSet.has(id));
+      }
+      if (target.lootPriority && Array.isArray(target.lootPriority.items)) {
+        target.lootPriority.items = target.lootPriority.items.filter((id) => !idSet.has(id));
+      }
+      return { changed: ids.length, note };
+    }
+
+    if (action === "clear") {
+      if (config.autoStorage && Array.isArray(config.autoStorage.items)) {
+        config.autoStorage.items = config.autoStorage.items.filter((id) => !idSet.has(id));
+      }
+      if (Array.isArray(config.autoSell)) {
+        config.autoSell = config.autoSell.filter((id) => !idSet.has(id));
+      }
+      if (Array.isArray(target.rarePickup)) {
+        target.rarePickup = target.rarePickup.filter((id) => !idSet.has(id));
+        if (scopeMapId && !target.rarePickup.length) delete target.rarePickup;
+      }
+      if (target.lootPriority && Array.isArray(target.lootPriority.items)) {
+        target.lootPriority.items = target.lootPriority.items.filter((id) => !idSet.has(id));
+        if (scopeMapId && !target.lootPriority.items.length && !target.lootPriority.rare) delete target.lootPriority;
+      }
+      if (target.lootFilter && Array.isArray(target.lootFilter.items)) {
+        target.lootFilter.items = target.lootFilter.items.filter((id) => !idSet.has(id));
+        if (scopeMapId && target.lootFilter.mode === "except" && !target.lootFilter.items.length && !target.lootFilter.skipRare) {
+          delete target.lootFilter;
+        }
+      }
+      if (scopeMapId) cleanupEmptyMapOverrides(config);
+      return { changed: ids.length, note };
+    }
+
+    return { changed: 0, note: "" };
+  }
+
+  function upsertMonsterRule(config, monsterId, patch, scopeMapId = "") {
+    const id = Number(monsterId);
+    if (!Number.isInteger(id) || id <= 0) return;
+    const target = scopeMapId ? ensureSingleMapOverride(config, scopeMapId) : config;
+    const maxRows = scopeMapId ? OVERRIDE_MONSTERS_MAX : MONSTER_RULES_MAX;
+    const rows = Array.isArray(target.monsterRules) ? [...target.monsterRules] : [];
+    const idx = rows.findIndex((r) => Number(r.monsterId) === id);
+
+    if (patch === null) {
+      if (idx >= 0) rows.splice(idx, 1);
+      target.monsterRules = rows;
+      if (scopeMapId) {
+        if (!rows.length) delete target.monsterRules;
+        cleanupEmptyMapOverrides(config);
+      }
+      return;
+    }
+
+    const base = idx >= 0 ? { ...rows[idx] } : { monsterId: id, action: "attack" };
+    const next = { ...base, ...patch, monsterId: id };
+    for (const k of Object.keys(next)) {
+      if (next[k] === undefined || next[k] === "" || (k === "weight" && Number(next[k]) === 1)) {
+        delete next[k];
+      }
+    }
+    if (idx >= 0) rows[idx] = next;
+    else if (rows.length < maxRows) rows.push(next);
+
+    target.monsterRules = rows;
+    if (!scopeMapId) {
+      if (config.targets && Array.isArray(config.targets.blacklist)) config.targets.blacklist = [];
+      if (config.escape && Array.isArray(config.escape.dangerMonsters)) config.escape.dangerMonsters = [];
+    }
+  }
+
+  // =========================================================================
+  // Catalog Loader (Cached in localStorage for 24h)
+  // =========================================================================
+
+  let catalogPromise = null;
+
+  function gmFetchText(url) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest === "function") {
+        GM_xmlhttpRequest({
+          method: "GET",
+          url,
+          timeout: 15000,
+          onload: (res) => {
+            if (res.status >= 200 && res.status < 300 && res.responseText) resolve(res.responseText);
+            else reject(new Error(`HTTP ${res.status}`));
+          },
+          onerror: () => reject(new Error("Network error")),
+          ontimeout: () => reject(new Error("Timeout")),
+        });
+        return;
+      }
+      fetch(url)
+        .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then(resolve, reject);
+    });
+  }
+
+  function hydrateCatalog(raw) {
+    const mapsById = new Map();
+    const mapsList = [];
+    for (const [id, name, monsterIds] of raw.maps || []) {
+      const m = { id, name, monsterIds };
+      mapsById.set(id, m);
+      mapsList.push(m);
+    }
+    const monstersById = new Map();
+    for (const [idStr, arr] of Object.entries(raw.monsters || {})) {
+      const id = Number(idStr);
+      const [name, lv, boss, aggro, element, race, size, drops] = arr;
+      monstersById.set(id, { id, name, lv, boss, aggro: Boolean(aggro), element, race, size, drops: drops || [] });
+    }
+    const itemsById = new Map();
+    const itemsList = [];
+    for (const [idStr, arr] of Object.entries(raw.items || {})) {
+      const id = Number(idStr);
+      const [name, category, sell, weight] = arr;
+      const item = { id, name, category, sell, weight };
+      itemsById.set(id, item);
+      itemsList.push(item);
+    }
+    return { mapsById, mapsList, monstersById, itemsById, itemsList };
+  }
+
+  async function ensureCatalog() {
+    if (catalogPromise) return catalogPromise;
+    catalogPromise = (async () => {
+      try {
+        const cached = JSON.parse(localStorage.getItem(CATALOG_CACHE_KEY) || "null");
+        if (cached && cached.savedAt && Date.now() - cached.savedAt < CATALOG_TTL_MS && cached.data?.items) {
+          return hydrateCatalog(cached.data);
+        }
+      } catch {
+        // ignore cache error
+      }
+      let lastErr = null;
+      for (const url of CATALOG_URLS) {
+        try {
+          const text = await gmFetchText(url);
+          const data = JSON.parse(text);
+          if (data && data.items && data.maps) {
+            try {
+              localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), data }));
+            } catch {
+              // ignore storage quota
+            }
+            return hydrateCatalog(data);
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      catalogPromise = null;
+      throw lastErr || new Error("無法載入掉落物與怪物目錄。");
+    })();
+    return catalogPromise;
+  }
+
+  function getDropsForMap(catalog, mapId) {
+    const map = catalog?.mapsById.get(mapId);
+    if (!map) return [];
+    const byItem = new Map();
+    for (const mid of map.monsterIds) {
+      const m = catalog.monstersById.get(mid);
+      if (!m) continue;
+      for (const [itemId, rate, tag] of m.drops) {
+        const item = catalog.itemsById.get(itemId);
+        if (!item) continue;
+        const prev = byItem.get(itemId);
+        if (!prev) {
+          byItem.set(itemId, { ...item, maxRate: rate, sources: [m.name], isCard: tag === 1, isMvpDrop: tag === 2 });
+        } else {
+          if (rate > prev.maxRate) prev.maxRate = rate;
+          if (!prev.sources.includes(m.name)) prev.sources.push(m.name);
+          if (tag === 1) prev.isCard = true;
+          if (tag === 2) prev.isMvpDrop = true;
+        }
+      }
+    }
+    return [...byItem.values()];
   }
 
   // =========================================================================
   // ro-idle.app Same-Origin API Helpers
   // =========================================================================
 
+  const pageFetch = (...args) =>
+    typeof unsafeWindow !== "undefined" && typeof unsafeWindow.fetch === "function"
+      ? unsafeWindow.fetch(...args)
+      : fetch(...args);
+
   async function fetchCharacters() {
-    const res = await fetch("/api/characters", { credentials: "same-origin" });
+    const res = await pageFetch("/api/characters", { credentials: "same-origin" });
     if (!res.ok) throw new Error(`讀取角色列表失敗（HTTP ${res.status}），請先登入遊戲。`);
     const data = await res.json();
     if (Array.isArray(data)) return data;
@@ -207,7 +556,7 @@
   }
 
   async function fetchCharacterSnapshot(charId) {
-    const res = await fetch(`/api/characters/${encodeURIComponent(charId)}?deferCatchup=1`, {
+    const res = await pageFetch(`/api/characters/${encodeURIComponent(charId)}?deferCatchup=1`, {
       credentials: "same-origin",
     });
     if (!res.ok) throw new Error(`讀取角色設定失敗（HTTP ${res.status}）。`);
@@ -232,22 +581,15 @@
           ? globalThis.crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
       try {
-        const res = await fetch(`/api/characters/${encodeURIComponent(charId)}/commands`, {
+        const res = await pageFetch(`/api/characters/${encodeURIComponent(charId)}/commands`, {
           method: "POST",
           credentials: "same-origin",
-          headers: {
-            "content-type": "application/json",
-            "x-ro-client": "1",
-          },
+          headers: { "content-type": "application/json", "x-ro-client": "1" },
           body: JSON.stringify({ commandId, command }),
         });
         const text = await res.text();
         let body = {};
-        try {
-          body = text ? JSON.parse(text) : {};
-        } catch {
-          body = {};
-        }
+        try { body = text ? JSON.parse(text) : {}; } catch { body = {}; }
         if (res.ok) return { ok: true };
         const code = body?.error?.code || `HTTP_${res.status}`;
         const msg = body?.error?.message || `伺服器拒絕請求（HTTP ${res.status}）`;
@@ -336,7 +678,7 @@
   }
 
   // =========================================================================
-  // 100% Native RO Theme Styles (uses game's own CSS variables & xp-* classes)
+  // 100% Native RO Theme Styles
   // =========================================================================
 
   function injectStyles() {
@@ -357,10 +699,7 @@
         cursor: pointer;
         opacity: 0.85;
       }
-      .rbs-legend-link:hover {
-        opacity: 1;
-        text-decoration: underline;
-      }
+      .rbs-legend-link:hover { opacity: 1; text-decoration: underline; }
       #${BACKDROP_ID} {
         position: fixed;
         inset: 0;
@@ -368,7 +707,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 12px;
+        padding: 10px;
         background: rgba(0, 0, 0, 0.36);
         font-family: var(--ui-font, inherit);
         font-size: 12px;
@@ -376,10 +715,18 @@
       }
       #${BACKDROP_ID}[hidden] { display: none; }
       .rbs-win {
-        width: min(680px, 100%);
-        max-height: min(86vh, 760px);
+        width: min(860px, 100%);
+        max-height: min(90vh, 840px);
         display: flex;
         flex-direction: column;
+      }
+      .rbs-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 6px 10px 4px;
+        background: var(--face-2);
+        border-bottom: 1px solid var(--edge-mid);
       }
       .rbs-body {
         padding: 8px 10px;
@@ -389,36 +736,46 @@
         gap: 8px;
         background: var(--face);
         color: var(--text);
+        flex: 1 1 auto;
+        min-height: 0;
       }
-      .rbs-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px;
-      }
-      .rbs-between {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-      }
-      .rbs-grid {
-        display: grid;
-        grid-template-columns: 1.25fr 1fr;
-        gap: 8px;
-      }
-      @media (max-width: 640px) {
-        .rbs-grid { grid-template-columns: 1fr; }
-      }
+      .rbs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .rbs-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+      .rbs-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; }
+      @media (max-width: 680px) { .rbs-grid { grid-template-columns: 1fr; } }
       .rbs-scroll {
-        max-height: 270px;
+        max-height: 290px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
         gap: 4px;
         padding: 4px;
       }
+      .rbs-table-scroll {
+        max-height: 310px;
+        overflow: auto;
+        padding: 0;
+      }
+      .rbs-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+      .rbs-table th, .rbs-table td {
+        padding: 4px 6px;
+        border-bottom: 1px solid var(--edge-mid);
+        text-align: left;
+        vertical-align: middle;
+      }
+      .rbs-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--face-2);
+        color: var(--title-text, var(--text));
+        font-weight: bold;
+      }
+      .rbs-table tr:hover td { background: var(--face-2); }
       .rbs-sec-item {
         padding: 4px 6px;
         border: 1px solid var(--edge-mid);
@@ -441,10 +798,7 @@
         user-select: none;
         color: var(--text);
       }
-      .rbs-check input {
-        margin: 0;
-        cursor: pointer;
-      }
+      .rbs-check input { margin: 0; cursor: pointer; }
       .rbs-tag {
         display: inline-block;
         padding: 0 5px;
@@ -454,11 +808,8 @@
         color: var(--title-text, var(--text));
         border: 1px solid var(--edge-mid);
       }
-      .rbs-tag-warn {
-        color: var(--accent, #c26a00);
-        border-color: var(--accent, #c26a00);
-        background: var(--face-2);
-      }
+      .rbs-tag-warn { color: var(--accent, #c26a00); border-color: var(--accent, #c26a00); background: var(--face-2); }
+      .rbs-tag-danger { color: var(--danger, #d0281c); border-color: var(--danger, #d0281c); background: var(--face-2); font-weight: bold; }
       .rbs-profile-row {
         display: flex;
         align-items: center;
@@ -469,25 +820,11 @@
         border-radius: 3px;
         background: var(--face);
       }
-      .rbs-profile-row.is-checked {
-        background: var(--select-soft);
-        border-color: var(--select);
-      }
-      .rbs-dim {
-        color: var(--text-dim);
-        font-size: 11px;
-      }
-      .rbs-status {
-        padding: 5px 8px;
-        font-size: 12px;
-        color: var(--text);
-      }
-      .rbs-status.is-err {
-        color: var(--danger);
-      }
-      .rbs-status.is-ok {
-        color: var(--rk-ink, var(--text));
-      }
+      .rbs-profile-row.is-checked { background: var(--select-soft); border-color: var(--select); }
+      .rbs-dim { color: var(--text-dim); font-size: 11px; }
+      .rbs-status { padding: 5px 8px; font-size: 12px; color: var(--text); }
+      .rbs-status.is-err { color: var(--danger); }
+      .rbs-status.is-ok { color: var(--rk-ink, var(--text)); }
       .rbs-foot {
         display: flex;
         flex-wrap: wrap;
@@ -498,6 +835,8 @@
         background: var(--face-2);
         border-top: 1px solid var(--edge-mid);
       }
+      .rbs-btn-group { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+      .rbs-mini-num { width: 46px !important; padding: 1px 4px !important; }
     `;
     document.head.appendChild(style);
   }
@@ -518,12 +857,21 @@
     return node;
   }
 
+  // =========================================================================
+  // Application State
+  // =========================================================================
+
   const state = {
     open: false,
+    tab: "loot", // "loot" | "monsters" | "batch"
     busy: false,
     characters: [],
     charId: "",
     snapshot: null,
+    draftConfig: null, // Editable copy for Loot & Monster tabs
+    catalog: null,
+    catalogError: "",
+    // Batch tab
     selectedLeaves: new Set(),
     selectedProfiles: new Set(),
     diffLeaves: new Set(),
@@ -531,7 +879,23 @@
     applyBackAfterSave: false,
     keepBackup: true,
     triggerLabel: "",
-    statusText: "請勾選要覆寫的區塊與目標配置。",
+    // Loot tab
+    lootScope: "global", // "global" | "map"
+    lootMapId: "",
+    lootSource: "map", // "map" | "all" | "configured"
+    lootCat: "all",
+    lootStateFilter: "all", // "all" | "unset" | "storage" | "sell" | "rarePickup" | "priority" | "skip"
+    lootSort: "rate", // "rate" | "sell" | "name"
+    lootSearch: "",
+    // Monster tab
+    mobScope: "global", // "global" | "map"
+    mobMapId: "",
+    mobFilter: "all", // "all" | "boss" | "normal" | "aggro" | "configured"
+    mobSearch: "",
+    mobShowAllCatalog: false,
+    // Save targets for Loot & Monster tabs
+    saveTargetProfiles: new Set(),
+    statusText: "準備就緒。",
     statusKind: "",
   };
 
@@ -547,25 +911,34 @@
     }
   }
 
-  function openModal({ preselectLeaves = null, triggerLabel = "" } = {}) {
+  function openModal({ tab = "batch", preselectLeaves = null, triggerLabel = "" } = {}) {
     state.open = true;
+    state.tab = tab;
     state.triggerLabel = triggerLabel;
     if (Array.isArray(preselectLeaves) && preselectLeaves.length) {
       state.selectedLeaves = new Set(preselectLeaves);
     }
     renderModal();
-    loadCharacterData("", Boolean(preselectLeaves && preselectLeaves.length));
+    loadAllData("", Boolean(preselectLeaves && preselectLeaves.length));
   }
 
-  async function loadCharacterData(preferredCharId = "", keepPresetSelection = false) {
+  async function loadAllData(preferredCharId = "", keepPresetSelection = false) {
     state.busy = true;
     renderModal();
-    setStatus("正在讀取角色與已存配置…");
+    setStatus("正在讀取角色設定與掉落物目錄…");
     try {
-      const chars = await fetchCharacters();
+      const [chars, catalog] = await Promise.all([
+        fetchCharacters(),
+        state.catalog ? Promise.resolve(state.catalog) : ensureCatalog().catch((e) => { state.catalogError = e.message; return null; }),
+      ]);
       state.characters = chars;
+      if (catalog) {
+        state.catalog = catalog;
+        state.catalogError = "";
+      }
       if (!chars.length) {
         state.snapshot = null;
+        state.draftConfig = null;
         setStatus("找不到角色資料，請確認已在 ro-idle.app 登入。", "err");
         return;
       }
@@ -575,6 +948,15 @@
       state.charId = nextId;
       const snap = await fetchCharacterSnapshot(nextId);
       state.snapshot = snap;
+      state.draftConfig = cloneJson(snap.config);
+
+      const defaultMap = snap.config?.lockMap || (state.catalog?.mapsList[0]?.id ?? "");
+      if (!state.lootMapId || (state.catalog && !state.catalog.mapsById.has(state.lootMapId))) {
+        state.lootMapId = defaultMap;
+      }
+      if (!state.mobMapId || (state.catalog && !state.catalog.mapsById.has(state.mobMapId))) {
+        state.mobMapId = defaultMap;
+      }
 
       const baseline =
         (snap.activeProfile && snap.profiles.find((p) => p.name === snap.activeProfile)) ||
@@ -589,17 +971,108 @@
 
       const validNames = new Set(snap.profiles.map((p) => p.name));
       state.selectedProfiles = new Set([...state.selectedProfiles].filter((n) => validNames.has(n)));
+      state.saveTargetProfiles = new Set([...state.saveTargetProfiles].filter((n) => validNames.has(n)));
 
       setStatus(
-        state.triggerLabel
-          ? `已預選「${state.triggerLabel}」（可自行增減細項），請勾選目標配置。`
-          : changed.length
-          ? `已讀取「${snap.character.name}」（共 ${snap.profiles.length} 份配置），偵測到 ${changed.length} 項變更（對比：${baseline.name}）。`
-          : `已讀取「${snap.character.name}」（共 ${snap.profiles.length} 份配置），請勾選要覆寫的區塊與目標配置。`,
-        state.triggerLabel || changed.length ? "ok" : ""
+        `已讀取「${snap.character.name}」（目前地圖：${defaultMap || "未設定"}，共 ${snap.profiles.length} 份已存配置）。`,
+        "ok"
       );
     } catch (err) {
       setStatus(err?.message || String(err), "err");
+    } finally {
+      state.busy = false;
+      renderModal();
+    }
+  }
+
+  function getRelatedMapIds(config) {
+    const ids = [];
+    if (config?.lockMap) ids.push(config.lockMap);
+    for (const m of config?.mapRotation?.maps || []) {
+      const id = typeof m === "string" ? m : m?.mapId;
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+    for (const ov of config?.mapOverrides || []) {
+      for (const id of ov?.maps || []) {
+        if (id && !ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  function buildMapSelect(value, onChange) {
+    const maps = state.catalog?.mapsList || [];
+    const related = getRelatedMapIds(state.draftConfig);
+    const relatedSet = new Set(related);
+    const relatedOpts = related
+      .map((id) => state.catalog?.mapsById.get(id))
+      .filter(Boolean)
+      .map((m) => createEl("option", { value: m.id, selected: m.id === value }, [`★ ${m.name} (${m.id})`]));
+    const otherOpts = maps
+      .filter((m) => !relatedSet.has(m.id))
+      .map((m) => createEl("option", { value: m.id, selected: m.id === value }, [`${m.name} (${m.id})`]));
+    return createEl(
+      "select",
+      { class: "xp-input", disabled: state.busy || !maps.length, onChange: (e) => onChange(e.target.value) },
+      [
+        relatedOpts.length ? createEl("optgroup", { label: "角色相關地圖" }, relatedOpts) : null,
+        createEl("optgroup", { label: "全部掛機地圖" }, otherOpts),
+      ]
+    );
+  }
+
+  // =========================================================================
+  // Save Actions (Live Character + Multi-Profile Sync)
+  // =========================================================================
+
+  async function saveDraftToCurrentAndProfiles(leafIdsForProfiles) {
+    if (state.busy || !state.draftConfig || !state.charId) return;
+    state.busy = true;
+    renderModal();
+    try {
+      setStatus("正在套用到目前角色…");
+      const liveRes = await sendCharacterCommand(state.charId, {
+        type: "updateConfig",
+        config: state.draftConfig,
+      });
+      if (!liveRes.ok) {
+        setStatus(`套用到目前角色失敗：${liveRes.error}`, "err");
+        return;
+      }
+
+      const targetNames = [...state.saveTargetProfiles].sort(compareProfileName);
+      if (targetNames.length) {
+        const fresh = await fetchCharacterSnapshot(state.charId);
+        const targets = targetNames.map((n) => fresh.profiles.find((p) => p.name === n)).filter(Boolean);
+        if (state.keepBackup && targets.length) saveBackup(state.charId, targets);
+        for (let i = 0; i < targets.length; i += 1) {
+          const target = targets[i];
+          setStatus(`正在同步寫入配置「${target.name}」（${i + 1}/${targets.length}）…`);
+          const merged = mergeSelectedKeys(target.config, state.draftConfig, leafIdsForProfiles);
+          const res = await sendCharacterCommand(state.charId, {
+            type: "profileSave",
+            name: target.name,
+            config: merged,
+          });
+          if (!res.ok) {
+            setStatus(`已套用到目前角色，但寫入「${target.name}」失敗：${res.error}`, "err");
+            return;
+          }
+          if (i < targets.length - 1) await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+
+      const updated = await fetchCharacterSnapshot(state.charId);
+      state.snapshot = updated;
+      state.draftConfig = cloneJson(updated.config);
+      setStatus(
+        targetNames.length
+          ? `已完成：已套用到目前角色，並同步寫入配置 ${targetNames.join("、")}。`
+          : "已完成：已套用到目前角色（重新整理掛機設定頁即可見最新狀態）。",
+        "ok"
+      );
+    } catch (err) {
+      setStatus(`儲存失敗：${err?.message || String(err)}`, "err");
     } finally {
       state.busy = false;
       renderModal();
@@ -610,74 +1083,43 @@
     if (state.busy || !state.snapshot) return;
     const leafIds = [...state.selectedLeaves];
     const targetNames = [...state.selectedProfiles].sort(compareProfileName);
-    if (!leafIds.length) {
-      setStatus("請先勾選至少 1 個設定區塊。", "err");
-      return;
-    }
-    if (!targetNames.length) {
-      setStatus("請先勾選至少 1 份目標配置（例如 01、02、03）。", "err");
-      return;
-    }
+    if (!leafIds.length) return setStatus("請先勾選至少 1 個設定區塊。", "err");
+    if (!targetNames.length) return setStatus("請先勾選至少 1 份目標配置（例如 01、02、03）。", "err");
 
     state.busy = true;
     renderModal();
-
     try {
       if (state.autoFlushDraft && isNativeDraftDirty()) {
         setStatus("先送出畫面上尚未套用的修改…");
         await flushNativeDraftIfDirty();
       }
-
       setStatus("正在同步最新伺服器設定…");
       const fresh = await fetchCharacterSnapshot(state.charId);
       state.snapshot = fresh;
-
-      const targets = targetNames
-        .map((name) => fresh.profiles.find((p) => p.name === name))
-        .filter(Boolean);
-      if (!targets.length) {
-        setStatus("勾選的目標配置已不存在，請重新讀取。", "err");
-        return;
-      }
-
-      if (state.keepBackup) {
-        saveBackup(state.charId, targets);
-      }
+      const targets = targetNames.map((n) => fresh.profiles.find((p) => p.name === n)).filter(Boolean);
+      if (!targets.length) return setStatus("勾選的目標配置已不存在，請重新讀取。", "err");
+      if (state.keepBackup) saveBackup(state.charId, targets);
 
       for (let i = 0; i < targets.length; i += 1) {
         const target = targets[i];
         setStatus(`正在寫入配置「${target.name}」（${i + 1}/${targets.length}）…`);
         const merged = mergeSelectedKeys(target.config, fresh.config, leafIds);
-        const res = await sendCharacterCommand(state.charId, {
-          type: "profileSave",
-          name: target.name,
-          config: merged,
-        });
-        if (!res.ok) {
-          setStatus(`寫入配置「${target.name}」失敗：${res.error}`, "err");
-          return;
-        }
+        const res = await sendCharacterCommand(state.charId, { type: "profileSave", name: target.name, config: merged });
+        if (!res.ok) return setStatus(`寫入配置「${target.name}」失敗：${res.error}`, "err");
         if (i < targets.length - 1) await new Promise((r) => setTimeout(r, 120));
       }
 
       if (state.applyBackAfterSave && targets.length) {
         const firstName = targets[0].name;
         setStatus(`正在切回配置「${firstName}」…`);
-        const applyRes = await sendCharacterCommand(state.charId, {
-          type: "profileApply",
-          name: firstName,
-        });
-        if (!applyRes.ok) {
-          setStatus(`已寫入 ${targetNames.join("、")}，但切回「${firstName}」失敗：${applyRes.error}`, "err");
-          return;
-        }
+        const applyRes = await sendCharacterCommand(state.charId, { type: "profileApply", name: firstName });
+        if (!applyRes.ok) return setStatus(`已寫入 ${targetNames.join("、")}，但切回「${firstName}」失敗：${applyRes.error}`, "err");
       }
 
       state.snapshot = await fetchCharacterSnapshot(state.charId);
+      state.draftConfig = cloneJson(state.snapshot.config);
       setStatus(
-        `已完成：已將 ${leafIds.length} 個細項套用至 ${targetNames.join("、")}${
-          state.applyBackAfterSave ? `，並切回「${targets[0].name}」` : ""
-        }。`,
+        `已完成：已將 ${leafIds.length} 個細項套用至 ${targetNames.join("、")}${state.applyBackAfterSave ? `，並切回「${targets[0].name}」` : ""}。`,
         "ok"
       );
     } catch (err) {
@@ -691,28 +1133,19 @@
   async function executeRestoreBackup() {
     if (state.busy || !state.charId) return;
     const backup = loadBackup(state.charId);
-    if (!backup) {
-      setStatus("此角色目前沒有可還原的備份。", "err");
-      return;
-    }
+    if (!backup) return setStatus("此角色目前沒有可還原的備份。", "err");
     state.busy = true;
     renderModal();
     try {
       for (let i = 0; i < backup.profiles.length; i += 1) {
         const p = backup.profiles[i];
         setStatus(`正在還原配置「${p.name}」（${i + 1}/${backup.profiles.length}）…`);
-        const res = await sendCharacterCommand(state.charId, {
-          type: "profileSave",
-          name: p.name,
-          config: p.config,
-        });
-        if (!res.ok) {
-          setStatus(`還原「${p.name}」失敗：${res.error}`, "err");
-          return;
-        }
+        const res = await sendCharacterCommand(state.charId, { type: "profileSave", name: p.name, config: p.config });
+        if (!res.ok) return setStatus(`還原「${p.name}」失敗：${res.error}`, "err");
         if (i < backup.profiles.length - 1) await new Promise((r) => setTimeout(r, 120));
       }
       state.snapshot = await fetchCharacterSnapshot(state.charId);
+      state.draftConfig = cloneJson(state.snapshot.config);
       setStatus(`已還原 ${backup.profiles.map((p) => p.name).join("、")} 至上次套用前。`, "ok");
     } catch (err) {
       setStatus(`還原失敗：${err?.message || String(err)}`, "err");
@@ -721,6 +1154,607 @@
       renderModal();
     }
   }
+
+  // =========================================================================
+  // Tab 1: Enhanced Loot Manager
+  // =========================================================================
+
+  function getLootFlags(cfg, scopeMapId) {
+    const scopeObj = scopeMapId ? (findMapOverride(cfg, scopeMapId) || {}) : cfg;
+    const storageSet = new Set(cfg?.autoStorage?.items || []);
+    const sellSet = new Set(cfg?.autoSell || []);
+    const rareSet = new Set(scopeObj?.rarePickup || []);
+    const prioSet = new Set(scopeObj?.lootPriority?.items || []);
+    const filter = scopeObj?.lootFilter;
+    const isSkipped = (id) => {
+      if (!filter || !Array.isArray(filter.items)) return false;
+      return filter.mode === "only" ? !filter.items.includes(id) : filter.items.includes(id);
+    };
+    return { storageSet, sellSet, rareSet, prioSet, isSkipped, hasMapOverride: Boolean(scopeMapId && findMapOverride(cfg, scopeMapId)) };
+  }
+
+  function getFilteredLootItems() {
+    const cfg = state.draftConfig;
+    const cat = state.catalog;
+    if (!cfg || !cat) return [];
+    const scopeMapId = state.lootScope === "map" ? state.lootMapId : "";
+    const flags = getLootFlags(cfg, scopeMapId);
+
+    let list;
+    if (state.lootSource === "map") {
+      list = getDropsForMap(cat, state.lootMapId);
+    } else if (state.lootSource === "configured") {
+      const configuredIds = new Set([
+        ...flags.storageSet,
+        ...flags.sellSet,
+        ...flags.rareSet,
+        ...flags.prioSet,
+        ...((scopeMapId ? findMapOverride(cfg, scopeMapId)?.lootFilter?.items : cfg?.lootFilter?.items) || []),
+      ]);
+      list = [...configuredIds]
+        .map((id) => cat.itemsById.get(id) || { id, name: `#${id}`, category: "", sell: 0, weight: 0 })
+        .map((it) => ({ ...it, maxRate: 0, sources: [] }));
+    } else {
+      list = cat.itemsList.map((it) => ({ ...it, maxRate: 0, sources: [] }));
+    }
+
+    const q = state.lootSearch.trim().toLowerCase();
+    list = list.filter((it) => {
+      if (state.lootCat !== "all" && it.category !== state.lootCat) return false;
+      if (q && !it.name.toLowerCase().includes(q) && !String(it.id).includes(q)) return false;
+      if (state.lootStateFilter === "storage" && !flags.storageSet.has(it.id)) return false;
+      if (state.lootStateFilter === "sell" && !flags.sellSet.has(it.id)) return false;
+      if (state.lootStateFilter === "rarePickup" && !flags.rareSet.has(it.id)) return false;
+      if (state.lootStateFilter === "priority" && !flags.prioSet.has(it.id)) return false;
+      if (state.lootStateFilter === "skip" && !flags.isSkipped(it.id)) return false;
+      if (
+        state.lootStateFilter === "unset" &&
+        (flags.storageSet.has(it.id) || flags.sellSet.has(it.id) || flags.rareSet.has(it.id) || flags.prioSet.has(it.id) || flags.isSkipped(it.id))
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (state.lootSort === "rate") {
+      list.sort((a, b) => (b.maxRate || 0) - (a.maxRate || 0) || (b.sell || 0) - (a.sell || 0) || a.id - b.id);
+    } else if (state.lootSort === "sell") {
+      list.sort((a, b) => (b.sell || 0) - (a.sell || 0) || a.id - b.id);
+    } else {
+      list.sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
+    }
+    return list;
+  }
+
+  function renderLootTab() {
+    const cfg = state.draftConfig;
+    if (!cfg) return createEl("div", { class: "rbs-dim" }, ["尚無角色設定資料。"]);
+    if (!state.catalog) {
+      return createEl("div", { class: "xp-sunken rbs-status is-err" }, [
+        state.catalogError ? `掉落物目錄載入失敗：${state.catalogError}` : "正在載入官方掉落物目錄…",
+      ]);
+    }
+
+    const scopeMapId = state.lootScope === "map" ? state.lootMapId : "";
+    const flags = getLootFlags(cfg, scopeMapId);
+    const items = getFilteredLootItems();
+    const visibleIds = items.map((i) => i.id);
+    const displayItems = items.slice(0, 150);
+
+    const runBulk = (action, label) => {
+      if (!visibleIds.length) return setStatus("目前篩選結果沒有任何道具。", "err");
+      const res = applyBulkLootAction(cfg, visibleIds, action, scopeMapId);
+      setStatus(`已對篩選出的 ${visibleIds.length} 項執行「${label}」${res.note ? `（${res.note}）` : ""}。按下方「儲存套用」寫入遊戲。`, "ok");
+      renderModal();
+    };
+
+    const toggleSingle = (itemId, kind) => {
+      const id = Number(itemId);
+      if (kind === "storage") {
+        if (flags.storageSet.has(id)) {
+          cfg.autoStorage.items = (cfg.autoStorage.items || []).filter((x) => x !== id);
+        } else {
+          applyBulkLootAction(cfg, [id], "storage", scopeMapId);
+        }
+      } else if (kind === "sell") {
+        if (flags.sellSet.has(id)) {
+          cfg.autoSell = (cfg.autoSell || []).filter((x) => x !== id);
+        } else {
+          applyBulkLootAction(cfg, [id], "sell", scopeMapId);
+        }
+      } else if (kind === "rarePickup") {
+        const target = scopeMapId ? ensureSingleMapOverride(cfg, scopeMapId) : cfg;
+        if (flags.rareSet.has(id)) {
+          target.rarePickup = (target.rarePickup || []).filter((x) => x !== id);
+          if (scopeMapId) cleanupEmptyMapOverrides(cfg);
+        } else {
+          applyBulkLootAction(cfg, [id], "rarePickup", scopeMapId);
+        }
+      } else if (kind === "priority") {
+        const target = scopeMapId ? ensureSingleMapOverride(cfg, scopeMapId) : cfg;
+        if (flags.prioSet.has(id)) {
+          target.lootPriority.items = (target.lootPriority?.items || []).filter((x) => x !== id);
+          if (scopeMapId) cleanupEmptyMapOverrides(cfg);
+        } else {
+          applyBulkLootAction(cfg, [id], "priority", scopeMapId);
+        }
+      } else if (kind === "skip") {
+        const target = scopeMapId ? ensureSingleMapOverride(cfg, scopeMapId) : cfg;
+        if (flags.isSkipped(id)) {
+          if (target.lootFilter?.mode === "only") {
+            target.lootFilter.items = uniqueIds([...(target.lootFilter.items || []), id], scopeMapId ? OVERRIDE_LOOT_MAX : 500);
+          } else if (target.lootFilter) {
+            target.lootFilter.items = (target.lootFilter.items || []).filter((x) => x !== id);
+          }
+          if (scopeMapId) cleanupEmptyMapOverrides(cfg);
+        } else {
+          applyBulkLootAction(cfg, [id], "skip", scopeMapId);
+        }
+      }
+      renderModal();
+    };
+
+    const scopeBar = createEl("fieldset", { class: "xp-group" }, [
+      createEl("legend", { class: "legend" }, ["作用範圍與快速篩選"]),
+      createEl("div", { class: "rbs-row", style: "margin-bottom: 5px;" }, [
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "radio",
+            name: "rbs-loot-scope",
+            checked: state.lootScope === "global",
+            onChange: () => { state.lootScope = "global"; renderModal(); },
+          }),
+          "全域設定",
+        ]),
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "radio",
+            name: "rbs-loot-scope",
+            checked: state.lootScope === "map",
+            onChange: () => { state.lootScope = "map"; state.lootSource = "map"; renderModal(); },
+          }),
+          "依地圖另外設定（mapOverrides）",
+        ]),
+        buildMapSelect(state.lootMapId, (val) => { state.lootMapId = val; renderModal(); }),
+        state.lootScope === "map"
+          ? createEl("span", { class: "rbs-dim" }, [
+              `本圖必撿 ${flags.rareSet.size}/${OVERRIDE_PICK_MAX}、優先撿 ${flags.prioSet.size}/${OVERRIDE_PICK_MAX}（存倉／賣出為全圖共用）`,
+            ])
+          : createEl("span", { class: "rbs-dim" }, [
+              `存倉 ${flags.storageSet.size}、賣出 ${flags.sellSet.size}、必撿進包 ${flags.rareSet.size}`,
+            ]),
+      ]),
+      createEl("div", { class: "rbs-row" }, [
+        createEl("input", {
+          type: "search",
+          class: "xp-input",
+          style: "width: 170px;",
+          placeholder: "搜尋道具名稱或 ID…",
+          value: state.lootSearch,
+          onInput: (e) => { state.lootSearch = e.target.value; renderModal(); },
+        }),
+        createEl(
+          "select",
+          { class: "xp-input", onChange: (e) => { state.lootSource = e.target.value; renderModal(); } },
+          [
+            createEl("option", { value: "map", selected: state.lootSource === "map" }, ["此地圖掉落物"]),
+            createEl("option", { value: "all", selected: state.lootSource === "all" }, ["全部道具（1,920）"]),
+            createEl("option", { value: "configured", selected: state.lootSource === "configured" }, ["僅已設定項目"]),
+          ]
+        ),
+        createEl(
+          "select",
+          { class: "xp-input", onChange: (e) => { state.lootCat = e.target.value; renderModal(); } },
+          Object.entries(ITEM_CAT_LABELS).map(([k, label]) =>
+            createEl("option", { value: k, selected: state.lootCat === k }, [label])
+          )
+        ),
+        createEl(
+          "select",
+          { class: "xp-input", onChange: (e) => { state.lootStateFilter = e.target.value; renderModal(); } },
+          [
+            ["all", "全部狀態"],
+            ["unset", "未設定"],
+            ["rarePickup", "必撿（直進背包）"],
+            ["priority", "優先撿"],
+            ["storage", "存倉"],
+            ["sell", "賣出"],
+            ["skip", "不撿"],
+          ].map(([k, label]) => createEl("option", { value: k, selected: state.lootStateFilter === k }, [label]))
+        ),
+        createEl(
+          "select",
+          { class: "xp-input", onChange: (e) => { state.lootSort = e.target.value; renderModal(); } },
+          [
+            ["rate", "排序：掉落率優先"],
+            ["sell", "排序：賣價高→低"],
+            ["name", "排序：名稱"],
+          ].map(([k, label]) => createEl("option", { value: k, selected: state.lootSort === k }, [label]))
+        ),
+      ]),
+    ]);
+
+    const bulkBar = createEl("div", { class: "xp-sunken rbs-between", style: "padding: 5px 8px;" }, [
+      createEl("span", {}, [`篩選結果：${items.length} 項${items.length > displayItems.length ? `（顯示前 ${displayItems.length} 項，一鍵動作會套用全部 ${items.length} 項）` : ""}`]),
+      createEl("div", { class: "rbs-btn-group" }, [
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("rarePickup", "全部必撿直進背包") }, ["全部直進背包（必撿）"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("priority", "全部設優先撿") }, ["全部優先撿"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("storage", "全部設存倉") }, ["全部存倉"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("sell", "全部設賣出") }, ["全部賣出"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("skip", "全部設不撿") }, ["全部不撿"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("clear", "清除設定") }, ["清除"]),
+      ]),
+    ]);
+
+    const rows = displayItems.map((it) => {
+      const rateText = it.maxRate > 0 ? `${(it.maxRate / 100).toFixed(it.maxRate < 100 ? 2 : 1)}%` : "—";
+      const catLabel = ITEM_CAT_LABELS[it.category] || it.category || "—";
+      const btn = (kind, label, active) =>
+        createEl(
+          "button",
+          {
+            type: "button",
+            class: "xp-btn small",
+            "aria-pressed": active ? "true" : "false",
+            onClick: () => toggleSingle(it.id, kind),
+          },
+          [label]
+        );
+      return createEl("tr", {}, [
+        createEl("td", {}, [
+          createEl("span", { style: "font-weight: bold;" }, [it.name]),
+          createEl("span", { class: "rbs-dim", style: "margin-left: 5px;" }, [`#${it.id} · ${catLabel}`]),
+          it.sources?.length ? createEl("div", { class: "rbs-dim" }, [`來源：${it.sources.slice(0, 3).join("、")}${it.sources.length > 3 ? "…" : ""}`]) : null,
+        ]),
+        createEl("td", { class: "rbs-dim" }, [rateText]),
+        createEl("td", { class: "rbs-dim" }, [it.sell ? `${it.sell}z` : "—"]),
+        createEl("td", {}, [
+          createEl("div", { class: "rbs-btn-group" }, [
+            btn("rarePickup", "必撿進包", flags.rareSet.has(it.id)),
+            btn("priority", "優先撿", flags.prioSet.has(it.id)),
+            btn("skip", "不撿", flags.isSkipped(it.id)),
+            btn("storage", "存倉", flags.storageSet.has(it.id)),
+            btn("sell", "賣出", flags.sellSet.has(it.id)),
+          ]),
+        ]),
+      ]);
+    });
+
+    const tableWrap = createEl("div", { class: "xp-sunken rbs-table-scroll" }, [
+      createEl("table", { class: "rbs-table" }, [
+        createEl("thead", {}, [
+          createEl("tr", {}, [
+            createEl("th", {}, ["道具"]),
+            createEl("th", { style: "width: 62px;" }, ["掉落率"]),
+            createEl("th", { style: "width: 66px;" }, ["賣價"]),
+            createEl("th", { style: "width: 285px;" }, ["快速設定（點擊切換）"]),
+          ]),
+        ]),
+        createEl("tbody", {}, rows.length ? rows : [createEl("tr", {}, [createEl("td", { colSpan: 4, class: "rbs-dim" }, ["沒有符合篩選條件的掉落物。"])])]),
+      ]),
+    ]);
+
+    return createEl("div", { style: "display: flex; flex-direction: column; gap: 8px;" }, [
+      scopeBar,
+      bulkBar,
+      tableWrap,
+      renderSyncTargetsStrip(),
+    ]);
+  }
+
+  // =========================================================================
+  // Tab 2: Enhanced Monster Control Manager
+  // =========================================================================
+
+  function renderMonstersTab() {
+    const cfg = state.draftConfig;
+    if (!cfg) return createEl("div", { class: "rbs-dim" }, ["尚無角色設定資料。"]);
+    if (!state.catalog) {
+      return createEl("div", { class: "xp-sunken rbs-status is-err" }, [
+        state.catalogError ? `怪物目錄載入失敗：${state.catalogError}` : "正在載入官方怪物目錄…",
+      ]);
+    }
+
+    const scopeMapId = state.mobScope === "map" ? state.mobMapId : "";
+    const targetObj = scopeMapId ? (findMapOverride(cfg, scopeMapId) || {}) : cfg;
+    const ruleRows = Array.isArray(targetObj.monsterRules) ? targetObj.monsterRules : [];
+    const ruleById = new Map(ruleRows.map((r, idx) => [Number(r.monsterId), { rule: r, idx }]));
+
+    const mapObj = state.catalog.mapsById.get(state.mobMapId);
+    const mapMobIds = mapObj ? mapObj.monsterIds : [];
+
+    let mobList;
+    if (state.mobShowAllCatalog) {
+      mobList = [...state.catalog.monstersById.values()];
+    } else {
+      const idSet = new Set([...mapMobIds, ...ruleRows.map((r) => Number(r.monsterId))]);
+      mobList = [...idSet].map((id) => state.catalog.monstersById.get(id) || { id, name: `#${id}`, lv: 0, boss: 0, aggro: false });
+    }
+
+    const q = state.mobSearch.trim().toLowerCase();
+    mobList = mobList.filter((m) => {
+      if (q && !m.name.toLowerCase().includes(q) && !String(m.id).includes(q)) return false;
+      if (state.mobFilter === "boss" && m.boss === 0) return false;
+      if (state.mobFilter === "normal" && m.boss > 0) return false;
+      if (state.mobFilter === "aggro" && !m.aggro) return false;
+      if (state.mobFilter === "configured" && !ruleById.has(m.id)) return false;
+      return true;
+    });
+
+    // Put configured priority/rules first, then bosses, then higher level
+    mobList.sort((a, b) => {
+      const ra = ruleById.get(a.id);
+      const rb = ruleById.get(b.id);
+      if (ra && rb) return ra.idx - rb.idx;
+      if (ra) return -1;
+      if (rb) return 1;
+      return b.boss - a.boss || b.lv - a.lv || a.id - b.id;
+    });
+
+    const mapMobSet = new Set(mapMobIds);
+    const displayMobs = mobList.slice(0, 120);
+
+    const runMobPreset = (preset) => {
+      const targets = mobList;
+      if (!targets.length) return;
+      if (preset === "bossEscape") {
+        const bosses = targets.filter((m) => m.boss > 0);
+        for (const m of bosses) upsertMonsterRule(cfg, m.id, { action: "defend", escape: "sight" }, scopeMapId);
+        setStatus(`已將 ${bosses.length} 隻 MVP／Mini 設為「不主動打＋見面逃生」。`, "ok");
+      } else if (preset === "skipBoss") {
+        const bosses = targets.filter((m) => m.boss > 0);
+        for (const m of bosses) upsertMonsterRule(cfg, m.id, { action: "defend" }, scopeMapId);
+        setStatus(`已將 ${bosses.length} 隻 MVP／Mini 設為「不主動打（跳過）」。`, "ok");
+      } else if (preset === "allPriority") {
+        for (const m of targets) upsertMonsterRule(cfg, m.id, { action: "priority" }, scopeMapId);
+        setStatus(`已將篩選出的 ${targets.length} 隻怪物設為「優先打」。`, "ok");
+      } else if (preset === "allDefend") {
+        for (const m of targets) upsertMonsterRule(cfg, m.id, { action: "defend" }, scopeMapId);
+        setStatus(`已將篩選出的 ${targets.length} 隻怪物設為「不主動打」。`, "ok");
+      } else if (preset === "clear") {
+        for (const m of targets) upsertMonsterRule(cfg, m.id, null, scopeMapId);
+        setStatus(`已清除篩選出的 ${targets.length} 隻怪物規則。`, "ok");
+      }
+      renderModal();
+    };
+
+    const moveRule = (monsterId, dir) => {
+      const holder = scopeMapId ? ensureSingleMapOverride(cfg, scopeMapId) : cfg;
+      const list = Array.isArray(holder.monsterRules) ? [...holder.monsterRules] : [];
+      const i = list.findIndex((r) => Number(r.monsterId) === Number(monsterId));
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      holder.monsterRules = list;
+      renderModal();
+    };
+
+    const scopeBar = createEl("fieldset", { class: "xp-group" }, [
+      createEl("legend", { class: "legend" }, ["怪物控制範圍與快速篩選"]),
+      createEl("div", { class: "rbs-row", style: "margin-bottom: 5px;" }, [
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "radio",
+            name: "rbs-mob-scope",
+            checked: state.mobScope === "global",
+            onChange: () => { state.mobScope = "global"; renderModal(); },
+          }),
+          "全域怪物控制",
+        ]),
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "radio",
+            name: "rbs-mob-scope",
+            checked: state.mobScope === "map",
+            onChange: () => { state.mobScope = "map"; state.mobShowAllCatalog = false; renderModal(); },
+          }),
+          "依地圖另外設定（mapOverrides）",
+        ]),
+        buildMapSelect(state.mobMapId, (val) => { state.mobMapId = val; renderModal(); }),
+        createEl("span", { class: "rbs-dim" }, [`已設 ${ruleRows.length} 隻`]),
+      ]),
+      createEl("div", { class: "rbs-row" }, [
+        createEl("input", {
+          type: "search",
+          class: "xp-input",
+          style: "width: 165px;",
+          placeholder: "搜尋怪物名稱或 ID…",
+          value: state.mobSearch,
+          onInput: (e) => { state.mobSearch = e.target.value; renderModal(); },
+        }),
+        createEl(
+          "select",
+          { class: "xp-input", onChange: (e) => { state.mobFilter = e.target.value; renderModal(); } },
+          [
+            ["all", "全部怪物"],
+            ["boss", "僅 MVP / Mini"],
+            ["normal", "僅一般怪"],
+            ["aggro", "僅主動怪"],
+            ["configured", "僅已設定"],
+          ].map(([k, label]) => createEl("option", { value: k, selected: state.mobFilter === k }, [label]))
+        ),
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "checkbox",
+            checked: state.mobShowAllCatalog,
+            onChange: (e) => { state.mobShowAllCatalog = e.target.checked; renderModal(); },
+          }),
+          "搜尋全伺服器怪物（529 隻）",
+        ]),
+      ]),
+    ]);
+
+    const presetBar = createEl("div", { class: "xp-sunken rbs-between", style: "padding: 5px 8px;" }, [
+      createEl("span", {}, [`顯示 ${displayMobs.length} / ${mobList.length} 隻（上排優先順序由上往下）`]),
+      createEl("div", { class: "rbs-btn-group" }, [
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runMobPreset("bossEscape") }, ["MVP/Mini 見面逃"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runMobPreset("skipBoss") }, ["跳過 MVP/Mini"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runMobPreset("allPriority") }, ["全部優先打"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runMobPreset("allDefend") }, ["全部不主動打"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: () => runMobPreset("clear") }, ["清除"]),
+      ]),
+    ]);
+
+    const ACTION_BTNS = [
+      [null, "預設"],
+      ["attack", "主動"],
+      ["priority", "優先"],
+      ["defend", "不主動"],
+      ["lure", "引怪"],
+    ];
+
+    const rows = displayMobs.map((m) => {
+      const entry = ruleById.get(m.id);
+      const curAction = entry ? entry.rule.action : null;
+      const curEscape = entry?.rule.escape || "";
+      const curWeight = entry?.rule.weight ?? 1;
+      const onThisMap = mapMobSet.has(m.id);
+
+      return createEl("tr", {}, [
+        createEl("td", {}, [
+          createEl("span", { style: "font-weight: bold;" }, [m.name]),
+          createEl("span", { class: "rbs-dim", style: "margin-left: 4px;" }, [`Lv.${m.lv}`]),
+          m.boss === 2 ? createEl("span", { class: "rbs-tag rbs-tag-danger", style: "margin-left: 4px;" }, ["MVP"]) : null,
+          m.boss === 1 ? createEl("span", { class: "rbs-tag rbs-tag-warn", style: "margin-left: 4px;" }, ["Mini"]) : null,
+          m.aggro ? createEl("span", { class: "rbs-tag", style: "margin-left: 4px;" }, ["主動"]) : null,
+          !onThisMap && !state.mobShowAllCatalog ? createEl("span", { class: "rbs-dim", style: "margin-left: 4px;" }, ["(他圖)"]) : null,
+        ]),
+        createEl("td", {}, [
+          createEl(
+            "div",
+            { class: "rbs-btn-group" },
+            ACTION_BTNS.map(([act, label]) =>
+              createEl(
+                "button",
+                {
+                  type: "button",
+                  class: "xp-btn small",
+                  "aria-pressed": curAction === act ? "true" : "false",
+                  onClick: () => {
+                    if (act === null) upsertMonsterRule(cfg, m.id, null, scopeMapId);
+                    else upsertMonsterRule(cfg, m.id, { action: act }, scopeMapId);
+                    renderModal();
+                  },
+                },
+                [label]
+              )
+            )
+          ),
+        ]),
+        createEl("td", {}, [
+          createEl(
+            "select",
+            {
+              class: "xp-input",
+              onChange: (e) => {
+                const v = e.target.value || undefined;
+                if (!entry && !v) return;
+                upsertMonsterRule(cfg, m.id, { escape: v }, scopeMapId);
+                renderModal();
+              },
+            },
+            [
+              ["", "不逃"],
+              ["sight", "見面逃"],
+              ["attacked", "被打逃"],
+              ["afterTarget", "打完再逃"],
+            ].map(([v, label]) => createEl("option", { value: v, selected: curEscape === v }, [label]))
+          ),
+        ]),
+        createEl("td", {}, [
+          createEl("input", {
+            type: "number",
+            class: "xp-input rbs-mini-num",
+            min: 0,
+            max: 10,
+            step: 0.5,
+            value: String(curWeight),
+            title: "被圍攻時這隻怪算幾隻（預設 1）",
+            onChange: (e) => {
+              const n = Number(e.target.value);
+              if (!Number.isFinite(n)) return;
+              upsertMonsterRule(cfg, m.id, { weight: n }, scopeMapId);
+              renderModal();
+            },
+          }),
+        ]),
+        createEl("td", {}, [
+          entry
+            ? createEl("div", { class: "rbs-btn-group" }, [
+                createEl("button", { type: "button", class: "xp-btn small", title: "提高優先順序", onClick: () => moveRule(m.id, -1) }, ["▲"]),
+                createEl("button", { type: "button", class: "xp-btn small", title: "降低優先順序", onClick: () => moveRule(m.id, 1) }, ["▼"]),
+              ])
+            : createEl("span", { class: "rbs-dim" }, ["—"]),
+        ]),
+      ]);
+    });
+
+    const tableWrap = createEl("div", { class: "xp-sunken rbs-table-scroll" }, [
+      createEl("table", { class: "rbs-table" }, [
+        createEl("thead", {}, [
+          createEl("tr", {}, [
+            createEl("th", {}, ["怪物"]),
+            createEl("th", { style: "width: 245px;" }, ["打法動作"]),
+            createEl("th", { style: "width: 96px;" }, ["逃生"]),
+            createEl("th", { style: "width: 58px;" }, ["圍攻重"]),
+            createEl("th", { style: "width: 58px;" }, ["順序"]),
+          ]),
+        ]),
+        createEl("tbody", {}, rows.length ? rows : [createEl("tr", {}, [createEl("td", { colSpan: 5, class: "rbs-dim" }, ["沒有符合條件的怪物。"])])]),
+      ]),
+    ]);
+
+    return createEl("div", { style: "display: flex; flex-direction: column; gap: 8px;" }, [
+      scopeBar,
+      presetBar,
+      tableWrap,
+      renderSyncTargetsStrip(),
+    ]);
+  }
+
+  function renderSyncTargetsStrip() {
+    const profiles = state.snapshot?.profiles || [];
+    if (!profiles.length) return null;
+    return createEl("fieldset", { class: "xp-group" }, [
+      createEl("legend", { class: "legend" }, [`同時同步到其他已存配置（選填，已選 ${state.saveTargetProfiles.size} 份）`]),
+      createEl("div", { class: "rbs-row" }, [
+        ...profiles.map((p) => {
+          const checked = state.saveTargetProfiles.has(p.name);
+          return createEl("label", { class: "rbs-check" }, [
+            createEl("input", {
+              type: "checkbox",
+              checked,
+              disabled: state.busy,
+              onChange: (e) => {
+                if (e.target.checked) state.saveTargetProfiles.add(p.name);
+                else state.saveTargetProfiles.delete(p.name);
+                renderModal();
+              },
+            }),
+            p.name,
+          ]);
+        }),
+        createEl("span", { style: "flex: 1;" }),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          onClick: () => {
+            state.saveTargetProfiles = new Set(profiles.filter((p) => /^(0[1-9]|10)$/.test(p.name)).map((p) => p.name));
+            renderModal();
+          },
+        }, ["數字 01-10"]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          onClick: () => { state.saveTargetProfiles.clear(); renderModal(); },
+        }, ["清除"]),
+      ]),
+    ]);
+  }
+
+  // =========================================================================
+  // Tab 3: Batch Section Sync (preserved from v3.0.0)
+  // =========================================================================
 
   function renderSectionGroup(sec) {
     const hasChildren = Array.isArray(sec.children) && sec.children.length > 0;
@@ -748,42 +1782,30 @@
       createEl("label", { class: "rbs-check" }, [parentCb, sec.label]),
       hasDiff ? createEl("span", { class: "rbs-tag rbs-tag-warn" }, ["有變更"]) : null,
     ]);
+    if (!hasChildren) return createEl("div", { class: "rbs-sec-item" }, [head]);
 
-    if (!hasChildren) {
-      return createEl("div", { class: "rbs-sec-item" }, [head]);
-    }
-
-    const childNodes = sec.children.map((child) => {
-      const cb = createEl("input", {
-        type: "checkbox",
-        checked: state.selectedLeaves.has(child.id),
-        disabled: state.busy,
-        onChange: (e) => {
-          if (e.target.checked) state.selectedLeaves.add(child.id);
-          else state.selectedLeaves.delete(child.id);
-          renderModal();
-        },
-      });
-      return createEl("label", { class: "rbs-check" }, [
-        cb,
+    const childNodes = sec.children.map((child) =>
+      createEl("label", { class: "rbs-check" }, [
+        createEl("input", {
+          type: "checkbox",
+          checked: state.selectedLeaves.has(child.id),
+          disabled: state.busy,
+          onChange: (e) => {
+            if (e.target.checked) state.selectedLeaves.add(child.id);
+            else state.selectedLeaves.delete(child.id);
+            renderModal();
+          },
+        }),
         child.label,
         state.diffLeaves.has(child.id) ? createEl("span", { class: "rbs-tag rbs-tag-warn" }, ["改"]) : null,
-      ]);
-    });
-
+      ])
+    );
     return createEl("div", { class: "rbs-sec-item" }, [head, createEl("div", { class: "rbs-children" }, childNodes)]);
   }
 
-  function renderModal() {
-    if (!backdropEl) return;
-    backdropEl.hidden = !state.open;
-    if (!state.open) return;
-
-    const snap = state.snapshot;
-    const profiles = snap?.profiles ?? [];
-    const backup = state.charId ? loadBackup(state.charId) : null;
+  function renderBatchTab() {
+    const profiles = state.snapshot?.profiles ?? [];
     const dirty = isNativeDraftDirty();
-
     const dirtyBanner = dirty
       ? createEl("div", { class: "xp-sunken rbs-between", style: "padding: 5px 8px;" }, [
           createEl("span", { style: "color: var(--accent, #c26a00);" }, [
@@ -791,23 +1813,110 @@
               ? "畫面上有尚未按「套用設定」的修改；按套用時會先自動送出。"
               : "畫面上有尚未按「套用設定」的修改，目前將以伺服器現有設定寫入。",
           ]),
-          createEl(
-            "button",
-            {
-              type: "button",
-              class: "xp-btn small",
-              disabled: state.busy,
-              onClick: async () => {
-                state.busy = true;
-                renderModal();
-                await flushNativeDraftIfDirty();
-                await loadCharacterData(state.charId, state.selectedLeaves.size > 0);
-              },
+          createEl("button", {
+            type: "button",
+            class: "xp-btn small",
+            disabled: state.busy,
+            onClick: async () => {
+              state.busy = true;
+              renderModal();
+              await flushNativeDraftIfDirty();
+              await loadAllData(state.charId, state.selectedLeaves.size > 0);
             },
-            ["先套用畫面修改"]
-          ),
+          }, ["先套用畫面修改"]),
         ])
       : null;
+
+    const sectionGroup = createEl("fieldset", { class: "xp-group min-w-0" }, [
+      createEl("legend", { class: "legend" }, [`1. 要覆寫的區塊（已選 ${state.selectedLeaves.size} 項）`]),
+      createEl("div", { class: "rbs-row", style: "margin-bottom: 5px;" }, [
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: state.busy || !state.diffLeaves.size,
+          onClick: () => { state.selectedLeaves = new Set(state.diffLeaves); renderModal(); },
+        }, [`只選變更 (${state.diffLeaves.size})`]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: state.busy,
+          onClick: () => { state.selectedLeaves = new Set(LEAF_ITEMS.map((i) => i.id)); renderModal(); },
+        }, ["全選"]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: state.busy,
+          onClick: () => { state.selectedLeaves.clear(); renderModal(); },
+        }, ["清除"]),
+      ]),
+      createEl("div", { class: "xp-sunken rbs-scroll" }, SECTION_DEFS.map(renderSectionGroup)),
+    ]);
+
+    const profileRows = profiles.length
+      ? profiles.map((p) => {
+          const checked = state.selectedProfiles.has(p.name);
+          return createEl("div", { class: `rbs-profile-row${checked ? " is-checked" : ""}` }, [
+            createEl("label", { class: "rbs-check" }, [
+              createEl("input", {
+                type: "checkbox",
+                checked,
+                disabled: state.busy,
+                onChange: (e) => {
+                  if (e.target.checked) state.selectedProfiles.add(p.name);
+                  else state.selectedProfiles.delete(p.name);
+                  renderModal();
+                },
+              }),
+              p.name,
+            ]),
+            createEl("span", { class: "rbs-dim" }, [p.config?.lockMap || "未指定地圖"]),
+          ]);
+        })
+      : [createEl("div", { class: "rbs-dim", style: "padding: 6px;" }, ["目前角色尚未建立任何已存配置。"])];
+
+    const profileGroup = createEl("fieldset", { class: "xp-group min-w-0" }, [
+      createEl("legend", { class: "legend" }, [`2. 目標配置（已選 ${state.selectedProfiles.size} 份）`]),
+      createEl("div", { class: "rbs-row", style: "margin-bottom: 5px;" }, [
+        createEl("button", { type: "button", class: "xp-btn small", disabled: state.busy || !profiles.length, onClick: () => { state.selectedProfiles = new Set(profiles.map((p) => p.name)); renderModal(); } }, ["全選"]),
+        createEl("button", { type: "button", class: "xp-btn small", disabled: state.busy || !profiles.length, onClick: () => { state.selectedProfiles = new Set(profiles.filter((p) => /^(0[1-9]|10)$/.test(p.name)).map((p) => p.name)); renderModal(); } }, ["數字 01-10"]),
+        createEl("button", { type: "button", class: "xp-btn small", disabled: state.busy, onClick: () => { state.selectedProfiles.clear(); renderModal(); } }, ["清除"]),
+      ]),
+      createEl("div", { class: "xp-sunken rbs-scroll" }, profileRows),
+    ]);
+
+    const optionsGroup = createEl("div", { class: "rbs-row", style: "gap: 6px 14px;" }, [
+      createEl("label", { class: "rbs-check" }, [
+        createEl("input", { type: "checkbox", checked: state.autoFlushDraft, disabled: state.busy, onChange: (e) => { state.autoFlushDraft = e.target.checked; renderModal(); } }),
+        "寫入前自動先按「套用設定」",
+      ]),
+      createEl("label", { class: "rbs-check" }, [
+        createEl("input", { type: "checkbox", checked: state.applyBackAfterSave, disabled: state.busy, onChange: (e) => { state.applyBackAfterSave = e.target.checked; renderModal(); } }),
+        "完成後切回第一個勾選的配置",
+      ]),
+      createEl("label", { class: "rbs-check" }, [
+        createEl("input", { type: "checkbox", checked: state.keepBackup, disabled: state.busy, onChange: (e) => { state.keepBackup = e.target.checked; } }),
+        "寫入前保留備份",
+      ]),
+    ]);
+
+    return createEl("div", { style: "display: flex; flex-direction: column; gap: 8px;" }, [
+      dirtyBanner,
+      createEl("div", { class: "rbs-grid" }, [sectionGroup, profileGroup]),
+      optionsGroup,
+    ]);
+  }
+
+  // =========================================================================
+  // Main Modal Render
+  // =========================================================================
+
+  function renderModal() {
+    if (!backdropEl) return;
+    backdropEl.hidden = !state.open;
+    if (!state.open) return;
+
+    const snap = state.snapshot;
+    const backup = state.charId ? loadBackup(state.charId) : null;
 
     const charSelect = createEl(
       "select",
@@ -817,8 +1926,10 @@
         onChange: (e) => {
           state.selectedLeaves.clear();
           state.selectedProfiles.clear();
-          state.triggerLabel = "";
-          loadCharacterData(e.target.value, false);
+          state.saveTargetProfiles.clear();
+          state.lootMapId = "";
+          state.mobMapId = "";
+          loadAllData(e.target.value, false);
         },
       },
       state.characters.map((c) =>
@@ -834,173 +1945,38 @@
         ])
       : null;
 
-    const bar = createEl("div", { class: "xp-sunken rbs-row", style: "padding: 5px 8px;" }, [
+    const topBar = createEl("div", { class: "xp-sunken rbs-row", style: "padding: 5px 8px;" }, [
       createEl("span", {}, ["角色："]),
       charSelect,
       activeBadge,
       createEl("span", { style: "flex: 1;" }),
+      createEl("button", { type: "button", class: "xp-btn small", disabled: state.busy, onClick: () => loadAllData(state.charId, true) }, ["重新讀取"]),
+    ]);
+
+    const tabBar = createEl("div", { class: "rbs-tabs", role: "tablist" }, [
+      ["loot", "掉落物強化管理"],
+      ["monsters", "怪物控制強化"],
+      ["batch", "配置區塊批次套用"],
+    ].map(([id, label]) =>
       createEl(
         "button",
         {
           type: "button",
+          role: "tab",
           class: "xp-btn small",
-          disabled: state.busy,
-          onClick: () => loadCharacterData(state.charId, state.selectedLeaves.size > 0),
+          "aria-pressed": state.tab === id ? "true" : "false",
+          onClick: () => { state.tab = id; renderModal(); },
         },
-        ["重新讀取"]
-      ),
-    ]);
+        [label]
+      )
+    ));
 
-    const sectionGroup = createEl("fieldset", { class: "xp-group min-w-0" }, [
-      createEl("legend", { class: "legend" }, [`1. 要覆寫的區塊（已選 ${state.selectedLeaves.size} 項）`]),
-      createEl("div", { class: "rbs-row", style: "margin-bottom: 5px;" }, [
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn small",
-            disabled: state.busy || !state.diffLeaves.size,
-            onClick: () => {
-              state.selectedLeaves = new Set(state.diffLeaves);
-              renderModal();
-            },
-          },
-          [`只選變更 (${state.diffLeaves.size})`]
-        ),
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn small",
-            disabled: state.busy,
-            onClick: () => {
-              state.selectedLeaves = new Set(LEAF_ITEMS.map((i) => i.id));
-              renderModal();
-            },
-          },
-          ["全選"]
-        ),
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn small",
-            disabled: state.busy,
-            onClick: () => {
-              state.selectedLeaves.clear();
-              renderModal();
-            },
-          },
-          ["清除"]
-        ),
-      ]),
-      createEl("div", { class: "xp-sunken rbs-scroll" }, SECTION_DEFS.map(renderSectionGroup)),
-    ]);
-
-    const profileRows = profiles.length
-      ? profiles.map((p) => {
-          const checked = state.selectedProfiles.has(p.name);
-          const cb = createEl("input", {
-            type: "checkbox",
-            checked,
-            disabled: state.busy,
-            onChange: (e) => {
-              if (e.target.checked) state.selectedProfiles.add(p.name);
-              else state.selectedProfiles.delete(p.name);
-              renderModal();
-            },
-          });
-          const mapInfo = p.config?.lockMap ? p.config.lockMap : "未指定地圖";
-          return createEl("div", { class: `rbs-profile-row${checked ? " is-checked" : ""}` }, [
-            createEl("label", { class: "rbs-check" }, [cb, p.name]),
-            createEl("span", { class: "rbs-dim" }, [mapInfo]),
-          ]);
-        })
-      : [createEl("div", { class: "rbs-dim", style: "padding: 6px;" }, ["目前角色尚未建立任何已存配置。"])];
-
-    const profileGroup = createEl("fieldset", { class: "xp-group min-w-0" }, [
-      createEl("legend", { class: "legend" }, [`2. 目標配置（已選 ${state.selectedProfiles.size} 份）`]),
-      createEl("div", { class: "rbs-row", style: "margin-bottom: 5px;" }, [
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn small",
-            disabled: state.busy || !profiles.length,
-            onClick: () => {
-              state.selectedProfiles = new Set(profiles.map((p) => p.name));
-              renderModal();
-            },
-          },
-          ["全選"]
-        ),
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn small",
-            disabled: state.busy || !profiles.length,
-            onClick: () => {
-              state.selectedProfiles = new Set(profiles.filter((p) => /^(0[1-9]|10)$/.test(p.name)).map((p) => p.name));
-              renderModal();
-            },
-          },
-          ["數字 01-10"]
-        ),
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn small",
-            disabled: state.busy,
-            onClick: () => {
-              state.selectedProfiles.clear();
-              renderModal();
-            },
-          },
-          ["清除"]
-        ),
-      ]),
-      createEl("div", { class: "xp-sunken rbs-scroll" }, profileRows),
-    ]);
-
-    const optionsGroup = createEl("div", { class: "rbs-row", style: "gap: 6px 14px;" }, [
-      createEl("label", { class: "rbs-check" }, [
-        createEl("input", {
-          type: "checkbox",
-          checked: state.autoFlushDraft,
-          disabled: state.busy,
-          onChange: (e) => {
-            state.autoFlushDraft = e.target.checked;
-            renderModal();
-          },
-        }),
-        "寫入前自動先按「套用設定」",
-      ]),
-      createEl("label", { class: "rbs-check" }, [
-        createEl("input", {
-          type: "checkbox",
-          checked: state.applyBackAfterSave,
-          disabled: state.busy,
-          onChange: (e) => {
-            state.applyBackAfterSave = e.target.checked;
-            renderModal();
-          },
-        }),
-        "完成後切回第一個勾選的配置",
-      ]),
-      createEl("label", { class: "rbs-check" }, [
-        createEl("input", {
-          type: "checkbox",
-          checked: state.keepBackup,
-          disabled: state.busy,
-          onChange: (e) => {
-            state.keepBackup = e.target.checked;
-          },
-        }),
-        "寫入前保留備份",
-      ]),
-    ]);
+    const tabBody =
+      state.tab === "loot"
+        ? renderLootTab()
+        : state.tab === "monsters"
+        ? renderMonstersTab()
+        : renderBatchTab();
 
     const statusEl = createEl(
       "div",
@@ -1008,61 +1984,42 @@
       [state.statusText]
     );
 
-    const win = createEl("div", { class: "xp-window rbs-win", onClick: (e) => e.stopPropagation() }, [
-      createEl("div", { class: "xp-title" }, [
-        createEl("span", { "aria-hidden": "true" }, ["▣"]),
-        createEl("span", { class: "caption" }, ["配置區塊批次套用"]),
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-title-btn close",
-            "aria-label": "關閉",
-            onClick: () => {
-              if (state.busy) return;
-              state.open = false;
-              renderModal();
-            },
-          },
-          ["×"]
-        ),
-      ]),
-      createEl("div", { class: "rbs-body" }, [
-        dirtyBanner,
-        bar,
-        createEl("div", { class: "rbs-grid" }, [sectionGroup, profileGroup]),
-        optionsGroup,
-        statusEl,
-      ]),
-      createEl("div", { class: "rbs-foot" }, [
-        createEl(
-          "button",
-          {
-            type: "button",
-            class: "xp-btn",
-            disabled: state.busy || !backup,
-            title: backup
-              ? `上次備份：${new Date(backup.savedAt).toLocaleString()}（${backup.profiles.map((p) => p.name).join("、")}）`
-              : "尚無備份",
-            onClick: executeRestoreBackup,
-          },
-          [backup ? `還原上次套用（${backup.profiles.map((p) => p.name).join("、")}）` : "還原上次套用"]
-        ),
-        createEl("div", { class: "rbs-row" }, [
-          createEl(
+    const primaryAction =
+      state.tab === "loot"
+        ? createEl(
             "button",
             {
               type: "button",
-              class: "xp-btn",
-              disabled: state.busy,
-              onClick: () => {
-                state.open = false;
-                renderModal();
-              },
+              class: "xp-btn primary",
+              disabled: state.busy || !state.draftConfig,
+              onClick: () => saveDraftToCurrentAndProfiles(["items.autoStorage", "items.autoSell", "items.loot", "map.location"]),
             },
-            ["關閉"]
-          ),
-          createEl(
+            [
+              state.busy
+                ? "儲存中…"
+                : state.saveTargetProfiles.size
+                ? `套用到目前角色＋${state.saveTargetProfiles.size} 份配置`
+                : "套用到目前角色",
+            ]
+          )
+        : state.tab === "monsters"
+        ? createEl(
+            "button",
+            {
+              type: "button",
+              class: "xp-btn primary",
+              disabled: state.busy || !state.draftConfig,
+              onClick: () => saveDraftToCurrentAndProfiles(["map.monsters", "map.location"]),
+            },
+            [
+              state.busy
+                ? "儲存中…"
+                : state.saveTargetProfiles.size
+                ? `套用到目前角色＋${state.saveTargetProfiles.size} 份配置`
+                : "套用到目前角色",
+            ]
+          )
+        : createEl(
             "button",
             {
               type: "button",
@@ -1071,7 +2028,32 @@
               onClick: executeBatchApply,
             },
             [state.busy ? "套用中…" : `套用到已選配置（${state.selectedProfiles.size} 份）`]
-          ),
+          );
+
+    const win = createEl("div", { class: "xp-window rbs-win", onClick: (e) => e.stopPropagation() }, [
+      createEl("div", { class: "xp-title" }, [
+        createEl("span", { "aria-hidden": "true" }, ["▣"]),
+        createEl("span", { class: "caption" }, ["掛機配置強化助手"]),
+        createEl("button", {
+          type: "button",
+          class: "xp-title-btn close",
+          "aria-label": "關閉",
+          onClick: () => { if (!state.busy) { state.open = false; renderModal(); } },
+        }, ["×"]),
+      ]),
+      tabBar,
+      createEl("div", { class: "rbs-body" }, [topBar, tabBody, statusEl]),
+      createEl("div", { class: "rbs-foot" }, [
+        createEl("button", {
+          type: "button",
+          class: "xp-btn",
+          disabled: state.busy || !backup,
+          title: backup ? `上次備份：${new Date(backup.savedAt).toLocaleString()}（${backup.profiles.map((p) => p.name).join("、")}）` : "尚無備份",
+          onClick: executeRestoreBackup,
+        }, [backup ? `還原上次套用（${backup.profiles.map((p) => p.name).join("、")}）` : "還原上次套用"]),
+        createEl("div", { class: "rbs-row" }, [
+          createEl("button", { type: "button", class: "xp-btn", disabled: state.busy, onClick: () => { state.open = false; renderModal(); } }, ["關閉"]),
+          primaryAction,
         ]),
       ]),
     ]);
@@ -1090,65 +2072,71 @@
       const saveBtn = [...nameInput.parentElement.querySelectorAll("button.xp-btn")].find((b) =>
         b.textContent?.includes("把目前的設定另存")
       );
-      const batchBtn = createEl(
-        "button",
-        {
-          type: "button",
-          class: "xp-btn",
-          "data-rbs-embed": "profilebar",
-          title: "將指定設定區塊一次套用到多個已存配置（例如 01、02、03）",
-          onClick: () => openModal(),
-        },
-        ["批次套用區塊…"]
-      );
+      const batchBtn = createEl("button", {
+        type: "button",
+        class: "xp-btn",
+        "data-rbs-embed": "profilebar",
+        onClick: () => openModal({ tab: "batch" }),
+      }, ["批次套用區塊…"]);
       if (saveBtn) saveBtn.insertAdjacentElement("afterend", batchBtn);
       else nameInput.parentElement.appendChild(batchBtn);
     }
 
-    // 2) Top action bar: plain native xp-btn next to "還原"
+    // 2) Top action bar: compact native buttons next to "還原"
     const applyBtn = findNativeApplyButton();
     if (applyBtn?.parentElement && !applyBtn.parentElement.querySelector('[data-rbs-embed="toolbar"]')) {
       const resetBtn = [...applyBtn.parentElement.querySelectorAll("button.xp-btn")].find(
         (b) => b.textContent?.trim() === "還原"
       );
-      const toolbarBtn = createEl(
-        "button",
-        {
-          type: "button",
-          class: "xp-btn",
-          "data-rbs-embed": "toolbar",
-          title: "將指定設定區塊一次套用到多個配置",
-          onClick: () => openModal(),
-        },
-        ["套用區塊到配置"]
-      );
-      if (resetBtn) resetBtn.insertAdjacentElement("afterend", toolbarBtn);
-      else applyBtn.insertAdjacentElement("afterend", toolbarBtn);
+      const lootBtn = createEl("button", {
+        type: "button",
+        class: "xp-btn",
+        "data-rbs-embed": "toolbar",
+        onClick: () => openModal({ tab: "loot" }),
+      }, ["強化掉落物"]);
+      const mobBtn = createEl("button", {
+        type: "button",
+        class: "xp-btn",
+        "data-rbs-embed": "toolbar-mob",
+        onClick: () => openModal({ tab: "monsters" }),
+      }, ["強化怪物控制"]);
+      const anchor = resetBtn || applyBtn;
+      anchor.insertAdjacentElement("afterend", mobBtn);
+      anchor.insertAdjacentElement("afterend", lootBtn);
     }
 
-    // 3) Subtle inline text link inside each section <legend class="legend"> (no bulky box)
+    // 3) Subtle inline text links inside each section <legend class="legend">
     const legends = document.querySelectorAll("fieldset.xp-group > legend.legend");
     for (const legend of legends) {
       if (legend.querySelector('[data-rbs-embed="section"]')) continue;
-      const leaves = resolveLegendLeaves(legend.textContent);
-      if (!leaves) continue;
+      const entry = resolveLegendEntry(legend.textContent);
+      if (!entry) continue;
       const cleanTitle = String(legend.textContent || "").replace(/^[▶▼]\s*/, "").trim();
-      const linkBtn = createEl(
-        "button",
-        {
+      if (entry.quickTab === "loot") {
+        legend.appendChild(createEl("button", {
           type: "button",
           class: "rbs-legend-link",
-          "data-rbs-embed": "section",
-          title: `將「${cleanTitle}」套用到其他配置`,
-          onClick: (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openModal({ preselectLeaves: leaves, triggerLabel: cleanTitle });
-          },
+          "data-rbs-embed": "section-quick",
+          onClick: (e) => { e.preventDefault(); e.stopPropagation(); openModal({ tab: "loot" }); },
+        }, ["[強化掉落物管理]"]));
+      } else if (entry.quickTab === "monsters") {
+        legend.appendChild(createEl("button", {
+          type: "button",
+          class: "rbs-legend-link",
+          "data-rbs-embed": "section-quick",
+          onClick: (e) => { e.preventDefault(); e.stopPropagation(); openModal({ tab: "monsters" }); },
+        }, ["[強化怪物控制]"]));
+      }
+      legend.appendChild(createEl("button", {
+        type: "button",
+        class: "rbs-legend-link",
+        "data-rbs-embed": "section",
+        onClick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openModal({ tab: "batch", preselectLeaves: entry.leaves, triggerLabel: cleanTitle });
         },
-        ["[套用到其他配置]"]
-      );
-      legend.appendChild(linkBtn);
+      }, ["[套用到其他配置]"]));
     }
   }
 
@@ -1168,11 +2156,7 @@
       backdropEl = createEl("div", {
         id: BACKDROP_ID,
         hidden: true,
-        onClick: () => {
-          if (state.busy) return;
-          state.open = false;
-          renderModal();
-        },
+        onClick: () => { if (!state.busy) { state.open = false; renderModal(); } },
       });
       document.body.appendChild(backdropEl);
     }
@@ -1189,13 +2173,14 @@
       detectChangedLeafIds,
       compareProfileName,
       resolveLegendLeaves,
+      applyBulkLootAction,
+      upsertMonsterRule,
+      ensureSingleMapOverride,
+      cleanupEmptyMapOverrides,
     };
     return;
   }
 
-  if (document.body) {
-    mount();
-  } else {
-    window.addEventListener("DOMContentLoaded", mount, { once: true });
-  }
+  if (document.body) mount();
+  else window.addEventListener("DOMContentLoaded", mount, { once: true });
 })();
