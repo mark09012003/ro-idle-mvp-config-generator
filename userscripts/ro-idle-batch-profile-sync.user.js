@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.0.1
+// @version      4.0.2
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -558,6 +558,21 @@
       }
     }
     return [...byItem.values()];
+  }
+
+  function applyRotationLootPriority(config, catalog, mapIds) {
+    const next = cloneJson(config && typeof config === "object" ? config : {});
+    const uniqueMapIds = [...new Set((mapIds || []).filter(Boolean))];
+    let totalDrops = 0;
+    let truncatedMaps = 0;
+    for (const mapId of uniqueMapIds) {
+      const drops = getDropsForMap(catalog, mapId)
+        .sort((a, b) => (b.maxRate || 0) - (a.maxRate || 0) || a.id - b.id);
+      totalDrops += drops.length;
+      const result = applyBulkLootAction(next, drops.map((item) => item.id), "priority", mapId);
+      if (result.note) truncatedMaps += 1;
+    }
+    return { config: next, mapCount: uniqueMapIds.length, totalDrops, truncatedMaps };
   }
 
   // =========================================================================
@@ -1276,21 +1291,26 @@
       renderModal();
     };
 
-    const setRotationDropsToBag = () => {
+    const setRotationDropsPriorityByMap = () => {
       const rotationMapIds = (cfg?.mapRotation?.maps || [])
         .map((m) => typeof m === "string" ? m : m?.mapId)
         .filter(Boolean);
       if (!cfg?.mapRotation?.enabled || !rotationMapIds.length) {
         return setStatus("目前配置沒有啟用巡迴地圖，請先在遊戲設定地圖輪替。", "err");
       }
-      const rotationDrops = getDropsForMaps(state.catalog, rotationMapIds);
-      const res = applyBulkLootAction(cfg, rotationDrops.map((item) => item.id), "rarePickup", "");
-      state.lootScope = "global";
-      state.lootSource = "rotation";
-      setStatus(
-        `已彙整 ${rotationMapIds.length} 張巡迴地圖、${rotationDrops.length} 種掉落物並設定必撿進背包${res.note ? `（${res.note}）` : ""}。按下方「儲存套用」寫入遊戲。`,
-        "ok"
-      );
+      try {
+        const result = applyRotationLootPriority(cfg, state.catalog, rotationMapIds);
+        state.draftConfig = result.config;
+        state.lootScope = "map";
+        state.lootMapId = rotationMapIds[0];
+        state.lootSource = "rotation";
+        setStatus(
+          `已將 ${result.mapCount} 張巡迴地圖分別納入 mapOverrides，並把各圖掉落物設為優先撿取${result.truncatedMaps ? `；其中 ${result.truncatedMaps} 張超過單圖 50 項上限，已保留掉落率較高的前 50 項` : ""}。按下方「儲存套用」寫入遊戲。`,
+          "ok"
+        );
+      } catch (err) {
+        setStatus(`無法建立巡迴地圖覆寫：${err?.message || String(err)}`, "err");
+      }
       renderModal();
     };
 
@@ -1424,7 +1444,7 @@
     const bulkBar = createEl("div", { class: "xp-sunken rbs-between", style: "padding: 5px 8px;" }, [
       createEl("span", {}, [`篩選結果：${items.length} 項${items.length > displayItems.length ? `（顯示前 ${displayItems.length} 項，一鍵動作會套用全部 ${items.length} 項）` : ""}`]),
       createEl("div", { class: "rbs-btn-group" }, [
-        createEl("button", { type: "button", class: "xp-btn small", onClick: setRotationDropsToBag }, ["巡迴地圖全進背包"]),
+        createEl("button", { type: "button", class: "xp-btn small", onClick: setRotationDropsPriorityByMap }, ["巡迴各圖全設優先撿"]),
         createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("rarePickup", "全部必撿直進背包") }, ["全部直進背包（必撿）"]),
         createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("priority", "全部設優先撿") }, ["全部優先撿"]),
         createEl("button", { type: "button", class: "xp-btn small", onClick: () => runBulk("storage", "全部設存倉") }, ["全部存倉"]),
@@ -2226,6 +2246,7 @@
       ensureSingleMapOverride,
       cleanupEmptyMapOverrides,
       getDropsForMaps,
+      applyRotationLootPriority,
     };
     return;
   }
