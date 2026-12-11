@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.6
+// @version      4.1.7
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -11,6 +11,7 @@
 // @updateURL    https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js
 // @match        https://ro-idle.app/*
 // @grant        GM_xmlhttpRequest
+// @grant        GM_info
 // @connect      mark09012003.github.io
 // @connect      raw.githubusercontent.com
 // @run-at       document-idle
@@ -21,6 +22,9 @@
 
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
+  const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
+  const SCRIPT_VERSION = "4.1.7";
+  const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
   const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
@@ -453,6 +457,61 @@
     });
   }
 
+  function compareVersions(left, right) {
+    const a = String(left || "0").split(".").map((part) => Number(part) || 0);
+    const b = String(right || "0").split(".").map((part) => Number(part) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+      if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) - (b[i] || 0);
+    }
+    return 0;
+  }
+
+  function getInstalledScriptVersion() {
+    try {
+      const installed = typeof GM_info !== "undefined" ? GM_info?.script?.version : "";
+      if (installed) return String(installed);
+    } catch {
+      // Fall back to the packaged @version when GM_info is unavailable.
+    }
+    return SCRIPT_VERSION;
+  }
+
+  function showUpdateNotice(currentVersion, latestVersion) {
+    if (document.getElementById(UPDATE_NOTICE_ID)) return;
+    const notice = createEl("div", { id: UPDATE_NOTICE_ID, class: "xp-window" }, [
+      createEl("span", { class: "rbs-update-text" }, [
+        `配置強化助手有新版 ${latestVersion}（目前 ${currentVersion}）。`,
+      ]),
+      createEl("button", {
+        type: "button",
+        class: "xp-btn primary",
+        onClick: () => window.open(SCRIPT_UPDATE_URL, "_blank"),
+      }, ["立即更新"]),
+      createEl("button", {
+        type: "button",
+        class: "xp-btn",
+        onClick: () => notice.remove(),
+      }, ["稍後"]),
+    ]);
+    document.body.appendChild(notice);
+  }
+
+  let updateCheckStarted = false;
+  async function checkForScriptUpdate() {
+    if (updateCheckStarted) return;
+    updateCheckStarted = true;
+    const currentVersion = getInstalledScriptVersion();
+    try {
+      const source = await gmFetchText(`${SCRIPT_UPDATE_URL}?check=${Date.now()}`);
+      const latestVersion = source.match(/^\/\/\s*@version\s+([^\s]+)\s*$/m)?.[1];
+      if (latestVersion && compareVersions(latestVersion, currentVersion) > 0) {
+        showUpdateNotice(currentVersion, latestVersion);
+      }
+    } catch {
+      // Update checks must never block or disturb the game.
+    }
+  }
+
   function hydrateCatalog(raw) {
     const mapsById = new Map();
     const mapsList = [];
@@ -881,6 +940,20 @@
       }
       .rbs-btn-group { display: inline-flex; flex-wrap: wrap; gap: 3px; }
       .rbs-mini-num { width: 46px !important; padding: 1px 4px !important; }
+      #${UPDATE_NOTICE_ID} {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        z-index: 99994;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        max-width: min(430px, calc(100vw - 16px));
+        padding: 7px 9px;
+        color: var(--text);
+        background: var(--face);
+      }
+      #${UPDATE_NOTICE_ID} .rbs-update-text { flex: 1; line-height: 1.4; }
     `;
     document.head.appendChild(style);
   }
@@ -2248,6 +2321,7 @@
   }
 
   function mount() {
+    checkForScriptUpdate();
     injectStyles();
     if (!document.getElementById(BACKDROP_ID)) {
       backdropEl = createEl("div", {
@@ -2276,6 +2350,7 @@
       cleanupEmptyMapOverrides,
       getDropsForMaps,
       applyRotationLootPriority,
+      compareVersions,
     };
     return;
   }
