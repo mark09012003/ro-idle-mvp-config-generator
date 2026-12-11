@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.4
+// @version      4.1.5
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -944,6 +944,7 @@
   };
 
   let backdropEl = null;
+  let renderedTab = "";
 
   function setStatus(text, kind = "") {
     state.statusText = text;
@@ -1716,24 +1717,25 @@
           ),
         ]),
         createEl("td", {}, [
-          createEl(
-            "select",
-            {
-              class: "xp-input",
-              onChange: (e) => {
-                const v = e.target.value || undefined;
+          createEl("div", { class: "rbs-btn-group" }, [
+            ["", "不逃"],
+            ["sight", "見面逃"],
+            ["attacked", "被打逃"],
+            ["afterTarget", "打完再逃"],
+          ].map(([v, label]) => createEl("label", { class: "rbs-check" }, [
+            createEl("input", {
+              type: "radio",
+              name: `rbs-escape-${scopeMapId || "global"}-${m.id}`,
+              value: v,
+              checked: curEscape === v,
+              onChange: () => {
                 if (!entry && !v) return;
-                upsertMonsterRule(cfg, m.id, { escape: v }, scopeMapId);
+                upsertMonsterRule(cfg, m.id, { escape: v || undefined }, scopeMapId);
                 renderModal();
               },
-            },
-            [
-              ["", "不逃"],
-              ["sight", "見面逃"],
-              ["attacked", "被打逃"],
-              ["afterTarget", "打完再逃"],
-            ].map(([v, label]) => createEl("option", { value: v, selected: curEscape === v }, [label]))
-          ),
+            }),
+            label,
+          ]))),
         ]),
         createEl("td", {}, [
           createEl("input", {
@@ -1769,7 +1771,7 @@
           createEl("tr", {}, [
             createEl("th", {}, ["怪物"]),
             createEl("th", { style: "width: 245px;" }, ["打法動作"]),
-            createEl("th", { style: "width: 96px;" }, ["逃生"]),
+            createEl("th", { style: "width: 210px;" }, ["逃生"]),
             createEl("th", { style: "width: 58px;" }, ["圍攻重"]),
             createEl("th", { style: "width: 58px;" }, ["順序"]),
           ]),
@@ -1986,6 +1988,10 @@
 
   function renderModal() {
     if (!backdropEl) return;
+    const scrollState = renderedTab === state.tab
+      ? [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")]
+          .map((node) => ({ top: node.scrollTop, left: node.scrollLeft }))
+      : [];
     backdropEl.hidden = !state.open;
     if (!state.open) return;
 
@@ -2133,6 +2139,13 @@
     ]);
 
     backdropEl.replaceChildren(win);
+    renderedTab = state.tab;
+    [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")].forEach((node, index) => {
+      const saved = scrollState[index];
+      if (!saved) return;
+      node.scrollTop = saved.top;
+      node.scrollLeft = saved.left;
+    });
   }
 
   // =========================================================================
