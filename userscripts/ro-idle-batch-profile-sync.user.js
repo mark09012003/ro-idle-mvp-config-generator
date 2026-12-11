@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
+// @name         北歐神話：諾倫放置 — 配置強化助手（完整設定／區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.7
-// @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
+// @version      4.2.0
+// @description  使用 ro-idle.app 原生介面樣式，提供完整設定編輯、配置區塊批次套用、掉落物強化與怪物控制；可直接修改目前角色或任一已存配置。
 // @author       mark09012003
 // @license      MIT
 // @homepageURL  https://github.com/mark09012003/ro-idle-mvp-config-generator
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.1.7";
+  const SCRIPT_VERSION = "4.2.0";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -119,6 +119,55 @@
     },
   ];
 
+  const CONFIG_FIELD_LABELS = {
+    autoBerserk: "自動狂怒",
+    autoBuy: "自動購買",
+    autoIdentify: "自動鑑定",
+    autoLoot: "自動撿取",
+    autoRepair: "自動修裝",
+    autoResumeAfterDeath: "死後自動復掛",
+    autoReturnAfterWing: "返城／瞬移後自動返回",
+    autoSell: "自動販賣",
+    autoStorage: "自動存倉",
+    buffPotion: "Buff 藥水",
+    combat: "攻擊方式",
+    cureItems: "異常解除藥品",
+    deathLimit: "死亡停止門檻",
+    duel: "切磋技能",
+    equipRules: "換裝規則",
+    escape: "逃生與瞬移",
+    homun: "人工生命體設定",
+    hpPotion: "HP 藥水",
+    lockMap: "固定掛機地圖",
+    lootFilter: "撿取篩選",
+    lootPriority: "撿取優先順序",
+    lureCount: "引怪數量",
+    macros: "事件巨集",
+    mapOverrides: "依地圖覆寫",
+    mapRotation: "地圖輪替",
+    monsterRules: "怪物規則",
+    partyAssist: "組隊協助",
+    partyAssistNames: "組隊成員名稱",
+    partyAssistSkipEscape: "組隊時略過逃生",
+    partySupport: "組隊支援",
+    pet: "寵物設定",
+    profileSwitch: "自動切換配置",
+    rarePickup: "必撿物品",
+    recovery: "恢復順序",
+    restock: "倉庫補給",
+    siegeThreshold: "遭圍攻逃生門檻",
+    sit: "坐下恢復",
+    skills: "掛機技能",
+    spPotion: "SP 藥水",
+    statsAddAuto: "自動配點",
+    stopAtLv: "停止等級",
+    stopOnNoIncome: "無收益停止",
+    stopOnOverweight: "超重停止",
+    supplyWeightPercent: "負重處理門檻",
+    targets: "選怪規則",
+    townBuy: "城鎮購買",
+  };
+
   const LEGEND_TO_LEAVES = [
     { match: "道具設定", leaves: ["items.autoStorage", "items.autoSell", "items.restock", "items.townBuy", "items.loot"], quickTab: "loot" },
     { match: "回城與負重", leaves: ["items.autoStorage", "items.autoSell", "items.misc"], quickTab: "loot" },
@@ -202,6 +251,74 @@
       }
     }
     return next;
+  }
+
+  function resolveConfigTarget(snapshot, target) {
+    if (target === "current") {
+      return { isCurrent: true, profileName: "", config: cloneJson(snapshot?.config || {}) };
+    }
+    const profileName = String(target || "").replace(/^profile:/, "");
+    const profile = snapshot?.profiles?.find((item) => item.name === profileName);
+    if (!profile) throw new Error(`找不到已存配置「${profileName}」。`);
+    return { isCurrent: false, profileName, config: cloneJson(profile.config || {}) };
+  }
+
+  function mergeConfigChanges(baseConfig, editedConfig, targetConfig) {
+    const base = baseConfig && typeof baseConfig === "object" && !Array.isArray(baseConfig) ? baseConfig : {};
+    const edited = editedConfig && typeof editedConfig === "object" && !Array.isArray(editedConfig) ? editedConfig : {};
+    const target = targetConfig && typeof targetConfig === "object" && !Array.isArray(targetConfig)
+      ? cloneJson(targetConfig)
+      : {};
+
+    const mergeValue = (baseValue, editedValue, targetValue) => {
+      if (stableStringify(baseValue) === stableStringify(editedValue)) return cloneJson(targetValue);
+      if (
+        baseValue && editedValue &&
+        typeof baseValue === "object" && typeof editedValue === "object" &&
+        !Array.isArray(baseValue) && !Array.isArray(editedValue)
+      ) {
+        const result = targetValue && typeof targetValue === "object" && !Array.isArray(targetValue)
+          ? cloneJson(targetValue)
+          : {};
+        for (const key of new Set([...Object.keys(baseValue), ...Object.keys(editedValue)])) {
+          if (!Object.prototype.hasOwnProperty.call(editedValue, key)) {
+            delete result[key];
+          } else if (!Object.prototype.hasOwnProperty.call(baseValue, key)) {
+            result[key] = cloneJson(editedValue[key]);
+          } else {
+            result[key] = mergeValue(baseValue[key], editedValue[key], result[key]);
+          }
+        }
+        return result;
+      }
+      return cloneJson(editedValue);
+    };
+
+    for (const key of new Set([...Object.keys(base), ...Object.keys(edited)])) {
+      if (!Object.prototype.hasOwnProperty.call(edited, key)) {
+        delete target[key];
+      } else if (!Object.prototype.hasOwnProperty.call(base, key)) {
+        target[key] = cloneJson(edited[key]);
+      } else {
+        target[key] = mergeValue(base[key], edited[key], target[key]);
+      }
+    }
+    return target;
+  }
+
+  function buildFullConfigSaveCommands(snapshot, target, baseConfig, editedConfig) {
+    const resolved = resolveConfigTarget(snapshot, target);
+    const targetConfig = resolved.isCurrent
+      ? snapshot.config
+      : snapshot.profiles.find((item) => item.name === resolved.profileName)?.config;
+    const config = mergeConfigChanges(baseConfig, editedConfig, targetConfig);
+    if (resolved.isCurrent) return [{ type: "updateConfig", config }];
+
+    const commands = [{ type: "profileSave", name: resolved.profileName, config }];
+    if (snapshot.activeProfile === resolved.profileName) {
+      commands.push({ type: "updateConfig", config });
+    }
+    return commands;
   }
 
   function detectChangedLeafIds(currentConfig, baselineConfig) {
@@ -846,6 +963,13 @@
       .rbs-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
       .rbs-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; }
       @media (max-width: 680px) { .rbs-grid { grid-template-columns: 1fr; } }
+      .rbs-config-list { display: flex; flex-direction: column; gap: 7px; }
+      .rbs-config-group { min-width: 0; }
+      .rbs-config-row { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(220px, 2fr); align-items: start; gap: 7px; margin: 5px 0; }
+      .rbs-config-row > label { padding-top: 4px; overflow-wrap: anywhere; }
+      .rbs-config-json { width: 100%; min-height: 54px; resize: vertical; font-family: var(--mono-font, monospace); font-size: 11px; }
+      .rbs-config-input { width: 100%; min-width: 0; }
+      @media (max-width: 560px) { .rbs-config-row { grid-template-columns: 1fr; gap: 2px; } .rbs-config-row > label { padding-top: 0; } }
       .rbs-scroll {
         max-height: 290px;
         overflow-y: auto;
@@ -980,12 +1104,17 @@
 
   const state = {
     open: false,
-    tab: "loot", // "loot" | "monsters" | "batch"
+    tab: "loot", // "loot" | "monsters" | "batch" | "config"
     busy: false,
     characters: [],
     charId: "",
     snapshot: null,
     draftConfig: null, // Editable copy for Loot & Monster tabs
+    fullConfigTarget: "current",
+    fullConfigBase: null,
+    fullConfigDraft: null,
+    fullConfigErrors: new Map(),
+    fullConfigPending: new Map(),
     catalog: null,
     catalogError: "",
     // Batch tab
@@ -1068,6 +1197,17 @@
       const snap = await fetchCharacterSnapshot(nextId);
       state.snapshot = snap;
       state.draftConfig = cloneJson(snap.config);
+      try {
+        const selected = resolveConfigTarget(snap, state.fullConfigTarget);
+        state.fullConfigBase = cloneJson(selected.config);
+        state.fullConfigDraft = cloneJson(selected.config);
+      } catch {
+        state.fullConfigTarget = "current";
+        state.fullConfigBase = cloneJson(snap.config);
+        state.fullConfigDraft = cloneJson(snap.config);
+      }
+      state.fullConfigErrors.clear();
+      state.fullConfigPending.clear();
 
       const defaultMap = snap.config?.lockMap || (state.catalog?.mapsList[0]?.id ?? "");
       if (!state.lootMapId || (state.catalog && !state.catalog.mapsById.has(state.lootMapId))) {
@@ -1188,6 +1328,78 @@
         targetNames.length
           ? `已完成：已套用到目前角色，並同步寫入配置 ${targetNames.join("、")}。`
           : "已完成：已套用到目前角色（重新整理掛機設定頁即可見最新狀態）。",
+        "ok"
+      );
+    } catch (err) {
+      setStatus(`儲存失敗：${err?.message || String(err)}`, "err");
+    } finally {
+      state.busy = false;
+      renderModal();
+    }
+  }
+
+  function setFullConfigDraftField(key, value) {
+    if (!state.fullConfigDraft || typeof state.fullConfigDraft !== "object") state.fullConfigDraft = {};
+    state.fullConfigDraft[key] = value;
+    state.fullConfigErrors.delete(key);
+    state.fullConfigPending.delete(key);
+  }
+
+  async function executeFullConfigSave() {
+    if (state.busy || !state.snapshot || !state.fullConfigDraft || !state.charId) return;
+    if (state.fullConfigErrors.size) {
+      const [key, message] = state.fullConfigErrors.entries().next().value;
+      return setStatus(`「${key}」內容尚未通過 JSON 檢查：${message}`, "err");
+    }
+
+    state.busy = true;
+    renderModal();
+    try {
+      setStatus("正在讀取最新配置並合併修改…");
+      const fresh = await fetchCharacterSnapshot(state.charId);
+      const commands = buildFullConfigSaveCommands(
+        fresh,
+        state.fullConfigTarget,
+        state.fullConfigBase || {},
+        state.fullConfigDraft
+      );
+      if (stableStringify(commands[0].config) === stableStringify(
+        state.fullConfigTarget === "current"
+          ? fresh.config
+          : fresh.profiles.find((item) => item.name === commands[0].name)?.config
+      )) {
+        state.snapshot = fresh;
+        return setStatus("設定沒有變更，未送出儲存。", "ok");
+      }
+
+      for (let i = 0; i < commands.length; i += 1) {
+        const command = commands[i];
+        setStatus(command.type === "profileSave"
+          ? `正在儲存配置「${command.name}」…`
+          : "正在更新目前角色設定…");
+        const result = await sendCharacterCommand(state.charId, command);
+        if (!result.ok) {
+          const alreadySaved = i > 0;
+          return setStatus(
+            `${alreadySaved ? "配置已儲存，但" : ""}${command.type === "profileSave" ? `儲存「${command.name}」` : "更新目前角色"}失敗：${result.error}`,
+            "err"
+          );
+        }
+      }
+
+      const updated = await fetchCharacterSnapshot(state.charId);
+      state.snapshot = updated;
+      state.draftConfig = cloneJson(updated.config);
+      const selected = resolveConfigTarget(updated, state.fullConfigTarget);
+      state.fullConfigBase = cloneJson(selected.config);
+      state.fullConfigDraft = cloneJson(selected.config);
+      state.fullConfigErrors.clear();
+      state.fullConfigPending.clear();
+      const profileName = commands[0].name;
+      setStatus(
+        state.fullConfigTarget === "current"
+          ? "已更新目前角色設定。"
+          : `已儲存配置「${profileName}」${commands.length > 1 ? "，並同步更新目前啟用中的角色設定" : "；未切換目前使用中的配置"}。`,
         "ok"
       );
     } catch (err) {
@@ -2056,6 +2268,193 @@
     ]);
   }
 
+  function renderFullConfigField(key, label) {
+    const config = state.fullConfigDraft || {};
+    if (!Object.prototype.hasOwnProperty.call(config, key)) return null;
+    const value = config[key];
+    let control;
+    if (typeof value === "boolean") {
+      control = createEl("input", {
+        type: "checkbox",
+        checked: value,
+        class: "rbs-config-input",
+        disabled: state.busy,
+        onChange: (event) => setFullConfigDraftField(key, event.target.checked),
+      });
+    } else if (typeof value === "number") {
+      control = createEl("input", {
+        type: "number",
+        value: state.fullConfigPending.has(key) ? state.fullConfigPending.get(key) : String(value),
+        class: "xp-input rbs-config-input",
+        disabled: state.busy,
+        onInput: (event) => {
+          if (event.target.value === "") {
+            state.fullConfigPending.set(key, event.target.value);
+            state.fullConfigErrors.set(key, "數字欄位不可留空");
+            return;
+          }
+          const parsed = Number(event.target.value);
+          if (!Number.isFinite(parsed)) {
+            state.fullConfigPending.set(key, event.target.value);
+            state.fullConfigErrors.set(key, "請輸入有效數字");
+            return;
+          }
+          setFullConfigDraftField(key, parsed);
+        },
+      });
+    } else if (typeof value === "string") {
+      control = createEl("input", {
+        type: "text",
+        value,
+        class: "xp-input rbs-config-input",
+        disabled: state.busy,
+        onInput: (event) => setFullConfigDraftField(key, event.target.value),
+      });
+    } else {
+      const isObject = value !== null && typeof value === "object";
+      control = createEl("textarea", {
+        class: "xp-input rbs-config-json",
+        rows: isObject ? 5 : 2,
+        value: state.fullConfigPending.has(key)
+          ? state.fullConfigPending.get(key)
+          : JSON.stringify(value, null, 2),
+        disabled: state.busy,
+        "aria-label": `${label}（JSON）`,
+        onInput: (event) => {
+          try {
+            setFullConfigDraftField(key, JSON.parse(event.target.value));
+          } catch (err) {
+            state.fullConfigPending.set(key, event.target.value);
+            state.fullConfigErrors.set(key, err?.message || "JSON 格式錯誤");
+            setStatus(`「${key}」JSON 尚未完成，修正後才能儲存。`, "err");
+          }
+        },
+      });
+    }
+    return createEl("div", { class: "rbs-config-row" }, [
+      createEl("label", {}, [`${label} `, createEl("span", { class: "rbs-dim" }, [`(${key})`])]),
+      control,
+    ]);
+  }
+
+  function renderMissingConfigField(key, label) {
+    const pending = state.fullConfigPending.get(key) || "";
+    return createEl("div", { class: "rbs-config-row" }, [
+      createEl("label", {}, [`${label} `, createEl("span", { class: "rbs-dim" }, [`(${key})`])]),
+      createEl("div", { class: "rbs-row", style: "align-items: stretch;" }, [
+        createEl("textarea", {
+          class: "xp-input rbs-config-json",
+          rows: 2,
+          value: pending,
+          placeholder: "未設定；輸入合法 JSON 值後按「新增」",
+          disabled: state.busy,
+          onInput: (event) => state.fullConfigPending.set(key, event.target.value),
+        }),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: state.busy || !pending.trim(),
+          onClick: () => {
+            try {
+              const value = JSON.parse(state.fullConfigPending.get(key));
+              setFullConfigDraftField(key, value);
+              renderModal();
+            } catch (err) {
+              setStatus(`「${key}」內容不是有效 JSON：${err?.message || String(err)}`, "err");
+            }
+          },
+        }, ["新增"]),
+      ]),
+    ]);
+  }
+
+  function renderFullConfigEditor() {
+    const profiles = state.snapshot?.profiles || [];
+    const targetSelect = createEl("select", {
+      class: "xp-input",
+      disabled: state.busy,
+      value: state.fullConfigTarget,
+      onChange: (event) => {
+        state.fullConfigTarget = event.target.value;
+        const resolved = resolveConfigTarget(state.snapshot, state.fullConfigTarget);
+        state.fullConfigBase = cloneJson(resolved.config);
+        state.fullConfigDraft = cloneJson(resolved.config);
+        state.fullConfigErrors.clear();
+        state.fullConfigPending.clear();
+        renderModal();
+      },
+    }, [
+      createEl("option", { value: "current", selected: state.fullConfigTarget === "current" }, ["目前角色設定"]),
+      ...profiles.map((profile) => createEl("option", {
+        value: `profile:${profile.name}`,
+        selected: state.fullConfigTarget === `profile:${profile.name}`,
+      }, [`已存配置 ${profile.name}${state.snapshot?.activeProfile === profile.name ? "（目前啟用）" : ""}`])),
+    ]);
+
+    const knownKeys = new Set(LEAF_ITEMS.flatMap((leaf) => leaf.keys));
+    const groups = SECTION_DEFS.map((section) => {
+      const children = Array.isArray(section.children) && section.children.length
+        ? section.children
+        : [{ label: section.label, keys: section.keys || [] }];
+      const childNodes = children.map((child) => {
+        const keys = [...new Set(child.keys || [])];
+        const rows = keys
+          .filter((key) => Object.prototype.hasOwnProperty.call(state.fullConfigDraft || {}, key))
+          .map((key) => renderFullConfigField(key, CONFIG_FIELD_LABELS[key] || key))
+          .filter(Boolean);
+        const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(state.fullConfigDraft || {}, key));
+        if (missing.length) {
+          rows.push(createEl("details", { class: "xp-group min-w-0" }, [
+            createEl("summary", { class: "legend" }, [`新增未設定欄位（${missing.length}）`]),
+            ...missing.map((key) => renderMissingConfigField(key, CONFIG_FIELD_LABELS[key] || key)),
+          ]));
+        }
+        if (!rows.length) return null;
+        return createEl("fieldset", { class: "xp-group min-w-0" }, [
+          createEl("legend", { class: "legend" }, [child.label]),
+          ...rows,
+        ]);
+      }).filter(Boolean);
+      if (!childNodes.length) return null;
+      return createEl("fieldset", { class: "xp-group min-w-0 rbs-config-group" }, [
+        createEl("legend", { class: "legend" }, [section.label]),
+        ...childNodes,
+      ]);
+    }).filter(Boolean);
+    const extraKeys = Object.keys(state.fullConfigDraft || {}).filter((key) => !knownKeys.has(key));
+    if (extraKeys.length) {
+      groups.push(createEl("fieldset", { class: "xp-group min-w-0" }, [
+        createEl("legend", { class: "legend" }, ["其他設定欄位（原樣保留）"]),
+        ...extraKeys.map((key) => renderFullConfigField(key, CONFIG_FIELD_LABELS[key] || key)),
+      ]));
+    }
+
+    return createEl("div", { class: "rbs-config-list" }, [
+      createEl("fieldset", { class: "xp-group min-w-0" }, [
+        createEl("legend", { class: "legend" }, ["編輯目標"]),
+        createEl("div", { class: "rbs-row" }, [
+          targetSelect,
+          state.fullConfigTarget === "current"
+            ? createEl("span", { class: "rbs-dim" }, ["儲存時只更新目前角色設定。"])
+            : createEl("span", { class: "rbs-dim" }, [
+                state.snapshot?.activeProfile === state.fullConfigTarget.replace(/^profile:/, "")
+                  ? "這是目前啟用的配置；儲存時也會同步更新角色設定。"
+                  : "只修改所選已存配置，不會切換目前使用中的配置。",
+              ]),
+        ]),
+      ]),
+      createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 6px 8px;" }, [
+        "欄位名稱依 ro-idle.app 前端設定結構。物件與清單使用 JSON 編輯；未修改欄位及未知欄位會保留。",
+      ]),
+      ...groups,
+      !groups.length
+        ? createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 8px;" }, [
+            "此設定沒有已儲存欄位；沒有資料的欄位不會自動建立或覆蓋。",
+          ])
+        : null,
+    ]);
+  }
+
   // =========================================================================
   // Main Modal Render
   // =========================================================================
@@ -2112,6 +2511,7 @@
       ["loot", "掉落物強化管理"],
       ["monsters", "怪物控制強化"],
       ["batch", "配置區塊批次套用"],
+      ["config", "完整設定"],
     ].map(([id, label]) =>
       createEl(
         "button",
@@ -2131,7 +2531,9 @@
         ? renderLootTab()
         : state.tab === "monsters"
         ? renderMonstersTab()
-        : renderBatchTab();
+        : state.tab === "batch"
+        ? renderBatchTab()
+        : renderFullConfigEditor();
 
     const statusEl = createEl(
       "div",
@@ -2140,7 +2542,24 @@
     );
 
     const primaryAction =
-      state.tab === "loot"
+      state.tab === "config"
+        ? createEl(
+            "button",
+            {
+              type: "button",
+              class: "xp-btn primary",
+              disabled: state.busy || !state.fullConfigDraft,
+              onClick: executeFullConfigSave,
+            },
+            [
+              state.busy
+                ? "儲存中…"
+                : state.fullConfigTarget === "current"
+                ? "儲存目前角色設定"
+                : `儲存配置 ${state.fullConfigTarget.replace(/^profile:/, "")}`,
+            ]
+          )
+        : state.tab === "loot"
         ? createEl(
             "button",
             {
@@ -2341,6 +2760,9 @@
       SECTION_DEFS,
       LEAF_ITEMS,
       mergeSelectedKeys,
+      resolveConfigTarget,
+      mergeConfigChanges,
+      buildFullConfigSaveCommands,
       detectChangedLeafIds,
       compareProfileName,
       resolveLegendLeaves,
