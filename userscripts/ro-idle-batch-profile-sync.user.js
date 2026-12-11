@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.3
+// @version      4.1.4
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -22,7 +22,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
-  const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v2";
+  const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
   const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
   const CATALOG_URLS = [
     "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-drop-catalog.json",
