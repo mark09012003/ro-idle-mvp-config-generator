@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定／區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.2.0
+// @version      4.2.1
 // @description  使用 ro-idle.app 原生介面樣式，提供完整設定編輯、配置區塊批次套用、掉落物強化與怪物控制；可直接修改目前角色或任一已存配置。
 // @author       mark09012003
 // @license      MIT
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.2.0";
+  const SCRIPT_VERSION = "4.2.1";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -166,6 +166,288 @@
     supplyWeightPercent: "負重處理門檻",
     targets: "選怪規則",
     townBuy: "城鎮購買",
+  };
+
+  const field = (type, label, defaultValue, options) => ({
+    type, label, defaultValue, ...(options ? { options } : {}),
+  });
+  const bool = (label, defaultValue = false) => field("boolean", label, defaultValue);
+  const number = (label, defaultValue = 0) => field("number", label, defaultValue);
+  const text = (label, defaultValue = "") => field("string", label, defaultValue);
+  const choice = (label, options, defaultValue = options[0]?.[0]) =>
+    field("enum", label, defaultValue, options);
+  const object = (label, fields = {}, defaultValue = {}) => ({ type: "object", label, fields, defaultValue });
+  const record = (label, item, defaultValue = {}) => ({ type: "record", label, item, defaultValue });
+  const list = (label, item, defaultValue = [], maxItems) => ({
+    type: "array", label, item, defaultValue, ...(maxItems ? { maxItems } : {}),
+  });
+  const conditionSchema = object("使用條件", {
+    hpBelow: number("HP 低於 (%)"),
+    hpAbove: number("HP 高於 (%)"),
+    spBelow: number("SP 低於 (%)"),
+    spAbove: number("SP 高於 (%)"),
+    baseLvAbove: number("Base 等級高於"),
+    baseLvBelow: number("Base 等級低於"),
+    jobLvAbove: number("Job 等級高於"),
+    jobLvBelow: number("Job 等級低於"),
+    targetHpAbove: number("目標 HP 高於 (%)"),
+    targetHpBelow: number("目標 HP 低於 (%)"),
+    minIntervalSec: number("最短使用間隔 (秒)"),
+    refreshBeforeSec: number("提前刷新 (秒)"),
+  });
+  const potionSchema = (label, belowDefault) => object(label, {
+    enabled: bool("啟用"),
+    belowPercent: number("低於此百分比時使用", belowDefault),
+    items: list("使用道具", field("entity", "道具", 0, { entity: "item" })),
+    cond: conditionSchema,
+  });
+  const skillSchema = object("技能規則", {
+    skill: field("entity", "技能", "", { entity: "skill" }),
+    lv: number("技能等級", 1),
+    percent: number("SP 門檻 (%)", 0),
+    repeat: choice("施放次數", [["continuous", "持續施放"], ["once", "整場一次"]], "continuous"),
+    use: choice("使用情境", [["attack", "攻擊"], ["self", "自己"], ["party", "隊友"], ["target", "目標"]], "attack"),
+    enabled: bool("啟用", true),
+    cond: conditionSchema,
+    then: list("後續技能", object("後續技能", {
+      skill: field("entity", "技能", "", { entity: "skill" }),
+      lv: number("技能等級", 1),
+    })),
+  });
+  const supplySchema = object("補給道具", {
+    itemId: field("entity", "道具", 0, { entity: "item" }),
+    qty: number("補給數量", 1),
+    targetQty: number("目標數量", 1),
+    mode: choice("購買方式", [["buy", "購買"], ["restock", "倉庫補給"]], "buy"),
+    cond: conditionSchema,
+  });
+  const monsterRuleSchema = object("怪物規則", {
+    monsterId: field("entity", "怪物", 0, { entity: "monster" }),
+    action: choice("處理方式", [["attack", "攻擊"], ["priority", "優先"], ["defend", "防禦"], ["ignore", "忽略"]], "attack"),
+    escape: choice("逃生條件", [["", "不指定"], ["sight", "遇見時"], ["attack", "遭攻擊時"]], ""),
+    weight: number("優先權重", 1),
+  });
+  const mapOverrideSchema = object("地圖覆寫", {
+    maps: list("套用地圖", field("entity", "地圖", "", { entity: "map" })),
+    targets: object("選怪設定", {
+      priority: choice("選怪順序", [["arrival", "最先到的"], ["exp", "經驗最高的"], ["loot", "掉寶價值最高的"]], "arrival"),
+      minLv: number("最低怪物等級"),
+      maxLv: number("最高怪物等級"),
+      avoidAggressive: bool("避開主動攻擊怪物"),
+      blacklist: list("排除怪物", field("entity", "怪物", 0, { entity: "monster" })),
+      whitelist: list("指定怪物", field("entity", "怪物", 0, { entity: "monster" })),
+    }),
+    monsterRules: list("怪物規則", monsterRuleSchema, [], 40),
+    lootFilter: object("拾取篩選", {
+      mode: choice("篩選模式", [["only", "只撿清單"], ["except", "排除清單"]], "except"),
+      items: list("道具清單", field("entity", "道具", 0, { entity: "item" })),
+      skipRare: bool("略過稀有物"),
+    }),
+    lootPriority: object("優先撿取", {
+      rare: bool("稀有物優先"),
+      items: list("優先道具", field("entity", "道具", 0, { entity: "item" })),
+    }),
+    rarePickup: list("必撿道具", field("entity", "道具", 0, { entity: "item" })),
+    lureCount: number("引怪數量", 1),
+  });
+  const equipmentRuleSchema = object("換裝規則", {
+    enabled: bool("啟用", true),
+    weapon: field("entity", "武器", "", { entity: "gear" }),
+    shield: field("entity", "盾牌", "", { entity: "gear" }),
+    ammo: field("entity", "箭矢／彈藥", "", { entity: "gear" }),
+    gear: list("其他部位裝備", field("entity", "裝備", "", { entity: "gear" })),
+    monsters: list("適用怪物", field("entity", "怪物", 0, { entity: "monster" })),
+    elements: list("適用屬性", choice("屬性", [["neutral", "無"], ["water", "水"], ["earth", "地"], ["fire", "火"], ["wind", "風"], ["poison", "毒"], ["holy", "聖"], ["dark", "暗"], ["ghost", "念"], ["undead", "不死"]], "neutral")),
+    elementLevels: list("適用屬性等級", number("屬性等級", 1)),
+    races: list("適用種族", choice("種族", [["formless", "無形"], ["undead", "不死"], ["brute", "動物"], ["plant", "植物"], ["insect", "昆蟲"], ["fish", "魚貝"], ["demon", "惡魔"], ["demihuman", "人形"], ["angel", "天使"], ["dragon", "龍"]], "formless")),
+    sizes: list("適用體型", choice("體型", [["small", "小型"], ["medium", "中型"], ["large", "大型"]], "medium")),
+    whileSitting: bool("坐下時套用"),
+    cond: conditionSchema,
+  });
+  const macroSchema = object("巨集", {
+    enabled: bool("啟用", true),
+    name: text("名稱"),
+    trigger: choice("觸發時機", [["always", "持續"], ["map", "地圖"], ["boss", "Boss"], ["manual", "手動"]], "always"),
+    steps: list("巨集步驟", object("步驟", {
+      do: choice("動作", [["skill", "施放技能"], ["item", "使用道具"], ["equip", "裝備道具"], ["unequip", "卸下裝備"], ["map", "切換地圖"], ["profile", "切換配置"], ["macro", "執行巨集"], ["wait", "等待"], ["arrow", "製作箭矢"], ["produce", "製作道具"], ["quiver", "製作箭袋"], ["log", "寫入訊息"]], "skill"),
+      skill: field("entity", "技能", "", { entity: "skill" }),
+      lv: number("技能等級", 1),
+      itemId: field("entity", "道具", 0, { entity: "item" }),
+      mapId: field("entity", "地圖", "", { entity: "map" }),
+    name: text("名稱／配置"),
+      profile: text("配置名稱"),
+      slot: text("裝備欄位"),
+      seconds: number("等待秒數", 1),
+      sec: number("等待秒數", 1),
+      qty: number("數量", 1),
+      times: number("次數", 1),
+      source: number("來源"),
+      arrowId: field("entity", "箭矢", 0, { entity: "item" }),
+      text: text("訊息"),
+      cond: conditionSchema,
+    })),
+  });
+  const FULL_CONFIG_SCHEMA = {
+    skills: list("掛機技能", skillSchema),
+    duel: object("切磋技能", {
+      skills: list("切磋技能規則", skillSchema),
+      skillOnly: bool("只使用技能"),
+      custom: bool("自訂切磋技能"),
+    }),
+    hpPotion: potionSchema("HP 藥水", 50),
+    spPotion: potionSchema("SP 藥水", 20),
+    buffPotion: potionSchema("Buff 藥水", 0),
+    cureItems: list("異常解除道具", field("entity", "道具", 0, { entity: "item" })),
+    recovery: object("恢復順序", {
+      order: choice("優先使用", [["itemFirst", "藥水優先"], ["skillFirst", "回復技能優先"]], "itemFirst"),
+      hysteresis: number("恢復緩衝值 (%)", 5),
+    }),
+    sit: object("坐下回復", {
+      enabled: bool("啟用"),
+      hpBelow: number("HP 低於 (%)", 50),
+      hpUntil: number("HP 回復至 (%)", 95),
+      spBelow: number("SP 低於 (%)", 30),
+      spUntil: number("SP 回復至 (%)", 90),
+    }),
+    escape: object("逃生與瞬移", {
+      lowHp: object("低 HP", { action: choice("動作", [["none", "不處理"], ["fly", "蒼蠅翅膀"], ["teleport", "瞬間移動"], ["butterfly", "蝴蝶翅膀"], ["town", "回城"]], "fly"), belowPercent: number("低於 (%)", 25) }),
+      lowSp: object("低 SP", { action: choice("動作", [["none", "不處理"], ["fly", "蒼蠅翅膀"], ["teleport", "瞬間移動"], ["butterfly", "蝴蝶翅膀"], ["town", "回城"]], "none"), belowPercent: number("低於 (%)", 10) }),
+      bigHit: object("受到高傷害", { action: choice("動作", [["none", "不處理"], ["fly", "蒼蠅翅膀"], ["teleport", "瞬間移動"], ["butterfly", "蝴蝶翅膀"], ["town", "回城"]], "fly"), damage: number("傷害門檻", 1000) }),
+      missStreak: object("連續未命中", { action: choice("動作", [["none", "不處理"], ["fly", "蒼蠅翅膀"], ["teleport", "瞬間移動"], ["butterfly", "蝴蝶翅膀"], ["town", "回城"]], "fly"), count: number("次數", 5) }),
+      siege: choice("遭圍攻", [["none", "不處理"], ["butterfly", "蝴蝶翅膀"], ["fly", "蒼蠅翅膀"], ["teleport", "瞬間移動"], ["town", "回城"]], "none"),
+      danger: choice("危險怪物", [["none", "不處理"], ["fly", "蒼蠅翅膀"], ["teleport", "瞬間移動"], ["butterfly", "蝴蝶翅膀"], ["town", "回城"]], "none"),
+      dangerLvGap: number("危險怪物等級差", 10),
+      noTarget: choice("沒有目標", [["none", "不處理"], ["fly", "瞬移"], ["town", "回城"]], "none"),
+      dangerMonsters: list("危險怪物清單", field("entity", "怪物", 0, { entity: "monster" })),
+      conds: record("其他逃生條件", object("逃生條件", { action: text("動作"), belowPercent: number("百分比門檻"), count: number("次數") })),
+    }),
+    siegeThreshold: number("遭圍攻數量門檻", 5),
+    autoReturnAfterWing: bool("翅膀後自動返回"),
+    lockMap: field("entity", "固定地圖", "", { entity: "map" }),
+    mapRotation: object("地圖輪替", {
+      enabled: bool("啟用"),
+      maps: list("輪替地圖", object("輪替地圖", {
+        mapId: field("entity", "地圖", "", { entity: "map" }),
+        minutes: number("此地圖停留分鐘", 60),
+      }), [], 12),
+      bossWait: bool("等待 MVP"),
+      bossWaitMin: number("等待分鐘", 0),
+      leaveAfterMvp: bool("MVP 後離開"),
+      stayForMvp: bool("等待 MVP 出現"),
+      stayForMvpMin: number("最多等待分鐘", 10),
+      skipMvpDown: bool("MVP 倒下後略過"),
+    }),
+    mapOverrides: list("依地圖覆寫", mapOverrideSchema, [], 12),
+    targets: object("選怪", {
+      priority: choice("選怪順序", [["arrival", "最先到的"], ["exp", "經驗最高的"], ["loot", "掉寶價值最高的"]], "arrival"),
+      minLv: number("最低怪物等級"),
+      maxLv: number("最高怪物等級"),
+      avoidAggressive: bool("避開主動攻擊怪物"),
+      blacklist: list("排除怪物", field("entity", "怪物", 0, { entity: "monster" })),
+      whitelist: list("指定怪物", field("entity", "怪物", 0, { entity: "monster" })),
+    }),
+    monsterRules: list("怪物控制", monsterRuleSchema, [], 200),
+    lureCount: number("引怪數量", 1),
+    equipRules: list("換裝規則", equipmentRuleSchema, [], 20),
+    autoLoot: bool("自動撿取", true),
+    lootFilter: object("拾取篩選", {
+      mode: choice("篩選模式", [["only", "只撿清單"], ["except", "排除清單"]], "except"),
+      items: list("道具清單", field("entity", "道具", 0, { entity: "item" })),
+      skipRare: bool("略過稀有物"),
+    }),
+    lootPriority: object("優先撿取", {
+      rare: bool("稀有物優先"),
+      items: list("優先道具", field("entity", "道具", 0, { entity: "item" })),
+    }),
+    rarePickup: list("必撿道具", field("entity", "道具", 0, { entity: "item" })),
+    autoStorage: object("自動存倉", {
+      enabled: bool("啟用"),
+      abovePercent: number("負重超過 (%) 時存倉", 70),
+      items: list("存倉道具", field("entity", "道具", 0, { entity: "item" })),
+      keep: record("個別保留數量", number("保留數量", 0)),
+    }),
+    restock: list("倉庫補給", supplySchema),
+    townBuy: list("城鎮購買", supplySchema),
+    autoSell: list("自動販賣道具", field("entity", "道具", 0, { entity: "item" })),
+    supplyWeightPercent: number("負重處理門檻 (%)", 70),
+    autoRepair: choice("裝備損壞時", [["off", "不修"], ["onReturn", "下次回城修"], ["trip", "立即回城修"]], "off"),
+    autoBuy: object("自動購買", {
+      potions: list("藥水", field("entity", "道具", 0, { entity: "item" })),
+      arrows: object("箭矢", { enabled: bool("啟用"), itemId: field("entity", "道具", 0, { entity: "item" }) }),
+      quivers: list("箭袋", field("entity", "道具", 0, { entity: "item" })),
+      gems: list("魔力礦石", supplySchema),
+      reserveZeny: number("保留 Zeny", 0),
+      budget: number("購買預算", 0),
+      wings: bool("購買翅膀"),
+    }),
+    autoIdentify: bool("自動鑑定"),
+    macros: list("事件巨集", macroSchema),
+    partyAssist: bool("組隊協助"),
+    partyAssistNames: list("組隊成員名稱", text("成員名稱")),
+    partyAssistSkipEscape: bool("組隊時略過逃生"),
+    partySupport: bool("幫隊友補血與施放狀態", true),
+    homun: object("人工生命體", {
+      feedBelow: number("飢餓度低於時餵食", 30),
+      restWhenStarving: bool("無食物時安息", true),
+      fightAboveHp: number("HP 高於 (%) 才攻擊", 10),
+      skills: list("生命體技能規則", object("生命體技能", {
+        skill: field("entity", "技能", "", { entity: "skill" }),
+        lv: number("技能等級", 1),
+        enabled: bool("啟用", true),
+        percent: number("SP 門檻 (%)", 0),
+        cond: conditionSchema,
+      })),
+    }),
+    pet: object("寵物", {
+      autoFeed: bool("自動餵食", true),
+      feedBelow: number("飢餓度低於時餵食", 40),
+    }),
+    profileSwitch: list("自動切換配置", object("切換規則", {
+      enabled: bool("啟用", true),
+      profile: text("配置名稱"),
+      cond: conditionSchema,
+    })),
+    combat: object("戰鬥方式", {
+      skillOnly: bool("只使用技能"),
+      unavailable: choice("技能無法施放時", [["recover", "安全時回復"], ["fly", "蒼蠅翅膀逃生"], ["teleport", "瞬間移動"], ["butterfly", "蝴蝶翅膀回城"]], "recover"),
+    }),
+    autoBerserk: bool("自動狂怒"),
+    stopAtLv: number("停止等級", 0),
+    deathLimit: number("死亡停止門檻", 0),
+    stopOnNoIncome: bool("無收益停止"),
+    stopOnOverweight: bool("超重停止"),
+    autoResumeAfterDeath: bool("死亡後自動復掛"),
+    statsAddAuto: object("自動配點", {
+      enabled: bool("有屬性點時自動配點"),
+      list: list("配點順序", object("配點規則", {
+        stat: choice("能力值", [["str", "STR"], ["agi", "AGI"], ["vit", "VIT"], ["int", "INT"], ["dex", "DEX"], ["luk", "LUK"]], "str"),
+        target: number("目標值", 50),
+      })),
+    }),
+  };
+
+  const CONFIG_NESTED_FIELD_LABELS = {
+    abovePercent: "負重門檻 (%)", action: "動作", ammo: "彈藥", armor: "盔甲", arrows: "箭矢",
+    baseLvAbove: "Base 等級高於", baseLvBelow: "Base 等級低於", belowPercent: "百分比門檻",
+    bossWait: "等待 MVP", bossWaitMin: "等待分鐘", cond: "使用條件", danger: "危險怪物",
+    dangerLvGap: "危險怪物等級差", damage: "傷害門檻", do: "動作", enabled: "啟用",
+    elements: "適用屬性", elementLevels: "適用屬性等級", feedBelow: "飢餓度門檻",
+    fightAboveHp: "HP 攻擊門檻 (%)", hpAbove: "HP 高於 (%)", hpBelow: "HP 低於 (%)",
+    hpUntil: "HP 回復至 (%)", itemId: "道具", items: "清單", leaveAfterMvp: "MVP 後離開",
+    lowHp: "低 HP", lowSp: "低 SP", mapId: "地圖", maps: "地圖清單",
+    missStreak: "連續未命中", mode: "模式", monsterId: "怪物", monsters: "適用怪物",
+    name: "名稱", noTarget: "沒有目標", order: "恢復順序", party: "組隊",
+    profile: "配置名稱", qty: "數量", rare: "稀有物優先", refreshBeforeSec: "提前刷新 (秒)",
+    restWhenStarving: "飢餓時安息", seconds: "等待秒數", shield: "盾牌", shoes: "鞋子",
+    siege: "遭圍攻", skill: "技能", skillOnly: "只用技能", skipRare: "略過稀有物",
+    skipMvpDown: "MVP 倒下後略過", spAbove: "SP 高於 (%)", spBelow: "SP 低於 (%)",
+    spUntil: "SP 回復至 (%)", stat: "能力值", steps: "巨集步驟", stayForMvp: "等待 MVP 出現",
+    stayForMvpMin: "最多等待分鐘", target: "目標值", targetQty: "目標數量", trigger: "觸發時機",
+    weapon: "武器", whileSitting: "坐下時套用", whitelist: "指定清單", wings: "購買翅膀",
+    hysteresis: "恢復緩衝值 (%)", blacklist: "排除清單", priority: "優先順序",
+    accessory1: "飾品 1", accessory2: "飾品 2", garment: "披肩", feed: "餵食",
+    leaveAfterMvp: "MVP 後離開", lureCount: "引怪數量", restock: "倉庫補給",
+    mode: "模式", element: "屬性", elements: "屬性",
   };
 
   const LEGEND_TO_LEAVES = [
@@ -790,6 +1072,8 @@
       config: snapshot.config && typeof snapshot.config === "object" ? snapshot.config : {},
       profiles: Array.isArray(snapshot.profiles) ? [...snapshot.profiles].sort(compareProfileName) : [],
       activeProfile: snapshot.activeProfile ?? null,
+      inventory: Array.isArray(snapshot.inventory) ? snapshot.inventory : [],
+      equipment: snapshot.equipment && typeof snapshot.equipment === "object" ? snapshot.equipment : {},
     };
   }
 
@@ -968,6 +1252,12 @@
       .rbs-config-row { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(220px, 2fr); align-items: start; gap: 7px; margin: 5px 0; }
       .rbs-config-row > label { padding-top: 4px; overflow-wrap: anywhere; }
       .rbs-config-json { width: 100%; min-height: 54px; resize: vertical; font-family: var(--mono-font, monospace); font-size: 11px; }
+      .rbs-config-object, .rbs-config-array { margin: 4px 0; }
+      .rbs-config-list-item { margin: 5px 0; padding: 5px; border: 1px solid var(--edge-mid); border-radius: 3px; }
+      .rbs-config-record-row { margin: 4px 0; padding: 4px; border-bottom: 1px solid var(--edge-mid); }
+      .rbs-config-entity { min-width: 0; flex: 1; }
+      .rbs-config-entity input { min-width: 120px; flex: 1; }
+      .rbs-config-array > summary, .rbs-config-advanced > summary { cursor: pointer; }
       .rbs-config-input { width: 100%; min-width: 0; }
       @media (max-width: 560px) { .rbs-config-row { grid-template-columns: 1fr; gap: 2px; } .rbs-config-row > label { padding-top: 0; } }
       .rbs-scroll {
@@ -1338,11 +1628,374 @@
     }
   }
 
-  function setFullConfigDraftField(key, value) {
-    if (!state.fullConfigDraft || typeof state.fullConfigDraft !== "object") state.fullConfigDraft = {};
-    state.fullConfigDraft[key] = value;
-    state.fullConfigErrors.delete(key);
-    state.fullConfigPending.delete(key);
+  function setFullConfigDraftPath(key, path, value, pendingKey) {
+    const validationKey = pendingKey || fullConfigPathKey(key, path);
+    const next = cloneJson(state.fullConfigDraft || {});
+    if (!path.length) next[key] = value;
+    else {
+      let cursor = next[key];
+      if (!cursor || typeof cursor !== "object") cursor = next[key] = typeof path[0] === "number" ? [] : {};
+      for (let i = 0; i < path.length - 1; i += 1) {
+        const part = path[i];
+        const nextPart = path[i + 1];
+        if (!cursor[part] || typeof cursor[part] !== "object") cursor[part] = typeof nextPart === "number" ? [] : {};
+        cursor = cursor[part];
+      }
+      cursor[path[path.length - 1]] = value;
+    }
+    state.fullConfigDraft = next;
+    state.fullConfigErrors.delete(validationKey);
+    state.fullConfigPending.delete(validationKey);
+  }
+
+  function fullConfigDefault(schema, populateObject = true) {
+    if (!schema) return null;
+    if (schema.type === "object" && populateObject) {
+      const value = {};
+      for (const [key, child] of Object.entries(schema.fields || {})) {
+        if (child.type === "object" || child.type === "array" || child.type === "record") continue;
+        value[key] = cloneJson(child.defaultValue);
+      }
+      return value;
+    }
+    return cloneJson(schema.defaultValue);
+  }
+
+  function appendFullConfigListItem(values, schema) {
+    return [...(Array.isArray(values) ? values : []), fullConfigDefault(schema)];
+  }
+
+  function removeFullConfigListItem(values, index) {
+    if (!Array.isArray(values) || index < 0 || index >= values.length) return Array.isArray(values) ? [...values] : [];
+    const next = [...values];
+    next.splice(index, 1);
+    return next;
+  }
+
+  function moveFullConfigListItem(values, index, offset) {
+    if (!Array.isArray(values)) return [];
+    const target = index + offset;
+    if (index < 0 || index >= values.length || target < 0 || target >= values.length) return [...values];
+    const next = [...values];
+    [next[index], next[target]] = [next[target], next[index]];
+    return next;
+  }
+
+  function fullConfigPathKey(key, path) {
+    return `full:${key}:${path.map((part) => String(part).replaceAll(":", "::")).join("/")}`;
+  }
+
+  function fullConfigNameFromSettings(kind, value) {
+    const idKeys = {
+      item: ["itemId", "id"],
+      monster: ["monsterId", "id"],
+      map: ["mapId", "id"],
+      skill: ["skill", "skillId", "id"],
+      gear: ["uid", "itemUid"],
+    }[kind] || [];
+    const nameKeys = ["name", "itemName", "monsterName", "mapName", "skillName", "label"];
+    const stack = [state.fullConfigDraft];
+    while (stack.length) {
+      const current = stack.pop();
+      if (!current || typeof current !== "object") continue;
+      if (!Array.isArray(current)) {
+        if (idKeys.some((key) => String(current[key]) === String(value))) {
+          const name = nameKeys.map((key) => current[key]).find((candidate) => typeof candidate === "string" && candidate.trim());
+          if (name) return name;
+        }
+        stack.push(...Object.values(current));
+      } else {
+        stack.push(...current);
+      }
+    }
+    return "";
+  }
+
+  function fullConfigEntityName(kind, value) {
+    if (value === undefined || value === null || value === "") return "";
+    if (kind === "item") return state.catalog?.itemsById.get(Number(value))?.name || fullConfigNameFromSettings(kind, value);
+    if (kind === "monster") return state.catalog?.monstersById.get(Number(value))?.name || fullConfigNameFromSettings(kind, value);
+    if (kind === "map") return state.catalog?.mapsById.get(String(value))?.name || fullConfigNameFromSettings(kind, value);
+    if (kind === "gear") {
+      const item = (state.snapshot?.inventory || []).find((entry) => String(entry.uid) === String(value));
+      return item
+        ? state.catalog?.itemsById.get(Number(item.itemId))?.name || item.name || String(value)
+        : fullConfigNameFromSettings(kind, value);
+    }
+    if (kind === "skill") {
+      const skills = state.snapshot?.character?.skills || {};
+      const entry = skills[value];
+      const optionName = [...document.querySelectorAll("option")]
+        .find((option) => option.value === String(value) && option.textContent.trim() !== String(value))
+        ?.textContent.trim();
+      return state.catalog?.skillsById?.get?.(String(value))?.name
+        || state.snapshot?.character?.skillNames?.[value]
+        || (typeof entry === "string" ? entry : entry?.name)
+        || optionName
+        || fullConfigNameFromSettings(kind, value)
+        || "";
+    }
+    return "";
+  }
+
+  function fullConfigEntityOptions(kind) {
+    const rows = kind === "item"
+      ? (state.catalog?.itemsList || []).slice(0, 1200)
+      : kind === "monster"
+        ? [...(state.catalog?.monstersById?.values() || [])].slice(0, 1200)
+      : kind === "map"
+          ? state.catalog?.mapsList || []
+          : kind === "gear"
+            ? (state.snapshot?.inventory || []).map((entry) => ({
+                id: entry.uid,
+                name: state.catalog?.itemsById.get(Number(entry.itemId))?.name || entry.name || String(entry.uid),
+              }))
+          : Object.keys(state.snapshot?.character?.skills || {}).map((id) => ({
+              id,
+              name: fullConfigEntityName("skill", id) || id,
+            }));
+    return rows;
+  }
+
+  function renderFullConfigAdvancedField(key, path, label, value, present = true, removeButton = null) {
+    const pendingKey = fullConfigPathKey(key, path);
+    const serialized = present ? JSON.stringify(value, null, 2) : "";
+    return createEl("div", { class: "rbs-config-row" }, [
+      createEl("label", {}, [label, createEl("span", { class: "rbs-dim" }, ["（進階 JSON）"])]),
+      createEl("div", { class: "rbs-row", style: "align-items: stretch;" }, [
+        createEl("textarea", {
+          class: "xp-input rbs-config-json",
+          rows: 3,
+          value: state.fullConfigPending.has(pendingKey) ? state.fullConfigPending.get(pendingKey) : serialized,
+          disabled: state.busy,
+          "aria-label": `${label}（未知欄位 JSON）`,
+          onInput: (event) => {
+            try {
+              const parsed = JSON.parse(event.target.value);
+              setFullConfigDraftPath(key, path, parsed, pendingKey);
+            } catch (error) {
+              state.fullConfigPending.set(pendingKey, event.target.value);
+              state.fullConfigErrors.set(pendingKey, error?.message || "JSON 格式錯誤");
+            }
+          },
+        }),
+        removeButton,
+      ]),
+    ]);
+  }
+
+  function renderFullConfigAdvancedNode(key, path, label, value, present = true, removeButton = null) {
+    return createEl("details", { class: "xp-group min-w-0 rbs-config-advanced" }, [
+      createEl("summary", { class: "legend" }, [`${label}・進階結構`]),
+      renderFullConfigAdvancedField(key, path, label, value, present, removeButton),
+    ]);
+  }
+
+  function renderFullConfigSchemaNode(key, schema, value, path, present = true, removeButton = null) {
+    const label = schema?.label || CONFIG_NESTED_FIELD_LABELS[path[path.length - 1]] || String(path[path.length - 1] ?? key);
+    const pendingKey = fullConfigPathKey(key, path);
+    if (!schema) return renderFullConfigAdvancedNode(key, path, label, value, present, removeButton);
+    if (!present) {
+      return createEl("div", { class: "rbs-config-row" }, [
+        createEl("label", {}, [label]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: state.busy,
+          onClick: () => {
+            setFullConfigDraftPath(key, path, fullConfigDefault(schema));
+            renderModal();
+          },
+        }, ["＋ 新增欄位"]),
+      ]);
+    }
+
+    if (schema.type === "object" && value && typeof value === "object" && !Array.isArray(value)) {
+      const known = new Set(Object.keys(schema.fields || {}));
+      const fields = Object.entries(schema.fields || {}).map(([childKey, childSchema]) =>
+        renderFullConfigSchemaNode(
+          key,
+          childSchema,
+          value[childKey],
+          [...path, childKey],
+          Object.prototype.hasOwnProperty.call(value, childKey)
+        )
+      );
+      const unknownKeys = Object.keys(value).filter((childKey) => !known.has(childKey));
+      const advanced = unknownKeys.length
+        ? createEl("details", { class: "xp-group min-w-0" }, [
+            createEl("summary", { class: "legend" }, [`未知欄位（${unknownKeys.length}）・進階`]),
+            ...unknownKeys.map((childKey) => renderFullConfigAdvancedField(
+              key, [...path, childKey], CONFIG_NESTED_FIELD_LABELS[childKey] || childKey, value[childKey]
+            )),
+          ])
+        : null;
+      return createEl("fieldset", { class: "xp-group min-w-0 rbs-config-object" }, [
+        createEl("legend", { class: "legend" }, [label, removeButton]),
+        ...fields,
+        advanced,
+      ]);
+    }
+
+    if (schema.type === "record" && value && typeof value === "object" && !Array.isArray(value)) {
+      const entityKind = path.includes("keep") ? "item" : path.includes("skills") ? "skill" : "";
+      const entries = Object.entries(value).map(([recordKey, recordValue]) => {
+        const name = entityKind ? fullConfigEntityName(entityKind, recordKey) : "";
+        const input = renderFullConfigSchemaNode(
+          key, schema.item, recordValue, [...path, recordKey], true,
+          createEl("button", {
+            type: "button", class: "xp-btn small", disabled: state.busy,
+            onClick: () => {
+              const next = cloneJson(state.fullConfigDraft || {});
+              let parent = next[key];
+              for (const part of path) parent = parent[part];
+              delete parent[recordKey];
+              state.fullConfigDraft = next;
+              renderModal();
+            },
+          }, ["刪除"])
+        );
+        return createEl("div", { class: "rbs-config-record-row" }, [
+          createEl("strong", {}, [`${name ? `${name} ` : ""}${recordKey}`]),
+          input,
+        ]);
+      });
+      const keyInputId = `rbs-record-${Math.random().toString(36).slice(2)}`;
+      const addKey = createEl("input", {
+        id: keyInputId, type: "text", class: "xp-input", placeholder: entityKind === "item" ? "道具 ID" : entityKind === "skill" ? "技能代碼" : "欄位名稱",
+      });
+      return createEl("fieldset", { class: "xp-group min-w-0 rbs-config-object" }, [
+        createEl("legend", { class: "legend" }, [label, removeButton]),
+        ...entries,
+        createEl("div", { class: "rbs-row" }, [
+          addKey,
+          createEl("button", {
+            type: "button", class: "xp-btn small", disabled: state.busy,
+            onClick: () => {
+              const recordKey = addKey.value.trim();
+              if (!recordKey || Object.prototype.hasOwnProperty.call(value, recordKey)) return;
+              const next = cloneJson(state.fullConfigDraft || {});
+              let parent = next[key];
+              for (const part of path) parent = parent[part];
+              parent[recordKey] = fullConfigDefault(schema.item, false);
+              state.fullConfigDraft = next;
+              renderModal();
+            },
+          }, ["＋ 新增"]),
+        ]),
+      ]);
+    }
+
+    if (schema.type === "array" && Array.isArray(value)) {
+      const currentArray = () => {
+        let current = state.fullConfigDraft?.[key];
+        for (const part of path) current = current?.[part];
+        return Array.isArray(current) ? current : [];
+      };
+      const items = value.map((item, index) => {
+        const itemLabel = `${schema.item?.label || label} ${index + 1}${schema.item?.type === "entity" ? `・${fullConfigEntityName(schema.item.options?.entity, item) || item || "未選擇"}` : ""}`;
+        const controls = createEl("span", { class: "rbs-row" }, [
+          createEl("button", {
+            type: "button", class: "xp-btn small", disabled: state.busy || index === 0,
+            "aria-label": `將${itemLabel}上移`,
+            onClick: () => { setFullConfigDraftPath(key, path, moveFullConfigListItem(currentArray(), index, -1)); renderModal(); },
+          }, ["↑"]),
+          createEl("button", {
+            type: "button", class: "xp-btn small", disabled: state.busy || index === value.length - 1,
+            "aria-label": `將${itemLabel}下移`,
+            onClick: () => { setFullConfigDraftPath(key, path, moveFullConfigListItem(currentArray(), index, 1)); renderModal(); },
+          }, ["↓"]),
+          createEl("button", {
+            type: "button", class: "xp-btn small", disabled: state.busy, "aria-label": `刪除${itemLabel}`,
+            onClick: () => {
+              setFullConfigDraftPath(key, path, removeFullConfigListItem(currentArray(), index));
+              renderModal();
+            },
+          }, ["刪除"]),
+        ]);
+        return createEl("div", { class: "rbs-config-list-item" }, [
+          renderFullConfigSchemaNode(key, schema.item, item, [...path, index], true, controls),
+        ]);
+      });
+      const maxReached = Number.isFinite(schema.maxItems) && value.length >= schema.maxItems;
+      const add = createEl("button", {
+        type: "button", class: "xp-btn small", disabled: state.busy || maxReached,
+        onClick: () => {
+          setFullConfigDraftPath(key, path, appendFullConfigListItem(currentArray(), schema.item));
+          renderModal();
+        },
+      }, [maxReached ? `已達上限 ${schema.maxItems} 列` : "＋ 新增一列"]);
+      return createEl("details", { class: "xp-group min-w-0 rbs-config-array", open: true }, [
+        createEl("summary", { class: "legend" }, [`${label}（${value.length}）`, removeButton]),
+        ...items,
+        add,
+      ]);
+    }
+
+    let control;
+    if (schema.type === "boolean" && typeof value === "boolean") {
+      control = createEl("input", {
+        type: "checkbox", checked: value, class: "rbs-config-input", disabled: state.busy,
+        onChange: (event) => setFullConfigDraftPath(key, path, event.target.checked),
+      });
+    } else if (schema.type === "number" && typeof value === "number") {
+      control = createEl("input", {
+        type: "number", value: state.fullConfigPending.has(pendingKey) ? state.fullConfigPending.get(pendingKey) : String(value),
+        class: "xp-input rbs-config-input", disabled: state.busy,
+        onInput: (event) => {
+          if (event.target.value === "" || !Number.isFinite(Number(event.target.value))) {
+            state.fullConfigPending.set(pendingKey, event.target.value);
+            state.fullConfigErrors.set(pendingKey, "數字欄位不可留空，且必須是有效數字");
+            return;
+          }
+          setFullConfigDraftPath(key, path, Number(event.target.value), pendingKey);
+        },
+      });
+    } else if (schema.type === "enum" && Array.isArray(schema.options)) {
+      const options = [...schema.options];
+      if (!options.some(([optionValue]) => String(optionValue) === String(value))) options.unshift([value, `${value}（目前值）`]);
+      control = createEl("select", {
+        class: "xp-input rbs-config-input", value, disabled: state.busy,
+        onChange: (event) => setFullConfigDraftPath(key, path, event.target.value),
+      }, options.map(([optionValue, optionLabel]) => createEl("option", {
+        value: optionValue, selected: String(value) === String(optionValue),
+      }, [optionLabel])));
+    } else if (schema.type === "entity") {
+      const kind = schema.options?.entity || "item";
+      const datalistId = `rbs-config-options-${kind}`;
+      const name = fullConfigEntityName(kind, value);
+      control = createEl("div", { class: "rbs-row rbs-config-entity" }, [
+        createEl("input", {
+          type: "text", value: String(value ?? ""), list: datalistId, class: "xp-input rbs-config-input",
+          disabled: state.busy, placeholder: kind === "map" ? "輸入或搜尋地圖" : kind === "monster" ? "輸入或搜尋怪物 ID" : kind === "skill" ? "技能代碼" : kind === "gear" ? "背包裝備 UID" : "輸入或搜尋道具 ID",
+          onInput: (event) => {
+            const raw = event.target.value;
+            const nextValue = kind === "map" || kind === "skill"
+              ? raw
+              : raw.trim() === "" ? 0 : Number(raw);
+            if (kind === "map" || kind === "skill" || Number.isFinite(nextValue)) {
+              setFullConfigDraftPath(key, path, nextValue);
+            }
+          },
+        }),
+        name ? createEl("span", { class: "rbs-dim" }, [name]) : null,
+      ]);
+    } else if (schema.type === "string" && typeof value === "string") {
+      control = createEl("input", {
+        type: "text", value, class: "xp-input rbs-config-input", disabled: state.busy,
+        onInput: (event) => setFullConfigDraftPath(key, path, event.target.value),
+      });
+    } else {
+      return renderFullConfigAdvancedNode(key, path, label, value, true, removeButton);
+    }
+    return createEl("div", { class: "rbs-config-row" }, [
+      createEl("label", {}, [label, createEl("span", { class: "rbs-dim" }, [` (${path.join(".")})`])]),
+      createEl("div", { class: "rbs-row" }, [control, removeButton]),
+    ]);
+  }
+
+  function renderFullConfigUnknownField(key, value) {
+    return renderFullConfigAdvancedField(key, [], key, value);
   }
 
   async function executeFullConfigSave() {
@@ -2268,106 +2921,6 @@
     ]);
   }
 
-  function renderFullConfigField(key, label) {
-    const config = state.fullConfigDraft || {};
-    if (!Object.prototype.hasOwnProperty.call(config, key)) return null;
-    const value = config[key];
-    let control;
-    if (typeof value === "boolean") {
-      control = createEl("input", {
-        type: "checkbox",
-        checked: value,
-        class: "rbs-config-input",
-        disabled: state.busy,
-        onChange: (event) => setFullConfigDraftField(key, event.target.checked),
-      });
-    } else if (typeof value === "number") {
-      control = createEl("input", {
-        type: "number",
-        value: state.fullConfigPending.has(key) ? state.fullConfigPending.get(key) : String(value),
-        class: "xp-input rbs-config-input",
-        disabled: state.busy,
-        onInput: (event) => {
-          if (event.target.value === "") {
-            state.fullConfigPending.set(key, event.target.value);
-            state.fullConfigErrors.set(key, "數字欄位不可留空");
-            return;
-          }
-          const parsed = Number(event.target.value);
-          if (!Number.isFinite(parsed)) {
-            state.fullConfigPending.set(key, event.target.value);
-            state.fullConfigErrors.set(key, "請輸入有效數字");
-            return;
-          }
-          setFullConfigDraftField(key, parsed);
-        },
-      });
-    } else if (typeof value === "string") {
-      control = createEl("input", {
-        type: "text",
-        value,
-        class: "xp-input rbs-config-input",
-        disabled: state.busy,
-        onInput: (event) => setFullConfigDraftField(key, event.target.value),
-      });
-    } else {
-      const isObject = value !== null && typeof value === "object";
-      control = createEl("textarea", {
-        class: "xp-input rbs-config-json",
-        rows: isObject ? 5 : 2,
-        value: state.fullConfigPending.has(key)
-          ? state.fullConfigPending.get(key)
-          : JSON.stringify(value, null, 2),
-        disabled: state.busy,
-        "aria-label": `${label}（JSON）`,
-        onInput: (event) => {
-          try {
-            setFullConfigDraftField(key, JSON.parse(event.target.value));
-          } catch (err) {
-            state.fullConfigPending.set(key, event.target.value);
-            state.fullConfigErrors.set(key, err?.message || "JSON 格式錯誤");
-            setStatus(`「${key}」JSON 尚未完成，修正後才能儲存。`, "err");
-          }
-        },
-      });
-    }
-    return createEl("div", { class: "rbs-config-row" }, [
-      createEl("label", {}, [`${label} `, createEl("span", { class: "rbs-dim" }, [`(${key})`])]),
-      control,
-    ]);
-  }
-
-  function renderMissingConfigField(key, label) {
-    const pending = state.fullConfigPending.get(key) || "";
-    return createEl("div", { class: "rbs-config-row" }, [
-      createEl("label", {}, [`${label} `, createEl("span", { class: "rbs-dim" }, [`(${key})`])]),
-      createEl("div", { class: "rbs-row", style: "align-items: stretch;" }, [
-        createEl("textarea", {
-          class: "xp-input rbs-config-json",
-          rows: 2,
-          value: pending,
-          placeholder: "未設定；輸入合法 JSON 值後按「新增」",
-          disabled: state.busy,
-          onInput: (event) => state.fullConfigPending.set(key, event.target.value),
-        }),
-        createEl("button", {
-          type: "button",
-          class: "xp-btn small",
-          disabled: state.busy || !pending.trim(),
-          onClick: () => {
-            try {
-              const value = JSON.parse(state.fullConfigPending.get(key));
-              setFullConfigDraftField(key, value);
-              renderModal();
-            } catch (err) {
-              setStatus(`「${key}」內容不是有效 JSON：${err?.message || String(err)}`, "err");
-            }
-          },
-        }, ["新增"]),
-      ]),
-    ]);
-  }
-
   function renderFullConfigEditor() {
     const profiles = state.snapshot?.profiles || [];
     const targetSelect = createEl("select", {
@@ -2391,43 +2944,44 @@
       }, [`已存配置 ${profile.name}${state.snapshot?.activeProfile === profile.name ? "（目前啟用）" : ""}`])),
     ]);
 
-    const knownKeys = new Set(LEAF_ITEMS.flatMap((leaf) => leaf.keys));
+    const knownKeys = new Set(Object.keys(FULL_CONFIG_SCHEMA));
     const groups = SECTION_DEFS.map((section) => {
       const children = Array.isArray(section.children) && section.children.length
         ? section.children
         : [{ label: section.label, keys: section.keys || [] }];
       const childNodes = children.map((child) => {
         const keys = [...new Set(child.keys || [])];
-        const rows = keys
-          .filter((key) => Object.prototype.hasOwnProperty.call(state.fullConfigDraft || {}, key))
-          .map((key) => renderFullConfigField(key, CONFIG_FIELD_LABELS[key] || key))
-          .filter(Boolean);
-        const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(state.fullConfigDraft || {}, key));
-        if (missing.length) {
-          rows.push(createEl("details", { class: "xp-group min-w-0" }, [
-            createEl("summary", { class: "legend" }, [`新增未設定欄位（${missing.length}）`]),
-            ...missing.map((key) => renderMissingConfigField(key, CONFIG_FIELD_LABELS[key] || key)),
-          ]));
-        }
-        if (!rows.length) return null;
+        const rows = keys.map((key) => renderFullConfigSchemaNode(
+          key,
+          FULL_CONFIG_SCHEMA[key],
+          state.fullConfigDraft?.[key],
+          [],
+          Object.prototype.hasOwnProperty.call(state.fullConfigDraft || {}, key)
+        ));
         return createEl("fieldset", { class: "xp-group min-w-0" }, [
           createEl("legend", { class: "legend" }, [child.label]),
           ...rows,
         ]);
-      }).filter(Boolean);
-      if (!childNodes.length) return null;
+      });
       return createEl("fieldset", { class: "xp-group min-w-0 rbs-config-group" }, [
         createEl("legend", { class: "legend" }, [section.label]),
         ...childNodes,
       ]);
-    }).filter(Boolean);
+    });
     const extraKeys = Object.keys(state.fullConfigDraft || {}).filter((key) => !knownKeys.has(key));
-    if (extraKeys.length) {
-      groups.push(createEl("fieldset", { class: "xp-group min-w-0" }, [
-        createEl("legend", { class: "legend" }, ["其他設定欄位（原樣保留）"]),
-        ...extraKeys.map((key) => renderFullConfigField(key, CONFIG_FIELD_LABELS[key] || key)),
-      ]));
-    }
+    groups.push(createEl("details", { class: "xp-group min-w-0 rbs-config-advanced" }, [
+      createEl("summary", { class: "legend" }, [`進階：未知設定欄位（${extraKeys.length}）`]),
+      ...extraKeys.map((key) => renderFullConfigUnknownField(key, state.fullConfigDraft[key])),
+    ]));
+    const entityKinds = ["item", "monster", "map", "skill", "gear"];
+    const entityDatalists = entityKinds.map((kind) =>
+      createEl("datalist", { id: `rbs-config-options-${kind}` },
+        fullConfigEntityOptions(kind).map((entry) => createEl("option", {
+          value: String(entry.id),
+          label: `${entry.name || entry.id} (${entry.id})`,
+        }))
+      )
+    );
 
     return createEl("div", { class: "rbs-config-list" }, [
       createEl("fieldset", { class: "xp-group min-w-0" }, [
@@ -2444,14 +2998,10 @@
         ]),
       ]),
       createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 6px 8px;" }, [
-        "欄位名稱依 ro-idle.app 前端設定結構。物件與清單使用 JSON 編輯；未修改欄位及未知欄位會保留。",
+        "已知設定使用表單編輯，清單可直接新增或刪除；道具、地圖與怪物會顯示目錄名稱。只有無法辨識的欄位放在「進階」JSON 區。未修改及未知欄位會原樣保留。",
       ]),
+      ...entityDatalists,
       ...groups,
-      !groups.length
-        ? createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 8px;" }, [
-            "此設定沒有已儲存欄位；沒有資料的欄位不會自動建立或覆蓋。",
-          ])
-        : null,
     ]);
   }
 
@@ -2758,6 +3308,11 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       SECTION_DEFS,
+      FULL_CONFIG_SCHEMA,
+      fullConfigDefault,
+      appendFullConfigListItem,
+      removeFullConfigListItem,
+      moveFullConfigListItem,
       LEAF_ITEMS,
       mergeSelectedKeys,
       resolveConfigTarget,

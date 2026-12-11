@@ -13,6 +13,11 @@ const {
   applyRotationLootPriority,
   compareVersions,
   SECTION_DEFS,
+  FULL_CONFIG_SCHEMA,
+  fullConfigDefault,
+  appendFullConfigListItem,
+  removeFullConfigListItem,
+  moveFullConfigListItem,
   resolveConfigTarget,
   mergeConfigChanges,
   buildFullConfigSaveCommands,
@@ -168,8 +173,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.2\.0";/);
-  assert.match(source, /\/\/ @version\s+4\.2\.0/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.2\.1";/);
+  assert.match(source, /\/\/ @version\s+4\.2\.1/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -268,9 +273,47 @@ test("完整設定欄位涵蓋 ro-idle.app 前端已知的全部設定鍵", () =
   assert.deepEqual(actual, expected);
 });
 
+test("已知物件與清單使用欄位表單，不要求以 JSON 編輯", () => {
+  for (const key of [
+    "hpPotion", "restock", "townBuy", "skills", "escape", "mapRotation", "mapOverrides",
+    "targets", "monsterRules", "equipRules", "macros", "partyAssist", "pet", "homun",
+    "statsAddAuto", "stopOnNoIncome",
+  ]) {
+    assert.ok(FULL_CONFIG_SCHEMA[key], `${key} 應有已知欄位 schema`);
+  }
+  assert.equal(FULL_CONFIG_SCHEMA.hpPotion.type, "object");
+  assert.equal(FULL_CONFIG_SCHEMA.duel.type, "object");
+  assert.equal(FULL_CONFIG_SCHEMA.duel.fields.skills.type, "array");
+  assert.equal(FULL_CONFIG_SCHEMA.mapRotation.fields.maps.type, "array");
+  assert.equal(FULL_CONFIG_SCHEMA.mapOverrides.type, "array");
+  assert.equal(FULL_CONFIG_SCHEMA.statsAddAuto.type, "object");
+  const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
+  assert.match(source, /function renderFullConfigSchemaNode/);
+  assert.match(source, /schema\.type === "object"/);
+  assert.match(source, /schema\.type === "array"/);
+  assert.match(source, /function renderFullConfigAdvancedField/);
+  assert.doesNotMatch(source, /function renderFullConfigField\(/);
+  assert.match(source, /進階：未知設定欄位/);
+});
+
+test("完整設定表單的清單新增與刪除保留其餘資料", () => {
+  const schema = FULL_CONFIG_SCHEMA.mapRotation.fields.maps.item;
+  const first = fullConfigDefault(schema);
+  const added = appendFullConfigListItem([first], schema);
+  assert.equal(added.length, 2);
+  assert.deepEqual(added[1], first);
+  assert.deepEqual(removeFullConfigListItem(added, 0), [first]);
+  assert.deepEqual(removeFullConfigListItem(added, 99), added);
+  assert.deepEqual(moveFullConfigListItem(["first", "second"], 0, 1), ["second", "first"]);
+  assert.deepEqual(moveFullConfigListItem(["first", "second"], 0, -1), ["first", "second"]);
+});
+
 test("完整設定分頁存在並使用原生視覺元件", () => {
   const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
   assert.match(source, /\["config", "完整設定"\]/);
+  assert.match(source, /\["loot", "掉落物強化管理"\]/);
+  assert.match(source, /\["monsters", "怪物控制強化"\]/);
+  assert.match(source, /\["batch", "配置區塊批次套用"\]/);
   assert.match(source, /class: "xp-window rbs-win"/);
   assert.match(source, /class: "xp-btn primary"/);
   assert.match(source, /class: "xp-input rbs-config-input"/);
