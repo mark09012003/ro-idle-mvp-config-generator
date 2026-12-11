@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（區塊批次套用／掉落物強化／怪物控制）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.1.5
+// @version      4.1.6
 // @description  使用 ro-idle.app 原生介面樣式，提供三大強化功能：1) 掉落物強化管理（全道具與依地圖掉落篩選、一鍵全存倉／全賣出／必撿直接進背包、mapOverrides 單圖獨立設定）；2) 怪物控制強化（按地圖一鍵切換優先打／不主動打／引怪／見面逃生與 MVP 快設）；3) 配置區塊批次套用至多個已存配置（01、02、03…）與一鍵還原。
 // @author       mark09012003
 // @license      MIT
@@ -945,6 +945,7 @@
 
   let backdropEl = null;
   let renderedTab = "";
+  let scrollRestoreToken = 0;
 
   function setStatus(text, kind = "") {
     state.statusText = text;
@@ -1988,6 +1989,7 @@
 
   function renderModal() {
     if (!backdropEl) return;
+    const restoreToken = ++scrollRestoreToken;
     const scrollState = renderedTab === state.tab
       ? [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")]
           .map((node) => ({ top: node.scrollTop, left: node.scrollLeft }))
@@ -2140,11 +2142,19 @@
 
     backdropEl.replaceChildren(win);
     renderedTab = state.tab;
-    [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")].forEach((node, index) => {
-      const saved = scrollState[index];
-      if (!saved) return;
-      node.scrollTop = saved.top;
-      node.scrollLeft = saved.left;
+    const restoreScroll = () => {
+      if (restoreToken !== scrollRestoreToken) return;
+      [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")].forEach((node, index) => {
+        const saved = scrollState[index];
+        if (!saved) return;
+        node.scrollTop = saved.top;
+        node.scrollLeft = saved.left;
+      });
+    };
+    restoreScroll();
+    requestAnimationFrame(() => {
+      restoreScroll();
+      requestAnimationFrame(restoreScroll);
     });
   }
 
