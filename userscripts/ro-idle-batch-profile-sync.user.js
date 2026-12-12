@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.3.0
-// @description  使用 ro-idle.app 原生介面樣式，提供完整設定介面，可直接編輯目前角色與已存配置，並在介面內使用掉落物強化、怪物控制及區塊批次套用。
+// @version      4.3.1
+// @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及獨立的區塊配置視窗。
 // @author       mark09012003
 // @license      MIT
 // @homepageURL  https://github.com/mark09012003/ro-idle-mvp-config-generator
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.3.0";
+  const SCRIPT_VERSION = "4.3.1";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -1219,11 +1219,12 @@
       }
       #${BACKDROP_ID}[hidden] { display: none; }
       .rbs-win {
-        width: min(860px, 100%);
+        width: min(1120px, 100%);
         max-height: min(90vh, 840px);
         display: flex;
         flex-direction: column;
       }
+      .rbs-batch-win { width: min(860px, 100%); }
       .rbs-body {
         padding: 8px 10px;
         overflow-y: auto;
@@ -1239,12 +1240,30 @@
       .rbs-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
       .rbs-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; }
       @media (max-width: 680px) { .rbs-grid { grid-template-columns: 1fr; } }
-      .rbs-config-layout { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 4fr); gap: 8px; align-items: start; }
+      .rbs-config-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: start; }
       .rbs-config-sidebar { position: sticky; top: 0; background: var(--face); }
-      .rbs-scroll.rbs-config-targets { max-height: min(40vh, 290px); margin-bottom: 6px; }
-      .rbs-config-targets > button { flex-shrink: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-      .rbs-config-targets > [aria-pressed="true"] { font-weight: bold; outline: 1px solid var(--edge-mid); outline-offset: -2px; }
-      @media (max-width: 720px) {
+      .rbs-scroll.rbs-config-targets { max-height: min(36vh, 290px); margin-bottom: 6px; padding: 0; gap: 0; }
+      .rbs-config-targets > button {
+        flex-shrink: 0;
+        padding: 6px 8px;
+        border: 0;
+        border-bottom: 1px solid var(--edge-mid);
+        border-radius: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+      }
+      .rbs-config-targets > button:disabled { cursor: default; }
+      .rbs-config-targets > button:not(:disabled):hover,
+      .rbs-config-targets > [aria-pressed="true"] { background: var(--face-2); }
+      .rbs-config-targets > [aria-pressed="true"] { font-weight: bold; box-shadow: inset 3px 0 var(--accent, currentColor); }
+      .rbs-config-targets > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+      .rbs-tool-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--edge-mid); }
+      .rbs-tool-tabs > [aria-selected="true"] { font-weight: bold; border-bottom: 2px solid var(--accent, currentColor); }
+      @media (max-width: 680px) {
         .rbs-config-layout { grid-template-columns: minmax(0, 1fr); }
         .rbs-config-sidebar { position: static; }
       }
@@ -1395,12 +1414,20 @@
 
   const state = {
     open: false,
-    shortcut: null,
+    toolTab: "loot",
+    batchOpen: false,
     busy: false,
     characters: [],
     charId: "",
     snapshot: null,
-    draftConfig: null, // Editable copy for loot and monster shortcuts
+    draftConfig: null,
+    get toolDraft() {
+      return this.fullConfigTarget === "current" ? this.draftConfig : this.fullConfigDraft;
+    },
+    set toolDraft(config) {
+      if (this.fullConfigTarget === "current") this.draftConfig = config;
+      else this.fullConfigDraft = config;
+    },
     fullConfigTarget: "current",
     fullConfigBase: null,
     fullConfigDraft: null,
@@ -1437,7 +1464,8 @@
   };
 
   let backdropEl = null;
-  let renderedShortcut;
+  let renderedView;
+  const scrollPositions = new Map();
   let scrollRestoreToken = 0;
 
   function setStatus(text, kind = "") {
@@ -1450,21 +1478,23 @@
     }
   }
 
-  function openModal({ shortcut = null, preselectLeaves = null, triggerLabel = "" } = {}) {
+  function openModal({ shortcut = "loot", preselectLeaves = null, triggerLabel = "" } = {}) {
+    if (state.busy) return;
     state.open = true;
-    if (shortcut && hasFullConfigEdits()) {
-      state.shortcut = null;
+    if (shortcut === "batch" && blockUnsavedConfig()) {
       renderModal();
-      blockUnsavedFullConfig();
       return;
     }
-    state.shortcut = shortcut;
+    state.batchOpen = shortcut === "batch";
+    if (!state.batchOpen) state.toolTab = shortcut;
     state.triggerLabel = triggerLabel;
     if (Array.isArray(preselectLeaves) && preselectLeaves.length) {
       state.selectedLeaves = new Set(preselectLeaves);
     }
     renderModal();
-    if (!state.busy && !hasFullConfigEdits()) loadAllData("", Boolean(preselectLeaves && preselectLeaves.length));
+    if (!hasFullConfigEdits() && !hasCurrentToolEdits()) {
+      loadAllData("", Boolean(preselectLeaves?.length));
+    }
   }
 
   async function loadAllData(preferredCharId = "", keepPresetSelection = false) {
@@ -1553,7 +1583,7 @@
 
   function buildMapSelect(value, onChange) {
     const maps = state.catalog?.mapsList || [];
-    const related = getRelatedMapIds(state.draftConfig);
+    const related = getRelatedMapIds(state.toolDraft);
     const relatedSet = new Set(related);
     const relatedOpts = related
       .map((id) => state.catalog?.mapsById.get(id))
@@ -2023,8 +2053,22 @@
     return true;
   }
 
+  function hasCurrentToolEdits() {
+    return Boolean(state.snapshot && state.draftConfig)
+      && stableStringify(state.draftConfig) !== stableStringify(state.snapshot.config);
+  }
+
+  function blockUnsavedConfig() {
+    if (blockUnsavedFullConfig()) return true;
+    if (!hasCurrentToolEdits()) return false;
+    const message = "目前角色有未儲存的修改，請先套用設定。";
+    setStatus(message, "err");
+    window.alert(message);
+    return true;
+  }
+
   function selectFullConfigTarget(target) {
-    if (state.busy || target === state.fullConfigTarget || blockUnsavedFullConfig()) return;
+    if (state.busy || target === state.fullConfigTarget || blockUnsavedConfig()) return;
     loadFullConfigTarget(target);
     setStatus(target === "current" ? "正在編輯目前角色設定。" : `正在編輯配置「${target.slice("profile:".length)}」。`);
     renderModal();
@@ -2037,7 +2081,7 @@
     const label = adding ? "新增" : deleting ? "刪除" : "啟用";
     const target = state.fullConfigTarget;
     const selected = state.snapshot.profiles.find(({ name }) => target === `profile:${name}`);
-    if (!adding && (!selected || blockUnsavedFullConfig())) return;
+    if (adding ? hasCurrentToolEdits() && blockUnsavedConfig() : !selected || blockUnsavedConfig()) return;
     if (adding && (state.fullConfigErrors.size || state.fullConfigPending.size)) {
       return setStatus("請先修正無效欄位，再將草稿另存為新配置。", "err");
     }
@@ -2250,7 +2294,7 @@
   }
 
   function getFilteredLootItems() {
-    const cfg = state.draftConfig;
+    const cfg = state.toolDraft;
     const cat = state.catalog;
     if (!cfg || !cat) return [];
     const scopeMapId = state.lootScope === "map" ? state.lootMapId : "";
@@ -2308,7 +2352,7 @@
   }
 
   function renderLootTools() {
-    const cfg = state.draftConfig;
+    const cfg = state.toolDraft;
     if (!cfg) return createEl("div", { class: "rbs-dim" }, ["尚無角色設定資料。"]);
     if (!state.catalog) {
       return createEl("div", { class: "xp-sunken rbs-status is-err" }, [
@@ -2338,7 +2382,7 @@
       }
       try {
         const result = applyRotationLootPriority(cfg, state.catalog, rotationMapIds);
-        state.draftConfig = result.config;
+        state.toolDraft = result.config;
         state.lootScope = "map";
         state.lootMapId = rotationMapIds[0];
         state.lootSource = "rotation";
@@ -2544,7 +2588,7 @@
       scopeBar,
       bulkBar,
       tableWrap,
-      renderSyncTargetsStrip(),
+      state.fullConfigTarget === "current" && renderSyncTargetsStrip(),
     ]);
   }
 
@@ -2553,7 +2597,7 @@
   // =========================================================================
 
   function renderMonsterTools() {
-    const cfg = state.draftConfig;
+    const cfg = state.toolDraft;
     if (!cfg) return createEl("div", { class: "rbs-dim" }, ["尚無角色設定資料。"]);
     if (!state.catalog) {
       return createEl("div", { class: "xp-sunken rbs-status is-err" }, [
@@ -2815,7 +2859,7 @@
       scopeBar,
       presetBar,
       tableWrap,
-      renderSyncTargetsStrip(),
+      state.fullConfigTarget === "current" && renderSyncTargetsStrip(),
     ]);
   }
 
@@ -3013,93 +3057,79 @@
     ]);
   }
 
-  function renderConfigShortcuts() {
-    const shortcuts = [
-      ["loot", "掉落物強化管理"],
-      ["monsters", "怪物控制強化"],
-      ["batch", "配置區塊批次套用"],
-    ];
-    const controls = createEl("div", { class: "rbs-row" }, shortcuts.map(([id, label]) =>
-      createEl("button", {
+  const TOOL_TABS = [
+    { id: "loot", label: "掉落物管理", render: renderLootTools, leaves: ["items.autoStorage", "items.autoSell", "items.loot", "map.location"] },
+    { id: "monsters", label: "怪物控制", render: renderMonsterTools, leaves: ["map.monsters", "map.location"] },
+  ];
+
+  function selectToolTab(id) {
+    if (state.busy || state.toolTab === id) return;
+    state.toolTab = id;
+    renderModal();
+    backdropEl.querySelector("#rbs-tab-" + id)?.focus();
+  }
+
+  function renderConfigTabs() {
+    const selected = TOOL_TABS.find(({ id }) => id === state.toolTab);
+    const tabs = createEl("div", { class: "rbs-tool-tabs", role: "tablist", "aria-label": "掛機設定" },
+      TOOL_TABS.map(({ id, label }, index) => createEl("button", {
+        id: "rbs-tab-" + id,
         type: "button",
-        class: "xp-btn small",
-        disabled: state.busy || !state.snapshot,
-        "aria-expanded": String(state.shortcut === id),
-        onClick: () => {
-          if (state.busy || blockUnsavedFullConfig()) return;
-          state.shortcut = state.shortcut === id ? null : id;
-          renderModal();
+        class: "xp-btn",
+        role: "tab",
+        "aria-selected": String(state.toolTab === id),
+        "aria-controls": "rbs-tool-panel",
+        tabIndex: state.toolTab === id ? 0 : -1,
+        disabled: state.busy,
+        onClick: () => selectToolTab(id),
+        onKeydown: (event) => {
+          const offsets = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 };
+          if (!Object.hasOwn(offsets, event.key)) return;
+          event.preventDefault();
+          selectToolTab(TOOL_TABS[offsets[event.key]].id);
         },
-      }, [label])
-    ));
-    const selected = shortcuts.find(([id]) => id === state.shortcut);
-    if (!selected) return controls;
-
-    const content = state.shortcut === "loot" ? renderLootTools()
-      : state.shortcut === "monsters" ? renderMonsterTools()
-      : renderBatchTools();
-    const applyButton =
-      state.shortcut === "loot"
-        ? createEl(
-            "button",
-            {
-              type: "button",
-              class: "xp-btn primary",
-              disabled: state.busy || !state.draftConfig,
-              onClick: () => saveDraftToCurrentAndProfiles(["items.autoStorage", "items.autoSell", "items.loot", "map.location"]),
-            },
-            [
-              state.busy
-                ? "儲存中…"
-                : state.saveTargetProfiles.size
-                ? `套用到目前角色＋${state.saveTargetProfiles.size} 份配置`
-                : "套用到目前角色",
-            ]
-          )
-        : state.shortcut === "monsters"
-        ? createEl(
-            "button",
-            {
-              type: "button",
-              class: "xp-btn primary",
-              disabled: state.busy || !state.draftConfig,
-              onClick: () => saveDraftToCurrentAndProfiles(["map.monsters", "map.location"]),
-            },
-            [
-              state.busy
-                ? "儲存中…"
-                : state.saveTargetProfiles.size
-                ? `套用到目前角色＋${state.saveTargetProfiles.size} 份配置`
-                : "套用到目前角色",
-            ]
-          )
-        : createEl(
-            "button",
-            {
-              type: "button",
-              class: "xp-btn primary",
-              disabled: state.busy || !state.selectedLeaves.size || !state.selectedProfiles.size,
-              onClick: executeBatchApply,
-            },
-            [state.busy ? "套用中…" : `套用到已選配置（${state.selectedProfiles.size} 份）`]
-          );
-
-    return createEl("section", { class: "xp-group min-w-0", "aria-label": selected[1] }, [
-      controls,
-      content,
-      createEl("div", { class: "rbs-row" }, [applyButton]),
+      }, [label]))
+    );
+    return createEl("div", { class: "rbs-config-list" }, [
+      tabs,
+      createEl("section", {
+        id: "rbs-tool-panel",
+        class: "rbs-config-list",
+        role: "tabpanel",
+        "aria-labelledby": "rbs-tab-" + selected.id,
+      }, [selected.render()]),
     ]);
+  }
+
+  function renderPrimaryAction() {
+    const selected = TOOL_TABS.find(({ id }) => id === state.toolTab);
+    const editingCurrent = state.fullConfigTarget === "current";
+    const syncCount = state.saveTargetProfiles.size;
+    const batch = state.batchOpen;
+    const label = batch
+      ? `套用到已選配置（${state.selectedProfiles.size} 份）`
+      : editingCurrent
+      ? syncCount ? `套用到目前角色＋${syncCount} 份配置` : "套用到目前角色"
+      : `儲存配置 ${state.fullConfigTarget.slice("profile:".length)}`;
+    return createEl("button", {
+      type: "button",
+      class: "xp-btn primary",
+      disabled: state.busy || !state.snapshot || (batch
+        ? !state.selectedLeaves.size || !state.selectedProfiles.size
+        : !state.toolDraft),
+      onClick: batch ? executeBatchApply
+        : editingCurrent ? () => saveDraftToCurrentAndProfiles(selected.leaves)
+        : executeFullConfigSave,
+    }, [state.busy ? "處理中…" : label]);
   }
 
   function renderFullConfigEditor() {
     const profiles = state.snapshot?.profiles || [];
-    const unavailable = state.busy || !state.snapshot;
-    const editingPaused = unavailable || Boolean(state.shortcut);
+    const editingPaused = state.busy || !state.snapshot;
     const selected = profiles.find(({ name }) => state.fullConfigTarget === `profile:${name}`);
     const active = state.snapshot?.activeProfile;
     const targetButton = (target, label) => createEl("button", {
       type: "button",
-      class: "xp-btn small",
       disabled: editingPaused,
       "aria-pressed": String(state.fullConfigTarget === target),
       onClick: () => selectFullConfigTarget(target),
@@ -3107,7 +3137,7 @@
 
     const sidebar = createEl("fieldset", { class: "xp-group min-w-0 rbs-config-sidebar" }, [
       createEl("legend", { class: "legend" }, ["配置清單"]),
-      createEl("div", { class: "rbs-scroll rbs-config-targets" }, [
+      createEl("div", { class: "xp-sunken rbs-scroll rbs-config-targets", role: "group", "aria-label": "選擇編輯配置" }, [
         targetButton("current", active ? "目前角色設定" : "目前角色設定（自訂）"),
         ...profiles.map(({ name }) => targetButton(`profile:${name}`, `${name}${active === name ? "（已啟用）" : ""}`)),
       ]),
@@ -3127,45 +3157,6 @@
       ]),
     ]);
 
-    const knownKeys = new Set(Object.keys(FULL_CONFIG_SCHEMA));
-    const groups = SECTION_DEFS.map((section) => {
-      const children = Array.isArray(section.children) && section.children.length
-        ? section.children
-        : [{ label: section.label, keys: section.keys || [] }];
-      const childNodes = children.map((child) => {
-        const keys = [...new Set(child.keys || [])];
-        const rows = keys.map((key) => renderFullConfigSchemaNode(
-          key,
-          FULL_CONFIG_SCHEMA[key],
-          state.fullConfigDraft?.[key],
-          [],
-          Object.prototype.hasOwnProperty.call(state.fullConfigDraft || {}, key)
-        ));
-        return createEl("fieldset", { class: "xp-group min-w-0" }, [
-          createEl("legend", { class: "legend" }, [child.label]),
-          ...rows,
-        ]);
-      });
-      return createEl("fieldset", { class: "xp-group min-w-0 rbs-config-group" }, [
-        createEl("legend", { class: "legend" }, [section.label]),
-        ...childNodes,
-      ]);
-    });
-    const extraKeys = Object.keys(state.fullConfigDraft || {}).filter((key) => !knownKeys.has(key));
-    groups.push(createEl("details", { class: "xp-group min-w-0 rbs-config-advanced", "data-rbs-details": "unknown-root" }, [
-      createEl("summary", { class: "legend" }, [`進階：未知設定欄位（${extraKeys.length}）`]),
-      ...extraKeys.map((key) => renderFullConfigUnknownField(key, state.fullConfigDraft[key])),
-    ]));
-    const entityKinds = ["item", "monster", "map", "skill", "gear"];
-    const entityDatalists = entityKinds.map((kind) =>
-      createEl("datalist", { id: `rbs-config-options-${kind}` },
-        fullConfigEntityOptions(kind).map((entry) => createEl("option", {
-          value: String(entry.id),
-          label: `${entry.name || entry.id} (${entry.id})`,
-        }))
-      )
-    );
-
     return createEl("div", { class: "rbs-config-layout" }, [
       sidebar,
       createEl("div", { class: "rbs-config-list" }, [
@@ -3174,11 +3165,7 @@
             : selected.name === active ? `編輯配置「${selected.name}」・儲存時同步更新角色設定`
             : `編輯配置「${selected.name}」`,
         ]),
-        renderConfigShortcuts(),
-        createEl("div", { class: "rbs-config-list", inert: editingPaused }, [
-          ...entityDatalists,
-          ...groups,
-        ]),
+        renderConfigTabs(),
       ]),
     ]);
   }
@@ -3190,12 +3177,15 @@
   function renderModal() {
     if (!backdropEl) return;
     const restoreToken = ++scrollRestoreToken;
-    const scrollState = renderedShortcut === state.shortcut
-      ? [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")]
-          .map((node) => ({ top: node.scrollTop, left: node.scrollLeft }))
-      : [];
+    if (renderedView && !backdropEl.hidden) {
+      scrollPositions.set(renderedView,
+        [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")]
+          .map((node) => ({ top: node.scrollTop, left: node.scrollLeft })));
+    }
     backdropEl.hidden = !state.open;
     if (!state.open) return;
+    const view = state.batchOpen ? "batch" : state.toolTab;
+    const scrollState = scrollPositions.get(view) || [];
 
     const snap = state.snapshot;
     const backup = state.charId ? loadBackup(state.charId) : null;
@@ -3206,7 +3196,7 @@
         class: "xp-input",
         disabled: state.busy || !state.characters.length,
         onChange: (e) => {
-          if (blockUnsavedFullConfig()) {
+          if (blockUnsavedConfig()) {
             e.target.value = state.charId;
             return;
           }
@@ -3236,7 +3226,7 @@
       charSelect,
       activeBadge,
       createEl("span", { style: "flex: 1;" }),
-      createEl("button", { type: "button", class: "xp-btn small", disabled: state.busy, onClick: () => { if (!blockUnsavedFullConfig()) loadAllData(state.charId, true); } }, ["重新讀取"]),
+      createEl("button", { type: "button", class: "xp-btn small", disabled: state.busy, onClick: () => { if (!blockUnsavedConfig()) loadAllData(state.charId, true); } }, ["重新讀取"]),
     ]);
 
     const statusEl = createEl(
@@ -3245,27 +3235,10 @@
       [state.statusText]
     );
 
-    const primaryAction = createEl(
-      "button",
-      {
-        type: "button",
-        class: "xp-btn primary",
-        disabled: state.busy || Boolean(state.shortcut) || !snap || !state.fullConfigDraft,
-        onClick: executeFullConfigSave,
-      },
-      [
-        state.busy
-          ? "處理中…"
-          : state.fullConfigTarget === "current"
-          ? "儲存目前角色設定"
-          : `儲存配置 ${state.fullConfigTarget.replace(/^profile:/, "")}`,
-      ]
-    );
-
-    const win = createEl("div", { class: "xp-window rbs-win", onClick: (e) => e.stopPropagation() }, [
+    const win = createEl("div", { class: state.batchOpen ? "xp-window rbs-win rbs-batch-win" : "xp-window rbs-win", role: "dialog", "aria-modal": "true", "aria-labelledby": "rbs-window-title", onClick: (e) => e.stopPropagation() }, [
       createEl("div", { class: "xp-title" }, [
         createEl("span", { "aria-hidden": "true" }, ["▣"]),
-        createEl("span", { class: "caption" }, ["掛機配置強化助手・完整設定介面"]),
+        createEl("span", { class: "caption", id: "rbs-window-title" }, [state.batchOpen ? "區塊配置／批次套用" : "掛機配置強化助手"]),
         createEl("button", {
           type: "button",
           class: "xp-title-btn close",
@@ -3273,19 +3246,31 @@
           onClick: () => { if (!state.busy) { state.open = false; renderModal(); } },
         }, ["×"]),
       ]),
-      createEl("div", { class: "rbs-body" }, [topBar, renderFullConfigEditor()]),
+      createEl("div", { class: "rbs-body" }, [topBar, state.batchOpen ? renderBatchTools() : renderFullConfigEditor()]),
       statusEl,
       createEl("div", { class: "rbs-foot" }, [
-        state.shortcut === "batch" ? createEl("button", {
+        state.batchOpen ? createEl("button", {
           type: "button",
           class: "xp-btn",
           disabled: state.busy || !backup,
           title: backup ? `上次備份：${new Date(backup.savedAt).toLocaleString()}（${backup.profiles.map((p) => p.name).join("、")}）` : "尚無備份",
           onClick: executeRestoreBackup,
-        }, [backup ? `還原上次套用（${backup.profiles.map((p) => p.name).join("、")}）` : "還原上次套用"]) : createEl("span"),
+        }, [backup ? `還原上次套用（${backup.profiles.map((p) => p.name).join("、")}）` : "還原上次套用"]) : createEl("button", {
+          type: "button", class: "xp-btn", disabled: state.busy || !snap,
+          onClick: () => {
+            if (blockUnsavedConfig()) return;
+            state.triggerLabel = "";
+            state.batchOpen = true;
+            renderModal();
+          },
+        }, ["區塊配置…"]),
         createEl("div", { class: "rbs-row" }, [
+          state.batchOpen && createEl("button", {
+            type: "button", class: "xp-btn", disabled: state.busy,
+            onClick: () => { state.batchOpen = false; renderModal(); },
+          }, ["返回設定"]),
           createEl("button", { type: "button", class: "xp-btn", disabled: state.busy, onClick: () => { state.open = false; renderModal(); } }, ["關閉"]),
-          primaryAction,
+          renderPrimaryAction(),
         ]),
       ]),
     ]);
@@ -3298,7 +3283,7 @@
       if (disclosureState.has(key)) node.open = disclosureState.get(key);
     }
     backdropEl.replaceChildren(win);
-    renderedShortcut = state.shortcut;
+    renderedView = view;
     const restoreScroll = () => {
       if (restoreToken !== scrollRestoreToken) return;
       [...backdropEl.querySelectorAll(".rbs-body, .rbs-scroll, .rbs-table-scroll")].forEach((node, index) => {
@@ -3331,7 +3316,7 @@
         class: "xp-btn",
         "data-rbs-embed": "profilebar",
         onClick: () => openModal(),
-      }, ["完整設定介面…"]);
+      }, ["掛機配置強化助手…"]);
       if (saveBtn) saveBtn.insertAdjacentElement("afterend", editorBtn);
       else nameInput.parentElement.appendChild(editorBtn);
     }
@@ -3347,7 +3332,7 @@
         class: "xp-btn",
         "data-rbs-embed": "toolbar",
         onClick: () => openModal(),
-      }, ["完整設定介面…"]);
+      }, ["掛機配置強化助手…"]);
       (resetBtn || applyBtn).insertAdjacentElement("afterend", editorBtn);
     }
 

@@ -173,8 +173,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.3\.0";/);
-  assert.match(source, /\/\/ @version\s+4\.3\.0/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.3\.1";/);
+  assert.match(source, /\/\/ @version\s+4\.3\.1/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -293,7 +293,6 @@ test("已知物件與清單使用欄位表單，不要求以 JSON 編輯", () =>
   assert.match(source, /schema\.type === "array"/);
   assert.match(source, /function renderFullConfigAdvancedField/);
   assert.doesNotMatch(source, /function renderFullConfigField\(/);
-  assert.match(source, /進階：未知設定欄位/);
 });
 
 test("完整設定表單的清單新增與刪除保留其餘資料", () => {
@@ -308,42 +307,52 @@ test("完整設定表單的清單新增與刪除保留其餘資料", () => {
   assert.deepEqual(moveFullConfigListItem(["first", "second"], 0, -1), ["first", "second"]);
 });
 
-test("助手直接開啟完整設定，三項快捷操作在編輯器內展開", async () => {
+test("主視窗以非 xp-btn 清單選擇配置，右側只呈現所選工具分頁", async () => {
   const editor = createProfileEditorFixture();
   await editor.load();
-  const modal = editor.render();
-  const nodes = flattenNodes(modal);
-  assert.equal(nodes.some((node) => node.role === "tab" || node.role === "tablist"), false);
-  assert.ok(nodes.some((node) => node.children[0] === "儲存目前角色設定"));
-  assert.ok(nodes.some((node) => node.children[0] === "配置清單"));
-  const labels = ["掉落物強化管理", "怪物控制強化", "配置區塊批次套用"];
-  for (const label of labels) {
-    const findShortcut = (root) => flattenNodes(root).find((node) =>
-      node.children[0] === label && node["aria-expanded"] !== undefined
-    );
-    assert.equal(findShortcut(editor.render())["aria-expanded"], "false");
-    findShortcut(editor.render()).click();
-    const expanded = editor.render();
-    assert.equal(findShortcut(expanded)["aria-expanded"], "true");
-    assert.ok(flattenNodes(expanded).some((node) => node["aria-label"] === label));
-    assert.ok(flattenNodes(expanded).some((node) => node.children[0] === "配置清單"));
-    findShortcut(expanded).click();
-    assert.equal(findShortcut(editor.render())["aria-expanded"], "false");
-  }
+  const nodes = () => flattenNodes(editor.render());
+  const tabs = () => nodes().filter((node) => node.role === "tab");
+  const panel = () => nodes().find((node) => node.role === "tabpanel");
+  assert.deepEqual(tabs().map((node) => node.children[0]), ["掉落物管理", "怪物控制"]);
+  assert.ok(editor.targets().every((node) => !node.className?.includes("xp-btn")));
+  assert.equal(tabs()[0]["aria-selected"], "true");
+  assert.equal(panel()["aria-labelledby"], "rbs-tab-loot");
+  assert.ok(nodes().some((node) => node.children[0] === "套用到目前角色"));
+  assert.ok(!nodes().some((node) => /rbs-config-(group|advanced)/.test(node.className || "")));
+  assert.ok(!nodes().some((node) => node.children[0] === "區塊配置／批次套用"));
+
+  tabs()[1].click();
+  assert.equal(tabs()[0]["aria-selected"], "false");
+  assert.equal(tabs()[1]["aria-selected"], "true");
+  assert.equal(panel()["aria-labelledby"], "rbs-tab-monsters");
+  assert.equal(nodes().filter((node) => node.role === "tabpanel").length, 1);
+
+  nodes().find((node) => node.children[0] === "區塊配置…").click();
+  assert.equal(editor.render().role, "dialog");
+  assert.ok(nodes().some((node) => node.children[0] === "區塊配置／批次套用"));
+  assert.ok(!nodes().some((node) => node.role === "tablist" || node.children[0] === "配置清單"));
+  nodes().find((node) => node.children[0] === "返回設定").click();
+  assert.equal(panel()["aria-labelledby"], "rbs-tab-monsters");
 });
 
-test("主介面表單可新增及刪除清單列", async () => {
+test("切換分頁保留角色草稿，各分頁也可還原個別捲動位置", async () => {
   const editor = createProfileEditorFixture();
   await editor.load();
-  editor.setFullConfigDraftPath("mapRotation", [], { maps: [{ mapId: "existing", extension: true }] });
-  const list = () => flattenNodes(editor.render()).find((node) =>
-    node.className?.includes("rbs-config-array")
-  );
-  flattenNodes(list()).find((node) => node.children[0] === "＋ 新增一列").click();
-  assert.equal(editor.state.fullConfigDraft.mapRotation.maps.length, 2);
-  flattenNodes(list()).filter((node) => node["aria-label"]?.startsWith("刪除")).at(-1).click();
-  assert.equal(editor.state.fullConfigDraft.mapRotation.maps.length, 1);
-  assert.equal(editor.state.fullConfigDraft.mapRotation.maps[0].extension, true);
+  const find = (predicate) => flattenNodes(editor.render()).find(predicate);
+  const setScroll = (top) => {
+    find((node) => node.className === "rbs-body").scrollTop = top;
+  };
+  setScroll(120);
+  editor.state.toolDraft.priorityLoot = [7];
+  find((node) => node.id === "rbs-tab-monsters").click();
+  setScroll(55);
+  find((node) => node.id === "rbs-tab-loot").click();
+  assert.equal(find((node) => node.className === "rbs-body").scrollTop, 120);
+  assert.deepEqual(editor.state.toolDraft.priorityLoot, [7]);
+  await find((node) => node.children[0] === "套用到目前角色").click();
+  assert.deepEqual(editor.commands[0].config.priorityLoot, [7]);
+  find((node) => node.id === "rbs-tab-monsters").click();
+  assert.equal(find((node) => node.className === "rbs-body").scrollTop, 55);
 });
 
 test("批次快捷操作會把選取區塊寫入勾選的配置", async () => {
@@ -353,7 +362,7 @@ test("批次快捷操作會把選取區塊寫入勾選的配置", async () => {
   editor.state.selectedLeaves.add("map.location");
   editor.state.selectedProfiles.add("01");
   const findButton = (label) => flattenNodes(editor.render()).find((node) => node.children[0] === label);
-  findButton("配置區塊批次套用").click();
+  findButton("區塊配置…").click();
   await findButton("套用到已選配置（1 份）").click();
   assert.deepEqual(editor.commands, [{ type: "profileSave", name: "01", config: { lockMap: "live" } }]);
 });
@@ -364,12 +373,12 @@ test("從主介面儲存未啟用及已啟用配置時使用正確指令", async
   const save = (name) => flattenNodes(editor.render()).find((node) => node.children[0] === `儲存配置 ${name}`).click();
 
   editor.button("01").click();
-  editor.setFullConfigDraftPath("lockMap", [], "saved-map");
+  editor.state.toolDraft.lockMap = "saved-map";
   await save("01");
   assert.deepEqual(editor.commands.map(({ type }) => type), ["profileSave"]);
 
   editor.button("03（已啟用）").click();
-  editor.setFullConfigDraftPath("lockMap", [], "active-map");
+  editor.state.toolDraft.lockMap = "active-map";
   await save("03");
   assert.deepEqual(editor.commands.map(({ type }) => type), ["profileSave", "profileSave", "updateConfig"]);
   assert.equal(editor.commands[2].config.liveOnly, true);
@@ -394,7 +403,14 @@ function createProfileEditorFixture() {
     activeProfile: "03",
   };
   const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
-  const fixtureBackdrop = { querySelector: () => null, querySelectorAll: () => [], replaceChildren(root) { this.root = root; } };
+  const fixtureBackdrop = {
+    querySelector: () => null,
+    querySelectorAll: (selector) => selector.startsWith(".rbs-body")
+      ? flattenNodes(fixtureBackdrop.root).filter((node) =>
+        /(?:^| )(rbs-body|rbs-scroll|rbs-table-scroll)(?: |$)/.test(node.className || ""))
+      : [],
+    replaceChildren(root) { this.root = root; },
+  };
   const editor = require("node:vm").runInNewContext(source.replace(
     /  if \(document\.body\) mount\(\);\s+else window\.addEventListener[^\n]+/,
     '  backdropEl = fixtureBackdrop; return { state, renderModal, renderFullConfigEditor, fetchCharacterSnapshot, loadFullConfigTarget, setFullConfigDraftPath };'
@@ -405,6 +421,8 @@ function createProfileEditorFixture() {
       querySelectorAll: () => [],
       createElement: (tag) => ({
         children: [],
+        scrollTop: 0,
+        scrollLeft: 0,
         querySelectorAll: () => [],
         append(child) { this.children.push(child); },
         get list() { return tag === "input" ? this.listId : undefined; },
@@ -450,6 +468,7 @@ function createProfileEditorFixture() {
     async load() {
       editor.state.charId = "fixture";
       editor.state.snapshot = await editor.fetchCharacterSnapshot("fixture");
+      editor.state.draftConfig = structuredClone(editor.state.snapshot.config);
       editor.loadFullConfigTarget("current");
     },
   };
