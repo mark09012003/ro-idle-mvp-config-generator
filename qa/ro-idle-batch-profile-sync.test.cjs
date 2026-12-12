@@ -7,6 +7,7 @@ const path = require("node:path");
 const readProjectFile = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const {
   applyBulkLootAction,
+  removeOffMapPickup,
   upsertMonsterRule,
   ensureSingleMapOverride,
   getDropsForMaps,
@@ -35,7 +36,7 @@ test("存倉與賣出互斥", () => {
 
 test("單圖設定會從共用地圖覆寫安全拆分", () => {
   const cfg = { mapOverrides: [{ maps: ["a", "b"], lootFilter: { mode: "except", items: [9] } }] };
-  applyBulkLootAction(cfg, [10], "priority", "a");
+  applyBulkLootAction(cfg, [10], "priority", "a", new Set([10]));
   assert.deepEqual(cfg.mapOverrides[0].maps, ["b"]);
   assert.deepEqual(cfg.mapOverrides[1].maps, ["a"]);
   assert.deepEqual(cfg.mapOverrides[1].lootPriority.items, [10]);
@@ -51,15 +52,67 @@ test("達到 12 組單圖覆寫上限時保留既有設定並提示", () => {
 
 test("不撿會移除必撿與優先撿，清除後移除空覆寫", () => {
   const cfg = {};
-  applyBulkLootAction(cfg, [100], "rarePickup", "map1");
-  applyBulkLootAction(cfg, [100], "priority", "map1");
-  applyBulkLootAction(cfg, [100], "skip", "map1");
+  const dropIds = new Set([100]);
+  applyBulkLootAction(cfg, [100], "rarePickup", "map1", dropIds);
+  applyBulkLootAction(cfg, [100], "priority", "map1", dropIds);
+  applyBulkLootAction(cfg, [100], "skip", "map1", dropIds);
   const ov = cfg.mapOverrides[0];
   assert.deepEqual(ov.rarePickup, []);
   assert.deepEqual(ov.lootPriority.items, []);
   assert.deepEqual(ov.lootFilter.items, [100]);
   applyBulkLootAction(cfg, [100], "clear", "map1");
   assert.equal(cfg.mapOverrides, undefined);
+});
+
+test("巡迴與全部道具來源批次必撿只使用本圖掉落，舊資料不佔用 50 格", () => {
+  const local = Array.from({ length: 42 }, (_, i) => i + 100);
+  const foreign = Array.from({ length: 50 }, (_, i) => i + 200);
+  const catalog = {
+    mapsById: new Map([
+      ["a", { name: "地圖 A", monsterIds: [1] }],
+      ["b", { name: "地圖 B", monsterIds: [2] }],
+    ]),
+    monstersById: new Map([
+      [1, { name: "怪 A", drops: local.map((id) => [id, 100, 0]) }],
+      [2, { name: "怪 B", drops: foreign.map((id) => [id, 200, 0]) }],
+    ]),
+    itemsById: new Map([...foreign, ...local, 301].map((id) => [id, { id }])),
+  };
+  const dropIds = new Set(getDropsForMaps(catalog, ["a"]).map((item) => item.id));
+  const sources = [
+    getDropsForMaps(catalog, ["b", "a"]).map((item) => item.id),
+    [...catalog.itemsById.keys()],
+  ];
+  for (const ids of sources) {
+    const cfg = { rarePickup: [301], mapOverrides: [{ maps: ["a"], rarePickup: foreign }] };
+    const result = applyBulkLootAction(cfg, ids, "rarePickup", "a", dropIds);
+    assert.equal(result.note, "");
+    assert.deepEqual(cfg.mapOverrides[0].rarePickup, local);
+    assert.deepEqual(cfg.rarePickup, [301]);
+  }
+});
+
+test("單圖優先撿與不撿只寫入本圖道具，無交集時不建立覆寫", () => {
+  const cfg = {};
+  const dropIds = new Set([100]);
+  assert.equal(applyBulkLootAction(cfg, [200], "skip", "a", dropIds).changed, 0);
+  assert.deepEqual(cfg, {});
+  applyBulkLootAction(cfg, [200, 100], "priority", "a", dropIds);
+  assert.deepEqual(cfg.mapOverrides[0].lootPriority.items, [100]);
+  applyBulkLootAction(cfg, [200, 100], "skip", "a", dropIds);
+  assert.deepEqual(cfg.mapOverrides[0].lootPriority.items, []);
+  assert.deepEqual(cfg.mapOverrides[0].lootFilter.items, [100]);
+});
+
+test("清除非本圖必撿與優先撿，保留共用覆寫的其他地圖與全域設定", () => {
+  const shared = { maps: ["a", "b"], rarePickup: [100, 200], lootPriority: { rare: true, items: [200] } };
+  const cfg = { rarePickup: [200], mapOverrides: [shared] };
+  assert.equal(removeOffMapPickup(cfg, "a", new Set([100])), 2);
+  assert.deepEqual(cfg.mapOverrides, [
+    { maps: ["b"], rarePickup: [100, 200], lootPriority: { rare: true, items: [200] } },
+    { maps: ["a"], rarePickup: [100], lootPriority: { rare: true, items: [] } },
+  ]);
+  assert.deepEqual(cfg.rarePickup, [200]);
 });
 
 test("怪物控制可新增、更新與清除單圖規則", () => {
@@ -111,12 +164,17 @@ test("巡迴地圖會逐圖建立 mapOverrides 優先撿取", () => {
       [300, { id: 300, name: "其他" }],
     ]),
   };
-  const original = { mapRotation: { enabled: true, maps: [{ mapId: "a" }, { mapId: "b" }] } };
+  const original = {
+    mapRotation: { enabled: true, maps: [{ mapId: "a" }, { mapId: "b" }] },
+    rarePickup: [300],
+    mapOverrides: [{ maps: ["a", "b"], rarePickup: [100, 300] }],
+  };
   const result = applyRotationLootPriority(original, catalog, ["a", "b"]);
-  assert.equal(original.mapOverrides, undefined);
+  assert.deepEqual(original.mapOverrides, [{ maps: ["a", "b"], rarePickup: [100, 300] }]);
+  assert.deepEqual(result.config.rarePickup, [300]);
   assert.deepEqual(result.config.mapOverrides, [
-    { maps: ["a"], lootPriority: { items: [100, 200] }, rarePickup: [200] },
     { maps: ["b"], lootPriority: { items: [100, 300] } },
+    { maps: ["a"], lootPriority: { items: [100, 200] }, rarePickup: [200] },
   ]);
   assert.equal(result.rareDrops, 1);
 });
@@ -173,8 +231,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.3\.2";/);
-  assert.match(source, /\/\/ @version\s+4\.3\.2/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.3\.3";/);
+  assert.match(source, /\/\/ @version\s+4\.3\.3/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 

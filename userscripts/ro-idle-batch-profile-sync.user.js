@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.3.2
+// @version      4.3.3
 // @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及獨立的區塊配置視窗。
 // @author       mark09012003
 // @license      MIT
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.3.2";
+  const SCRIPT_VERSION = "4.3.3";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -686,13 +686,42 @@
     if (!config.mapOverrides.length) delete config.mapOverrides;
   }
 
+  function removeOffMapPickup(config, mapId, dropIds) {
+    const current = findMapOverride(config, mapId);
+    const rare = uniqueIds(current?.rarePickup);
+    const priority = uniqueIds(current?.lootPriority?.items);
+    const keptRare = rare.filter((id) => dropIds.has(id));
+    const keptPriority = priority.filter((id) => dropIds.has(id));
+    const removed = rare.length - keptRare.length + priority.length - keptPriority.length;
+    if (!removed) return 0;
+
+    const target = ensureSingleMapOverride(config, mapId);
+    if (keptRare.length) target.rarePickup = keptRare;
+    else delete target.rarePickup;
+    if (target.lootPriority) {
+      if (keptPriority.length || target.lootPriority.rare) target.lootPriority.items = keptPriority;
+      else delete target.lootPriority;
+    }
+    if (Object.keys(target).every((key) => key === "maps")) {
+      config.mapOverrides = config.mapOverrides.filter((entry) => entry !== target);
+      if (!config.mapOverrides.length) delete config.mapOverrides;
+    }
+    return removed;
+  }
+
+  function isMapLootAction(action) {
+    return action === "rarePickup" || action === "priority" || action === "skip";
+  }
+
   /**
    * Apply a bulk loot action to `itemIds` on `config` (mutates cloned config and returns summary).
    * action: "storage" | "sell" | "rarePickup" | "priority" | "skip" | "clear"
    * scopeMapId: "" for global, or a mapId for mapOverrides (note: storage/sell are always global in ro-idle.app).
    */
-  function applyBulkLootAction(config, itemIds, action, scopeMapId = "") {
-    const ids = uniqueIds(itemIds);
+  function applyBulkLootAction(config, itemIds, action, scopeMapId = "", dropIds) {
+    const restrictToMap = scopeMapId && isMapLootAction(action);
+    const inScope = (id) => !restrictToMap || Boolean(dropIds?.has(Number(id)));
+    const ids = uniqueIds(restrictToMap && Array.isArray(itemIds) ? itemIds.filter(inScope) : itemIds);
     if (!ids.length) return { changed: 0, note: "" };
     const idSet = new Set(ids);
     let note = "";
@@ -722,11 +751,11 @@
     const lootMax = scopeMapId ? OVERRIDE_LOOT_MAX : 500;
 
     if (action === "rarePickup") {
-      const merged = uniqueIds([...(target.rarePickup || []), ...ids], pickMax);
+      const merged = uniqueIds([...(target.rarePickup || []).filter(inScope), ...ids], pickMax);
       target.rarePickup = merged;
       // Ensure they are not blocked by lootFilter "except"
       if (target.lootFilter?.mode === "except") {
-        target.lootFilter.items = uniqueIds((target.lootFilter.items || []).filter((id) => !idSet.has(id)), lootMax);
+        target.lootFilter.items = uniqueIds((target.lootFilter.items || []).filter((id) => inScope(id) && !idSet.has(id)), lootMax);
       }
       if (ids.length > pickMax || (target.rarePickup.length === pickMax && ids.some((id) => !merged.includes(id)))) {
         note = `已達${scopeMapId ? "單圖" : "全域"}必撿上限 ${pickMax} 項，已依目前排序優先保留前 ${pickMax} 項。`;
@@ -736,9 +765,9 @@
 
     if (action === "priority") {
       const prev = target.lootPriority && typeof target.lootPriority === "object" ? target.lootPriority : { items: [] };
-      const merged = uniqueIds([...(prev.items || []), ...ids], pickMax);
+      const merged = uniqueIds([...(prev.items || []).filter(inScope), ...ids], pickMax);
       target.lootPriority = { ...(prev.rare ? { rare: true } : {}), items: merged };
-      if (ids.length > pickMax) {
+      if (ids.some((id) => !merged.includes(id))) {
         note = `已達優先撿取上限 ${pickMax} 項，已依目前排序保留前 ${pickMax} 項。`;
       }
       return { changed: merged.length, note };
@@ -749,10 +778,10 @@
         ? target.lootFilter
         : { mode: "except", items: [] };
       if (curFilter.mode === "only") {
-        curFilter.items = uniqueIds((curFilter.items || []).filter((id) => !idSet.has(id)), lootMax);
+        curFilter.items = uniqueIds((curFilter.items || []).filter((id) => inScope(id) && !idSet.has(id)), lootMax);
       } else {
         curFilter.mode = "except";
-        curFilter.items = uniqueIds([...(curFilter.items || []), ...ids], lootMax);
+        curFilter.items = uniqueIds([...(curFilter.items || []).filter(inScope), ...ids], lootMax);
       }
       target.lootFilter = curFilter;
       // Remove from rarePickup & lootPriority so it truly skips
@@ -1029,11 +1058,17 @@
       const drops = getDropsForMap(catalog, mapId)
         .sort((a, b) => (b.maxRate || 0) - (a.maxRate || 0) || a.id - b.id);
       totalDrops += drops.length;
-      const result = applyBulkLootAction(next, drops.map((item) => item.id), "priority", mapId);
+      const ids = drops.map((item) => item.id);
+      const dropIds = new Set(ids);
+      const result = applyBulkLootAction(next, ids, "priority", mapId, dropIds);
       if (result.note) truncatedMaps += 1;
       const rare = drops.filter((item) => item.isCard || item.isMvpDrop || (item.maxRate > 0 && item.maxRate <= 10));
       rareDrops += rare.length;
-      const rareResult = applyBulkLootAction(next, rare.map((item) => item.id), "rarePickup", mapId);
+      const rareIds = rare.map((item) => item.id);
+      if (drops.length) {
+        delete findMapOverride(next, mapId).rarePickup;
+      }
+      const rareResult = applyBulkLootAction(next, rareIds, "rarePickup", mapId, dropIds);
       if (rareResult.note) truncatedRareMaps += 1;
     }
     return { config: next, mapCount: uniqueMapIds.length, totalDrops, rareDrops, truncatedMaps, truncatedRareMaps };
@@ -2348,14 +2383,36 @@
 
     const scopeMapId = state.lootScope === "map" ? state.lootMapId : "";
     const flags = getLootFlags(cfg, scopeMapId);
+    const hasKnownMap = state.catalog.mapsById.has(scopeMapId);
+    const dropIds = new Set(getDropsForMap(state.catalog, scopeMapId).map((item) => item.id));
+    const offMapRare = hasKnownMap ? [...flags.rareSet].filter((id) => !dropIds.has(Number(id))).length : 0;
+    const offMapPriority = hasKnownMap ? [...flags.prioSet].filter((id) => !dropIds.has(Number(id))).length : 0;
     const items = getFilteredLootItems();
     const visibleIds = items.map((i) => i.id);
     const displayItems = items.slice(0, 150);
 
     const runBulk = (action, label) => {
       if (!visibleIds.length) return setStatus("目前篩選結果沒有任何道具。", "err");
-      const res = applyBulkLootAction(cfg, visibleIds, action, scopeMapId);
-      setStatus(`已對篩選出的 ${visibleIds.length} 項執行「${label}」${res.note ? `（${res.note}）` : ""}。按下方「儲存套用」寫入遊戲。`, "ok");
+      const ids = state.lootScope === "map" && isMapLootAction(action)
+        ? visibleIds.filter((id) => dropIds.has(id))
+        : visibleIds;
+      if (!ids.length) return setStatus("目前篩選結果沒有本圖掉落物。", "err");
+      try {
+        const res = applyBulkLootAction(cfg, ids, action, scopeMapId, dropIds);
+        setStatus(`已對篩選出的 ${ids.length} 項執行「${label}」${res.note ? `（${res.note}）` : ""}。按下方「儲存套用」寫入遊戲。`, "ok");
+      } catch (err) {
+        setStatus(err.message, "err");
+      }
+      renderModal();
+    };
+
+    const clearOffMapPickup = () => {
+      try {
+        const removed = removeOffMapPickup(cfg, scopeMapId, dropIds);
+        setStatus(`已清除 ${removed} 筆非本圖必撿／優先撿設定。按下方「儲存套用」寫入遊戲。`, "ok");
+      } catch (err) {
+        setStatus(err.message, "err");
+      }
       renderModal();
     };
 
@@ -2384,6 +2441,7 @@
 
     const toggleSingle = (itemId, kind) => {
       const id = Number(itemId);
+      if (state.lootScope === "map" && isMapLootAction(kind) && !dropIds.has(id)) return;
       if (kind === "storage") {
         if (flags.storageSet.has(id)) {
           cfg.autoStorage.items = (cfg.autoStorage.items || []).filter((x) => x !== id);
@@ -2402,7 +2460,7 @@
           target.rarePickup = (target.rarePickup || []).filter((x) => x !== id);
           if (scopeMapId) cleanupEmptyMapOverrides(cfg);
         } else {
-          applyBulkLootAction(cfg, [id], "rarePickup", scopeMapId);
+          applyBulkLootAction(cfg, [id], "rarePickup", scopeMapId, dropIds);
         }
       } else if (kind === "priority") {
         const target = scopeMapId ? ensureSingleMapOverride(cfg, scopeMapId) : cfg;
@@ -2410,7 +2468,7 @@
           target.lootPriority.items = (target.lootPriority?.items || []).filter((x) => x !== id);
           if (scopeMapId) cleanupEmptyMapOverrides(cfg);
         } else {
-          applyBulkLootAction(cfg, [id], "priority", scopeMapId);
+          applyBulkLootAction(cfg, [id], "priority", scopeMapId, dropIds);
         }
       } else if (kind === "skip") {
         const target = scopeMapId ? ensureSingleMapOverride(cfg, scopeMapId) : cfg;
@@ -2422,7 +2480,7 @@
           }
           if (scopeMapId) cleanupEmptyMapOverrides(cfg);
         } else {
-          applyBulkLootAction(cfg, [id], "skip", scopeMapId);
+          applyBulkLootAction(cfg, [id], "skip", scopeMapId, dropIds);
         }
       }
       renderModal();
@@ -2452,11 +2510,14 @@
         buildMapSelect(state.lootMapId, (val) => { state.lootMapId = val; renderModal(); }),
         state.lootScope === "map"
           ? createEl("span", { class: "rbs-dim" }, [
-              `本圖必撿 ${flags.rareSet.size}/${OVERRIDE_PICK_MAX}、優先撿 ${flags.prioSet.size}/${OVERRIDE_PICK_MAX}（存倉／賣出為全圖共用）`,
+              `本圖必撿 ${flags.rareSet.size - offMapRare}/${OVERRIDE_PICK_MAX}${offMapRare ? `（另有非本圖 ${offMapRare} 項）` : ""}、優先撿 ${flags.prioSet.size - offMapPriority}/${OVERRIDE_PICK_MAX}${offMapPriority ? `（另有非本圖 ${offMapPriority} 項）` : ""}（存倉／賣出為全圖共用）`,
             ])
           : createEl("span", { class: "rbs-dim" }, [
               `存倉 ${flags.storageSet.size}、賣出 ${flags.sellSet.size}、必撿進包 ${flags.rareSet.size}`,
             ]),
+        offMapRare || offMapPriority
+          ? createEl("button", { type: "button", class: "xp-btn small", onClick: clearOffMapPickup }, ["清除非本圖必撿／優先撿"])
+          : null,
       ]),
       createEl("div", { class: "rbs-row" }, [
         createEl("input", {
@@ -2532,6 +2593,7 @@
             type: "button",
             class: "xp-btn small",
             "aria-pressed": active ? "true" : "false",
+            disabled: state.lootScope === "map" && isMapLootAction(kind) && !dropIds.has(it.id),
             onClick: () => toggleSingle(it.id, kind),
           },
           [label]
@@ -3362,6 +3424,7 @@
       compareProfileName,
       resolveLegendLeaves,
       applyBulkLootAction,
+      removeOffMapPickup,
       upsertMonsterRule,
       ensureSingleMapOverride,
       cleanupEmptyMapOverrides,
