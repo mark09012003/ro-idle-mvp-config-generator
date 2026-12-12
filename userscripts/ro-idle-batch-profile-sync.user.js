@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.3.3
+// @version      4.3.4
 // @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及獨立的區塊配置視窗。
 // @author       mark09012003
 // @license      MIT
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.3.3";
+  const SCRIPT_VERSION = "4.3.4";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -915,6 +915,11 @@
         class: "xp-btn primary",
         onClick: () => window.open(SCRIPT_UPDATE_URL, "_blank"),
       }, ["立即更新"]),
+      createEl("button", {
+        type: "button",
+        class: "xp-btn",
+        onClick: () => location.reload(),
+      }, ["重新整理"]),
       createEl("button", {
         type: "button",
         class: "xp-btn",

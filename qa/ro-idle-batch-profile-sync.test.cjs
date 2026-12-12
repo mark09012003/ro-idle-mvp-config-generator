@@ -231,8 +231,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.3\.3";/);
-  assert.match(source, /\/\/ @version\s+4\.3\.3/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.3\.4";/);
+  assert.match(source, /\/\/ @version\s+4\.3\.4/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -244,11 +244,12 @@ test("只有遠端版本較新時才顯示更新提示", () => {
   assert.match(source, /if \(updateCheckStarted\) return;/);
 });
 
-test("更新提示使用原生樣式並提供立即更新與稍後按鈕", () => {
+test("更新提示使用原生樣式並提供立即更新、重新整理與稍後按鈕", () => {
   const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
   assert.match(source, /id: UPDATE_NOTICE_ID, class: "xp-window"/);
   assert.match(source, /class: "xp-btn primary"/);
   assert.match(source, /\["立即更新"\]/);
+  assert.match(source, /class: "xp-btn",\s*onClick: \(\) => location\.reload\(\),\s*\}, \["重新整理"\]\)/);
   assert.match(source, /\["稍後"\]/);
   assert.match(source, /有新版 \$\{latestVersion\}（目前 \$\{currentVersion\}）/);
   assert.match(source, /window\.open\(SCRIPT_UPDATE_URL, "_blank"\)/);
