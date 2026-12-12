@@ -231,8 +231,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.3\.5";/);
-  assert.match(source, /\/\/ @version\s+4\.3\.5/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.3\.6";/);
+  assert.match(source, /\/\/ @version\s+4\.3\.6/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -673,4 +673,45 @@ test("未儲存修改和無效輸入都會保留草稿並阻止切換", async ()
   assert.equal(editor.state.fullConfigPending.get("example"), "{");
   assert.equal(editor.alerts.length, 4);
   assert.deepEqual(editor.commands, []);
+});
+
+test("掛機技能上方可勾選同步配置，套用只複製選定區塊", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  editor.state.keepBackup = false;
+  const findNode = (predicate) => flattenNodes(editor.render()).find(predicate);
+  findNode((node) => node.tag === "button" && node.children[0] === "區塊配置…").click();
+  findNode((node) => node.role === "option" && node.children[0] === "掛機技能").click();
+
+  const form = findNode((node) => node.className === "rbs-leaf-form");
+  const [heading, sync, fields] = form.children;
+  assert.match(heading.children[0], /編輯「掛機技能」/);
+  assert.match(sync.children[0].children[0], /^同時同步到其他已存配置/);
+  assert.ok(fields);
+
+  const target = flattenNodes(sync).find((node) => node.tag === "label" && node.children[1] === "01");
+  target.children[0].change({ target: { checked: true } });
+  const skills = [{ skill: "fixture-skill", lv: 1 }];
+  editor.setFullConfigDraftPath("skills", [], skills);
+  const apply = findNode((node) => node.tag === "button" && node.children[0] === "套用到目前角色＋1 份配置");
+  assert.ok(apply && !apply.disabled);
+  await apply.click();
+
+  assert.deepEqual(editor.commands, [
+    { type: "updateConfig", config: { lockMap: "live", liveOnly: true, skills } },
+    { type: "profileSave", name: "01", config: { lockMap: "first", skills } },
+  ]);
+});
+
+test("目前角色沒有已存配置時仍顯示同步區塊", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  editor.state.snapshot.profiles = [];
+  const nodes = () => flattenNodes(editor.render());
+  nodes().find((node) => node.tag === "button" && node.children[0] === "區塊配置…").click();
+
+  const form = nodes().find((node) => node.className === "rbs-leaf-form");
+  const sync = form.children[1];
+  assert.match(sync.children[0].children[0], /^同時同步到其他已存配置/);
+  assert.equal(sync.children[1].children[0], "目前沒有已存配置。");
 });

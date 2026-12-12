@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.3.5
+// @version      4.3.6
 // @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及可編輯各區塊設定的配置視窗。
 // @author       mark09012003
 // @license      MIT
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.3.5";
+  const SCRIPT_VERSION = "4.3.6";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -2959,12 +2959,12 @@
     ]);
   }
 
-  function renderSyncTargetsStrip() {
+  function renderSyncTargetsStrip(showWhenEmpty = false) {
     const profiles = state.snapshot?.profiles || [];
-    if (!profiles.length) return null;
+    if (!profiles.length && !showWhenEmpty) return null;
     return createEl("fieldset", { class: "xp-group" }, [
       createEl("legend", { class: "legend" }, [`同時同步到其他已存配置（選填，已選 ${state.saveTargetProfiles.size} 份）`]),
-      createEl("div", { class: "rbs-row" }, [
+      profiles.length ? createEl("div", { class: "rbs-row" }, [
         ...profiles.map((p) => {
           const checked = state.saveTargetProfiles.has(p.name);
           return createEl("label", { class: "rbs-check" }, [
@@ -2995,7 +2995,7 @@
           class: "xp-btn small",
           onClick: () => { state.saveTargetProfiles.clear(); renderModal(); },
         }, ["清除"]),
-      ]),
+      ]) : createEl("div", { class: "rbs-dim" }, ["目前沒有已存配置。"]),
     ]);
   }
 
@@ -3127,8 +3127,8 @@
       createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 6px 8px;" }, [
         `編輯「${leaf.label}」・僅顯示此區塊欄位`,
       ]),
+      state.fullConfigTarget === "current" ? renderSyncTargetsStrip(true) : null,
       ...rows,
-      state.fullConfigTarget === "current" ? renderSyncTargetsStrip() : null,
     ]);
   }
 
@@ -3340,7 +3340,7 @@
     const saveLeafEdit = () => {
       if (editingCurrent) {
         state.draftConfig = cloneJson(state.fullConfigDraft);
-        return saveDraftToCurrentAndProfiles(editLeaf?.keys || []);
+        return saveDraftToCurrentAndProfiles(editLeaf ? [editLeaf.id] : []);
       }
       return executeFullConfigSave();
     };
