@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.3.4
-// @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及獨立的區塊配置視窗。
+// @version      4.3.5
+// @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及可編輯各區塊設定的配置視窗。
 // @author       mark09012003
 // @license      MIT
 // @homepageURL  https://github.com/mark09012003/ro-idle-mvp-config-generator
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.3.4";
+  const SCRIPT_VERSION = "4.3.5";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -1250,7 +1250,37 @@
         display: flex;
         flex-direction: column;
       }
-      .rbs-batch-win { width: min(860px, 100%); height: auto; max-height: min(90vh, 840px); }
+      .rbs-batch-win { width: min(1040px, 100%); height: min(90vh, 840px); max-height: min(90vh, 840px); }
+      .rbs-batch-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--edge-mid); }
+      .rbs-batch-tabs > [aria-selected="true"] { font-weight: bold; border-bottom: 2px solid var(--accent, currentColor); }
+      .rbs-leaf-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 10px; align-items: start; }
+      @media (max-width: 720px) { .rbs-leaf-layout { grid-template-columns: 1fr; } }
+      .rbs-scroll.rbs-leaf-list {
+        max-height: min(48vh, 420px);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .rbs-leaf-group { margin: 0; padding: 4px 0 2px; }
+      .rbs-leaf-group-label {
+        display: block;
+        padding: 4px 8px 2px;
+        font-size: 11px;
+        color: var(--text-dim);
+      }
+      .rbs-leaf-list li[role="option"] {
+        display: block;
+        padding: 5px 8px;
+        cursor: pointer;
+        border-radius: 2px;
+      }
+      .rbs-leaf-list li[role="option"][aria-disabled="true"] { cursor: default; }
+      .rbs-leaf-list li[role="option"]:not([aria-disabled="true"]):hover,
+      .rbs-leaf-list li[role="option"][aria-selected="true"] { background: var(--face-2); }
+      .rbs-leaf-list li[role="option"][aria-selected="true"] { font-weight: bold; box-shadow: inset 3px 0 var(--accent, currentColor); }
+      .rbs-leaf-list li[role="option"]:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+      .rbs-leaf-list .rbs-leaf-list { list-style: none; margin: 0; padding: 0 0 4px; }
+      .rbs-leaf-form { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
       .rbs-body {
         padding: 8px 10px;
         overflow-y: auto;
@@ -1442,6 +1472,8 @@
     open: false,
     toolTab: "loot",
     batchOpen: false,
+    batchPanel: "edit",
+    editLeafId: LEAF_ITEMS[0]?.id || "",
     busy: false,
     characters: [],
     charId: "",
@@ -1512,7 +1544,12 @@
       return;
     }
     state.batchOpen = shortcut === "batch";
-    if (!state.batchOpen) state.toolTab = shortcut;
+    if (state.batchOpen) {
+      state.batchPanel = "edit";
+      if (!LEAF_BY_ID.has(state.editLeafId)) state.editLeafId = LEAF_ITEMS[0]?.id || "";
+    } else {
+      state.toolTab = shortcut;
+    }
     state.triggerLabel = triggerLabel;
     if (Array.isArray(preselectLeaves) && preselectLeaves.length) {
       state.selectedLeaves = new Set(preselectLeaves);
@@ -1687,6 +1724,11 @@
     }
   }
 
+  function replaceFullConfigDraft(next) {
+    state.fullConfigDraft = next;
+    if (state.fullConfigTarget === "current") state.draftConfig = cloneJson(next);
+  }
+
   function setFullConfigDraftPath(key, path, value, pendingKey) {
     const validationKey = pendingKey || fullConfigPathKey(key, path);
     const next = cloneJson(state.fullConfigDraft || {});
@@ -1702,7 +1744,7 @@
       }
       cursor[path[path.length - 1]] = value;
     }
-    state.fullConfigDraft = next;
+    replaceFullConfigDraft(next);
     state.fullConfigErrors.delete(validationKey);
     state.fullConfigPending.delete(validationKey);
   }
@@ -1909,7 +1951,7 @@
               let parent = next[key];
               for (const part of path) parent = parent[part];
               delete parent[recordKey];
-              state.fullConfigDraft = next;
+              replaceFullConfigDraft(next);
               renderModal();
             },
           }, ["刪除"])
@@ -1937,7 +1979,7 @@
               let parent = next[key];
               for (const part of path) parent = parent[part];
               parent[recordKey] = fullConfigDefault(schema.item, false);
-              state.fullConfigDraft = next;
+              replaceFullConfigDraft(next);
               renderModal();
             },
           }, ["＋ 新增"]),
@@ -2062,6 +2104,7 @@
     state.fullConfigTarget = target;
     state.fullConfigBase = config;
     state.fullConfigDraft = cloneJson(config);
+    if (target === "current") state.draftConfig = cloneJson(config);
     state.fullConfigErrors.clear();
     state.fullConfigPending.clear();
   }
@@ -2957,7 +3000,7 @@
   }
 
   // =========================================================================
-  // Shortcut: Batch Section Sync (preserved from v3.0.0)
+  // Shortcut: Batch Section Sync + per-leaf schema editor
   // =========================================================================
 
   function renderSectionGroup(sec) {
@@ -3007,7 +3050,96 @@
     return createEl("div", { class: "rbs-sec-item" }, [head, createEl("div", { class: "rbs-children" }, childNodes)]);
   }
 
-  function renderBatchTools() {
+  function selectBatchPanel(id) {
+    if (state.busy || state.batchPanel === id) return;
+    state.batchPanel = id;
+    renderModal();
+    backdropEl?.querySelector("#rbs-batch-tab-" + id)?.focus();
+  }
+
+  function selectEditLeaf(leafId) {
+    if (state.busy || !LEAF_BY_ID.has(leafId) || state.editLeafId === leafId) return;
+    state.editLeafId = leafId;
+    renderModal();
+    backdropEl?.querySelector('.rbs-leaf-list li[role="option"][aria-selected="true"]')?.focus();
+  }
+
+  function renderLeafPicker() {
+    const editingPaused = state.busy || !state.snapshot;
+    const leafIds = LEAF_ITEMS.map((item) => item.id);
+    if (!LEAF_BY_ID.has(state.editLeafId)) state.editLeafId = leafIds[0] || "";
+
+    const leafRow = (leaf) => createEl("li", {
+      role: "option",
+      tabIndex: !editingPaused && state.editLeafId === leaf.id ? 0 : -1,
+      "aria-disabled": String(editingPaused),
+      "aria-selected": String(state.editLeafId === leaf.id),
+      onClick: () => selectEditLeaf(leaf.id),
+      onKeyDown: (event) => {
+        const index = leafIds.indexOf(leaf.id);
+        const targetIndex = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: leafIds.length - 1 }[event.key];
+        if (typeof targetIndex !== "number") return;
+        event.preventDefault();
+        selectEditLeaf(leafIds[Math.max(0, Math.min(leafIds.length - 1, targetIndex))]);
+      },
+    }, [
+      leaf.label,
+      state.diffLeaves.has(leaf.id) ? createEl("span", { class: "rbs-tag rbs-tag-warn" }, ["改"]) : null,
+    ]);
+
+    const groups = SECTION_DEFS.map((section) => {
+      const leaves = Array.isArray(section.children) && section.children.length
+        ? section.children
+        : [{ id: section.id, label: section.label, keys: section.keys || [] }];
+      return createEl("li", { class: "rbs-leaf-group", role: "presentation" }, [
+        createEl("span", { class: "rbs-leaf-group-label" }, [section.label]),
+        createEl("ul", { class: "rbs-leaf-list", role: "group", "aria-label": section.label },
+          leaves.map((leaf) => leafRow(LEAF_BY_ID.get(leaf.id) || leaf))),
+      ]);
+    });
+
+    return createEl("fieldset", { class: "xp-group min-w-0 rbs-config-sidebar" }, [
+      createEl("legend", { class: "legend" }, ["選擇區塊"]),
+      createEl("ul", {
+        class: "xp-sunken rbs-scroll rbs-leaf-list",
+        role: "listbox",
+        "aria-label": "選擇要編輯的設定區塊",
+      }, groups),
+    ]);
+  }
+
+  function renderLeafSchemaForm() {
+    const leaf = LEAF_BY_ID.get(state.editLeafId);
+    if (!leaf) {
+      return createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 8px;" }, ["請選擇左側區塊。"]);
+    }
+    const draft = state.fullConfigDraft || {};
+    const rows = [...new Set(leaf.keys || [])].map((key) =>
+      renderFullConfigSchemaNode(
+        key,
+        FULL_CONFIG_SCHEMA[key],
+        draft[key],
+        [],
+        Object.prototype.hasOwnProperty.call(draft, key)
+      )
+    );
+    return createEl("div", { class: "rbs-leaf-form" }, [
+      createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 6px 8px;" }, [
+        `編輯「${leaf.label}」・僅顯示此區塊欄位`,
+      ]),
+      ...rows,
+      state.fullConfigTarget === "current" ? renderSyncTargetsStrip() : null,
+    ]);
+  }
+
+  function renderBatchEditPanel() {
+    return createEl("div", { class: "rbs-leaf-layout" }, [
+      renderLeafPicker(),
+      renderLeafSchemaForm(),
+    ]);
+  }
+
+  function renderBatchApplyPanel() {
     const profiles = state.snapshot?.profiles ?? [];
     const dirty = isNativeDraftDirty();
     const dirtyBanner = dirty
@@ -3110,6 +3242,45 @@
     ]);
   }
 
+  function renderBatchTools() {
+    const panels = [
+      { id: "edit", label: "編輯區塊" },
+      { id: "batch", label: "批次套用" },
+    ];
+    const tabs = createEl("div", { class: "rbs-batch-tabs", role: "tablist", "aria-label": "區塊配置" },
+      panels.map(({ id, label }, index) => createEl("button", {
+        id: "rbs-batch-tab-" + id,
+        type: "button",
+        class: "xp-btn",
+        role: "tab",
+        "aria-selected": String(state.batchPanel === id),
+        "aria-controls": "rbs-batch-panel",
+        tabIndex: state.batchPanel === id ? 0 : -1,
+        disabled: state.busy,
+        onClick: () => selectBatchPanel(id),
+        onKeydown: (event) => {
+          const nextIndex = {
+            ArrowLeft: (index + panels.length - 1) % panels.length,
+            ArrowRight: (index + 1) % panels.length,
+            Home: 0,
+            End: panels.length - 1,
+          }[event.key];
+          if (typeof nextIndex !== "number") return;
+          event.preventDefault();
+          selectBatchPanel(panels[nextIndex].id);
+        },
+      }, [label]))
+    );
+    return createEl("div", { style: "display: flex; flex-direction: column; gap: 8px;" }, [
+      tabs,
+      createEl("section", {
+        id: "rbs-batch-panel",
+        role: "tabpanel",
+        "aria-labelledby": "rbs-batch-tab-" + state.batchPanel,
+      }, [state.batchPanel === "batch" ? renderBatchApplyPanel() : renderBatchEditPanel()]),
+    ]);
+  }
+
   const TOOL_TABS = [
     { id: "loot", label: "掉落物管理", render: renderLootTools, leaves: ["items.autoStorage", "items.autoSell", "items.loot", "map.location"] },
     { id: "monsters", label: "怪物控制", render: renderMonsterTools, leaves: ["map.monsters", "map.location"] },
@@ -3159,18 +3330,29 @@
     const editingCurrent = state.fullConfigTarget === "current";
     const syncCount = state.saveTargetProfiles.size;
     const batch = state.batchOpen;
-    const label = batch
+    const batchApply = batch && state.batchPanel === "batch";
+    const editLeaf = LEAF_BY_ID.get(state.editLeafId);
+    const label = batchApply
       ? `套用到已選配置（${state.selectedProfiles.size} 份）`
       : editingCurrent
       ? syncCount ? `套用到目前角色＋${syncCount} 份配置` : "套用到目前角色"
       : `儲存配置 ${state.fullConfigTarget.slice("profile:".length)}`;
+    const saveLeafEdit = () => {
+      if (editingCurrent) {
+        state.draftConfig = cloneJson(state.fullConfigDraft);
+        return saveDraftToCurrentAndProfiles(editLeaf?.keys || []);
+      }
+      return executeFullConfigSave();
+    };
     return createEl("button", {
       type: "button",
       class: "xp-btn primary",
-      disabled: state.busy || !state.snapshot || (batch
+      disabled: state.busy || !state.snapshot || (batchApply
         ? !state.selectedLeaves.size || !state.selectedProfiles.size
+        : batch ? !state.fullConfigDraft || !editLeaf
         : !state.toolDraft),
-      onClick: batch ? executeBatchApply
+      onClick: batchApply ? executeBatchApply
+        : batch ? saveLeafEdit
         : editingCurrent ? () => saveDraftToCurrentAndProfiles(selected.leaves)
         : executeFullConfigSave,
     }, [state.busy ? "處理中…" : label]);
@@ -3251,7 +3433,7 @@
     }
     backdropEl.hidden = !state.open;
     if (!state.open) return;
-    const view = state.batchOpen ? "batch" : state.toolTab;
+    const view = state.batchOpen ? `batch:${state.batchPanel}` : state.toolTab;
     const scrollState = scrollPositions.get(view) || [];
 
     const snap = state.snapshot;
@@ -3328,6 +3510,8 @@
             if (blockUnsavedConfig()) return;
             state.triggerLabel = "";
             state.batchOpen = true;
+            state.batchPanel = "edit";
+            if (!LEAF_BY_ID.has(state.editLeafId)) state.editLeafId = LEAF_ITEMS[0]?.id || "";
             renderModal();
           },
         }, ["區塊配置…"]),

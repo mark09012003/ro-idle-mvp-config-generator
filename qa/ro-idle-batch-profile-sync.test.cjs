@@ -231,8 +231,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.3\.4";/);
-  assert.match(source, /\/\/ @version\s+4\.3\.4/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.3\.5";/);
+  assert.match(source, /\/\/ @version\s+4\.3\.5/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -389,9 +389,37 @@ test("主視窗以非 xp-btn 清單選擇配置，右側只呈現所選工具分
   nodes().find((node) => node.children[0] === "區塊配置…").click();
   assert.equal(editor.render().role, "dialog");
   assert.ok(nodes().some((node) => node.children[0] === "區塊配置／批次套用"));
-  assert.ok(!nodes().some((node) => node.role === "tablist" || node.children[0] === "配置清單"));
+  assert.ok(!nodes().some((node) => node.children[0] === "配置清單"));
+  const batchTabs = () => nodes().filter((node) => node.role === "tab" && String(node.id || "").startsWith("rbs-batch-tab-"));
+  assert.deepEqual(batchTabs().map((node) => node.children[0]), ["編輯區塊", "批次套用"]);
+  assert.equal(batchTabs()[0]["aria-selected"], "true");
+  assert.ok(nodes().some((node) => node.children[0] === "選擇區塊"));
+  assert.ok(nodes().some((node) => /rbs-config-(object|array|row|advanced)/.test(node.className || "")));
+  batchTabs()[1].click();
+  assert.equal(batchTabs()[1]["aria-selected"], "true");
+  assert.ok(nodes().some((node) => String(node.children[0] || "").startsWith("1. 要覆寫的區塊")));
+  assert.ok(!nodes().some((node) => node.children[0] === "選擇區塊"));
   nodes().find((node) => node.children[0] === "返回設定").click();
   assert.equal(panel()["aria-labelledby"], "rbs-tab-monsters");
+});
+
+test("區塊配置視窗可選區塊並用 schema 表單編輯後儲存", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  const find = (predicate) => flattenNodes(editor.render()).find(predicate);
+  find((node) => node.children[0] === "區塊配置…").click();
+  assert.equal(editor.state.batchPanel, "edit");
+  assert.equal(editor.state.editLeafId, "items.autoStorage");
+  const leafOption = (label) => flattenNodes(editor.render()).find((node) =>
+    node.role === "option" && node.children[0] === label);
+  leafOption("HP 藥水").click();
+  assert.equal(editor.state.editLeafId, "recovery.hpPotion");
+  assert.ok(flattenNodes(editor.render()).some((node) =>
+    typeof node.children[0] === "string" && node.children[0].includes("編輯「HP 藥水」")));
+  editor.setFullConfigDraftPath("hpPotion", [], { enabled: true, items: [501], cond: { hpBelow: 35 } });
+  await find((node) => node.children[0] === "套用到目前角色").click();
+  assert.equal(editor.commands[0].type, "updateConfig");
+  assert.deepEqual(editor.commands[0].config.hpPotion, { enabled: true, items: [501], cond: { hpBelow: 35 } });
 });
 
 test("切換分頁保留角色草稿，各分頁也可還原個別捲動位置", async () => {
@@ -422,6 +450,8 @@ test("批次快捷操作會把選取區塊寫入勾選的配置", async () => {
   editor.state.selectedProfiles.add("01");
   const findButton = (label) => flattenNodes(editor.render()).find((node) => node.children[0] === label);
   findButton("區塊配置…").click();
+  findButton("批次套用").click();
+  assert.equal(editor.state.batchPanel, "batch");
   await findButton("套用到已選配置（1 份）").click();
   assert.deepEqual(editor.commands, [{ type: "profileSave", name: "01", config: { lockMap: "live" } }]);
 });
