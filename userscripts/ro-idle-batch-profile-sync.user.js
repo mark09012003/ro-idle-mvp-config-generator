@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.3.1
+// @version      4.3.2
 // @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制，以及獨立的區塊配置視窗。
 // @author       mark09012003
 // @license      MIT
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.3.1";
+  const SCRIPT_VERSION = "4.3.2";
   const SCRIPT_UPDATE_URL = "https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js";
   const BACKUP_KEY_PREFIX = "ro-idle:batch-sync:backup:";
   const CATALOG_CACHE_KEY = "ro-idle:batch-sync:catalog:v3";
@@ -1190,20 +1190,6 @@
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-      .rbs-legend-link {
-        margin-left: 8px;
-        padding: 0 3px;
-        border: 0;
-        background: transparent;
-        color: var(--select, #4f72c4);
-        font-family: inherit;
-        font-size: 11px;
-        font-weight: normal;
-        line-height: 1.2;
-        cursor: pointer;
-        opacity: 0.85;
-      }
-      .rbs-legend-link:hover { opacity: 1; text-decoration: underline; }
       #${BACKDROP_ID} {
         position: fixed;
         inset: 0;
@@ -1220,11 +1206,11 @@
       #${BACKDROP_ID}[hidden] { display: none; }
       .rbs-win {
         width: min(1120px, 100%);
-        max-height: min(90vh, 840px);
+        height: min(90vh, 840px);
         display: flex;
         flex-direction: column;
       }
-      .rbs-batch-win { width: min(860px, 100%); }
+      .rbs-batch-win { width: min(860px, 100%); height: auto; max-height: min(90vh, 840px); }
       .rbs-body {
         padding: 8px 10px;
         overflow-y: auto;
@@ -1242,25 +1228,25 @@
       @media (max-width: 680px) { .rbs-grid { grid-template-columns: 1fr; } }
       .rbs-config-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: start; }
       .rbs-config-sidebar { position: sticky; top: 0; background: var(--face); }
-      .rbs-scroll.rbs-config-targets { max-height: min(36vh, 290px); margin-bottom: 6px; padding: 0; gap: 0; }
-      .rbs-config-targets > button {
+      .rbs-scroll.rbs-config-targets {
+        max-height: min(36vh, 290px);
+        margin: 0 0 6px;
+        padding: 0;
+        gap: 0;
+        list-style: none;
+      }
+      .rbs-config-targets > li {
         flex-shrink: 0;
-        padding: 6px 8px;
-        border: 0;
+        padding: 8px 10px;
         border-bottom: 1px solid var(--edge-mid);
-        border-radius: 0;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        text-align: left;
         overflow-wrap: anywhere;
         cursor: pointer;
       }
-      .rbs-config-targets > button:disabled { cursor: default; }
-      .rbs-config-targets > button:not(:disabled):hover,
-      .rbs-config-targets > [aria-pressed="true"] { background: var(--face-2); }
-      .rbs-config-targets > [aria-pressed="true"] { font-weight: bold; box-shadow: inset 3px 0 var(--accent, currentColor); }
-      .rbs-config-targets > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+      .rbs-config-targets > li[aria-disabled="true"] { cursor: default; }
+      .rbs-config-targets > li:not([aria-disabled="true"]):hover,
+      .rbs-config-targets > [aria-selected="true"] { background: var(--face-2); }
+      .rbs-config-targets > [aria-selected="true"] { font-weight: bold; box-shadow: inset 3px 0 var(--accent, currentColor); }
+      .rbs-config-targets > li:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
       .rbs-tool-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--edge-mid); }
       .rbs-tool-tabs > [aria-selected="true"] { font-weight: bold; border-bottom: 2px solid var(--accent, currentColor); }
       @media (max-width: 680px) {
@@ -3128,18 +3114,32 @@
     const editingPaused = state.busy || !state.snapshot;
     const selected = profiles.find(({ name }) => state.fullConfigTarget === `profile:${name}`);
     const active = state.snapshot?.activeProfile;
-    const targetButton = (target, label) => createEl("button", {
-      type: "button",
-      disabled: editingPaused,
-      "aria-pressed": String(state.fullConfigTarget === target),
-      onClick: () => selectFullConfigTarget(target),
+    const targets = ["current", ...profiles.map(({ name }) => `profile:${name}`)];
+    const selectTarget = (target) => {
+      if (editingPaused) return;
+      selectFullConfigTarget(target);
+      backdropEl?.querySelector('.rbs-config-targets > [aria-selected="true"]')?.focus();
+    };
+    const targetRow = (target, label) => createEl("li", {
+      role: "option",
+      tabIndex: !editingPaused && state.fullConfigTarget === target ? 0 : -1,
+      "aria-disabled": String(editingPaused),
+      "aria-selected": String(state.fullConfigTarget === target),
+      onClick: () => selectTarget(target),
+      onKeyDown: (event) => {
+        const index = targets.indexOf(target);
+        const targetIndex = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: targets.length - 1 }[event.key];
+        if (typeof targetIndex !== "number") return;
+        event.preventDefault();
+        selectTarget(targets[Math.max(0, Math.min(targets.length - 1, targetIndex))]);
+      },
     }, [label]);
 
     const sidebar = createEl("fieldset", { class: "xp-group min-w-0 rbs-config-sidebar" }, [
       createEl("legend", { class: "legend" }, ["配置清單"]),
-      createEl("div", { class: "xp-sunken rbs-scroll rbs-config-targets", role: "group", "aria-label": "選擇編輯配置" }, [
-        targetButton("current", active ? "目前角色設定" : "目前角色設定（自訂）"),
-        ...profiles.map(({ name }) => targetButton(`profile:${name}`, `${name}${active === name ? "（已啟用）" : ""}`)),
+      createEl("ul", { class: "rbs-scroll rbs-config-targets", role: "listbox", "aria-label": "選擇編輯配置" }, [
+        targetRow("current", active ? "目前角色設定" : "目前角色設定（自訂）"),
+        ...profiles.map(({ name }) => targetRow(`profile:${name}`, `${name}${active === name ? "（已啟用）" : ""}`)),
       ]),
       createEl("div", { class: "rbs-row" }, [
         createEl("button", {
@@ -3301,74 +3301,22 @@
   }
 
   // =========================================================================
-  // Native DOM Injection inside AutoConfigPanel & ProfileBar
+  // Native DOM Injection inside AutoConfigPanel
   // =========================================================================
 
   function embedIntoGameDom() {
-    // 1) ProfileBar: plain native xp-btn next to "把目前的設定另存"
-    const nameInput = document.querySelector('input[aria-label="配置名稱"]');
-    if (nameInput?.parentElement && !nameInput.parentElement.querySelector('[data-rbs-embed="profilebar"]')) {
-      const saveBtn = [...nameInput.parentElement.querySelectorAll("button.xp-btn")].find((b) =>
-        b.textContent?.includes("把目前的設定另存")
-      );
-      const editorBtn = createEl("button", {
-        type: "button",
-        class: "xp-btn",
-        "data-rbs-embed": "profilebar",
-        onClick: () => openModal(),
-      }, ["掛機配置強化助手…"]);
-      if (saveBtn) saveBtn.insertAdjacentElement("afterend", editorBtn);
-      else nameInput.parentElement.appendChild(editorBtn);
-    }
-
-    // 2) Top action bar: open the editor next to "還原"
-    const applyBtn = findNativeApplyButton();
-    if (applyBtn?.parentElement && !applyBtn.parentElement.querySelector('[data-rbs-embed="toolbar"]')) {
-      const resetBtn = [...applyBtn.parentElement.querySelectorAll("button.xp-btn")].find(
-        (b) => b.textContent?.trim() === "還原"
-      );
-      const editorBtn = createEl("button", {
-        type: "button",
-        class: "xp-btn",
-        "data-rbs-embed": "toolbar",
-        onClick: () => openModal(),
-      }, ["掛機配置強化助手…"]);
-      (resetBtn || applyBtn).insertAdjacentElement("afterend", editorBtn);
-    }
-
-    // 3) Subtle inline text links inside each section <legend class="legend">
-    const legends = document.querySelectorAll("fieldset.xp-group > legend.legend");
-    for (const legend of legends) {
-      if (legend.querySelector('[data-rbs-embed="section"]')) continue;
-      const entry = resolveLegendEntry(legend.textContent);
-      if (!entry) continue;
-      const cleanTitle = String(legend.textContent || "").replace(/^[▶▼]\s*/, "").trim();
-      if (entry.quickTab === "loot") {
-        legend.appendChild(createEl("button", {
-          type: "button",
-          class: "rbs-legend-link",
-          "data-rbs-embed": "section-quick",
-          onClick: (e) => { e.preventDefault(); e.stopPropagation(); openModal({ shortcut: "loot" }); },
-        }, ["[強化掉落物管理]"]));
-      } else if (entry.quickTab === "monsters") {
-        legend.appendChild(createEl("button", {
-          type: "button",
-          class: "rbs-legend-link",
-          "data-rbs-embed": "section-quick",
-          onClick: (e) => { e.preventDefault(); e.stopPropagation(); openModal({ shortcut: "monsters" }); },
-        }, ["[強化怪物控制]"]));
-      }
-      legend.appendChild(createEl("button", {
-        type: "button",
-        class: "rbs-legend-link",
-        "data-rbs-embed": "section",
-        onClick: (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openModal({ shortcut: "batch", preselectLeaves: entry.leaves, triggerLabel: cleanTitle });
-        },
-      }, ["[套用到其他配置]"]));
-    }
+    const toolbar = findNativeApplyButton()?.parentElement;
+    if (!toolbar || toolbar.querySelector('[data-rbs-embed="toolbar"]')) return;
+    const resetBtn = [...toolbar.querySelectorAll("button.xp-btn")].find(
+      (button) => button.textContent?.trim() === "還原"
+    );
+    if (!resetBtn) return;
+    resetBtn.insertAdjacentElement("afterend", createEl("button", {
+      type: "button",
+      class: "xp-btn",
+      "data-rbs-embed": "toolbar",
+      onClick: () => openModal(),
+    }, ["掛機配置強化助手…"]));
   }
 
   let rafPending = false;

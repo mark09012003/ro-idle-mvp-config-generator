@@ -173,8 +173,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.3\.1";/);
-  assert.match(source, /\/\/ @version\s+4\.3\.1/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.3\.2";/);
+  assert.match(source, /\/\/ @version\s+4\.3\.2/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -411,15 +411,28 @@ function createProfileEditorFixture() {
       : [],
     replaceChildren(root) { this.root = root; },
   };
+  const attachedEntries = [];
+  const toolbar = {
+    querySelector: () => attachedEntries[0],
+    querySelectorAll: () => toolbarButtons,
+  };
+  const apply = { textContent: "套用設定", parentElement: toolbar, disabled: true };
+  const reset = {
+    textContent: "還原",
+    insertAdjacentElement(position, entry) { attachedEntries.push({ position, entry }); },
+  };
+  const toolbarButtons = [apply];
   const editor = require("node:vm").runInNewContext(source.replace(
     /  if \(document\.body\) mount\(\);\s+else window\.addEventListener[^\n]+/,
-    '  backdropEl = fixtureBackdrop; return { state, renderModal, renderFullConfigEditor, fetchCharacterSnapshot, loadFullConfigTarget, setFullConfigDraftPath };'
+    '  backdropEl = fixtureBackdrop; return { state, renderModal, renderFullConfigEditor, embedIntoGameDom, fetchCharacterSnapshot, loadFullConfigTarget, setFullConfigDraftPath };'
   ), {
     fixtureBackdrop,
     requestAnimationFrame() {},
     document: {
-      querySelectorAll: () => [],
+      querySelectorAll: (selector) => selector === "button.xp-btn" ? toolbarButtons : [],
       createElement: (tag) => ({
+        tag,
+        tabIndex: -1,
         children: [],
         scrollTop: 0,
         scrollLeft: 0,
@@ -459,7 +472,7 @@ function createProfileEditorFixture() {
   const button = (label) => [...targets(), ...sidebar().children[2].children]
     .find((node) => node.children[0] === label);
   return {
-    ...editor, commands, alerts, targets, button,
+    ...editor, commands, alerts, targets, button, attachedEntries, toolbarButtons, reset,
     render() {
       editor.state.open = true;
       editor.renderModal();
@@ -474,6 +487,40 @@ function createProfileEditorFixture() {
   };
 }
 
+test("主視窗使用固定高度，內容區可獨立捲動", () => {
+  const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
+  assert.match(source, /\.rbs-win\s*\{[^}]*\sheight: min\(90vh, 840px\);/);
+  assert.match(source, /\.rbs-body\s*\{[^}]*overflow-y: auto;[^}]*min-height: 0;/);
+});
+
+test("配置以清單列呈現並支援鍵盤選取", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  const list = editor.renderFullConfigEditor().children[0].children[1];
+  assert.equal(list.tag, "ul");
+  assert.equal(list.role, "listbox");
+  assert.ok(list.children.every((row) => row.tag === "li" && row.role === "option" && !row.className));
+  assert.deepEqual(Array.from(list.children, (row) => row.tabIndex), [0, -1, -1, -1]);
+  list.children[0].keydown({ key: "ArrowDown", preventDefault() {} });
+  assert.equal(editor.state.fullConfigTarget, "profile:01");
+  assert.equal(editor.button("01")["aria-selected"], "true");
+});
+
+test("助手入口只在還原旁插入一次", () => {
+  const editor = createProfileEditorFixture();
+  editor.embedIntoGameDom();
+  assert.equal(editor.attachedEntries.length, 0);
+  editor.toolbarButtons.push(editor.reset);
+  editor.embedIntoGameDom();
+  editor.embedIntoGameDom();
+  assert.equal(editor.attachedEntries.length, 1);
+  const [{ position, entry }] = editor.attachedEntries;
+  assert.equal(position, "afterend");
+  assert.equal(entry.children[0], "掛機配置強化助手…");
+  const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
+  assert.doesNotMatch(source, /rbs-legend-link|\[強化掉落物管理\]|\[強化怪物控制\]|\[套用到其他配置\]|"data-rbs-embed": "profilebar"/);
+});
+
 test("配置清單排序，點選只切換編輯目標，啟用只送 profileApply", async () => {
   const editor = createProfileEditorFixture();
   await editor.load();
@@ -482,14 +529,14 @@ test("配置清單排序，點選只切換編輯目標，啟用只送 profileApp
   ]);
   editor.button("01").click();
   assert.equal(editor.state.fullConfigDraft.lockMap, "first");
-  assert.equal(editor.button("01")["aria-pressed"], "true");
+  assert.equal(editor.button("01")["aria-selected"], "true");
   assert.equal(editor.state.snapshot.activeProfile, "03");
   assert.deepEqual(editor.commands, []);
 
   await editor.button("啟用").click();
   assert.deepEqual(editor.commands, [{ type: "profileApply", name: "01" }]);
   assert.equal(editor.state.snapshot.config.lockMap, "first");
-  assert.equal(editor.button("01（已啟用）")["aria-pressed"], "true");
+  assert.equal(editor.button("01（已啟用）")["aria-selected"], "true");
 });
 
 test("新增使用第一個空號，以草稿儲存並選取新配置", async () => {
@@ -499,7 +546,7 @@ test("新增使用第一個空號，以草稿儲存並選取新配置", async ()
   editor.setFullConfigDraftPath("lockMap", [], "draft");
   await editor.button("新增").click();
   assert.deepEqual(editor.commands, [{ type: "profileSave", name: "02", config: { lockMap: "draft" } }]);
-  assert.equal(editor.button("02")["aria-pressed"], "true");
+  assert.equal(editor.button("02")["aria-selected"], "true");
   assert.equal(editor.state.fullConfigDraft.lockMap, "draft");
   assert.equal(editor.state.snapshot.activeProfile, "03");
 });
@@ -514,7 +561,7 @@ test("刪除只送所選配置名稱，刪除啟用配置後顯示目前角色�
   await editor.button("刪除").click();
   assert.deepEqual(editor.commands, [{ type: "profileDelete", name: "03" }]);
   assert.equal(editor.button("03（已啟用）"), undefined);
-  assert.equal(editor.button("目前角色設定（自訂）")["aria-pressed"], "true");
+  assert.equal(editor.button("目前角色設定（自訂）")["aria-selected"], "true");
   assert.match(editor.state.statusText, /已刪除.*目前角色使用自訂設定/);
 });
 
