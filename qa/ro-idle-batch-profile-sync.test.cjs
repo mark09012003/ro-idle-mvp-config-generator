@@ -173,8 +173,8 @@ test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);
   assert.match(source, /GM_info\?\.script\?\.version/);
-  assert.match(source, /const SCRIPT_VERSION = "4\.2\.1";/);
-  assert.match(source, /\/\/ @version\s+4\.2\.1/);
+  assert.match(source, /const SCRIPT_VERSION = "4\.2\.2";/);
+  assert.match(source, /\/\/ @version\s+4\.2\.2/);
   assert.match(source, /if \(document\.body\) mount\(\);/);
 });
 
@@ -317,4 +317,131 @@ test("完整設定分頁存在並使用原生視覺元件", () => {
   assert.match(source, /class: "xp-window rbs-win"/);
   assert.match(source, /class: "xp-btn primary"/);
   assert.match(source, /class: "xp-input rbs-config-input"/);
+});
+
+function createProfileEditorFixture() {
+  const commands = [];
+  const alerts = [];
+  const server = {
+    character: { name: "測試角色" },
+    config: { lockMap: "live" },
+    profiles: [
+      { name: "備用", config: { lockMap: "backup" } },
+      { name: "03", config: { lockMap: "third" } },
+      { name: "01", config: { lockMap: "first" } },
+    ],
+    activeProfile: "03",
+  };
+  const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
+  const editor = require("node:vm").runInNewContext(source.replace(
+    /  if \(document\.body\) mount\(\);\s+else window\.addEventListener[^\n]+/,
+    '  return { state, renderFullConfigEditor, fetchCharacterSnapshot, loadFullConfigTarget, setFullConfigDraftPath };'
+  ), {
+    document: {
+      createElement: (tag) => ({
+        children: [],
+        append(child) { this.children.push(child); },
+        get list() { return tag === "input" ? this.listId : undefined; },
+        setAttribute(name, value) { this[name === "list" ? "listId" : name] = value; },
+        addEventListener(name, handler) { this[name] = handler; },
+      }),
+      createTextNode: (text) => text,
+    },
+    window: { alert: (message) => alerts.push(message), confirm: () => true },
+    fetch: async (_url, options) => {
+      if (options.method !== "POST") {
+        return { ok: true, json: async () => ({ snapshot: structuredClone(server) }) };
+      }
+      const { command } = JSON.parse(options.body);
+      commands.push(command);
+      const { type, name, config } = command;
+      if (type === "profileSave") server.profiles.push({ name, config });
+      if (type === "profileApply") {
+        server.activeProfile = name;
+        server.config = server.profiles.find((profile) => profile.name === name).config;
+      }
+      if (type === "profileDelete") {
+        server.profiles = server.profiles.filter((profile) => profile.name !== name);
+        if (server.activeProfile === name) server.activeProfile = null;
+      }
+      return { ok: true, text: async () => "" };
+    },
+  });
+  const sidebar = () => editor.renderFullConfigEditor().children[0];
+  const targets = () => sidebar().children[1].children;
+  const button = (label) => [...targets(), ...sidebar().children[2].children]
+    .find((node) => node.children[0] === label);
+  return {
+    ...editor, commands, alerts, targets, button,
+    async load() {
+      editor.state.charId = "fixture";
+      editor.state.snapshot = await editor.fetchCharacterSnapshot("fixture");
+      editor.loadFullConfigTarget("current");
+    },
+  };
+}
+
+test("配置清單排序，點選只切換編輯目標，啟用只送 profileApply", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  assert.deepEqual(Array.from(editor.targets(), (node) => node.children[0]), [
+    "目前角色設定", "01", "03（已啟用）", "備用",
+  ]);
+  editor.button("01").click();
+  assert.equal(editor.state.fullConfigDraft.lockMap, "first");
+  assert.equal(editor.button("01")["aria-pressed"], "true");
+  assert.equal(editor.state.snapshot.activeProfile, "03");
+  assert.deepEqual(editor.commands, []);
+
+  await editor.button("啟用").click();
+  assert.deepEqual(editor.commands, [{ type: "profileApply", name: "01" }]);
+  assert.equal(editor.state.snapshot.config.lockMap, "first");
+  assert.equal(editor.button("01（已啟用）")["aria-pressed"], "true");
+});
+
+test("新增使用第一個空號，以草稿儲存並選取新配置", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  editor.button("01").click();
+  editor.setFullConfigDraftPath("lockMap", [], "draft");
+  await editor.button("新增").click();
+  assert.deepEqual(editor.commands, [{ type: "profileSave", name: "02", config: { lockMap: "draft" } }]);
+  assert.equal(editor.button("02")["aria-pressed"], "true");
+  assert.equal(editor.state.fullConfigDraft.lockMap, "draft");
+  assert.equal(editor.state.snapshot.activeProfile, "03");
+});
+
+test("刪除只送所選配置名稱，刪除啟用配置後顯示目前角色狀態", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  assert.ok(editor.button("刪除").disabled);
+  await editor.button("刪除").click();
+  assert.deepEqual(editor.commands, []);
+  editor.button("03（已啟用）").click();
+  await editor.button("刪除").click();
+  assert.deepEqual(editor.commands, [{ type: "profileDelete", name: "03" }]);
+  assert.equal(editor.button("03（已啟用）"), undefined);
+  assert.equal(editor.button("目前角色設定（自訂）")["aria-pressed"], "true");
+  assert.match(editor.state.statusText, /已刪除.*目前角色使用自訂設定/);
+});
+
+test("未儲存修改和無效輸入都會保留草稿並阻止切換", async () => {
+  const editor = createProfileEditorFixture();
+  await editor.load();
+  editor.button("01").click();
+  editor.setFullConfigDraftPath("lockMap", [], "draft");
+  editor.button("03（已啟用）").click();
+  await editor.button("啟用").click();
+  await editor.button("刪除").click();
+  assert.equal(editor.state.fullConfigTarget, "profile:01");
+  assert.equal(editor.state.fullConfigDraft.lockMap, "draft");
+  assert.equal(editor.alerts.length, 3);
+  editor.setFullConfigDraftPath("lockMap", [], "first");
+  editor.state.fullConfigPending.set("example", "{");
+  editor.button("03（已啟用）").click();
+  await editor.button("新增").click();
+  assert.equal(editor.state.fullConfigTarget, "profile:01");
+  assert.equal(editor.state.fullConfigPending.get("example"), "{");
+  assert.equal(editor.alerts.length, 4);
+  assert.deepEqual(editor.commands, []);
 });
