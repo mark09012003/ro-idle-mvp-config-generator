@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261210-rec38";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261214-p734";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
