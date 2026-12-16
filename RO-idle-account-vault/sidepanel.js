@@ -177,7 +177,7 @@ async function readPageSnapshot() {
   if (loginInput && loginInput.value.trim()) loginName = loginInput.value.trim();
   const caption = document.querySelector(".xp-title .caption");
   const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
-  const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[([^\]]+)\]/);
+  const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
   return {
     localStorageData,
     sessionStorageData,
@@ -234,7 +234,7 @@ const previewScenes = {
     characters: [
       { id: 1, name: "範例騎士", baseLv: 60, jobLv: 50, job: "lord_knight", jobLabel: "騎士領主", running: true },
     ],
-    cookies: [{ name: "session", value: "alpha-session", domain: "ro-idle.app", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
+    cookies: [{ name: "session", value: "alpha-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     localStorageData: { "ro-idle:display": "{\"fontSize\":14}" },
     activeCharacterName: "範例騎士",
   },
@@ -243,7 +243,7 @@ const previewScenes = {
     account: null,
     accountId: 900002,
     characters: [{ id: 3, name: "範例鐵匠", baseLv: 61, job: "blacksmith", jobLabel: "鐵匠", running: false }],
-    cookies: [{ name: "session", value: "beta-session", domain: "ro-idle.app", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
+    cookies: [{ name: "session", value: "beta-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     localStorageData: { "ro-idle:display": "{\"fontSize\":16}" },
   },
   signedOut: {
@@ -251,7 +251,7 @@ const previewScenes = {
     account: null,
     accountId: null,
     characters: [],
-    cookies: [{ name: "ro_lb2", value: "lb", domain: "ro-idle.app", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "no_restriction" }],
+    cookies: [{ name: "ro_lb2", value: "lb", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "no_restriction" }],
     localStorageData: {},
   },
 };
@@ -339,7 +339,7 @@ const chromeApi = {
         fingerprint: await AccountVault.fingerprintCookies(cookies),
         tabCount: tabs.length,
         tabId: null,
-        error: "請先打開 ro-idle.app。",
+        error: "請先打開 playpq.com。",
       };
     }
     const [injected] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPageSnapshot });
@@ -400,7 +400,7 @@ async function buildPreviewProfiles() {
       ] : [{ id: index + 1, name, baseLv: 40 + (index % 21), jobLv: 10 + (index % 40), job, jobLabel, running: index % 5 === 0 }],
       cookies: index === 0
         ? previewScenes.alpha.cookies
-        : [{ name: "session", value: `session-${number}`, domain: "ro-idle.app", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
+        : [{ name: "session", value: `session-${number}`, domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
       localStorageData: {},
       fingerprint: index === 0 ? alphaPrint : `fp-${number}`,
       team: squads[Math.floor(index / 8)],
@@ -1699,9 +1699,9 @@ async function fillStoredCredentials(profile, edit) {
   await chrome.storage.local.set({ [key]: { account: credentials.account, password: credentials.password } });
   await AccountVault.setSwitchLock(true);
   try {
-    const query = { domain: "ro-idle.app", storeId: store.id };
+    const query = { domain: "playpq.com", storeId: store.id };
     const plain = await chrome.cookies.getAll(query);
-    const partitioned = await chrome.cookies.getAll({ ...query, partitionKey: { topLevelSite: "https://ro-idle.app" } }).catch(() => []);
+    const partitioned = await chrome.cookies.getAll({ ...query, partitionKey: { topLevelSite: "https://playpq.com" } }).catch(() => []);
     const seen=new Set();
     for(const cookie of [...plain,...partitioned]){
       const identity=JSON.stringify([cookie.name,cookie.domain,cookie.path,cookie.storeId,cookie.partitionKey]);
@@ -1813,7 +1813,7 @@ function watchLoginSync() {
 }
 
 async function openInfoPage() {
-  const url = "https://ro-idle.app/info";
+  const url = "https://playpq.com/info";
   if (preview || !globalThis.chrome || !chrome.tabs) {
     setToast("請在擴充功能側邊欄打開官方網站。");
     return;
@@ -2216,7 +2216,7 @@ async function applyCurrentRoutePack() {
   }
   const target = resolveRouteTargetCharacter();
   if (!target) {
-    setRouteStatus("找不到可套用的遊戲角色，請先開啟並登入 ro-idle.app。", "error");
+    setRouteStatus("找不到可套用的遊戲角色，請先開啟並登入 playpq.com。", "error");
     return;
   }
   const roleId = effectiveRoleForCharacter(target, pack);
@@ -2259,7 +2259,7 @@ async function applyCurrentRoutePack() {
 
     const tab = await findActiveGameTab();
     if (!tab || tab.id == null) {
-      throw new Error("找不到已開啟的 ro-idle.app 遊戲分頁。");
+      throw new Error("找不到已開啟的 playpq.com 遊戲分頁。");
     }
 
     const [snapInjected] = await chrome.scripting.executeScript({
@@ -2418,7 +2418,7 @@ function renderRouteApply() {
   const target = resolveRouteTargetCharacter();
   if (!target) {
     routeApplyEl.append(el("p", { class: "route-apply-status" }, [
-      state.current?.loggedIn ? "尚未讀取到目前帳號的角色清單。" : "請先開啟並登入 ro-idle.app，即可一鍵寫入 01～末份並套用 01。",
+      state.current?.loggedIn ? "尚未讀取到目前帳號的角色清單。" : "請先開啟並登入 playpq.com，即可一鍵寫入 01～末份並套用 01。",
     ]));
     if (state.routeStatus) {
       routeApplyEl.append(el("p", {

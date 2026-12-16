@@ -1918,7 +1918,7 @@ main:has(#generator[data-guided]) .section-index-bar,
 <div id="official-rotation-card" class="leader-card official-rotation-card official-only">
   <div class="leader-card-head">
     <strong>官方地圖輪替設定</strong>
-    <span class="role-advanced-badge">對應 ro-idle.app 原生 mapRotation</span>
+    <span class="role-advanced-badge">對應 playpq.com 原生 mapRotation</span>
   </div>
   <div class="official-min-row">
     <label class="official-min-label">預設每站停留<input id="rotationDefaultMinutes" type="number" min="1" max="600" step="1" value="10">分鐘</label>
@@ -6868,7 +6868,7 @@ function buildAiRoutePrompt(includeAllMaps) {
     : [];
   const currentJson = JSON.stringify(buildRoutePlanObject(), null, 2);
   return [
-    "你是 北歐神話：諾倫放置（ro-idle.app）的巡迴路線規劃助手。",
+    "你是 北歐神話：諾倫放置（playpq.com）的巡迴路線規劃助手。",
     "請依照我的需求編排巡迴順序，並只回傳一個合法的 ```json``` 區塊（格式見下方）。",
     "",
     "【格式與規則】",

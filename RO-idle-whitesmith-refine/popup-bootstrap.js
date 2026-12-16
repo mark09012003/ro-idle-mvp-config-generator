@@ -42,7 +42,7 @@
     const steps = document.createElement("ol");
     for (const txt of [
       "在 Chrome 安裝並啟用「北歐神話：諾倫放置工具」擴充功能。",
-      "前往 ro-idle.app 進入角色畫面。",
+      "前往 playpq.com 進入角色畫面。",
       "點擊瀏覽器工具列的擴充圖示開啟使用。",
     ]) {
       const li = document.createElement("li");

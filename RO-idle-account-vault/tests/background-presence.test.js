@@ -13,7 +13,7 @@ const windowObject = {
 const context = {
   window: windowObject,
   document: documentObject,
-  location: {origin: "https://ro-idle.app"},
+  location: {origin: "https://playpq.com"},
   Event: class Event {constructor(type) {this.type = type;}},
 };
 context.globalThis = context;
@@ -22,7 +22,7 @@ vm.runInNewContext(fs.readFileSync(require.resolve("../background-presence.js"),
 assert.equal(documentObject.visibilityState, "hidden", "未開啟戰鬥紀錄時應保留原始可見狀態");
 listeners.get("message")({
   source: windowObject,
-  origin: "https://ro-idle.app",
+  origin: "https://playpq.com",
   data: {source: "ro-vault:background-presence-setting", enabled: true},
 });
 assert.equal(documentObject.visibilityState, "visible");
@@ -30,7 +30,7 @@ assert.equal(documentObject.hidden, false);
 
 listeners.get("message")({
   source: windowObject,
-  origin: "https://ro-idle.app",
+  origin: "https://playpq.com",
   data: {source: "ro-vault:background-presence-setting", enabled: false},
 });
 assert.equal(documentObject.visibilityState, "hidden", "關閉戰鬥紀錄後應恢復遊戲原本行為");

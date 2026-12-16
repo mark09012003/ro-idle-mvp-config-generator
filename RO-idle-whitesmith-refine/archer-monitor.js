@@ -31,7 +31,7 @@
 
   function displayedCharacter() {
     const classic = [...document.querySelectorAll(".xp-title .caption")]
-      .map(node => node.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[(.+)\] .+ Lv\.(\d+) \/ Job (\d+)$/))
+      .map(node => node.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[(.+)\] .+ Lv\.(\d+) \/ Job (\d+)$/))
       .find(Boolean);
     if (classic) return {name: classic[1], levels: `${classic[2]}:${classic[3]}`};
     const node = document.querySelector(
@@ -317,7 +317,7 @@
     if (sender.id !== chrome.runtime.id || input?.feature !== "archer-growth") return;
     if (input.action === "stop") stop("已停止自動加點。");
     if (input.action === "start" && !observing && !inFlight) {
-      if (location.origin !== "https://ro-idle.app" ||
+      if (location.origin !== "https://playpq.com" ||
           !Number.isSafeInteger(input.role?.id) || !input.role?.name ||
           displayedCharacter()?.name !== input.role.name) {
         message = "請先進入要練功的遊戲角色。";

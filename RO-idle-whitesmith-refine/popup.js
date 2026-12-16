@@ -16,7 +16,7 @@ import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLo
 import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeHandoffOptions, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
-const host = "https://ro-idle.app";
+const host = "https://playpq.com";
 const floatingTab = new URL(location.href).searchParams.get("gameTab");
 const floating = floatingTab !== null;
 const character = $("character");
@@ -274,7 +274,7 @@ async function gameRequest(path, payload) {
           throw new Error("請回到原本的遊戲分頁。");
         }
         const classicName = [...document.querySelectorAll(".xp-title .caption")]
-          .map(caption => caption.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置) - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
+          .map(caption => caption.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
           .find(Boolean);
         const nameNode = document.querySelector(
           '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]',
@@ -2915,7 +2915,7 @@ async function initialize() {
     const tab = floating ? await chrome.tabs.get(Number(floatingTab)) :
       (await chrome.tabs.query({active: true, currentWindow: true}))[0];
     if (!tab?.url || new URL(tab.url).origin !== host || new URL(tab.url).pathname.startsWith("/info")) {
-      throw new Error("請先在 ro-idle.app 進入角色，再從 Chrome 工具列開啟擴充。");
+      throw new Error("請先在 playpq.com 進入角色，再從 Chrome 工具列開啟擴充。");
     }
     tabId = tab.id;
     renderKeepAwakeButton();

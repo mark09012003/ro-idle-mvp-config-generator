@@ -47,7 +47,7 @@
     const steps = document.createElement("ol");
     for (const txt of [
       "在 Chrome 安裝並啟用此擴充功能。",
-      "登入並開啟 ro-idle.app 遊戲分頁。",
+      "登入並開啟 playpq.com 遊戲分頁。",
       "點擊瀏覽器右上角擴充圖示開啟側欄或工具視窗。",
     ]) {
       const li = document.createElement("li");

@@ -1,9 +1,9 @@
 (function (root) {
-  const SITE = "https://ro-idle.app/";
+  const SITE = "https://playpq.com/";
   const LB_COOKIE = "ro_lb2";
 
   function cookieHost(cookie) {
-    return String(cookie.domain || "ro-idle.app").replace(/^\./, "");
+    return String(cookie.domain || "playpq.com").replace(/^\./, "");
   }
 
   function cookieUrl(cookie) {
@@ -191,11 +191,11 @@ function pickCharacters(payload) {
   }
 
   async function listSiteCookies() {
-    const domain = "ro-idle.app";
+    const domain = "playpq.com";
     const plain = await chrome.cookies.getAll({ domain });
     const partitioned = await chrome.cookies.getAll({
       domain,
-      partitionKey: { topLevelSite: "https://ro-idle.app" },
+      partitionKey: { topLevelSite: "https://playpq.com" },
     }).catch(() => []);
     const seen = new Set();
     const merged = [];

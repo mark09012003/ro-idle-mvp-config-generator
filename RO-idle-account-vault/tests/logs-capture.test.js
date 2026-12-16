@@ -19,7 +19,7 @@ const context = {
   },
   CombatLogs: {dayKey() {return "2026-11-23";}, category() {return "combat";}},
   window: windowObject,
-  location: {origin: "https://ro-idle.app"},
+  location: {origin: "https://playpq.com"},
   document: {querySelector() {return {textContent: "北歐神話：諾倫放置 - [測試角色]"};}, documentElement: null},
   sessionStorage: {getItem() {return "demo_user";}},
   crypto: {randomUUID() {return "uuid";}},
@@ -35,7 +35,7 @@ vm.runInNewContext(fs.readFileSync(require.resolve("../logs-capture.js"), "utf8"
 
 windowListeners.get("message")({
   source: windowObject,
-  origin: "https://ro-idle.app",
+  origin: "https://playpq.com",
   data: {
     source: "ro-vault-log-stream",
     type: "display",

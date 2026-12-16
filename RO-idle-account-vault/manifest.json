@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "北歐神話：諾倫放置 帳號櫃",
   "short_name": "帳號櫃",
-  "version": "1.12.5",
+  "version": "1.12.6",
   "description": "保存帳密，切換時清除遊戲 Cookie 並填入帳密及點擊登入；角色由使用者自行選擇。",
   "permissions": [
     "cookies",
@@ -14,7 +14,7 @@
     "unlimitedStorage"
   ],
   "host_permissions": [
-    "https://ro-idle.app/*"
+    "https://playpq.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -39,7 +39,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://ro-idle.app/*"
+        "https://playpq.com/*"
       ],
       "js": [
         "logs-model.js",
@@ -50,7 +50,7 @@
     },
     {
       "matches": [
-        "https://ro-idle.app/*"
+        "https://playpq.com/*"
       ],
       "js": [
         "presence.js"
@@ -59,7 +59,7 @@
     },
     {
       "matches": [
-        "https://ro-idle.app/*"
+        "https://playpq.com/*"
       ],
       "js": [
         "background-presence.js",
