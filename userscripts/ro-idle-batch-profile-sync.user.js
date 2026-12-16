@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.4.1
-// @description  使用 playpq.com 原生介面樣式，提供掉落物管理、怪物控制、MVP／BOSS 巡迴與多配置串接，以及可編輯各區塊設定的配置視窗。
+// @version      4.5.0
+// @description  使用 playpq.com 原生介面樣式，提供掉落物管理、怪物控制、MVP／BOSS 巡迴與多配置串接、同帳號全角色配置檢視與批次設定，以及可編輯各區塊設定的配置視窗。
 // @author       mark09012003
 // @license      MIT
 // @homepageURL  https://github.com/mark09012003/ro-idle-mvp-config-generator
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.4.1";
+  const SCRIPT_VERSION = "4.5.0";
   const ROTATION_MAX_MAPS = 12;
   const ROTATION_CHAIN_CAPACITY = ROTATION_MAX_MAPS - 1;
   const PROFILE_MAX_COUNT = 10;
@@ -626,6 +626,137 @@
     if (numA !== null) return -1;
     if (numB !== null) return 1;
     return na.localeCompare(nb, "zh-Hant");
+  }
+
+  function summarizeConfigForOverview(config, catalog = null) {
+    const cfg = config && typeof config === "object" ? config : {};
+    const mapName = (mapId) => {
+      if (!mapId) return "未設定";
+      const meta = catalog?.mapsById?.get(mapId);
+      return meta?.name ? `${meta.name} (${mapId})` : String(mapId);
+    };
+    const rotationEnabled = Boolean(cfg.mapRotation?.enabled);
+    const rotationMaps = getRotationMapIds(cfg);
+    const mapLabel = rotationEnabled && rotationMaps.length
+      ? `輪替 ${rotationMaps.length} 圖：${mapName(rotationMaps[0])}${rotationMaps.length > 1 ? "…" : ""}`
+      : mapName(cfg.lockMap || "");
+    const storageCount = Array.isArray(cfg.autoStorage?.items) ? cfg.autoStorage.items.length : 0;
+    const sellCount = Array.isArray(cfg.autoSell) ? cfg.autoSell.length : 0;
+    const rareCount = Array.isArray(cfg.rarePickup) ? cfg.rarePickup.length : 0;
+    const priorityCount = Array.isArray(cfg.lootPriority?.items) ? cfg.lootPriority.items.length : 0;
+    const skipCount = Array.isArray(cfg.skipLoot?.items) ? cfg.skipLoot.items.length : 0;
+    const overrideCount = Array.isArray(cfg.mapOverrides) ? cfg.mapOverrides.length : 0;
+    const monsterRuleCount = Array.isArray(cfg.monsterRules) ? cfg.monsterRules.length : 0;
+    return {
+      mapLabel,
+      rotationEnabled,
+      rotationCount: rotationMaps.length,
+      storageCount,
+      sellCount,
+      rareCount,
+      priorityCount,
+      skipCount,
+      overrideCount,
+      monsterRuleCount,
+    };
+  }
+
+  function collectAccountProfileStats(snapshotsByCharId, charIds) {
+    const ids = Array.isArray(charIds) ? charIds.map(String) : [...(snapshotsByCharId?.keys?.() || [])].map(String);
+    const counts = new Map();
+    let loadedCount = 0;
+    for (const id of ids) {
+      const snap = snapshotsByCharId instanceof Map ? snapshotsByCharId.get(id) : snapshotsByCharId?.[id];
+      if (!snap) continue;
+      loadedCount += 1;
+      const seen = new Set();
+      for (const p of snap.profiles || []) {
+        const name = String(p?.name || "").trim();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .sort((a, b) => compareProfileName(a[0], b[0]))
+      .map(([name, count]) => ({ name, count, total: loadedCount }));
+  }
+
+  function buildMultiCharacterSyncPlan({
+    sourceConfig,
+    targetSnapshots,
+    leafIds,
+    scope = "current",
+    profileName = "",
+    applyAfterSave = false,
+  }) {
+    const leaves = Array.isArray(leafIds) ? leafIds : [...(leafIds || [])];
+    const cleanProfileName = String(profileName || "").trim();
+    const plans = [];
+    for (const item of targetSnapshots || []) {
+      const charId = String(item?.charId ?? item?.snapshot?.character?.id ?? "");
+      const snap = item?.snapshot;
+      const charName = String(item?.charName ?? snap?.character?.name ?? charId);
+      if (!charId || !snap) {
+        plans.push({ charId, charName, backupProfiles: [], commands: [], skippedReason: "尚未讀取角色資料" });
+        continue;
+      }
+      const profiles = Array.isArray(snap.profiles) ? [...snap.profiles].sort(compareProfileName) : [];
+      const commands = [];
+      const backupProfiles = [];
+      let skippedReason = "";
+
+      if (scope === "current") {
+        commands.push({ type: "updateConfig", config: mergeSelectedKeys(snap.config, sourceConfig, leaves) });
+      } else if (scope === "all_profiles") {
+        if (!profiles.length) {
+          skippedReason = "沒有已存配置";
+        } else {
+          for (const p of profiles) {
+            backupProfiles.push(p);
+            commands.push({
+              type: "profileSave",
+              name: p.name,
+              config: mergeSelectedKeys(p.config, sourceConfig, leaves),
+            });
+          }
+        }
+      } else if (scope === "current_and_all_profiles") {
+        commands.push({ type: "updateConfig", config: mergeSelectedKeys(snap.config, sourceConfig, leaves) });
+        for (const p of profiles) {
+          backupProfiles.push(p);
+          commands.push({
+            type: "profileSave",
+            name: p.name,
+            config: mergeSelectedKeys(p.config, sourceConfig, leaves),
+          });
+        }
+      } else if (scope === "named_profile") {
+        if (!cleanProfileName) {
+          skippedReason = "未填寫目標配置名稱";
+        } else {
+          const existing = profiles.find((p) => p.name === cleanProfileName);
+          if (!existing && profiles.length >= PROFILE_MAX_COUNT) {
+            skippedReason = `配置已達上限（${PROFILE_MAX_COUNT} 份）`;
+          } else {
+            if (existing) backupProfiles.push(existing);
+            const baseConfig = existing ? existing.config : snap.config;
+            const merged = mergeSelectedKeys(baseConfig, sourceConfig, leaves);
+            commands.push({ type: "profileSave", name: cleanProfileName, config: merged });
+            if (applyAfterSave) {
+              commands.push({ type: "profileApply", name: cleanProfileName });
+            } else if (snap.activeProfile === cleanProfileName) {
+              commands.push({ type: "updateConfig", config: mergeSelectedKeys(snap.config, sourceConfig, leaves) });
+            }
+          }
+        }
+      } else {
+        skippedReason = `未知套用範圍：${scope}`;
+      }
+
+      plans.push({ charId, charName, backupProfiles, commands, skippedReason });
+    }
+    return plans;
   }
 
   function resolveLegendEntry(legendText) {
@@ -1477,6 +1608,12 @@
       }
       .rbs-btn-group { display: inline-flex; flex-wrap: wrap; gap: 3px; }
       .rbs-mini-num { width: 46px !important; padding: 1px 4px !important; }
+      .rbs-char-detail-row td { background: var(--face-2); padding: 6px 8px; }
+      .rbs-char-detail-box { display: flex; flex-direction: column; gap: 5px; }
+      .rbs-mini-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      .rbs-mini-table th, .rbs-mini-table td { padding: 3px 6px; border-bottom: 1px solid var(--edge-mid); text-align: left; }
+      .rbs-char-sync-box { display: flex; flex-direction: column; gap: 6px; }
+      .rbs-char-sync-sections { max-height: 155px; }
       #${UPDATE_NOTICE_ID} {
         position: fixed;
         top: 8px;
@@ -1567,6 +1704,17 @@
     rotationAddMapId: "",
     rotationBossFilter: "all",
     rotationTargetEdits: new Map(),
+    // Multi-character account overview & batch sync
+    accountSnapshots: new Map(),
+    accountErrors: new Map(),
+    accountLoading: false,
+    accountSelectedIds: new Set(),
+    accountExpandedId: "",
+    accountApplyProfileName: "",
+    accountSyncLeaves: new Set(["items.autoStorage", "items.autoSell", "items.loot", "map.monsters", "map.location"]),
+    accountSyncScope: "current", // "current" | "current_and_all_profiles" | "all_profiles" | "named_profile"
+    accountSyncProfileName: "01",
+    accountSyncApplyAfterSave: false,
     // Save targets for loot and monster shortcuts
     saveTargetProfiles: new Set(),
     statusText: "準備就緒。",
@@ -1641,6 +1789,8 @@
       state.charId = nextId;
       state.snapshot = snap;
       state.draftConfig = cloneJson(snap.config);
+      syncAccountSnapshot(nextId, snap);
+      pruneAccountState(chars);
       const selected = sameCharacter && snap.profiles.some(({ name }) => state.fullConfigTarget === `profile:${name}`)
         ? state.fullConfigTarget
         : "current";
@@ -1669,12 +1819,336 @@
       state.selectedProfiles = new Set([...state.selectedProfiles].filter((n) => validNames.has(n)));
       state.saveTargetProfiles = new Set([...state.saveTargetProfiles].filter((n) => validNames.has(n)));
 
+      if (state.toolTab === "characters") {
+        await loadAccountSnapshots({ force: true, silent: true });
+      }
+
       setStatus(
-        `已讀取「${snap.character.name}」（目前地圖：${defaultMap || "未設定"}，共 ${snap.profiles.length} 份已存配置）。`,
+        state.toolTab === "characters"
+          ? `已讀取同帳號 ${state.accountSnapshots.size}/${chars.length} 隻角色配置。`
+          : `已讀取「${snap.character.name}」（目前地圖：${defaultMap || "未設定"}，共 ${snap.profiles.length} 份已存配置）。`,
         "ok"
       );
     } catch (err) {
       setStatus(err?.message || String(err), "err");
+    } finally {
+      state.busy = false;
+      renderModal();
+    }
+  }
+
+  function syncAccountSnapshot(charId, snap) {
+    if (!charId || !snap) return;
+    const key = String(charId);
+    state.accountSnapshots.set(key, snap);
+    state.accountErrors.delete(key);
+  }
+
+  function pruneAccountState(chars) {
+    const validIds = new Set((chars || []).map((c) => String(c.id)));
+    for (const id of [...state.accountSnapshots.keys()]) {
+      if (!validIds.has(id)) state.accountSnapshots.delete(id);
+    }
+    for (const id of [...state.accountErrors.keys()]) {
+      if (!validIds.has(id)) state.accountErrors.delete(id);
+    }
+    for (const id of [...state.accountSelectedIds]) {
+      if (!validIds.has(id)) state.accountSelectedIds.delete(id);
+    }
+    if (state.accountExpandedId && !validIds.has(state.accountExpandedId)) {
+      state.accountExpandedId = "";
+    }
+  }
+
+  let accountSnapshotsPromise = null;
+
+  async function loadAccountSnapshots({ force = false, silent = false } = {}) {
+    if (accountSnapshotsPromise) {
+      if (!force) return accountSnapshotsPromise;
+      await accountSnapshotsPromise;
+    }
+    const task = (async () => {
+      if (!state.characters.length) {
+        try {
+          state.characters = await fetchCharacters();
+        } catch (err) {
+          if (!silent) setStatus(err?.message || String(err), "err");
+          return;
+        }
+      }
+      pruneAccountState(state.characters);
+      const targets = state.characters.filter((c) => {
+        const id = String(c.id);
+        return force || !state.accountSnapshots.has(id);
+      });
+      if (!targets.length) {
+        if (!silent) setStatus(`同帳號共 ${state.characters.length} 隻角色皆已載入。`, "ok");
+        renderModal();
+        return;
+      }
+
+      state.accountLoading = true;
+      if (!silent) setStatus(`正在讀取同帳號 ${targets.length} 隻角色配置…`);
+      renderModal();
+      try {
+        const concurrency = 4;
+        for (let i = 0; i < targets.length; i += concurrency) {
+          const batch = targets.slice(i, i + concurrency);
+          await Promise.all(batch.map(async (c) => {
+            const id = String(c.id);
+            try {
+              const snap = await fetchCharacterSnapshot(id);
+              syncAccountSnapshot(id, snap);
+              if (id === String(state.charId) && !hasFullConfigEdits() && !hasCurrentToolEdits()) {
+                state.snapshot = snap;
+                state.draftConfig = cloneJson(snap.config);
+                loadFullConfigTarget(state.fullConfigTarget);
+              }
+            } catch (err) {
+              state.accountErrors.set(id, err?.message || String(err));
+            }
+          }));
+        }
+        const errCount = state.accountErrors.size;
+        if (!silent) {
+          setStatus(
+            errCount
+              ? `已讀取 ${state.accountSnapshots.size}/${state.characters.length} 隻角色（${errCount} 隻讀取失敗）。`
+              : `已讀取同帳號全部 ${state.accountSnapshots.size} 隻角色配置。`,
+            errCount ? "err" : "ok"
+          );
+        }
+      } finally {
+        state.accountLoading = false;
+        renderModal();
+      }
+    })();
+    accountSnapshotsPromise = task;
+    try {
+      await task;
+    } finally {
+      if (accountSnapshotsPromise === task) accountSnapshotsPromise = null;
+    }
+  }
+
+  async function switchToCharacterFromOverview(charId, target = "current", nextTab = "loot") {
+    if (state.busy) return;
+    if (blockUnsavedConfig()) return;
+    const id = String(charId);
+    const cached = state.accountSnapshots.get(id);
+    if (id !== String(state.charId)) {
+      state.selectedLeaves.clear();
+      state.selectedProfiles.clear();
+      state.saveTargetProfiles.clear();
+      state.lootMapId = "";
+      state.mobMapId = "";
+    }
+    if (!cached) {
+      state.toolTab = nextTab;
+      await loadAllData(id, false);
+      if (target !== "current" && state.snapshot?.profiles?.some((p) => `profile:${p.name}` === target)) {
+        loadFullConfigTarget(target);
+        renderModal();
+      }
+      return;
+    }
+    state.charId = id;
+    state.snapshot = cached;
+    state.draftConfig = cloneJson(cached.config);
+    const resolvedTarget = target !== "current" && cached.profiles.some((p) => `profile:${p.name}` === target)
+      ? target
+      : "current";
+    loadFullConfigTarget(resolvedTarget);
+    const defaultMap = cached.config?.lockMap || (state.catalog?.mapsList[0]?.id ?? "");
+    if (!state.lootMapId || (state.catalog && !state.catalog.mapsById.has(state.lootMapId))) {
+      state.lootMapId = defaultMap;
+    }
+    if (!state.mobMapId || (state.catalog && !state.catalog.mapsById.has(state.mobMapId))) {
+      state.mobMapId = defaultMap;
+    }
+    const baseline =
+      (cached.activeProfile && cached.profiles.find((p) => p.name === cached.activeProfile)) ||
+      cached.profiles.find((p) => p.name === "01") ||
+      cached.profiles[0] ||
+      null;
+    state.diffLeaves = new Set(baseline ? detectChangedLeafIds(cached.config, baseline.config) : []);
+    state.toolTab = nextTab;
+    setStatus(
+      resolvedTarget === "current"
+        ? `已切換至「${cached.character.name}」的目前角色設定。`
+        : `已切換至「${cached.character.name}」的配置「${resolvedTarget.slice("profile:".length)}」。`,
+      "ok"
+    );
+    renderModal();
+  }
+
+  async function executeSingleCharacterProfileApply(charId, profileName) {
+    if (state.busy || !charId || !profileName) return;
+    const id = String(charId);
+    if (id === String(state.charId) && blockUnsavedConfig()) return;
+    const labelName = state.accountSnapshots.get(id)?.character?.name ||
+      state.characters.find((c) => String(c.id) === id)?.name || id;
+    state.busy = true;
+    renderModal();
+    try {
+      setStatus(`正在將「${labelName}」切換為配置「${profileName}」…`);
+      const res = await sendCharacterCommand(id, { type: "profileApply", name: profileName });
+      if (!res.ok) {
+        setStatus(`切換「${labelName}」配置失敗：${res.error}`, "err");
+        return;
+      }
+      const updated = await fetchCharacterSnapshot(id);
+      syncAccountSnapshot(id, updated);
+      if (id === String(state.charId)) {
+        state.snapshot = updated;
+        state.draftConfig = cloneJson(updated.config);
+        loadFullConfigTarget(`profile:${profileName}`);
+      }
+      setStatus(`已將「${labelName}」啟用配置切換為「${profileName}」。`, "ok");
+    } catch (err) {
+      setStatus(`切換配置失敗：${err?.message || String(err)}`, "err");
+    } finally {
+      state.busy = false;
+      renderModal();
+    }
+  }
+
+  async function executeBatchCharacterProfileApply() {
+    if (state.busy) return;
+    const targetIds = state.characters.map((c) => String(c.id)).filter((id) => state.accountSelectedIds.has(id));
+    const profileName = String(state.accountApplyProfileName || "").trim();
+    if (!targetIds.length) return setStatus("請先勾選至少 1 隻目標角色。", "err");
+    if (!profileName) return setStatus("請先選擇要批次切換的配置名稱。", "err");
+    if (targetIds.includes(String(state.charId)) && blockUnsavedConfig()) return;
+
+    state.busy = true;
+    renderModal();
+    let okCount = 0;
+    const skipped = [];
+    const failed = [];
+    try {
+      for (let i = 0; i < targetIds.length; i += 1) {
+        const id = targetIds[i];
+        const snap = state.accountSnapshots.get(id) || await fetchCharacterSnapshot(id);
+        syncAccountSnapshot(id, snap);
+        const charName = snap.character?.name || id;
+        if (!snap.profiles.some((p) => p.name === profileName)) {
+          skipped.push(charName);
+          continue;
+        }
+        setStatus(`正在將「${charName}」切換至配置「${profileName}」（${i + 1}/${targetIds.length}）…`);
+        const res = await sendCharacterCommand(id, { type: "profileApply", name: profileName });
+        if (!res.ok) {
+          failed.push(`${charName}（${res.error}）`);
+          continue;
+        }
+        const updated = await fetchCharacterSnapshot(id);
+        syncAccountSnapshot(id, updated);
+        if (id === String(state.charId)) {
+          state.snapshot = updated;
+          state.draftConfig = cloneJson(updated.config);
+          loadFullConfigTarget(`profile:${profileName}`);
+        }
+        okCount += 1;
+        if (i < targetIds.length - 1) await new Promise((r) => setTimeout(r, 120));
+      }
+      const parts = [`已將 ${okCount} 隻角色切換至「${profileName}」`];
+      if (skipped.length) parts.push(`略過無此配置：${skipped.join("、")}`);
+      if (failed.length) parts.push(`失敗：${failed.join("、")}`);
+      setStatus(`${parts.join("；")}。`, failed.length ? "err" : "ok");
+    } catch (err) {
+      setStatus(`批次切換配置失敗：${err?.message || String(err)}`, "err");
+    } finally {
+      state.busy = false;
+      renderModal();
+    }
+  }
+
+  async function executeMultiCharacterSync() {
+    if (state.busy || !state.snapshot || !state.toolDraft) return;
+    const targetIds = state.characters.map((c) => String(c.id)).filter((id) => state.accountSelectedIds.has(id));
+    const leafIds = [...state.accountSyncLeaves];
+    if (!targetIds.length) return setStatus("請先勾選至少 1 隻目標角色。", "err");
+    if (!leafIds.length) return setStatus("請先勾選至少 1 個要同步的設定區塊。", "err");
+    if (state.accountSyncScope === "named_profile" && !String(state.accountSyncProfileName || "").trim()) {
+      return setStatus("請先輸入目標配置名稱（例如 01）。", "err");
+    }
+
+    const sourceConfig = cloneJson(state.toolDraft);
+    state.busy = true;
+    renderModal();
+    let okChars = 0;
+    const skipped = [];
+    const failed = [];
+    try {
+      const freshTargets = [];
+      for (let i = 0; i < targetIds.length; i += 1) {
+        const id = targetIds[i];
+        const charName = state.characters.find((c) => String(c.id) === id)?.name || id;
+        setStatus(`正在讀取最新角色資料「${charName}」（${i + 1}/${targetIds.length}）…`);
+        try {
+          const fresh = await fetchCharacterSnapshot(id);
+          syncAccountSnapshot(id, fresh);
+          freshTargets.push({ charId: id, charName: fresh.character?.name || charName, snapshot: fresh });
+        } catch (err) {
+          failed.push(`${charName}（${err?.message || String(err)}）`);
+        }
+      }
+
+      const plans = buildMultiCharacterSyncPlan({
+        sourceConfig,
+        targetSnapshots: freshTargets,
+        leafIds,
+        scope: state.accountSyncScope,
+        profileName: state.accountSyncProfileName,
+        applyAfterSave: state.accountSyncApplyAfterSave,
+      });
+
+      for (let i = 0; i < plans.length; i += 1) {
+        const plan = plans[i];
+        if (plan.skippedReason || !plan.commands.length) {
+          skipped.push(`${plan.charName}（${plan.skippedReason || "無變更"}）`);
+          continue;
+        }
+        if (state.keepBackup && plan.backupProfiles.length) {
+          saveBackup(plan.charId, plan.backupProfiles);
+        }
+        let charError = "";
+        for (let j = 0; j < plan.commands.length; j += 1) {
+          const cmd = plan.commands[j];
+          const actionLabel = cmd.type === "updateConfig"
+            ? "更新目前設定"
+            : cmd.type === "profileApply"
+              ? `啟用配置「${cmd.name}」`
+              : `寫入配置「${cmd.name}」`;
+          setStatus(`正在同步「${plan.charName}」：${actionLabel}（${i + 1}/${plans.length}）…`);
+          const res = await sendCharacterCommand(plan.charId, cmd);
+          if (!res.ok) {
+            charError = `${actionLabel}失敗：${res.error}`;
+            break;
+          }
+          if (j < plan.commands.length - 1) await new Promise((r) => setTimeout(r, 120));
+        }
+        if (charError) {
+          failed.push(`${plan.charName}（${charError}）`);
+        } else {
+          const updated = await fetchCharacterSnapshot(plan.charId);
+          syncAccountSnapshot(plan.charId, updated);
+          if (plan.charId === String(state.charId)) {
+            state.snapshot = updated;
+            state.draftConfig = cloneJson(updated.config);
+            loadFullConfigTarget(state.fullConfigTarget);
+          }
+          okChars += 1;
+        }
+      }
+
+      const parts = [`已同步 ${leafIds.length} 個區塊到 ${okChars} 隻角色`];
+      if (skipped.length) parts.push(`略過：${skipped.join("、")}`);
+      if (failed.length) parts.push(`失敗：${failed.join("、")}`);
+      setStatus(`${parts.join("；")}。`, failed.length ? "err" : "ok");
+    } catch (err) {
+      setStatus(`跨角色同步失敗：${err?.message || String(err)}`, "err");
     } finally {
       state.busy = false;
       renderModal();
@@ -1908,6 +2382,7 @@
       const updated = await fetchCharacterSnapshot(state.charId);
       state.snapshot = updated;
       state.draftConfig = cloneJson(updated.config);
+      syncAccountSnapshot(state.charId, updated);
       loadFullConfigTarget(state.fullConfigTarget);
       setStatus(
         targetNames.length
@@ -2388,6 +2863,7 @@
       if (!deleting) resolveConfigTarget(updated, nextTarget);
       state.snapshot = updated;
       state.draftConfig = cloneJson(updated.config);
+      syncAccountSnapshot(state.charId, updated);
       loadFullConfigTarget(nextTarget);
       if (deleting) {
         state.selectedProfiles.delete(command.name);
@@ -2456,6 +2932,7 @@
       const updated = await fetchCharacterSnapshot(state.charId);
       state.snapshot = updated;
       state.draftConfig = cloneJson(updated.config);
+      syncAccountSnapshot(state.charId, updated);
       loadFullConfigTarget(state.fullConfigTarget);
       const profileName = commands[0].name;
       setStatus(
@@ -2511,6 +2988,7 @@
 
       state.snapshot = await fetchCharacterSnapshot(state.charId);
       state.draftConfig = cloneJson(state.snapshot.config);
+      syncAccountSnapshot(state.charId, state.snapshot);
       loadFullConfigTarget(state.fullConfigTarget);
       setStatus(
         `已完成：已將 ${leafIds.length} 個細項套用至 ${targetNames.join("、")}${state.applyBackAfterSave ? `，並切回「${targets[0].name}」` : ""}。`,
@@ -2540,6 +3018,7 @@
       }
       state.snapshot = await fetchCharacterSnapshot(state.charId);
       state.draftConfig = cloneJson(state.snapshot.config);
+      syncAccountSnapshot(state.charId, state.snapshot);
       loadFullConfigTarget(state.fullConfigTarget);
       setStatus(`已還原 ${backup.profiles.map((p) => p.name).join("、")} 至上次套用前。`, "ok");
     } catch (err) {
@@ -3171,6 +3650,7 @@
         else applied = true;
       }
       state.snapshot = await fetchCharacterSnapshot(state.charId);
+      syncAccountSnapshot(state.charId, state.snapshot);
       loadFullConfigTarget("current");
       setStatus(`已儲存 ${getRotationSegments(maps).length} 段巡迴配置，並啟用「${commands.at(-1).name}」。`, "ok");
     } catch (err) {
@@ -3776,10 +4256,418 @@
     ]);
   }
 
+  function renderAccountSyncSectionGroup(sec) {
+    const hasChildren = Array.isArray(sec.children) && sec.children.length > 0;
+    const leafIds = hasChildren ? sec.children.map((c) => c.id) : [sec.id];
+    const allChecked = leafIds.every((id) => state.accountSyncLeaves.has(id));
+    const someChecked = leafIds.some((id) => state.accountSyncLeaves.has(id));
+
+    const parentInput = createEl("input", {
+      type: "checkbox",
+      checked: allChecked,
+      disabled: state.busy,
+      onChange: (e) => {
+        for (const id of leafIds) {
+          if (e.target.checked) state.accountSyncLeaves.add(id);
+          else state.accountSyncLeaves.delete(id);
+        }
+        renderModal();
+      },
+    });
+    parentInput.indeterminate = !allChecked && someChecked;
+
+    const head = createEl("label", { class: "rbs-check", style: hasChildren ? "font-weight: bold;" : "" }, [parentInput, sec.label]);
+    if (!hasChildren) return createEl("div", { class: "rbs-sec-item" }, [head]);
+
+    return createEl("div", { class: "rbs-sec-item" }, [
+      head,
+      createEl("div", { class: "rbs-children" }, sec.children.map((child) =>
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "checkbox",
+            checked: state.accountSyncLeaves.has(child.id),
+            disabled: state.busy,
+            onChange: (e) => {
+              if (e.target.checked) state.accountSyncLeaves.add(child.id);
+              else state.accountSyncLeaves.delete(child.id);
+              renderModal();
+            },
+          }),
+          child.label,
+        ])
+      )),
+    ]);
+  }
+
+  function renderCharactersTools() {
+    const chars = state.characters || [];
+    const allIds = chars.map((c) => String(c.id));
+    const selectedIds = allIds.filter((id) => state.accountSelectedIds.has(id));
+    const loadedCount = allIds.filter((id) => state.accountSnapshots.has(id)).length;
+    const allSelected = allIds.length > 0 && selectedIds.length === allIds.length;
+    const paused = state.busy || state.accountLoading;
+
+    const overviewBar = createEl("div", { class: "rbs-between" }, [
+      createEl("span", { class: "rbs-dim" }, [
+        state.accountLoading
+          ? `正在讀取全角色配置（${loadedCount}/${chars.length}）…`
+          : `同帳號共 ${chars.length} 隻角色（已載入 ${loadedCount} 隻，已勾選 ${selectedIds.length} 隻）`,
+      ]),
+      createEl("div", { class: "rbs-row" }, [
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: paused || !chars.length,
+          onClick: () => { state.accountSelectedIds = new Set(allIds); renderModal(); },
+        }, ["全選"]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: paused || chars.length <= 1,
+          onClick: () => {
+            state.accountSelectedIds = new Set(allIds.filter((id) => id !== String(state.charId)));
+            renderModal();
+          },
+        }, ["只選其他角色"]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: paused || !selectedIds.length,
+          onClick: () => { state.accountSelectedIds.clear(); renderModal(); },
+        }, ["清除"]),
+        createEl("button", {
+          type: "button",
+          class: "xp-btn small",
+          disabled: paused || !chars.length,
+          onClick: () => loadAccountSnapshots({ force: true }),
+        }, ["重新整理全角色"]),
+      ]),
+    ]);
+
+    const headCheckbox = createEl("input", {
+      type: "checkbox",
+      checked: allSelected,
+      disabled: paused || !chars.length,
+      "aria-label": "全選同帳號角色",
+      onChange: (e) => {
+        if (e.target.checked) state.accountSelectedIds = new Set(allIds);
+        else state.accountSelectedIds.clear();
+        renderModal();
+      },
+    });
+    headCheckbox.indeterminate = !allSelected && selectedIds.length > 0;
+
+    const tableRows = [];
+    for (const c of chars) {
+      const id = String(c.id);
+      const snap = state.accountSnapshots.get(id) || null;
+      const err = state.accountErrors.get(id) || "";
+      const isCurrent = id === String(state.charId);
+      const checked = state.accountSelectedIds.has(id);
+      const expanded = state.accountExpandedId === id;
+      const summary = snap ? summarizeConfigForOverview(snap.config, state.catalog) : null;
+      const profiles = snap?.profiles || [];
+      const activeProfile = snap?.activeProfile || "";
+      const levelText = c.baseLv != null ? `Lv.${c.baseLv}` : "";
+      const jobText = c.job || snap?.character?.job || "";
+      const metaText = [jobText, levelText].filter(Boolean).join(" ");
+
+      const profileSelect = snap
+        ? createEl("select", {
+            class: "xp-input",
+            style: "max-width: 145px;",
+            disabled: paused || !profiles.length,
+            "aria-label": `切換 ${c.name} 啟用配置`,
+            onChange: (e) => {
+              const nextName = e.target.value;
+              if (!nextName) {
+                e.target.value = activeProfile;
+                return;
+              }
+              executeSingleCharacterProfileApply(id, nextName);
+            },
+          }, [
+            createEl("option", { value: "", selected: !activeProfile }, [activeProfile ? "（自訂）" : "自訂（未啟用）"]),
+            ...profiles.map((p) =>
+              createEl("option", { value: p.name, selected: activeProfile === p.name }, [p.name])
+            ),
+          ])
+        : createEl("span", { class: "rbs-dim" }, [err ? "讀取失敗" : "讀取中…"]);
+
+      const profileSummaryText = !snap
+        ? (err || "—")
+        : profiles.length
+          ? `${profiles.length} 份（${profiles.slice(0, 5).map((p) => p.name).join("、")}${profiles.length > 5 ? "…" : ""}）`
+          : "0 份";
+
+      tableRows.push(createEl("tr", {}, [
+        createEl("td", {}, [
+          createEl("input", {
+            type: "checkbox",
+            checked,
+            disabled: paused,
+            "aria-label": `選取角色 ${c.name}`,
+            onChange: (e) => {
+              if (e.target.checked) state.accountSelectedIds.add(id);
+              else state.accountSelectedIds.delete(id);
+              renderModal();
+            },
+          }),
+        ]),
+        createEl("td", {}, [
+          createEl("div", { class: "rbs-row", style: "gap: 4px;" }, [
+            createEl("strong", {}, [c.name]),
+            isCurrent ? createEl("span", { class: "rbs-tag" }, ["編輯中"]) : null,
+          ]),
+          metaText ? createEl("div", { class: "rbs-dim" }, [metaText]) : null,
+        ]),
+        createEl("td", {}, [
+          summary
+            ? createEl("div", {}, [
+                summary.mapLabel,
+                summary.overrideCount ? createEl("div", { class: "rbs-dim" }, [`單圖覆寫 ${summary.overrideCount} 組・怪規 ${summary.monsterRuleCount} 條`]) : null,
+              ])
+            : createEl("span", { class: err ? "rbs-tag rbs-tag-danger" : "rbs-dim" }, [err || "讀取中…"]),
+        ]),
+        createEl("td", {}, [profileSelect]),
+        createEl("td", { class: "rbs-dim" }, [profileSummaryText]),
+        createEl("td", {}, [
+          createEl("div", { class: "rbs-btn-group" }, [
+            createEl("button", {
+              type: "button",
+              class: "xp-btn small",
+              disabled: paused || !snap,
+              onClick: () => {
+                state.accountExpandedId = expanded ? "" : id;
+                renderModal();
+              },
+            }, [expanded ? "收合" : "檢視"]),
+            createEl("button", {
+              type: "button",
+              class: "xp-btn small",
+              disabled: paused,
+              onClick: () => switchToCharacterFromOverview(id, "current", "loot"),
+            }, ["編輯"]),
+          ]),
+        ]),
+      ]));
+
+      if (expanded && snap) {
+        const detailTargets = [
+          { target: "current", name: "目前角色設定", active: !activeProfile, config: snap.config, isCurrentRow: true },
+          ...profiles.map((p) => ({ target: `profile:${p.name}`, name: p.name, active: activeProfile === p.name, config: p.config, isCurrentRow: false })),
+        ];
+        tableRows.push(createEl("tr", { class: "rbs-char-detail-row" }, [
+          createEl("td", { colSpan: 6 }, [
+            createEl("div", { class: "rbs-char-detail-box" }, [
+              createEl("div", { class: "rbs-dim" }, [`「${c.name}」所有配置明細（共 ${profiles.length} 份已存配置）：`]),
+              createEl("table", { class: "rbs-mini-table" }, [
+                createEl("thead", {}, [
+                  createEl("tr", {}, [
+                    createEl("th", {}, ["配置"]),
+                    createEl("th", {}, ["地圖／輪替"]),
+                    createEl("th", {}, ["掉落／怪物規則"]),
+                    createEl("th", {}, ["操作"]),
+                  ]),
+                ]),
+                createEl("tbody", {}, detailTargets.map((row) => {
+                  const s = summarizeConfigForOverview(row.config, state.catalog);
+                  const ruleText = `存倉 ${s.storageCount} / 賣出 ${s.sellCount} / 必撿 ${s.rareCount} / 優先 ${s.priorityCount} / 不撿 ${s.skipCount} / 怪規 ${s.monsterRuleCount}`;
+                  return createEl("tr", {}, [
+                    createEl("td", {}, [
+                      createEl("span", { class: "rbs-row", style: "gap: 4px;" }, [
+                        row.name,
+                        row.active ? createEl("span", { class: "rbs-tag" }, [row.isCurrentRow ? "自訂使用中" : "已啟用"]) : null,
+                      ]),
+                    ]),
+                    createEl("td", {}, [s.mapLabel]),
+                    createEl("td", { class: "rbs-dim" }, [ruleText]),
+                    createEl("td", {}, [
+                      createEl("div", { class: "rbs-btn-group" }, [
+                        !row.isCurrentRow ? createEl("button", {
+                          type: "button",
+                          class: "xp-btn small",
+                          disabled: paused || row.active,
+                          onClick: () => executeSingleCharacterProfileApply(id, row.name),
+                        }, ["啟用"]) : null,
+                        createEl("button", {
+                          type: "button",
+                          class: "xp-btn small",
+                          disabled: paused,
+                          onClick: () => switchToCharacterFromOverview(id, row.target, "loot"),
+                        }, ["編輯"]),
+                      ]),
+                    ]),
+                  ]);
+                })),
+              ]),
+            ]),
+          ]),
+        ]));
+      }
+    }
+
+    const overviewTable = createEl("div", { class: "xp-sunken rbs-table-scroll" }, [
+      chars.length
+        ? createEl("table", { class: "rbs-table" }, [
+            createEl("thead", {}, [
+              createEl("tr", {}, [
+                createEl("th", { style: "width: 28px;" }, [headCheckbox]),
+                createEl("th", {}, ["角色"]),
+                createEl("th", {}, ["目前地圖／輪替"]),
+                createEl("th", {}, ["啟用配置（即時切換）"]),
+                createEl("th", {}, ["已存配置"]),
+                createEl("th", { style: "width: 108px;" }, ["操作"]),
+              ]),
+            ]),
+            createEl("tbody", {}, tableRows),
+          ])
+        : createEl("div", { class: "rbs-dim", style: "padding: 8px;" }, ["找不到同帳號角色。"]),
+    ]);
+
+    // Batch profile switch across checked characters
+    const statsTargetIds = selectedIds.length ? selectedIds : allIds;
+    const profileStats = collectAccountProfileStats(state.accountSnapshots, statsTargetIds);
+    if (profileStats.length && !profileStats.some((s) => s.name === state.accountApplyProfileName)) {
+      state.accountApplyProfileName = profileStats[0].name;
+    } else if (!profileStats.length) {
+      state.accountApplyProfileName = "";
+    }
+
+    const batchSwitchRow = createEl("div", { class: "rbs-row" }, [
+      createEl("span", {}, ["批次切換啟用配置："]),
+      createEl("select", {
+        class: "xp-input",
+        disabled: paused || !profileStats.length,
+        "aria-label": "批次切換目標配置",
+        onChange: (e) => { state.accountApplyProfileName = e.target.value; renderModal(); },
+      }, profileStats.length
+        ? profileStats.map((s) =>
+            createEl("option", { value: s.name, selected: state.accountApplyProfileName === s.name }, [
+              `${s.name}（${s.count}/${s.total} 隻有此配置）`,
+            ])
+          )
+        : [createEl("option", { value: "" }, ["尚無可用配置"])]
+      ),
+      createEl("button", {
+        type: "button",
+        class: "xp-btn small",
+        disabled: paused || !selectedIds.length || !state.accountApplyProfileName,
+        onClick: executeBatchCharacterProfileApply,
+      }, [`批次切換（${selectedIds.length} 隻）`]),
+    ]);
+
+    // Cross-character section sync from currently focused source config
+    const sourceCharName = state.snapshot?.character?.name || "未選擇";
+    const sourceTargetLabel = state.fullConfigTarget === "current"
+      ? "目前角色設定"
+      : `配置「${state.fullConfigTarget.slice("profile:".length)}」`;
+
+    const presetButtons = [
+      ["全選", LEAF_ITEMS.map((i) => i.id)],
+      ["掉落物", ["items.autoStorage", "items.autoSell", "items.loot"]],
+      ["怪物", ["map.monsters"]],
+      ["地圖與巡迴", ["map.location"]],
+      ["藥水與補給", ["recovery.hpPotion", "recovery.spPotion", "recovery.buffPotion", "recovery.cureItems", "recovery.recovery", "items.restock", "items.townBuy"]],
+      ["清除", []],
+    ];
+
+    const scopeSelect = createEl("select", {
+      class: "xp-input",
+      disabled: paused,
+      "aria-label": "跨角色同步目標範圍",
+      onChange: (e) => {
+        state.accountSyncScope = e.target.value;
+        if (state.accountSyncScope === "named_profile" && !state.accountSyncProfileName) {
+          state.accountSyncProfileName = state.fullConfigTarget.startsWith("profile:")
+            ? state.fullConfigTarget.slice("profile:".length)
+            : "01";
+        }
+        renderModal();
+      },
+    }, [
+      createEl("option", { value: "current", selected: state.accountSyncScope === "current" }, ["套用到勾選角色的目前設定"]),
+      createEl("option", { value: "current_and_all_profiles", selected: state.accountSyncScope === "current_and_all_profiles" }, ["套用到目前設定＋全部已存配置"]),
+      createEl("option", { value: "all_profiles", selected: state.accountSyncScope === "all_profiles" }, ["只寫入勾選角色的全部已存配置"]),
+      createEl("option", { value: "named_profile", selected: state.accountSyncScope === "named_profile" }, ["寫入／建立指定名稱配置"]),
+    ]);
+
+    const namedProfileInputs = state.accountSyncScope === "named_profile"
+      ? [
+          createEl("input", {
+            type: "text",
+            class: "xp-input",
+            style: "width: 96px;",
+            placeholder: "配置名稱，如 01",
+            value: state.accountSyncProfileName,
+            disabled: paused,
+            "aria-label": "跨角色目標配置名稱",
+            onInput: (e) => { state.accountSyncProfileName = e.target.value; },
+          }),
+          createEl("label", { class: "rbs-check" }, [
+            createEl("input", {
+              type: "checkbox",
+              checked: state.accountSyncApplyAfterSave,
+              disabled: paused,
+              onChange: (e) => { state.accountSyncApplyAfterSave = e.target.checked; renderModal(); },
+            }),
+            "寫入後立即啟用",
+          ]),
+        ]
+      : [];
+
+    const syncGroup = createEl("fieldset", { class: "xp-group min-w-0 rbs-char-sync-box" }, [
+      createEl("legend", { class: "legend" }, ["跨角色批次設定"]),
+      batchSwitchRow,
+      createEl("div", { class: "xp-sunken rbs-dim", style: "padding: 5px 8px;" }, [
+        `同步來源：「${sourceCharName}」的${sourceTargetLabel}（可從上方角色下拉或左側配置清單切換來源）`,
+      ]),
+      createEl("div", { class: "rbs-row" }, [
+        createEl("span", {}, [`同步區塊（已選 ${state.accountSyncLeaves.size} 項）：`]),
+        ...presetButtons.map(([label, ids]) =>
+          createEl("button", {
+            type: "button",
+            class: "xp-btn small",
+            disabled: paused,
+            onClick: () => {
+              state.accountSyncLeaves = new Set(ids);
+              renderModal();
+            },
+          }, [label])
+        ),
+      ]),
+      createEl("details", { class: "rbs-config-advanced", "data-rbs-details": "account:sync-sections" }, [
+        createEl("summary", { class: "rbs-dim" }, [`展開細選設定區塊（共 ${LEAF_ITEMS.length} 項，目前已選 ${state.accountSyncLeaves.size} 項）`]),
+        createEl("div", { class: "xp-sunken rbs-scroll rbs-char-sync-sections", style: "margin-top: 4px;" }, SECTION_DEFS.map(renderAccountSyncSectionGroup)),
+      ]),
+      createEl("div", { class: "rbs-row" }, [
+        createEl("span", {}, ["寫入範圍："]),
+        scopeSelect,
+        ...namedProfileInputs,
+        createEl("label", { class: "rbs-check" }, [
+          createEl("input", {
+            type: "checkbox",
+            checked: state.keepBackup,
+            disabled: paused,
+            onChange: (e) => { state.keepBackup = e.target.checked; },
+          }),
+          "保留各角色備份",
+        ]),
+      ]),
+    ]);
+
+    return createEl("div", { class: "rbs-table-panel" }, [
+      overviewBar,
+      overviewTable,
+      syncGroup,
+    ]);
+  }
+
   const TOOL_TABS = [
     { id: "loot", label: "掉落物管理", render: renderLootTools, leaves: ["items.autoStorage", "items.autoSell", "items.loot", "map.location"] },
     { id: "monsters", label: "怪物控制", render: renderMonsterTools, leaves: ["map.monsters", "map.location"] },
     { id: "rotation", label: "巡迴", render: renderRotationTools, leaves: ["map.location"] },
+    { id: "characters", label: "全角色", render: renderCharactersTools, leaves: [] },
   ];
 
   function selectToolTab(id) {
@@ -3787,6 +4675,9 @@
     state.toolTab = id;
     renderModal();
     backdropEl.querySelector("#rbs-tab-" + id)?.focus();
+    if (id === "characters" && state.characters.some((c) => !state.accountSnapshots.has(String(c.id)))) {
+      loadAccountSnapshots();
+    }
   }
 
   function renderConfigTabs() {
@@ -3836,12 +4727,15 @@
     const syncCount = state.saveTargetProfiles.size;
     const batch = state.batchOpen;
     const batchApply = batch && state.batchPanel === "batch";
-    const rotationSave = !batch && (selected.id === "rotation" || state.rotationTargetEdits.size
+    const multiCharSync = !batch && selected?.id === "characters";
+    const rotationSave = !batch && !multiCharSync && (selected.id === "rotation" || state.rotationTargetEdits.size
       || getRotationMapIds(state.toolDraft).length > ROTATION_MAX_MAPS);
     const chained = rotationSave && getRotationMapIds(state.toolDraft).length > ROTATION_MAX_MAPS;
     const editLeaf = LEAF_BY_ID.get(state.editLeafId);
     const label = batchApply
       ? `套用到已選配置（${state.selectedProfiles.size} 份）`
+      : multiCharSync
+      ? `同步設定到已選角色（${state.accountSelectedIds.size} 隻）`
       : chained ? "儲存並啟用串接巡迴"
       : editingCurrent
       ? syncCount ? `套用到目前角色＋${syncCount} 份配置` : "套用到目前角色"
@@ -3856,11 +4750,13 @@
     return createEl("button", {
       type: "button",
       class: "xp-btn primary",
-      disabled: state.busy || !state.snapshot || (batchApply
+      disabled: state.busy || state.accountLoading || !state.snapshot || (batchApply
         ? !state.selectedLeaves.size || !state.selectedProfiles.size
+        : multiCharSync ? !state.toolDraft || !state.accountSelectedIds.size || !state.accountSyncLeaves.size
         : batch ? !state.fullConfigDraft || !editLeaf
         : !state.toolDraft),
       onClick: batchApply ? executeBatchApply
+        : multiCharSync ? executeMultiCharacterSync
         : batch ? saveLeafEdit
         : rotationSave ? saveRotation
         : editingCurrent ? () => saveDraftToCurrentAndProfiles(selected.leaves)
@@ -4180,6 +5076,9 @@
       getRotationSegments,
       applyRotationTargets,
       buildRotationChain,
+      summarizeConfigForOverview,
+      collectAccountProfileStats,
+      buildMultiCharacterSyncPlan,
     };
     return;
   }

@@ -30,6 +30,9 @@ const {
   resolveConfigTarget,
   mergeConfigChanges,
   buildFullConfigSaveCommands,
+  summarizeConfigForOverview,
+  collectAccountProfileStats,
+  buildMultiCharacterSyncPlan,
 } = require("../userscripts/ro-idle-batch-profile-sync.user.js");
 
 test("存倉與賣出互斥", () => {
@@ -401,7 +404,7 @@ test("主視窗以非 xp-btn 清單選擇配置，右側只呈現所選工具分
   const nodes = () => flattenNodes(editor.render());
   const tabs = () => nodes().filter((node) => node.role === "tab");
   const panel = () => nodes().find((node) => node.role === "tabpanel");
-  assert.deepEqual(tabs().map((node) => node.children[0]), ["掉落物管理", "怪物控制", "巡迴"]);
+  assert.deepEqual(tabs().map((node) => node.children[0]), ["掉落物管理", "怪物控制", "巡迴", "全角色"]);
   assert.ok(editor.targets().every((node) => !node.className?.includes("xp-btn")));
   assert.equal(tabs()[0]["aria-selected"], "true");
   assert.equal(tabs()[0]["aria-pressed"], "true");
@@ -1013,4 +1016,269 @@ test("原生地圖輪替區塊提供巡迴快捷入口", () => {
   assert.equal(editor.state.toolTab, "rotation");
   assert.equal(editor.state.batchOpen, false);
   assert.equal(editor.state.open, true);
+});
+
+test("全角色摘要與跨角色配置統計可正確彙整輪替、規則與配置數量", () => {
+  const catalog = {
+    mapsById: new Map([
+      ["pay_fild01", { name: "斐揚南部" }],
+      ["gef_dun01", { name: "吉芬地下 1F" }],
+    ]),
+  };
+  const singleSummary = summarizeConfigForOverview({
+    lockMap: "pay_fild01",
+    autoStorage: { items: [1, 2] },
+    autoSell: [3],
+    rarePickup: [4, 5, 6],
+    lootPriority: { items: [7] },
+    skipLoot: { items: [8, 9] },
+    monsterRules: [{ monsterId: 10, action: "priority" }],
+    mapOverrides: [{ maps: ["pay_fild01"] }],
+  }, catalog);
+  assert.equal(singleSummary.mapLabel, "斐揚南部 (pay_fild01)");
+  assert.equal(singleSummary.rotationEnabled, false);
+  assert.equal(singleSummary.storageCount, 2);
+  assert.equal(singleSummary.rareCount, 3);
+  assert.equal(singleSummary.monsterRuleCount, 1);
+
+  const rotSummary = summarizeConfigForOverview({
+    mapRotation: { enabled: true, maps: [{ mapId: "gef_dun01", minutes: 10 }, { mapId: "pay_fild01", minutes: 15 }] },
+  }, catalog);
+  assert.equal(rotSummary.mapLabel, "輪替 2 圖：吉芬地下 1F (gef_dun01)…");
+  assert.equal(rotSummary.rotationCount, 2);
+
+  const snaps = new Map([
+    ["c1", { profiles: [{ name: "02" }, { name: "01" }] }],
+    ["c2", { profiles: [{ name: "01" }, { name: "備用" }] }],
+    ["c3", { profiles: [] }],
+  ]);
+  assert.deepEqual(collectAccountProfileStats(snaps, ["c1", "c2", "c3"]), [
+    { name: "01", count: 2, total: 3 },
+    { name: "02", count: 1, total: 3 },
+    { name: "備用", count: 1, total: 3 },
+  ]);
+});
+
+test("跨角色同步計畫支援四種寫入範圍並保留目標角色既有技能", () => {
+  const sourceConfig = {
+    lockMap: "mvp_map",
+    autoStorage: { enabled: true, items: [607] },
+    skills: [{ skill: "sniper_skill", lv: 10 }],
+  };
+  const targetA = {
+    charId: "a",
+    charName: "角色A",
+    snapshot: {
+      character: { id: "a", name: "角色A" },
+      config: { lockMap: "old_a", autoStorage: { enabled: false, items: [] }, skills: [{ skill: "priest_heal", lv: 10 }] },
+      profiles: [{ name: "01", config: { lockMap: "p1_a", skills: [{ skill: "priest_heal", lv: 10 }] } }],
+      activeProfile: "01",
+    },
+  };
+  const targetB = {
+    charId: "b",
+    charName: "角色B",
+    snapshot: {
+      character: { id: "b", name: "角色B" },
+      config: { lockMap: "old_b", skills: [{ skill: "knight_bash", lv: 10 }] },
+      profiles: [],
+      activeProfile: null,
+    },
+  };
+
+  // current only: preserves target skills, updates only autoStorage
+  const currentPlans = buildMultiCharacterSyncPlan({
+    sourceConfig,
+    targetSnapshots: [targetA, targetB],
+    leafIds: ["items.autoStorage"],
+    scope: "current",
+  });
+  assert.equal(currentPlans[0].commands.length, 1);
+  assert.equal(currentPlans[0].commands[0].type, "updateConfig");
+  assert.deepEqual(currentPlans[0].commands[0].config.autoStorage, { enabled: true, items: [607] });
+  assert.deepEqual(currentPlans[0].commands[0].config.skills, [{ skill: "priest_heal", lv: 10 }]);
+
+  // all_profiles: skips character without saved profiles
+  const allProfilesPlans = buildMultiCharacterSyncPlan({
+    sourceConfig,
+    targetSnapshots: [targetA, targetB],
+    leafIds: ["map.location"],
+    scope: "all_profiles",
+  });
+  assert.deepEqual(allProfilesPlans[0].commands.map((c) => c.type), ["profileSave"]);
+  assert.equal(allProfilesPlans[0].commands[0].config.lockMap, "mvp_map");
+  assert.equal(allProfilesPlans[1].skippedReason, "沒有已存配置");
+
+  // named_profile: creates new profile on targetB based on targetB's current config, and applies when requested
+  const namedPlans = buildMultiCharacterSyncPlan({
+    sourceConfig,
+    targetSnapshots: [targetA, targetB],
+    leafIds: ["items.autoStorage"],
+    scope: "named_profile",
+    profileName: "02",
+    applyAfterSave: true,
+  });
+  assert.deepEqual(namedPlans[1].commands.map((c) => c.type), ["profileSave", "profileApply"]);
+  assert.equal(namedPlans[1].commands[0].name, "02");
+  assert.deepEqual(namedPlans[1].commands[0].config.skills, [{ skill: "knight_bash", lv: 10 }]);
+  assert.deepEqual(namedPlans[1].commands[0].config.autoStorage, { enabled: true, items: [607] });
+
+  // 10-profile limit check
+  const fullTarget = {
+    charId: "full",
+    charName: "滿格角色",
+    snapshot: {
+      character: { id: "full", name: "滿格角色" },
+      config: {},
+      profiles: Array.from({ length: 10 }, (_, i) => ({ name: String(i + 1).padStart(2, "0"), config: {} })),
+      activeProfile: "01",
+    },
+  };
+  const fullPlans = buildMultiCharacterSyncPlan({
+    sourceConfig,
+    targetSnapshots: [fullTarget],
+    leafIds: ["items.autoStorage"],
+    scope: "named_profile",
+    profileName: "新配置",
+  });
+  assert.match(fullPlans[0].skippedReason, /已達上限/);
+});
+
+test("全角色分頁可一次檢視同帳號所有角色並執行批次切換與跨角色同步", async () => {
+  const recorded = [];
+  const db = new Map([
+    ["c1", {
+      character: { id: "c1", name: "神射手A", job: "sniper", baseLv: 99 },
+      config: { lockMap: "map_a", autoStorage: { enabled: true, items: [999] }, skills: [{ skill: "ds", lv: 10 }] },
+      profiles: [
+        { name: "01", config: { lockMap: "map_a1", skills: [{ skill: "ds", lv: 10 }] } },
+        { name: "02", config: { lockMap: "map_a2", skills: [{ skill: "ds", lv: 10 }] } },
+      ],
+      activeProfile: "01",
+    }],
+    ["c2", {
+      character: { id: "c2", name: "神官B", job: "high_priest", baseLv: 95 },
+      config: { lockMap: "map_b", autoStorage: { enabled: false, items: [] }, skills: [{ skill: "heal", lv: 10 }] },
+      profiles: [
+        { name: "01", config: { lockMap: "map_b1", skills: [{ skill: "heal", lv: 10 }] } },
+      ],
+      activeProfile: null,
+    }],
+    ["c3", {
+      character: { id: "c3", name: "十字軍C", job: "paladin", baseLv: 90 },
+      config: { lockMap: "map_c", skills: [{ skill: "gc", lv: 10 }] },
+      profiles: [],
+      activeProfile: null,
+    }],
+  ]);
+
+  const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
+  const fixtureBackdrop = {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    replaceChildren(root) { this.root = root; },
+  };
+  const vm = require("node:vm").runInNewContext(source.replace(
+    /  if \(document\.body\) mount\(\);\s+else window\.addEventListener[^\n]+/,
+    '  backdropEl = fixtureBackdrop; return { state, renderModal, loadAllData, loadAccountSnapshots, selectToolTab, executeSingleCharacterProfileApply, executeBatchCharacterProfileApply, executeMultiCharacterSync, switchToCharacterFromOverview };'
+  ), {
+    fixtureBackdrop,
+    requestAnimationFrame() {},
+    setTimeout: (fn) => { fn(); return 0; },
+    document: {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => ({
+        tag,
+        tabIndex: -1,
+        children: [],
+        scrollTop: 0,
+        scrollLeft: 0,
+        querySelectorAll: () => [],
+        append(child) { this.children.push(child); },
+        attributes: {},
+        setAttribute(name, value) { this[name] = value; this.attributes[name] = value; },
+        addEventListener(name, handler) { this[name] = handler; },
+      }),
+      createTextNode: (text) => text,
+    },
+    window: { alert() {}, confirm: () => true },
+    fetch: async (url, options = {}) => {
+      if (url === "/api/characters") {
+        return {
+          ok: true,
+          json: async () => ({ characters: [...db.values()].map((s) => s.character) }),
+        };
+      }
+      const match = String(url).match(/\/api\/characters\/([^/?]+)/);
+      const id = decodeURIComponent(match[1]);
+      const entry = db.get(id);
+      if (options.method !== "POST") {
+        return { ok: true, json: async () => ({ snapshot: structuredClone(entry) }) };
+      }
+      const { command } = JSON.parse(options.body);
+      recorded.push({ charId: id, command });
+      if (command.type === "updateConfig") entry.config = structuredClone(command.config);
+      if (command.type === "profileSave") {
+        entry.profiles = [...entry.profiles.filter((p) => p.name !== command.name), { name: command.name, config: structuredClone(command.config) }];
+      }
+      if (command.type === "profileApply") {
+        const hit = entry.profiles.find((p) => p.name === command.name);
+        entry.activeProfile = command.name;
+        entry.config = structuredClone(hit.config);
+      }
+      return { ok: true, text: async () => "" };
+    },
+  });
+
+  vm.state.catalog = { mapsList: [], mapsById: new Map(), monstersById: new Map(), itemsById: new Map(), itemsList: [] };
+  vm.state.keepBackup = false;
+  vm.state.open = true;
+  await vm.loadAllData("c1", false);
+
+  // Switch to 全角色 tab and load all characters
+  vm.selectToolTab("characters");
+  await vm.loadAccountSnapshots();
+  assert.equal(vm.state.accountSnapshots.size, 3);
+
+  const nodes = () => flattenNodes(fixtureBackdrop.root);
+  assert.ok(nodes().some((n) => n.children[0] === "神射手A"));
+  assert.ok(nodes().some((n) => n.children[0] === "神官B"));
+  assert.ok(nodes().some((n) => n.children[0] === "十字軍C"));
+
+  // Expand 神官B to inspect its profiles
+  const viewButtons = nodes().filter((n) => n.tag === "button" && n.children[0] === "檢視");
+  assert.equal(viewButtons.length, 3);
+  viewButtons[1].click();
+  assert.equal(vm.state.accountExpandedId, "c2");
+  assert.ok(nodes().some((n) => typeof n.children[0] === "string" && n.children[0].includes("「神官B」所有配置明細")));
+
+  // Select other characters (c2, c3) and batch switch to profile "01"
+  nodes().find((n) => n.tag === "button" && n.children[0] === "只選其他角色").click();
+  assert.deepEqual([...vm.state.accountSelectedIds], ["c2", "c3"]);
+  vm.state.accountApplyProfileName = "01";
+  await vm.executeBatchCharacterProfileApply();
+  assert.deepEqual(recorded, [{ charId: "c2", command: { type: "profileApply", name: "01" } }]);
+  assert.match(vm.state.statusText, /略過無此配置：十字軍C/);
+
+  // Sync only autoStorage from c1 to c2 & c3 (preserving their own skills)
+  recorded.length = 0;
+  vm.state.accountSyncLeaves = new Set(["items.autoStorage"]);
+  vm.state.accountSyncScope = "current";
+  const syncBtn = nodes().find((n) => n.tag === "button" && n.children[0] === "同步設定到已選角色（2 隻）");
+  assert.ok(syncBtn && !syncBtn.disabled);
+  await syncBtn.click();
+  assert.equal(recorded.length, 2);
+  assert.equal(recorded[0].charId, "c2");
+  assert.deepEqual(recorded[0].command.config.autoStorage, { enabled: true, items: [999] });
+  assert.deepEqual(recorded[0].command.config.skills, [{ skill: "heal", lv: 10 }]);
+  assert.equal(recorded[1].charId, "c3");
+  assert.deepEqual(recorded[1].command.config.autoStorage, { enabled: true, items: [999] });
+  assert.deepEqual(recorded[1].command.config.skills, [{ skill: "gc", lv: 10 }]);
+
+  // Jump to edit 神官B profile 01 directly from overview
+  await vm.switchToCharacterFromOverview("c2", "profile:01", "loot");
+  assert.equal(vm.state.charId, "c2");
+  assert.equal(vm.state.fullConfigTarget, "profile:01");
+  assert.equal(vm.state.toolTab, "loot");
 });
