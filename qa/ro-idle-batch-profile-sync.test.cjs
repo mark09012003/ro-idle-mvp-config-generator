@@ -252,7 +252,7 @@ test("版本比較能判斷較新、相同與較舊版本", () => {
 
 test("每次進入遊戲都會立即檢查已發布腳本版本", () => {
   const source = readProjectFile("userscripts/ro-idle-batch-profile-sync.user.js");
-  assert.match(source, /\/\/ @match\s+https:\/\/ro-idle\.app\/\*/);
+  assert.match(source, /\/\/ @match\s+https:\/\/playpq\.com\/\*/);
   assert.match(source, /function mount\(\) \{\s*checkForScriptUpdate\(\);/);
   assert.match(source, /https:\/\/mark09012003\.github\.io\/ro-idle-mvp-config-generator\/userscripts\/ro-idle-batch-profile-sync\.user\.js/);
   assert.match(source, /\$\{SCRIPT_UPDATE_URL\}\?check=\$\{Date\.now\(\)\}/);

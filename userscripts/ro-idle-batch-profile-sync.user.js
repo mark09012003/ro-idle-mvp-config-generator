@@ -1,15 +1,15 @@
 // ==UserScript==
 // @name         北歐神話：諾倫放置 — 配置強化助手（完整設定介面）
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      4.4.0
-// @description  使用 ro-idle.app 原生介面樣式，提供掉落物管理、怪物控制、MVP／BOSS 巡迴與多配置串接，以及可編輯各區塊設定的配置視窗。
+// @version      4.4.1
+// @description  使用 playpq.com 原生介面樣式，提供掉落物管理、怪物控制、MVP／BOSS 巡迴與多配置串接，以及可編輯各區塊設定的配置視窗。
 // @author       mark09012003
 // @license      MIT
 // @homepageURL  https://github.com/mark09012003/ro-idle-mvp-config-generator
 // @supportURL   https://github.com/mark09012003/ro-idle-mvp-config-generator/issues
 // @downloadURL  https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js
 // @updateURL    https://mark09012003.github.io/ro-idle-mvp-config-generator/userscripts/ro-idle-batch-profile-sync.user.js
-// @match        https://ro-idle.app/*
+// @match        https://playpq.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_info
 // @connect      mark09012003.github.io
@@ -23,7 +23,7 @@
   const STYLE_ID = "ro-batch-sync-style";
   const BACKDROP_ID = "ro-batch-sync-backdrop";
   const UPDATE_NOTICE_ID = "ro-batch-sync-update-notice";
-  const SCRIPT_VERSION = "4.4.0";
+  const SCRIPT_VERSION = "4.4.1";
   const ROTATION_MAX_MAPS = 12;
   const ROTATION_CHAIN_CAPACITY = ROTATION_MAX_MAPS - 1;
   const PROFILE_MAX_COUNT = 10;
@@ -1630,7 +1630,7 @@
         state.snapshot = null;
         state.draftConfig = null;
         loadFullConfigTarget("current");
-        setStatus("找不到角色資料，請確認已在 ro-idle.app 登入。", "err");
+        setStatus("找不到角色資料，請確認已在 playpq.com 登入。", "err");
         return;
       }
       const nextId =
