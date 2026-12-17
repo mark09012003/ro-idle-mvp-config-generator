@@ -24,7 +24,8 @@
           <button class="icon-btn live-refresh" id="refresh-live" type="button" title="重新同步遊戲狀態" aria-label="重新同步遊戲狀態">↻</button>
         </div>
         <div class="live-sub" id="live-status-note" hidden></div>
-        <button class="btn tiny" id="remember-current-google" type="button" hidden>記住目前 Google 帳號</button>
+        <button class="btn tiny" id="remember-current" type="button" hidden>記住目前登入</button>
+        <p class="new-account-note">Discord 登入後，遊戲 Cookie 會保存在本機（未加密）。切換會重載所有遊戲分頁。</p>
       </section>
       <section class="route-apply" id="route-apply" aria-label="巡迴配置套用"></section>
       <input id="route-zip-input" type="file" accept=".zip,.json,application/zip,application/json" hidden />
@@ -53,7 +54,7 @@
           <button class="btn" id="open-info" type="button">官方網站</button>
           <button class="btn" id="open-config-generator" type="button">巡迴配置產生器</button>
           <button class="btn" id="open-logs" type="button">戰鬥紀錄</button>
-          <button class="btn tiny" id="export-backup" type="button" title="將所有隊伍、帳號、帳密與巡迴身分匯出為備份檔">匯出備份</button>
+          <button class="btn tiny" id="export-backup" type="button" title="備份隊伍、帳號與巡迴身分，不含登入 Cookie 或密碼">匯出備份</button>
           <button class="btn tiny" id="import-backup" type="button" title="從備份檔或舊版匯出 JSON 還原並合併帳號">匯入備份</button>
           <label class="pointer-activity-toggle" hidden><input id="pointer-activity" type="checkbox" />背景持續接收</label>
         </div>

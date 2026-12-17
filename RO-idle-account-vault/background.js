@@ -20,21 +20,13 @@ function readPageSnapshot() {
     if (key) localStorageData[key] = localStorage.getItem(key);
   }
   const sessionStorageData = {};
-  let loginName = "";
-  let accountIdHint = "";
-  let providerHint = "";
   try {
     for (let index = 0; index < sessionStorage.length; index += 1) {
       const key = sessionStorage.key(index);
       if (!key || key.startsWith("ro-ext:")) continue;
       sessionStorageData[key] = sessionStorage.getItem(key);
     }
-    loginName = sessionStorage.getItem("ro-ext:loginName") || "";
-    accountIdHint = sessionStorage.getItem("ro-ext:accountId") || "";
-    providerHint = sessionStorage.getItem("ro-ext:provider") || "";
-  } catch (error) {
-    loginName = "";
-  }
+  } catch (error) {}
   return fetch("/api/auth/me", { credentials: "same-origin" }).then(async (meResponse) => {
     const status = meResponse.status;
     const me = meResponse.ok ? await meResponse.json() : null;
@@ -55,17 +47,6 @@ function readPageSnapshot() {
         altCharacters = [];
       }
     }
-    try {
-    const identity = me && (me.user || me.account || me);
-    const liveId = identity && (identity.accountId ?? identity.userId ?? identity.uid ?? identity.id);
-    const boundId = sessionStorage.getItem("ro-ext:boundAccountId");
-    if (liveId != null && boundId && boundId !== String(liveId)) {
-      loginName = ""; sessionStorage.removeItem("ro-ext:loginName");
-    }
-    if (liveId != null) sessionStorage.setItem("ro-ext:boundAccountId", String(liveId));
-  } catch (error) {}
-  const loginInput = document.querySelector('input[autocomplete="username"]');
-    if (loginInput && loginInput.value.trim()) loginName = loginInput.value.trim();
     const caption = document.querySelector(".xp-title .caption");
     const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
     const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
@@ -76,9 +57,7 @@ function readPageSnapshot() {
       characters,
       altCharacters,
       charactersKnown: Boolean(characters && Array.isArray(characters.characters)),
-      loginName: loginName.trim().slice(0, 64),
-      accountIdHint: String(accountIdHint || "").trim().slice(0, 24),
-      providerHint: String(providerHint || "").trim().slice(0, 16),
+
       activeCharacterName: playing ? playing[1].trim().slice(0, 24) : "",
       status,
     };
@@ -92,7 +71,7 @@ async function refreshSavedLogin() {
   if (!tabs.length) return;
   const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
   const tab = activeTabs.find((item) => item.url && item.url.startsWith(site)) || tabs[0];
-  if (!tab || tab.id == null) return;
+  if (!tab || tab.incognito || tab.id == null) return;
   let snapshot;
   try {
     const [injected] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPageSnapshot });
@@ -102,24 +81,25 @@ async function refreshSavedLogin() {
   }
   if (!snapshot || snapshot.status !== 200) return;
   const charactersKnown = snapshot.charactersKnown === true;
-  const loginName = typeof snapshot.loginName === "string" ? snapshot.loginName.trim().slice(0, 64) : "";
+
   const characters = charactersKnown
     ? AccountVault.pickCharacters(AccountVault.combineCharacters(snapshot.characters, snapshot.altCharacters))
     : null;
-  if (!charactersKnown && !loginName) return;
-  const provider = AccountVault.pickProvider(snapshot.me) || snapshot.providerHint || "";
+  if (!charactersKnown) return;
+  const provider = AccountVault.pickProvider(snapshot.me) || "discord";
   const google = AccountVault.isGoogleAccount({provider});
-  const cookies = google ? [] : AccountVault.durableCookies(await AccountVault.listSiteCookies());
+  const store = (await chrome.cookies.getAllCookieStores()).find(s => s.tabIds.includes(tab.id));
+  if (!store) return;
+  const cookies = google ? [] : AccountVault.durableCookies((await AccountVault.listSiteCookies()).filter(c => c.storeId === store.id));
   const fingerprint = google ? "" : await AccountVault.fingerprintCookies(cookies);
-  const accountId = AccountVault.pickAccountId(snapshot.me) ?? AccountVault.parseAccountId(snapshot.accountIdHint);
+  const accountId = AccountVault.pickAccountId(snapshot.me);
   const stored = await chrome.storage.local.get({ profiles: [] });
   const profiles = Array.isArray(stored.profiles) ? stored.profiles : [];
-  const account = (google ? AccountVault.pickGoogleAccount(snapshot.me) : AccountVault.pickAccount(snapshot.me)) || loginName || (google ? "Google 帳號" : "");
+  const account = (google ? AccountVault.pickGoogleAccount(snapshot.me) : AccountVault.pickAccount(snapshot.me)) || (google ? "Google 帳號" : "");
   const match = AccountVault.findLoginProfile(profiles, {
     fingerprint,
     accountId,
     provider,
-    loginName,
     account,
     characters: characters || [],
   });

@@ -7,7 +7,7 @@
   }
 
   function cookieUrl(cookie) {
-    const protocol = cookie.secure ? "https" : "http";
+    const protocol = "https";
     const path = cookie.path || "/";
     return `${protocol}://${cookieHost(cookie)}${path}`;
   }
@@ -104,7 +104,7 @@ function authBags(me) {
 }
 
 function pickAccount(me) {
-  const keys = ["username", "account", "name", "email", "displayName", "googleEmail", "googleName", "nickname"];
+  const keys = ["discordUsername", "discordName", "username", "account", "name", "email", "displayName", "googleEmail", "googleName", "nickname"];
   for (const bag of authBags(me)) {
     for (const key of keys) {
       const value = bag[key];
@@ -143,6 +143,7 @@ function pickAccountId(me) {
 function pickProvider(me) {
   if (!me || typeof me !== "object") return "";
   if (typeof me.provider === "string" && me.provider.trim()) return me.provider.trim().slice(0, 16);
+  if (me.discordId || me.discordLinked || me.discord) return "discord";
   if (me.googleLinked || me.google) return "google";
   return "";
 }
@@ -190,6 +191,42 @@ function pickCharacters(payload) {
     return (cookies || []).filter((cookie) => cookie && !volatileCookie(cookie));
   }
 
+  function isSiteCookie(cookie) {
+    return cookie?.name && typeof cookie.value === "string" &&
+      ["playpq.com", ".playpq.com"].includes(cookie.domain) &&
+      (!cookie.partitionKey || cookie.partitionKey.topLevelSite === "https://playpq.com");
+  }
+
+  async function replaceSession(storeId, profile, verify) {
+    const next = durableCookies(profile?.cookies).filter(cookie =>
+      isSiteCookie(cookie) && (cookie.storeId == null || cookie.storeId === storeId) &&
+      (cookie.expirationDate == null || cookie.expirationDate > Date.now() / 1000));
+    if (profile && (!next.length || profile.accountId == null)) {
+      throw new Error("沒有可用的遊戲 Cookie，請用 Discord 重新登入並記住帳號。");
+    }
+    const read = async () => (await listSiteCookies()).filter(c => c.storeId === storeId);
+    const previous = await read();
+    async function replace(current, saved) {
+      for (const cookie of current) {
+        if (!await chrome.cookies.remove(cookieRemoveDetails(cookie))) throw new Error("無法清除遊戲 Cookie。");
+      }
+      for (const cookie of saved) {
+        const result = await chrome.cookies.set(cookieSetDetails({...cookie, storeId}));
+        if (!result || result.value !== cookie.value) throw new Error("無法還原遊戲 Cookie。");
+      }
+    }
+    try {
+      await replace(previous, next);
+      if (profile && String(await verify()) !== String(profile.accountId)) {
+        throw new Error("登入已失效或帳號不符，請用 Discord 重新登入並記住帳號。");
+      }
+    } catch (error) {
+      try { await replace(await read(), previous); }
+      catch { throw new Error("切換失敗且無法還原原帳號，請重新登入。"); }
+      throw error;
+    }
+  }
+
   async function listSiteCookies() {
     const domain = "playpq.com";
     const plain = await chrome.cookies.getAll({ domain });
@@ -200,7 +237,7 @@ function pickCharacters(payload) {
     const seen = new Set();
     const merged = [];
     [...plain, ...partitioned].forEach((cookie) => {
-      if (!cookie || !cookie.name) return;
+      if (!isSiteCookie(cookie)) return;
       const key = [
         cookie.name,
         cookie.domain,
@@ -386,10 +423,6 @@ function normalizeBackupProfile(raw) {
     pinned: Boolean(raw.pinned),
     ...(Number.isFinite(raw.sortOrder) ? { sortOrder: raw.sortOrder } : {}),
     characters,
-    cookies: Array.isArray(raw.cookies) ? raw.cookies : [],
-    localStorageData: raw.localStorageData && typeof raw.localStorageData === "object" && !Array.isArray(raw.localStorageData) ? raw.localStorageData : {},
-    sessionStorageData: raw.sessionStorageData && typeof raw.sessionStorageData === "object" && !Array.isArray(raw.sessionStorageData) ? raw.sessionStorageData : {},
-    fingerprint: cleanBackupText(raw.fingerprint, 64),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
   };
@@ -585,6 +618,7 @@ function mergeVaultBackup(current, backup) {
     fingerprintCookies,
     volatileCookie,
     durableCookies,
+    replaceSession,
     listSiteCookies,
     setSwitchLock,
     switchLocked,

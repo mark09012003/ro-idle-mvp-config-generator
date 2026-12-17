@@ -118,21 +118,13 @@ async function readPageSnapshot() {
     localStorageData[key] = localStorage.getItem(key);
   }
   const sessionStorageData = {};
-  let loginName = "";
-  let accountIdHint = "";
-  let providerHint = "";
   try {
     for (let index = 0; index < sessionStorage.length; index += 1) {
       const key = sessionStorage.key(index);
       if (!key || key.startsWith("ro-ext:")) continue;
       sessionStorageData[key] = sessionStorage.getItem(key);
     }
-    loginName = sessionStorage.getItem("ro-ext:loginName") || "";
-    accountIdHint = sessionStorage.getItem("ro-ext:accountId") || "";
-    providerHint = sessionStorage.getItem("ro-ext:provider") || "";
-  } catch (error) {
-    loginName = "";
-  }
+  } catch (error) {}
   let me = null;
   let characters = null;
   let status = 0;
@@ -164,17 +156,6 @@ async function readPageSnapshot() {
       altCharacters = [];
     }
   }
-  try {
-    const identity = me && (me.user || me.account || me);
-    const liveId = identity && (identity.accountId ?? identity.userId ?? identity.uid ?? identity.id);
-    const boundId = sessionStorage.getItem("ro-ext:boundAccountId");
-    if (liveId != null && boundId && boundId !== String(liveId)) {
-      loginName = ""; sessionStorage.removeItem("ro-ext:loginName");
-    }
-    if (liveId != null) sessionStorage.setItem("ro-ext:boundAccountId", String(liveId));
-  } catch (error) {}
-  const loginInput = document.querySelector('input[autocomplete="username"]');
-  if (loginInput && loginInput.value.trim()) loginName = loginInput.value.trim();
   const caption = document.querySelector(".xp-title .caption");
   const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
   const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
@@ -185,16 +166,13 @@ async function readPageSnapshot() {
     characters,
     altCharacters,
     charactersKnown: Boolean(characters && Array.isArray(characters.characters)),
-    loginName: loginName.trim().slice(0, 64),
-    accountIdHint: String(accountIdHint || "").trim().slice(0, 24),
-    providerHint: String(providerHint || "").trim().slice(0, 16),
+
     activeCharacterName: playing ? playing[1].trim().slice(0, 24) : "",
     status,
     error: characterError,
   };
 }
 
-function writePageStorage() { throw new Error("已停用登入狀態還原"); }
 async function enterSavedCharacter() { return {ok:false}; }
 async function openCharacterSelect() { return {select:false}; }
 
@@ -325,7 +303,12 @@ const chromeApi = {
       || tabs.find(isGameTab)
       || activeTabs.find((item) => item.url && item.url.startsWith(AccountVault.SITE))
       || tabs[0];
-    const cookies = AccountVault.durableCookies((await AccountVault.listSiteCookies()).filter(cookie => storeId == null || cookie.storeId === storeId));
+    if (tab?.incognito) throw new Error("請使用一般視窗。");
+    if (tab && storeId == null) {
+      storeId = (await chrome.cookies.getAllCookieStores()).find(s => s.tabIds.includes(tab.id))?.id;
+      if (storeId == null) throw new Error("找不到遊戲 Cookie 儲存區。");
+    }
+    const cookies = AccountVault.durableCookies((await AccountVault.listSiteCookies()).filter(cookie => cookie.storeId === storeId));
     if (!tab || tab.id == null) {
       return {
         loggedIn: false,
@@ -345,14 +328,13 @@ const chromeApi = {
     const [injected] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPageSnapshot });
     const snapshot = injected && injected.result ? injected.result : {};
     const loggedIn = snapshot.status === 200;
-    const provider = AccountVault.pickProvider(snapshot.me) || (typeof snapshot.providerHint === "string" ? snapshot.providerHint : "");
-    const accountId = AccountVault.pickAccountId(snapshot.me) ?? AccountVault.parseAccountId(snapshot.accountIdHint);
-    const loginName = typeof snapshot.loginName === "string" ? snapshot.loginName.trim().slice(0, 64) : "";
+    const provider = AccountVault.pickProvider(snapshot.me) || "discord";
+    const accountId = AccountVault.pickAccountId(snapshot.me);
+
     return {
       loggedIn,
-      account: (AccountVault.isGoogleAccount({provider}) ? AccountVault.pickGoogleAccount(snapshot.me) : AccountVault.pickAccount(snapshot.me)) || loginName || null,
+      account: (AccountVault.isGoogleAccount({provider}) ? AccountVault.pickGoogleAccount(snapshot.me) : AccountVault.pickAccount(snapshot.me)) || null,
       accountId,
-      loginName,
       provider,
       characters: AccountVault.pickCharacters(AccountVault.combineCharacters(snapshot.characters, snapshot.altCharacters)),
       charactersKnown: snapshot.charactersKnown === true,
@@ -877,7 +859,7 @@ function renderProfileRow(profile) {
     actions.append(el("button", {
       class: "btn tiny switch",
       type: "button",
-      title: "清除遊戲 Cookie，回到登入頁並填入已保存帳密",
+      title: "還原 playpq.com 登入並重新載入所有遊戲分頁",
       onClick: () => requestSwitch(profile),
     }, ["切換"]));
   }
@@ -909,50 +891,14 @@ actions.append(el("button", {
         el("label", { class: "field" }, ["顯示名稱", labelInput]),
         el("label", { class: "field" }, ["隊伍", teamSelect]),
       ]));
-      if (AccountVault.isGoogleAccount(profile)) {
-        const identifier = el("input", {type: "text", value: profile.account || "", maxlength: "64", autocomplete: "off"});
-        const key = "credentials:" + profile.id;
-        menu.append(el("div", {class: "menu-fields"}, [
-          el("label", {class: "field"}, ["Google 帳號或備註名稱", identifier]),
-        ]));
-        menu.append(el("div", {class: "card-actions"}, [
-          el("button", {class: "btn tiny primary", type: "button", onClick: guard(() => saveProfileEdits(profile, {
-            label: labelInput.value, team: teamSelect.value, account: identifier.value, key,
-          }))}, ["保存"]),
-        ]));
-      } else {
-      const draft = credentialDrafts[profile.id];
-      const loginAccount = el("input", {type:"text", value:draft ? draft.account : (profile.account || ""), autocomplete:"off"});
-      const loginPassword = el("input", {type:"password", placeholder:"輸入或修改密碼", autocomplete:"new-password", value:draft ? draft.password : ""});
-      const keepDraft = () => {
-        credentialDrafts[profile.id] = { account: loginAccount.value, password: loginPassword.value };
-      };
-      loginAccount.addEventListener("input", keepDraft);
-      loginPassword.addEventListener("input", keepDraft);
-      const credentialFields = el("div", {class:"menu-fields"}, [
-        el("label", {class:"field"}, ["登入帳號", loginAccount]),
-        el("label", {class:"field"}, ["登入密碼", loginPassword]),
-      ]);
-      menu.append(credentialFields);
-      const key="credentials:"+profile.id;
-      if (!draft && globalThis.chrome && chrome.storage && chrome.storage.local) {
-        chrome.storage.local.get(key).then(stored=>{
-          if(!credentialFields.isConnected || !stored[key])return;
-          if(document.activeElement!==loginAccount && loginAccount.value===(profile.account || "")) loginAccount.value=stored[key].account || "";
-          if(document.activeElement!==loginPassword && !loginPassword.value) loginPassword.value=stored[key].password || "";
-          keepDraft();
-        }).catch(error=>setToast(error.message));
-      }
       menu.append(el("div", {class:"card-actions"}, [
-        el("button", {class:"btn tiny primary", type:"button", onClick:guard(() => saveProfileEdits(profile, {
-          label: labelInput.value,
-          team: teamSelect.value,
-          account: loginAccount.value,
-          password: loginPassword.value,
-          key,
-        }))}, ["保存"]),
+        el("button", {class:"btn tiny primary", type:"button", onClick:guard(async () => {
+          state.menuId = null;
+          const profiles = state.profiles.map(item => item.id === profile.id
+            ? {...item, label: cleanLabel(labelInput.value, 24), team: teamSelect.value} : item);
+          await persist({profiles}, "已保存帳號設定。");
+        })}, ["保存"]),
       ]));
-      }
       const move = profileMoveState(profile);
       menu.append(el("div", { class: "card-actions sort-actions" }, [
         el("span", { class: "sort-label" }, ["排序位置"]),
@@ -1024,82 +970,9 @@ function renderCharacterList(profile) {
   return list;
 }
 
-const newAccountDraft = {account:"", password:"", google:false};
-const credentialDrafts = {};
 function renderAddAccount(team) {
-  if(!(state.confirm && state.confirm.type === "new-account" && state.confirm.team === team)) {
-    return el("button", {class:"btn add-team",type:"button",onClick:()=>requestFreshLogin(team)}, ["加入新帳號"]);
-  }
-  const form=el("form", {class:"row-menu new-account-form"});
-  const account=el("input", {type:"text",required:"",autocomplete:"username",value:newAccountDraft.account,
-    onInput:event=>{newAccountDraft.account=event.target.value;}});
-  const password=el("input", {type:"password",required:"",autocomplete:"new-password",value:newAccountDraft.password,
-    onInput:event=>{newAccountDraft.password=event.target.value;}});
-  const google = el("input", {type: "checkbox"});
-  google.checked = newAccountDraft.google;
-  const accountText = document.createTextNode("登入帳號");
-  const passwordField = el("label", {class: "field"}, ["登入密碼", password]);
-  const note = el("p", {class: "new-account-note"});
-  const submit = el("button", {class: "btn tiny primary", type: "submit"});
-  function updateMode() {
-    newAccountDraft.google = google.checked;
-    accountText.data = google.checked ? "Google 帳號或備註名稱" : "登入帳號";
-    passwordField.hidden = google.checked;
-    password.disabled = google.checked;
-    password.required = !google.checked;
-    if (google.checked) {password.value = "";newAccountDraft.password = "";}
-    note.textContent = google.checked ? "只保存帳號資訊，請在遊戲內手動使用 Google 登入。" : "帳密保存於本機（未加密）。填入後會點擊登入，請自行選角。";
-    submit.textContent = google.checked ? "記住 Google 帳號" : "保存並填入登入頁";
-  }
-  google.addEventListener("change", updateMode);
-  form.append(el("label", {class: "google-account-toggle"}, [google, "Google 登入（只記住帳號）"]));
-  form.append(el("div", {class: "menu-fields"}, [
-    el("label", {class: "field"}, [accountText, account]), passwordField,
-  ]), note);
-  updateMode();
-  form.append(el("div", {class:"card-actions"}, [submit,
-    el("button", {class:"btn tiny",type:"button",onClick:()=>{newAccountDraft.account="";newAccountDraft.password="";newAccountDraft.google=false;state.confirm=null;renderList();}}, ["取消"]),
-  ]));
-  form.addEventListener("submit",event=>{
-    event.preventDefault();if(submit.disabled)return;submit.disabled=true;
-    (google.checked ? rememberGoogleAccount(team,account.value) : addAccountAndFill(team,account.value,password.value)).catch(error=>setToast(error.message||String(error))).finally(()=>{submit.disabled=false;});
-  });
-  return form;
-}
-
-async function rememberGoogleAccount(team, identifier, current = null) {
-  const account = cleanLabel(identifier, 64);
-  if (!account) throw new Error("請填 Google 帳號或可辨識的備註名稱。");
-  const existing = AccountVault.findLoginProfile(state.profiles, {
-    provider: "google", account, accountId: current?.accountId,
-  });
-  const now = Date.now();
-  const profile = AccountVault.googleAccountOnly({
-    ...existing, id: existing?.id ?? crypto.randomUUID(), name: account, account,
-    provider: "google", accountId: current?.accountId ?? existing?.accountId,
-    team: existing?.team ?? team, createdAt: existing?.createdAt ?? now, updatedAt: now,
-    characters: current?.charactersKnown ? current.characters : existing?.characters,
-  });
-  state.confirm = null;
-  newAccountDraft.account = "";newAccountDraft.password = "";newAccountDraft.google = false;
-  await persist({profiles: existing ? state.profiles.map(item => item.id === existing.id ? profile : item)
-    : [profile, ...state.profiles]}, "已記住 Google 帳號。登入請在遊戲內手動操作。");
-}
-
-async function addAccountAndFill(team,account,password) {
-  account=account.trim();
-  if(!account||!password)throw new Error("請填寫帳號與密碼。");
-  const existing = state.profiles.find((item) => item.account === account && !AccountVault.isGoogleAccount(item));
-  const now = Date.now();
-  const profile = existing || { id: crypto.randomUUID(), name: account, account, team, characters: [], cookies: [], localStorageData: {}, sessionStorageData: {}, fingerprint: "", provider: "", label: "", jobLabel: "", pinned: false, createdAt: now, updatedAt: now };
-  if (!preview && globalThis.chrome?.storage?.local) {
-    await chrome.storage.local.set({ ["credentials:" + profile.id]: { account, password } });
-  }
-  state.confirm = null;
-  newAccountDraft.account = "";
-  newAccountDraft.password = "";
-  await persist({ profiles: existing ? state.profiles : [profile, ...state.profiles], pendingTeam: "", awaitingTeam: false, viewTeam: team });
-  await fillCredentials(profile);
+  return el("button", {class:"btn add-team", type:"button", onClick:guard(() => changeSession(null, team))},
+    ["用 Discord 加入另一個帳號"]);
 }
 
 function renderTeamBlock(team, profiles) {
@@ -1209,7 +1082,7 @@ function renderList() {
   listStructure = structure;
   listEl.replaceChildren();
   if (!teams.length) {
-    listEl.append(el("p", { class: "empty" }, ["先建立隊伍，加入新帳號會直接放進那一隊。"]));
+    listEl.append(renderAddAccount(""));
   } else {
     teams.forEach((team) => {
       const profiles = shown.filter((profile) => profile.team === team);
@@ -1280,10 +1153,10 @@ function renderLiveIdentity() {
       const profile = activeProfile();
       dotState = profile ? "online" : "warn";
       const providerLabel = AccountVault.isGoogleAccount(current) ? "Google 帳號" : "帳號 ID";
-      account = (profile && (shownLabel(profile) || profile.account)) || current.account || current.loginName || (current.accountId != null ? providerLabel + "：" + current.accountId : "已登入（帳號無法辨識）");
+      account = (profile && (shownLabel(profile) || profile.account)) || current.account || (current.accountId != null ? providerLabel + "：" + current.accountId : "已登入（帳號無法辨識）");
       character = current.activeCharacterName || "選角畫面（尚未進入角色）";
       if (!current.charactersKnown) note = "已登入，角色資料同步中，稍後自動重試。";
-      else if (!profile) note = AccountVault.isGoogleAccount(current) ? "此 Google 帳號尚未加入帳號櫃，可點下方記住。" : "此登入帳號尚未加入帳號櫃。";
+      else if (!profile) note = AccountVault.isGoogleAccount(current) ? "請改用 Discord 登入。" : "此登入帳號尚未加入帳號櫃。";
     }
   }
   accountEl.textContent = account;
@@ -1295,9 +1168,8 @@ function renderLiveIdentity() {
     noteEl.textContent = note;
     noteEl.hidden = !note;
   }
-  const remember = document.querySelector("#remember-current-google");
-  remember.hidden = !(current?.loggedIn && AccountVault.isGoogleAccount(current) &&
-    ((current.account && current.account !== "Google 帳號") || current.accountId != null) && !activeProfile());
+  const remember = document.querySelector("#remember-current");
+  remember.hidden = !current?.loggedIn || AccountVault.isGoogleAccount(current);
 }
 
 function render() {
@@ -1408,10 +1280,10 @@ async function refreshBody() {
 
 async function captureAwaitingAccount() {
   if (await AccountVault.switchLocked()) return false;
-  if (!state.awaitingTeam || !state.current || !state.current.loggedIn || !state.current.charactersKnown) return false;
+  if (!state.awaitingTeam || !state.current || !state.current.loggedIn || AccountVault.isGoogleAccount(state.current) || !state.current.cookies.length || state.current.accountId == null) return false;
   const existing = activeProfile();
   if (existing) {
-    await persist({ pendingTeam: "", awaitingTeam: false }, `「${mentionName(existing)}」已經在清單裡。`);
+    await rememberCurrent();
     return true;
   }
   const profile = profileFromCurrent(null);
@@ -1479,7 +1351,7 @@ function profileFromCurrent(existing) {
   const now = Date.now();
   const label = labelFromCharacters(state.current.characters);
   const provider = state.current.provider || (existing && existing.provider) || "";
-  const account = cleanLabel(state.current.account, 64) || (existing && existing.account) || "";
+  const account = cleanLabel(state.current.account, 64) || existing?.account || "Discord #" + state.current.accountId;
   const keptName = cleanLabel(existing && existing.name, 64);
   const name = account || (keptName && !keptName.startsWith("編號") && keptName !== label.name ? keptName : "") || (provider === "google" ? "Google 帳號" : "帳號未記錄");
   return AccountVault.googleAccountOnly({
@@ -1520,35 +1392,17 @@ async function persist(patch, message) {
   render();
 }
 
-async function beginFreshLogin(team) {
-  const chosen = cleanLabel(team, 16);
-  state.confirm = null;
-  await persist({ pendingTeam: chosen, awaitingTeam: true, viewTeam: chosen || state.viewTeam });
-  await api.openFreshLogin();
-  await refresh();
-  setToast(chosen
-    ? `已開啟遊戲；若仍登入中，請自行登出。手動登入後會自動放進「${chosen}」。`
-    : "已另開登入頁。登入後會自動加入清單。沒有呼叫登出。");
-}
-
-async function saveThenFreshLogin() {
-  if (!state.current || !state.current.loggedIn) {
-    setToast("目前沒有可保存的登入。");
-    return;
+async function rememberCurrent() {
+  state.current = await api.readCurrent();
+  const current = state.current;
+  if (!current.loggedIn || current.accountId == null || !current.cookies.length || AccountVault.isGoogleAccount(current)) {
+    throw new Error("請先在 playpq.com 完成 Discord 登入。");
   }
-  const team = cleanLabel(state.confirm && state.confirm.team, 16);
-  state.pendingTeam = team;
-  state.awaitingTeam = true;
-  if (team) state.viewTeam = team;
-  const profile = profileFromCurrent(null);
-  await persist({ profiles: [profile, ...state.profiles], pendingTeam: team, awaitingTeam: true, viewTeam: state.viewTeam });
-  await beginFreshLogin(team);
-}
-
-function requestFreshLogin(team) {
-  const chosen=cleanLabel(team,16);
-  if(!chosen){setToast("請先建立隊伍。");return;}
-  state.confirm={type:"new-account",team:chosen};renderList();
+  const existing = activeProfile();
+  const profile = {...existing, ...profileFromCurrent(existing)};
+  if (!current.charactersKnown && existing) profile.characters = existing.characters;
+  const profiles = existing ? state.profiles.map(p => p.id === profile.id ? profile : p) : [profile, ...state.profiles];
+  await persist({profiles, pendingTeam:"", awaitingTeam:false}, "已記住目前遊戲登入。");
 }
 
 function toggleMenu(profile) {
@@ -1638,7 +1492,6 @@ async function enterOnPage() { setToast("請在遊戲頁面自行選擇角色。
 async function removeProfile(profile) {
   state.confirm = null;
   if (state.menuId === profile.id) state.menuId = null;
-  delete credentialDrafts[profile.id];
   if (!preview && globalThis.chrome?.storage?.local) {
     await chrome.storage.local.remove("credentials:" + profile.id);
   }
@@ -1646,170 +1499,80 @@ async function removeProfile(profile) {
   await persist({ profiles }, `已從清單移除「${mentionName(profile)}」。`);
 }
 
-async function switchTo(profile) { state.confirm = null; await fillCredentials(profile); }
-
-async function fillCredentials(profile, edit = false) {
-  if (AccountVault.isGoogleAccount(profile)) {
-    setToast("Google 帳號僅供記憶，請在遊戲內手動登入。");
-    return;
-  }
-  if (state.routeBusy) {
-    setToast("正在寫入巡迴配置，請等待完成後再切換帳號。");
-    return;
-  }
-  if (credentialBusy) return;
-  if (preview || !globalThis.chrome?.tabs) {
-    await api.applyProfile(profile);
-    await refresh();
-    setToast(`預覽模式：已切換到「${mentionName(profile)}」。`);
-    return;
-  }
-  credentialBusy = true;
-  try { await fillStoredCredentials(profile, edit); }
-  finally { credentialBusy = false; }
+let sessionBusy = false;
+async function switchTo(profile) {
+  state.confirm = null;
+  return changeSession(profile);
 }
-let credentialBusy = false;
-async function fillStoredCredentials(profile, edit) {
-  const tabs = await chrome.tabs.query({currentWindow: true});
-  const active = tabs.find(tab => tab.active);
-  const gameTabs = tabs.filter(tab => isGameUrl(tab.url));
-  let tab = gameTabs.find(tab => tab.active) || gameTabs[0];
-  const stores = await chrome.cookies.getAllCookieStores();
-  const store = stores.find(item => item.tabIds.includes((tab || active)?.id));
-  if (!store) throw new Error("找不到目前視窗的 Cookie 儲存區。");
-  if (tab && !edit) {
-    const current = await chromeApi.readCurrent(tab, store.id);
-    const matched = current.loggedIn && AccountVault.findLoginProfile(state.profiles, current);
-    if (matched && matched.id === profile.id) {
-      setToast("目前已登入這個帳號。");
-      return;
-    }
-  }
 
-  const key = "credentials:" + profile.id;
-  const stored = await chrome.storage.local.get(key);
-  const saved = stored[key];
-  if (!saved || !saved.account || !saved.password || edit) {
-    state.menuId = profile.id;
-    renderList();
-    setToast("請在帳號下方保存帳密，再按切換。帳密儲存在本機，未加密。");
-    return;
+async function changeSession(profile, team = "") {
+  if (state.routeBusy || sessionBusy) return setToast("請等目前操作完成。");
+  if (preview) {
+    if (profile) await api.applyProfile(profile);
+    else await api.openFreshLogin();
+    return refresh();
   }
-  const credentials = { account: saved.account, password: saved.password };
-  await chrome.storage.local.set({ [key]: { account: credentials.account, password: credentials.password } });
-  await AccountVault.setSwitchLock(true);
+  sessionBusy = true;
   try {
-    const query = { domain: "playpq.com", storeId: store.id };
-    const plain = await chrome.cookies.getAll(query);
-    const partitioned = await chrome.cookies.getAll({ ...query, partitionKey: { topLevelSite: "https://playpq.com" } }).catch(() => []);
-    const seen=new Set();
-    for(const cookie of [...plain,...partitioned]){
-      const identity=JSON.stringify([cookie.name,cookie.domain,cookie.path,cookie.storeId,cookie.partitionKey]);
-      if(seen.has(identity))continue;seen.add(identity);
-      const removed=await chrome.cookies.remove(AccountVault.cookieRemoveDetails(cookie));
-      if(!removed)throw new Error("有遊戲 Cookie 無法清除，已停止切換，請重試。");
-    }
-    if (!tab) tab = await chrome.tabs.create({url: AccountVault.SITE, active: true});
-    else {
-      const beforeNav = await chrome.tabs.get(tab.id);
-    const home = AccountVault.SITE.replace(/\/$/, "");
-    const here = beforeNav.url ? beforeNav.url.split(/[?#]/)[0].replace(/\/$/, "") : "";
-      if (here === home) {
-        await chrome.tabs.update(tab.id, {active: true});
-        await chrome.tabs.reload(tab.id);
-      } else await chrome.tabs.update(tab.id, {url: AccountVault.SITE, active: true});
-    }
-    const deadline=Date.now()+20000;
-    let stable=0;
-    let filled = false;
-    while(Date.now()<deadline){
-      const current=await chrome.tabs.get(tab.id);
-      if(current.status !== "complete" || current.pendingUrl || !current.url || current.url === "about:blank"){stable=0;await new Promise(r=>setTimeout(r,300));continue;}
-      if(!current.url.startsWith(AccountVault.SITE)) throw new Error("遊戲分頁已離開原網站，停止填入。");
-      let result;
-      try {
-        const [injected]=await chrome.scripting.executeScript({target:{tabId:tab.id},world:"MAIN",func:(values,commit)=>{
-          const account=document.querySelector('input[autocomplete="username"]');
-          const password=document.querySelector('input[type="password"]');
-          if(!account||!password)return "waiting";
-          const active=document.activeElement;
-          if((active===account&&account.value&&account.value!==values.account)||(active===password&&password.value&&password.value!==values.password))return "user";
-          if(!commit)return "ready";
-          sessionStorage.setItem("ro-ext:loginName",values.account);
-          sessionStorage.removeItem("ro-ext:accountId");
-          sessionStorage.removeItem("ro-ext:boundAccountId");
-          sessionStorage.removeItem("ro-ext:provider");
-          const focused=document.activeElement;
-          const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;
-          for(const [input,value] of [[account,values.account],[password,values.password]]){
-            const tracker=input._valueTracker;
-            if(tracker)tracker.setValue(input.value);
-            setter.call(input,value);
-            input.dispatchEvent(new Event("input",{bubbles:true}));
-            if(focused===input){
-              input.focus();
-              const end=input.value.length;
-              if(input.setSelectionRange)input.setSelectionRange(end,end);
-            }
+    await navigator.locks.request("playpq-session", async () => {
+      await refresh();
+      const tabs = await chrome.tabs.query({currentWindow:true});
+      const tab = tabs.find(t => t.active && isGameUrl(t.url)) || tabs.find(t => isGameUrl(t.url))
+        || (await chrome.tabs.query({url:AccountVault.SITE+"*"})).find(t => !t.incognito && isGameUrl(t.url));
+      const active = tab || tabs.find(t => t.active);
+      const store = (await chrome.cookies.getAllCookieStores()).find(s => s.tabIds.includes(active?.id));
+      if (!store || active.incognito) throw new Error("請在一般視窗切換帳號。");
+      if (tab) {
+        const live = state.current?.tabId === tab.id ? state.current : await api.readCurrent(tab, store.id);
+        if (live.loggedIn) {
+          if (!AccountVault.findLoginProfile(state.profiles, live)) throw new Error("請先按「記住目前登入」保存現在的帳號。");
+          if (profile && live.accountId != null && String(live.accountId) === String(profile.accountId)) {
+            return setToast("目前已登入這個帳號。");
           }
-          return "filled";
-        },args:[credentials,stable>=1]});
-        result=injected&&injected.result;
-      } catch(error) {
-        stable=0;
-        await chrome.tabs.get(tab.id);
-      }
-      if(result==="waiting")stable=0;
-      if(result==="user"){
-        setToast("偵測到你正在輸入，已停止自動填入。");
-        return;
-      }
-      if(result==="ready"){
-        stable+=1;
-        if(stable<2){await new Promise(r=>setTimeout(r,250));continue;}
-      }
-      if(result==="filled"){
-        filled = true;
-        await new Promise(r=>setTimeout(r,150));
-        const [clicked]=await chrome.scripting.executeScript({target:{tabId:tab.id},world:"MAIN",func:(values)=>{
-          const account=document.querySelector('input[autocomplete="username"]');
-          const password=document.querySelector('input[type="password"]');
-          if(!account || !password || account.value !== values.account || password.value !== values.password) return false;
-          const scope=password.closest("form") || document;
-          const candidates=[...scope.querySelectorAll('button, input[type="submit"]')].filter(node=>
-            /^(登入|登錄|Log in|Login|Sign in)$/i.test((node.textContent || node.value || "").trim()) &&
-            !node.disabled && node.getAttribute("aria-disabled")!=="true" && node.getClientRects().length>0);
-          if(candidates.length!==1)return false;
-          candidates[0].click();return true;
-        },args:[credentials]});
-        if(clicked?.result){
-          setToast("已點擊登入。請確認登入結果並自行選擇角色。");
-          return;
+          if (live !== state.current) {
+            state.current = live;
+            await rememberLiveCharacters();
+          }
         }
       }
-      await new Promise(r=>setTimeout(r,350));
-    }
-    if (filled) {
-      setToast("已填好帳密，請自行點擊登入。");
-      return;
-    }
-    throw new Error("已清除遊戲 Cookie，但尚未找到登入欄位。請確認頁面已載入；若仍維持登入，網站可能另存有其他驗證資料。");
-  } finally {credentials.password="";await AccountVault.setSwitchLock(false);watchLoginSync();}
-}
-
-
-let loginSyncTimer = null;
-function watchLoginSync() {
-  clearInterval(loginSyncTimer);
-  const deadline = Date.now() + 120000;
-  let busy = false;
-  loginSyncTimer = setInterval(async () => {
-    if (Date.now() > deadline) {clearInterval(loginSyncTimer);loginSyncTimer=null;return;}
-    if (busy || document.visibilityState === "hidden") return;
-    busy = true;
-    try {await refresh();} catch(error) {setToast("角色資料更新失敗："+(error.message||error));}
-    finally {busy=false;}
-  }, 2000);
+      await AccountVault.setSwitchLock(true);
+      try {
+        if (profile) {
+          const saved = state.profiles.find(item => item.id === profile.id);
+          if (!saved) throw new Error("帳號已移除，請重新同步。");
+          profile = saved;
+        }
+        await AccountVault.replaceSession(store.id, profile, async () => {
+          if (tab) {
+            const [result] = await chrome.scripting.executeScript({
+              target:{tabId:tab.id},
+              func:async () => {
+                const response = await fetch("/api/auth/me", {cache:"no-store", signal:AbortSignal.timeout(10000)});
+                return response.ok ? response.json() : null;
+              }
+            });
+            return AccountVault.pickAccountId(result.result);
+          }
+          const response = await fetch(AccountVault.SITE + "api/auth/me", {
+            credentials:"include", cache:"no-store", signal:AbortSignal.timeout(10000)
+          });
+          return response.ok ? AccountVault.pickAccountId(await response.json()) : null;
+        });
+        await persist({pendingTeam:team, awaitingTeam:!profile, viewTeam:team || state.viewTeam});
+        clearPlayingHold();
+        const games = (await chrome.tabs.query({url:AccountVault.SITE+"*"}))
+          .filter(t => store.tabIds.includes(t.id) && isGameUrl(t.url));
+        for (const game of games) await chrome.tabs.reload(game.id);
+        if (tab) await chrome.tabs.update(tab.id, {active:true});
+        else await chrome.tabs.create({url:AccountVault.SITE, active:true});
+        setToast(profile ? "已切換到「" + mentionName(profile) + "」。" : "請在遊戲用 Discord 登入，完成後會自動加入清單。");
+      } finally {
+        await AccountVault.setSwitchLock(false);
+      }
+      if (!profile) watchAwaitingAccount();
+      setTimeout(() => refresh().catch(() => {}), 1200);
+    });
+  } finally { sessionBusy = false; }
 }
 
 async function openInfoPage() {
@@ -1862,49 +1625,6 @@ async function saveThenSwitch(profile) {
   setToast(`已先保存「${saved.name}」，並切換到「${profile.name}」。`);
 }
 
-async function saveProfileEdits(profile, fields) {
-  const account = String(fields.account || "").trim();
-  if (AccountVault.isGoogleAccount(profile)) {
-    if (!account) throw new Error("請填 Google 帳號或備註名稱。");
-    const profiles = state.profiles.map(item => item.id === profile.id ? AccountVault.googleAccountOnly({
-      ...(cleanLabel(fields.team, 16) === cleanLabel(item.team, 16) ? item : withoutSortOrder(item)),
-      account, name: account, label: cleanLabel(fields.label, 24),
-      team: cleanLabel(fields.team, 16),
-      updatedAt: Date.now(),
-    }) : item);
-    state.menuId = null;
-    await persist({profiles}, "已更新 Google 帳號資訊。");
-    return;
-  }
-  const password = String(fields.password || "");
-  if (!account || !password) {
-    setToast("請填寫登入帳號與密碼。");
-    return;
-  }
-  const duplicate = state.profiles.find((item) => item.id !== profile.id && !AccountVault.isGoogleAccount(item) && item.account === account);
-  if (duplicate) {
-    setToast(`清單裡已經有相同的登入帳號「${account}」，請確認是否重複。`);
-    return;
-  }
-  const label = cleanLabel(fields.label, 24);
-  const team = cleanLabel(fields.team, 16);
-  const profiles = state.profiles.map((item) => (item.id === profile.id ? {
-    ...(team === cleanLabel(item.team, 16) ? item : withoutSortOrder(item)),
-    label,
-    team,
-    account,
-    name: account,
-    updatedAt: Date.now(),
-  } : item));
-  if (!preview && globalThis.chrome?.storage?.local) {
-    await chrome.storage.local.set({ [fields.key]: { account, password } });
-  }
-  delete credentialDrafts[profile.id];
-  state.menuId = null;
-  state.confirm = null;
-  await persist({ profiles }, "已保存。");
-}
-
 async function setLabel(profile, value) {
   const label = cleanLabel(value, 24);
   if ((profile.label || "") === label) return;
@@ -1928,13 +1648,7 @@ async function createTeam(name) {
   await persist({ teams: [...orderedTeams(), team], viewTeam: team }, `已建立「${team}」。`);
 }
 
-document.querySelector("#remember-current-google").addEventListener("click", guard(async () => {
-  const current = state.current;
-  if (!current?.loggedIn || !AccountVault.isGoogleAccount(current)) return;
-  const account = current.account && current.account !== "Google 帳號"
-    ? current.account : current.accountId != null ? "Google 帳號 #" + current.accountId : "";
-  await rememberGoogleAccount(state.viewTeam, account, current);
-}));
+document.querySelector("#remember-current").addEventListener("click", guard(rememberCurrent));
 
 document.querySelector("#open-game").addEventListener("click", () => {
   openGamePage().catch((error) => setToast(error.message || String(error)));
@@ -2205,7 +1919,7 @@ async function sendGameCharacterCommandInTab(charId, command) {
 
 async function applyCurrentRoutePack() {
   if (state.routeBusy || !RouteApply) return;
-  if (credentialBusy) {
+  if (sessionBusy) {
     setRouteStatus("目前正在切換帳號，請完成登入後再套用配置。", "error");
     return;
   }
@@ -2534,7 +2248,7 @@ async function exportVaultBackupFile() {
       routeCharacterRoles: state.routeRoles,
     };
   } else {
-    dump = await chrome.storage.local.get(null);
+    dump = await chrome.storage.local.get(["profiles","teams","viewTeam","routeCharacterRoles"]);
   }
   const backup = AccountVault.buildVaultBackup(dump);
   const stamp = new Date().toISOString().slice(0, 10);
@@ -2545,28 +2259,24 @@ async function exportVaultBackupFile() {
   link.download = `ro-vault-backup-${stamp}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-  const credCount = Object.keys(backup.credentials).length;
-  setToast(`已匯出備份（${backup.profiles.length} 個帳號、${credCount} 組帳密、${backup.teams.length} 個隊伍）。`);
+  setToast(`已匯出備份（${backup.profiles.length} 個帳號、${backup.teams.length} 個隊伍）。`);
 }
 
 async function importVaultBackupFile(file) {
   if (!file) return;
   const text = await file.text();
   const parsed = AccountVault.parseVaultBackup(text);
+  parsed.credentials = {};
   const merged = AccountVault.mergeVaultBackup(
     { profiles: state.profiles, teams: state.teams, viewTeam: state.viewTeam, routeRoles: state.routeRoles },
     parsed
   );
-  if (!preview && globalThis.chrome?.storage?.local && Object.keys(merged.credentialsToSet).length) {
-    await chrome.storage.local.set(merged.credentialsToSet);
-  }
   state.routeRoles = merged.routeRoles;
   await api.saveRouteState({ routeRoles: merged.routeRoles });
-  const { added, updated, teamsAdded, credentialsImported } = merged.stats;
+  const { added, updated, teamsAdded } = merged.stats;
   const parts = [];
   if (added) parts.push(`新增 ${added} 個帳號`);
   if (updated) parts.push(`更新 ${updated} 個帳號`);
-  if (credentialsImported) parts.push(`${credentialsImported} 組帳密`);
   if (teamsAdded) parts.push(`${teamsAdded} 個隊伍`);
   await persist(
     { profiles: merged.profiles, teams: merged.teams, viewTeam: merged.viewTeam },
