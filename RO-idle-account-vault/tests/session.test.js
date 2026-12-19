@@ -81,3 +81,14 @@ test("backup excludes game session data and import cannot replace a local sessio
   const merged = vault.mergeVaultBackup({profiles:[saved]}, parsed);
   assert.deepEqual(merged.profiles[0].cookies, saved.cookies);
 });
+
+test("sidepanel CSP allows connect-src to https://playpq.com", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "..", "sidepanel.html"), "utf8");
+  const match = html.match(/http-equiv=["']Content-Security-Policy["'][^>]*content="([^"]+)"/i);
+  assert.ok(match, "sidepanel.html must declare Content-Security-Policy meta tag");
+  const connectSrc = match[1].match(/(?:^|;\s*)connect-src\s+([^;]+)/i);
+  assert.ok(connectSrc, "CSP must declare connect-src");
+  assert.match(connectSrc[1], /(?:^|\s)https:\/\/playpq\.com(?:\s|$)/);
+});

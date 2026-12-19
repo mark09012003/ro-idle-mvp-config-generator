@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "北歐神話：諾倫放置 帳號櫃",
   "short_name": "帳號櫃",
-  "version": "1.18.3",
+  "version": "1.18.4",
   "description": "在本機記住 Discord 登入後的 playpq.com 遊戲 Cookie，快速切換帳號並自行選角。",
   "permissions": [
     "cookies",

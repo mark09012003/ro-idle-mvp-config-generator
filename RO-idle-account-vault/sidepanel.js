@@ -1529,6 +1529,41 @@ async function switchTo(profile) {
   return changeSession(profile);
 }
 
+async function focusGameTab(tab) {
+  if (!tab || tab.id == null) return false;
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  if (tab.windowId != null && chrome.windows) {
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  }
+  return true;
+}
+
+async function verifyAccountSession(tab) {
+  if (tab && tab.id != null && !tab.discarded && chrome.scripting) {
+    try {
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: async () => {
+          const response = await fetch("/api/auth/me", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000),
+          });
+          return response.ok ? response.json() : null;
+        },
+      });
+      const id = AccountVault.pickAccountId(result?.result);
+      if (id != null) return id;
+    } catch {}
+  }
+  const response = await fetch(AccountVault.SITE + "api/auth/me", {
+    credentials: "include",
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  return response.ok ? AccountVault.pickAccountId(await response.json()) : null;
+}
+
 async function changeSession(profile, team = "") {
   if (state.routeBusy || sessionBusy) return setToast("請等目前操作完成。");
   if (preview) {
@@ -1540,18 +1575,33 @@ async function changeSession(profile, team = "") {
   try {
     await navigator.locks.request("playpq-session", async () => {
       await refresh();
-      const tabs = await chrome.tabs.query({currentWindow:true});
-      const tab = tabs.find(t => t.active && isGameUrl(t.url)) || tabs.find(t => isGameUrl(t.url))
-        || (await chrome.tabs.query({url:AccountVault.SITE+"*"})).find(t => !t.incognito && isGameUrl(t.url));
-      const active = tab || tabs.find(t => t.active);
-      const store = (await chrome.cookies.getAllCookieStores()).find(s => s.tabIds.includes(active?.id));
-      if (!store || active.incognito) throw new Error("請在一般視窗切換帳號。");
+      const tabs = await chrome.tabs.query({ currentWindow: true });
+      const allGames = (await chrome.tabs.query({ url: AccountVault.SITE + "*" }))
+        .filter((t) => !t.incognito && isGameUrl(t.url));
+      const lastTabId = state.current?.tabId;
+      const tab = tabs.find((t) => t.active && isGameUrl(t.url))
+        || tabs.find((t) => t.id === lastTabId && isGameUrl(t.url))
+        || tabs.find((t) => isGameUrl(t.url))
+        || allGames.find((t) => t.id === lastTabId)
+        || allGames[0];
+      const active = tab || tabs.find((t) => t.active);
+      const store = (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(active?.id));
+      if (!store || !active || active.incognito) throw new Error("請在一般視窗切換帳號。");
       if (tab) {
-        const live = state.current?.tabId === tab.id ? state.current : await api.readCurrent(tab, store.id);
-        if (live.loggedIn) {
-          if (!AccountVault.findLoginProfile(state.profiles, live)) throw new Error("請先按「記住目前登入」保存現在的帳號。");
+        let live = null;
+        try {
+          live = state.current?.tabId === tab.id ? state.current : await api.readCurrent(tab, store.id);
+        } catch {
+          live = null;
+        }
+        if (live?.loggedIn) {
+          if (!AccountVault.findLoginProfile(state.profiles, live)) {
+            await focusGameTab(tab);
+            throw new Error("請先按「記住目前登入」保存現在的帳號。");
+          }
           if (profile && live.accountId != null && String(live.accountId) === String(profile.accountId)) {
-            return setToast("目前已登入這個帳號。");
+            await focusGameTab(tab);
+            return setToast("目前已登入這個帳號，已切回遊戲分頁。");
           }
           if (live !== state.current) {
             state.current = live;
@@ -1559,36 +1609,29 @@ async function changeSession(profile, team = "") {
           }
         }
       }
+      if (tab) await focusGameTab(tab);
       await AccountVault.setSwitchLock(true);
       try {
         if (profile) {
-          const saved = state.profiles.find(item => item.id === profile.id);
+          const saved = state.profiles.find((item) => item.id === profile.id);
           if (!saved) throw new Error("帳號已移除，請重新同步。");
           profile = saved;
         }
-        await AccountVault.replaceSession(store.id, profile, async () => {
-          if (tab) {
-            const [result] = await chrome.scripting.executeScript({
-              target:{tabId:tab.id},
-              func:async () => {
-                const response = await fetch("/api/auth/me", {cache:"no-store", signal:AbortSignal.timeout(10000)});
-                return response.ok ? response.json() : null;
-              }
-            });
-            return AccountVault.pickAccountId(result.result);
-          }
-          const response = await fetch(AccountVault.SITE + "api/auth/me", {
-            credentials:"include", cache:"no-store", signal:AbortSignal.timeout(10000)
-          });
-          return response.ok ? AccountVault.pickAccountId(await response.json()) : null;
-        });
-        await persist({pendingTeam:team, awaitingTeam:!profile, viewTeam:team || state.viewTeam});
+        await AccountVault.replaceSession(store.id, profile, () => verifyAccountSession(tab));
+        await persist({ pendingTeam: team, awaitingTeam: !profile, viewTeam: team || state.viewTeam });
         clearPlayingHold();
-        const games = (await chrome.tabs.query({url:AccountVault.SITE+"*"}))
-          .filter(t => store.tabIds.includes(t.id) && isGameUrl(t.url));
+        const games = (await chrome.tabs.query({ url: AccountVault.SITE + "*" }))
+          .filter((t) => store.tabIds.includes(t.id) && isGameUrl(t.url));
         for (const game of games) await chrome.tabs.reload(game.id);
-        if (tab) await chrome.tabs.update(tab.id, {active:true});
-        else await chrome.tabs.create({url:AccountVault.SITE, active:true});
+        const targetTab = tab || games[0];
+        if (targetTab) {
+          await focusGameTab(targetTab);
+        } else {
+          const created = await chrome.tabs.create({ url: AccountVault.SITE, active: true });
+          if (created?.windowId != null && chrome.windows) {
+            await chrome.windows.update(created.windowId, { focused: true }).catch(() => {});
+          }
+        }
         setToast(profile ? "已切換到「" + mentionName(profile) + "」。" : "請在遊戲用 Discord 登入，完成後會自動加入清單。");
       } finally {
         await AccountVault.setSwitchLock(false);
@@ -2665,16 +2708,7 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
       if (!store || tab.incognito) throw new Error("請在一般視窗執行整隊跨帳號操作。");
 
       const originalProfile = activeProfile();
-      const verifyAccountInTab = async () => {
-        const [result] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: async () => {
-            const response = await fetch("/api/auth/me", { cache: "no-store", signal: AbortSignal.timeout(10000) });
-            return response.ok ? response.json() : null;
-          },
-        });
-        return AccountVault.pickAccountId(result?.result);
-      };
+      const verifyAccountInTab = () => verifyAccountSession(tab);
 
       await AccountVault.setSwitchLock(true);
       let switchedAway = false;
