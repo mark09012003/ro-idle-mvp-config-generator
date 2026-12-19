@@ -143,17 +143,57 @@ async function readPageSnapshot() {
     characterError = String(error && error.message ? error.message : error);
   }
   let altCharacters = [];
+  let partyLeader = null;
   const primary = characters && Array.isArray(characters.characters) ? characters.characters : [];
   const seed = primary.find((character) => character && character.id != null);
+  const fetchParty = async (charId) => {
+    const partyResponse = await fetch(`/api/characters/${encodeURIComponent(charId)}/party`, { credentials: "same-origin" });
+    if (!partyResponse.ok) return null;
+    return partyResponse.json();
+  };
+  let seedParty = null;
   if (seed) {
     try {
-      const partyResponse = await fetch(`/api/characters/${seed.id}/party`, { credentials: "same-origin" });
-      if (partyResponse.ok) {
-        const party = await partyResponse.json();
-        if (party && Array.isArray(party.own)) altCharacters = party.own;
-      }
+      const partyData = await fetchParty(seed.id);
+      if (partyData && Array.isArray(partyData.own)) altCharacters = partyData.own;
+      if (partyData && partyData.party) seedParty = partyData.party;
     } catch (error) {
       altCharacters = [];
+    }
+  }
+  const ownById = new Map();
+  for (const ch of [...primary, ...altCharacters]) {
+    if (ch && ch.id != null && !ownById.has(String(ch.id))) ownById.set(String(ch.id), ch);
+  }
+  const extractLeader = (partyObj) => {
+    if (!partyObj || partyObj.leaderId == null) return null;
+    const leaderChar = ownById.get(String(partyObj.leaderId));
+    if (!leaderChar) return null;
+    return {
+      leaderId: leaderChar.id,
+      leaderName: String(leaderChar.name || "").trim(),
+      partyId: partyObj.id ?? null,
+      partyName: String(partyObj.name || "").trim(),
+      expShare: partyObj.expShare === "even" ? "even" : "each",
+      itemShare: partyObj.itemShare === "random" ? "random" : "each",
+    };
+  };
+  partyLeader = extractLeader(seedParty);
+  if (!partyLeader && altCharacters.length) {
+    const checkedPartyIds = new Set(seedParty?.id != null ? [String(seedParty.id)] : []);
+    let extraChecks = 0;
+    for (const alt of altCharacters) {
+      if (extraChecks >= 2) break;
+      if (!alt || alt.id == null || alt.partyId == null) continue;
+      const pid = String(alt.partyId);
+      if (checkedPartyIds.has(pid)) continue;
+      checkedPartyIds.add(pid);
+      extraChecks += 1;
+      try {
+        const partyData = await fetchParty(alt.id);
+        partyLeader = extractLeader(partyData?.party);
+        if (partyLeader) break;
+      } catch {}
     }
   }
   const caption = document.querySelector(".xp-title .caption");
@@ -165,6 +205,7 @@ async function readPageSnapshot() {
     me,
     characters,
     altCharacters,
+    partyLeader,
     charactersKnown: Boolean(characters && Array.isArray(characters.characters)),
 
     activeCharacterName: playing ? playing[1].trim().slice(0, 24) : "",
@@ -212,6 +253,7 @@ const previewScenes = {
     characters: [
       { id: 1, name: "範例騎士", baseLv: 60, jobLv: 50, job: "lord_knight", jobLabel: "騎士領主", running: true },
     ],
+    partyLeader: { leaderId: 1, leaderName: "範例騎士", partyId: 1, partyName: "主隊推王", expShare: "even", itemShare: "random" },
     cookies: [{ name: "session", value: "alpha-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     localStorageData: { "ro-idle:display": "{\"fontSize\":14}" },
     activeCharacterName: "範例騎士",
@@ -221,6 +263,7 @@ const previewScenes = {
     account: null,
     accountId: 900002,
     characters: [{ id: 3, name: "範例鐵匠", baseLv: 61, job: "blacksmith", jobLabel: "鐵匠", running: false }],
+    partyLeader: null,
     cookies: [{ name: "session", value: "beta-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     localStorageData: { "ro-idle:display": "{\"fontSize\":16}" },
   },
@@ -248,6 +291,7 @@ async function snapshotFromScene(scene) {
     fingerprint,
     tabCount: 1,
     activeCharacterName: scene.activeCharacterName || "",
+    partyLeader: scene.partyLeader ? { ...scene.partyLeader } : null,
     error: scene.loggedIn ? "" : "這個分頁目前沒有登入。",
   };
 }
@@ -322,6 +366,7 @@ const chromeApi = {
         fingerprint: await AccountVault.fingerprintCookies(cookies),
         tabCount: tabs.length,
         tabId: null,
+        partyLeader: null,
         error: "請先打開 playpq.com。",
       };
     }
@@ -337,6 +382,7 @@ const chromeApi = {
       accountId,
       provider,
       characters: AccountVault.pickCharacters(AccountVault.combineCharacters(snapshot.characters, snapshot.altCharacters)),
+      partyLeader: snapshot.partyLeader || null,
       charactersKnown: snapshot.charactersKnown === true,
       cookies,
       localStorageData: snapshot.localStorageData || {},
@@ -1147,6 +1193,92 @@ function renderConfirm(profile) {
   return box;
 }
 
+let partyShareBusy = false;
+
+async function updatePartyShare({ expShare, itemShare } = {}) {
+  const leader = state.current?.partyLeader;
+  if (!leader || leader.leaderId == null) {
+    return { ok: false, error: "目前帳號沒有擔任隊伍隊長的角色。" };
+  }
+  if (partyShareBusy) return { ok: false, error: "隊伍分配更新中…" };
+  const nextExp = expShare === "even" || expShare === "each" ? expShare : (leader.expShare === "even" ? "even" : "each");
+  const nextItem = itemShare === "random" || itemShare === "each" ? itemShare : (leader.itemShare === "random" ? "random" : "each");
+  if (nextExp === leader.expShare && nextItem === leader.itemShare) {
+    return { ok: true, partyLeader: { ...leader } };
+  }
+  partyShareBusy = true;
+  renderLiveIdentity();
+  try {
+    let resData = null;
+    if (preview || !globalThis.chrome?.scripting) {
+      if (previewScenes[memory.scene]?.partyLeader) {
+        previewScenes[memory.scene].partyLeader.expShare = nextExp;
+        previewScenes[memory.scene].partyLeader.itemShare = nextItem;
+      }
+      resData = { ok: true, party: { expShare: nextExp, itemShare: nextItem } };
+    } else {
+      const tab = await findActiveGameTab();
+      const body = { expShare: nextExp, itemShare: nextItem };
+      const leaderId = String(leader.leaderId);
+      if (tab && tab.id != null && !tab.discarded) {
+        try {
+          const [inj] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            args: [leaderId, body],
+            func: async (id, payload) => {
+              const r = await fetch(`/api/characters/${encodeURIComponent(id)}/party/settings`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(10000),
+              });
+              const data = await r.json().catch(() => null);
+              if (!r.ok) return { ok: false, error: data?.error || data?.message || `HTTP ${r.status}` };
+              return { ok: true, party: data?.party || null };
+            },
+          });
+          resData = inj?.result || null;
+        } catch {
+          resData = null;
+        }
+      }
+      if (!resData) {
+        const r = await fetch(`${AccountVault.SITE}api/characters/${encodeURIComponent(leaderId)}/party/settings`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(10000),
+        });
+        const data = await r.json().catch(() => null);
+        if (!r.ok) resData = { ok: false, error: data?.error || data?.message || `HTTP ${r.status}` };
+        else resData = { ok: true, party: data?.party || null };
+      }
+    }
+    if (!resData?.ok) {
+      const msg = resData?.error || "更新隊伍分配失敗。";
+      setToast(msg);
+      return { ok: false, error: msg };
+    }
+    const serverParty = resData.party;
+    state.current.partyLeader = {
+      ...leader,
+      expShare: serverParty?.expShare === "even" || serverParty?.expShare === "each" ? serverParty.expShare : nextExp,
+      itemShare: serverParty?.itemShare === "random" || serverParty?.itemShare === "each" ? serverParty.itemShare : nextItem,
+    };
+    setToast(`已更新隊伍分配（經驗${state.current.partyLeader.expShare === "even" ? "均分" : "各自"}／掉落${state.current.partyLeader.itemShare === "random" ? "隨機" : "各自"}）。`);
+    return { ok: true, partyLeader: { ...state.current.partyLeader } };
+  } catch (err) {
+    const msg = err?.message || String(err);
+    setToast(`更新隊伍分配失敗：${msg}`);
+    return { ok: false, error: msg };
+  } finally {
+    partyShareBusy = false;
+    renderLiveIdentity();
+  }
+}
+
 function renderLiveIdentity() {
   const accountEl = document.querySelector("#live-account-name");
   const characterEl = document.querySelector("#live-character-name");
@@ -1193,6 +1325,36 @@ function renderLiveIdentity() {
     qcBtn.title = canQc
       ? "快速調整目前登入帳號下任一角色的掛機設定"
       : "請先開啟並登入 playpq.com 即可快速調整角色掛機設定";
+  }
+  const shareEl = document.querySelector("#live-party-share");
+  if (shareEl) {
+    const leader = current?.loggedIn ? current.partyLeader : null;
+    if (!leader) {
+      shareEl.hidden = true;
+      shareEl.replaceChildren();
+    } else {
+      shareEl.hidden = false;
+      const makeSeg = (opts, activeVal, onPick) => el("span", { class: "qc-seg" }, opts.map(([val, label]) =>
+        el("button", {
+          type: "button",
+          class: `qc-seg-btn${activeVal === val ? " is-active" : ""}`,
+          ...(partyShareBusy ? { disabled: "" } : {}),
+          onClick: () => { if (activeVal !== val) updatePartyShare(onPick(val)); },
+        }, [label])
+      ));
+      const tagTitle = `隊伍「${leader.partyName || "目前隊伍"}」・隊長：${leader.leaderName || "本帳號角色"}`;
+      shareEl.replaceChildren(
+        el("span", { class: "live-party-tag", title: tagTitle }, ["★ 隊伍"]),
+        el("span", { class: "live-party-group" }, [
+          el("span", { class: "live-party-lbl" }, ["經驗"]),
+          makeSeg([["even", "均分"], ["each", "各自"]], leader.expShare, (v) => ({ expShare: v })),
+        ]),
+        el("span", { class: "live-party-group" }, [
+          el("span", { class: "live-party-lbl" }, ["掉落"]),
+          makeSeg([["random", "隨機"], ["each", "各自"]], leader.itemShare, (v) => ({ itemShare: v })),
+        ]),
+      );
+    }
   }
 }
 
@@ -2564,7 +2726,11 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
     ? "切換配置"
     : action === "deleteProfile"
       ? "刪除配置"
-      : "存當前配置";
+      : action === "startAll"
+        ? "開始掛機"
+        : action === "stopAll"
+          ? "停止掛機"
+          : "存當前配置";
   if (action === "switchProfile" && !cleanProfName) {
     throw new Error("全隊切換配置請先指定目標配置檔名稱（例如 01、練功、掛王）。");
   }
@@ -2600,7 +2766,19 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
       }
       let cmd = null;
       let targetName = cleanProfName;
-      if (action === "saveCurrent") {
+      if (action === "startAll") {
+        if (snap.running) {
+          out.push(`－ ${prefix}（已在掛機）`);
+          continue;
+        }
+        cmd = { type: "start" };
+      } else if (action === "stopAll") {
+        if (!snap.running) {
+          out.push(`－ ${prefix}（已停止）`);
+          continue;
+        }
+        cmd = { type: "stop" };
+      } else if (action === "saveCurrent") {
         targetName = cleanProfName || snap.activeProfile || "01";
         cmd = { type: "profileSave", name: targetName, config: snap.config || {} };
       } else if (action === "deleteProfile") {
@@ -2622,7 +2800,9 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
       let cmdRes;
       if (preview || !globalThis.chrome?.scripting) {
         const storeSnap = buildPreviewSnapshot(cid, cname);
-        if (cmd.type === "profileSave") {
+        if (cmd.type === "start" || cmd.type === "stop") {
+          storeSnap.running = cmd.type === "start";
+        } else if (cmd.type === "profileSave") {
           const idx = storeSnap.profiles.findIndex((p) => p.name === cmd.name);
           if (idx >= 0) storeSnap.profiles[idx].config = JSON.parse(JSON.stringify(cmd.config));
           else storeSnap.profiles.push({ name: cmd.name, config: JSON.parse(JSON.stringify(cmd.config)) });
@@ -2648,7 +2828,9 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
         cmdRes = inj?.result;
       }
       if (cmdRes?.ok) {
-        if (action === "deleteProfile") out.push(`✓ ${prefix} 已刪「${targetName}」`);
+        if (action === "startAll") out.push(`✓ ${prefix} 已開始`);
+        else if (action === "stopAll") out.push(`✓ ${prefix} 已停止`);
+        else if (action === "deleteProfile") out.push(`✓ ${prefix} 已刪「${targetName}」`);
         else out.push(`✓ ${prefix}→${targetName}`);
       } else {
         out.push(`✕ ${prefix}（${cmdRes?.error || "失敗"}）`);
@@ -2767,6 +2949,8 @@ const quickConfigController = globalThis.QuickConfigUI
         })),
       }),
       runTeamProfileOp: runTeamProfileOperation,
+      getPartyLeader: () => (state.current?.loggedIn && state.current?.partyLeader ? { ...state.current.partyLeader } : null),
+      updatePartyShare: (patch) => updatePartyShare(patch),
       getVaultCharacterNames: () => {
         const names = [];
         for (const p of (state.profiles || [])) {

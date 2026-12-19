@@ -377,7 +377,11 @@
         ? `正在執行全隊切換至「${profName}」…`
         : action === "deleteProfile"
           ? `正在執行全隊刪除「${profName}」…`
-          : "正在執行全隊存當前配置…";
+          : action === "startAll"
+            ? "正在執行全隊開始掛機…"
+            : action === "stopAll"
+              ? "正在執行全隊停止掛機…"
+              : "正在執行全隊存當前配置…";
       render();
       try {
         const res = await bridge.runTeamProfileOp({
@@ -394,7 +398,7 @@
         const lines = Array.isArray(res?.results) ? res.results.join(" · ") : "";
         tOps.log = `✓ ${res?.summary || "完成"}${lines ? `：${lines}` : ""}`;
         if (bridge.onToast) bridge.onToast(res?.summary || "全隊操作完成");
-        if (qstate.charId && (action === "switchProfile" || action === "deleteProfile")) {
+        if (qstate.charId && ["switchProfile", "deleteProfile", "startAll", "stopAll"].includes(action)) {
           await loadCharacter(qstate.charId, qstate.charName);
         }
       } catch (err) {
@@ -729,7 +733,7 @@
       const teamBtn = el("button", {
         class: `btn tiny ${qstate.teamOps.open ? "primary" : ""}`,
         type: "button",
-        title: "全隊存檔／切換／刪除配置",
+        title: "全隊開始／停止掛機、存檔／切換／刪除配置",
         onClick: () => {
           qstate.teamOps.open = !qstate.teamOps.open;
           if (qstate.teamOps.open) qstate.batchOpen = false;
@@ -784,9 +788,47 @@
         return p.team === tOps.teamName;
       }).length;
 
+      const leader = bridge.getPartyLeader ? bridge.getPartyLeader() : null;
+      const partyShareRow = leader ? el("div", { class: "qc-party-share-row" }, [
+        el("span", {
+          class: "live-party-tag",
+          title: `隊伍「${leader.partyName || "目前隊伍"}」・隊長：${leader.leaderName || "本帳號角色"}`,
+        }, ["★ 隊伍"]),
+        el("span", { class: "live-party-group" }, [
+          el("span", { class: "live-party-lbl" }, ["經驗"]),
+          el("span", { class: "qc-seg" }, [["even", "均分"], ["each", "各自"]].map(([val, label]) =>
+            el("button", {
+              type: "button",
+              class: `qc-seg-btn${leader.expShare === val ? " is-active" : ""}`,
+              disabled: tOps.busy,
+              onClick: async () => {
+                if (leader.expShare === val || !bridge.updatePartyShare) return;
+                await bridge.updatePartyShare({ expShare: val });
+                render();
+              },
+            }, [label])
+          )),
+        ]),
+        el("span", { class: "live-party-group" }, [
+          el("span", { class: "live-party-lbl" }, ["掉落"]),
+          el("span", { class: "qc-seg" }, [["random", "隨機"], ["each", "各自"]].map(([val, label]) =>
+            el("button", {
+              type: "button",
+              class: `qc-seg-btn${leader.itemShare === val ? " is-active" : ""}`,
+              disabled: tOps.busy,
+              onClick: async () => {
+                if (leader.itemShare === val || !bridge.updatePartyShare) return;
+                await bridge.updatePartyShare({ itemShare: val });
+                render();
+              },
+            }, [label])
+          )),
+        ]),
+      ]) : null;
+
       return el("section", { class: "qc-batch-panel qc-team-panel" }, [
         el("div", { class: "qc-card-title" }, [
-          "⚡ 全隊配置批次操作",
+          "⚡ 全隊掛機與配置操作",
           el("button", { class: "qc-ico-btn", type: "button", onClick: () => { tOps.open = false; render(); } }, ["×"]),
         ]),
         el("div", { class: "qc-mc-scope" }, [
@@ -807,6 +849,21 @@
           el("span", { style: "font-size:11.5px;color:var(--dim)" }, [`目標隊伍（${targetAcctCount} 帳）`]),
           makeSelect(teamSelOpts, tOps.teamName, (v) => { tOps.teamName = v; render(); }),
         ]) : null,
+        el("div", { class: "qc-team-run-actions" }, [
+          el("button", {
+            type: "button",
+            class: "btn tiny qc-run-btn is-stopped",
+            disabled: tOps.busy,
+            onClick: () => runTeamOps("startAll"),
+          }, [tOps.busy ? "執行中…" : "▶ 全隊開始掛機"]),
+          el("button", {
+            type: "button",
+            class: "btn tiny qc-run-btn is-running",
+            disabled: tOps.busy,
+            onClick: () => runTeamOps("stopAll"),
+          }, [tOps.busy ? "執行中…" : "⏹ 全隊停止掛機"]),
+        ]),
+        partyShareRow,
         el("div", { class: "qc-field" }, [
           "目標配置檔名（存檔留空＝覆寫各角目前檔；切換／刪除必填）",
           S ? S.createSmartCombobox(el, {
