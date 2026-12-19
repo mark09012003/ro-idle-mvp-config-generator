@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "北歐神話：諾倫放置 帳號櫃",
-  "short_name": "帳號櫃",
-  "version": "1.20.0",
-  "description": "在本機記住 Discord 登入後的 playpq.com 遊戲 Cookie，快速切換帳號並自行選角。",
+  "name": "PQ小助手",
+  "short_name": "PQ小助手",
+  "version": "1.20.1",
+  "description": "playpq.com 側邊欄小助手：快速切換帳號、掛機與掉落補給設定、全隊批次操作，並內建裝備精練、攤位購買與快速寄信工具。",
   "permissions": [
     "cookies",
     "storage",
@@ -20,7 +20,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "開啟帳號櫃",
+    "default_title": "開啟 PQ小助手",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
