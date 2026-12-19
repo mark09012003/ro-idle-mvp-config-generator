@@ -266,3 +266,41 @@ test("lure_mode, assist_only presets, patchMapOverrideLoot, and buildSkillPreset
   assert.ok(M.COND_BLOCK_DEFS.some((b) => b.key === "selfHas"));
   assert.ok(M.COND_BLOCK_DEFS.some((b) => b.key === "allyTargetLacks"));
 });
+
+test("mapOverrides 12-entry limit returns limit_reached without corrupting sibling maps and removeMapOverrideForMap frees a slot", () => {
+  const full = Array.from({ length: 12 }, (_, i) => ({
+    maps: i === 0 ? ["map_a", "map_b"] : [`map_${i + 1}`],
+    monsterRules: [{ monsterId: 1002 + i, action: "defend" }],
+  }));
+  const cfg = M.ensureDraftShape({ lockMap: "pay_fild02", mapOverrides: full });
+
+  // Adding a 13th single map must fail safely without mutating length
+  const addRes = M.setMapOverrideMonsterRules(cfg, "pay_fild02", [{ monsterId: 1025, action: "lure" }]);
+  assert.deepEqual(addRes, { ok: false, reason: "limit_reached" });
+  assert.equal(cfg.mapOverrides.length, 12);
+
+  // Splitting a multi-map entry when already at 12/12 must fail safely WITHOUT dropping map_a from entry 0
+  const splitRes = M.setMapOverrideMonsterRules(cfg, "map_a", [{ monsterId: 1025, action: "lure" }]);
+  assert.deepEqual(splitRes, { ok: false, reason: "limit_reached" });
+  assert.deepEqual(cfg.mapOverrides[0].maps, ["map_a", "map_b"]);
+
+  const lootRes = M.patchMapOverrideLoot(cfg, "pay_fild02", (e) => {
+    e.rarePickup = [4147];
+  });
+  assert.deepEqual(lootRes, { ok: false, reason: "limit_reached" });
+  assert.equal(cfg.mapOverrides.length, 12);
+
+  // Splitting loot when full must also preserve map_a
+  const lootSplitRes = M.patchMapOverrideLoot(cfg, "map_a", (e) => {
+    e.rarePickup = [4147];
+  });
+  assert.deepEqual(lootSplitRes, { ok: false, reason: "limit_reached" });
+  assert.deepEqual(cfg.mapOverrides[0].maps, ["map_a", "map_b"]);
+
+  // Release a single-map entry -> frees a slot -> pay_fild02 succeeds
+  assert.equal(M.removeMapOverrideForMap(cfg, "map_2"), true);
+  assert.equal(cfg.mapOverrides.length, 11);
+  const okRes = M.setMapOverrideMonsterRules(cfg, "pay_fild02", [{ monsterId: 1025, action: "lure" }]);
+  assert.deepEqual(okRes, { ok: true });
+  assert.equal(cfg.mapOverrides.length, 12);
+});

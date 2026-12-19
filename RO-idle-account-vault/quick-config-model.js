@@ -873,30 +873,40 @@
 
   function patchMapOverrideLoot(cfg, mapId, mutator) {
     const mid = String(mapId || "").trim();
-    if (!mid) return;
+    if (!mid) return { ok: false, reason: "no_map" };
     if (!Array.isArray(cfg.mapOverrides)) cfg.mapOverrides = [];
     const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
 
     if (idx >= 0) {
       const entry = cfg.mapOverrides[idx];
       if (entry.maps.length > 1) {
-        // Split out so sibling maps are untouched
-        entry.maps = entry.maps.filter((m) => m !== mid);
-        const cloned = clone(entry);
-        cloned.maps = [mid];
-        mutator(cloned);
-        if (hasMapOverrideContent(cloned) && cfg.mapOverrides.length < 12) {
-          cfg.mapOverrides.splice(idx + 1, 0, cloned);
+        if (cfg.mapOverrides.length >= 12) {
+          return { ok: false, reason: "limit_reached" };
         }
-      } else {
-        mutator(entry);
-        if (!hasMapOverrideContent(entry)) cfg.mapOverrides.splice(idx, 1);
+        // Check if mutation actually creates content before splitting
+        const probe = clone(entry);
+        probe.maps = [mid];
+        mutator(probe);
+        if (!hasMapOverrideContent(probe)) {
+          entry.maps = entry.maps.filter((m) => m !== mid);
+          return { ok: true };
+        }
+        entry.maps = entry.maps.filter((m) => m !== mid);
+        cfg.mapOverrides.splice(idx + 1, 0, probe);
+        return { ok: true };
       }
-    } else if (cfg.mapOverrides.length < 12) {
-      const fresh = { maps: [mid] };
-      mutator(fresh);
-      if (hasMapOverrideContent(fresh)) cfg.mapOverrides.push(fresh);
+      mutator(entry);
+      if (!hasMapOverrideContent(entry)) cfg.mapOverrides.splice(idx, 1);
+      return { ok: true };
     }
+    const fresh = { maps: [mid] };
+    mutator(fresh);
+    if (!hasMapOverrideContent(fresh)) return { ok: true };
+    if (cfg.mapOverrides.length >= 12) {
+      return { ok: false, reason: "limit_reached" };
+    }
+    cfg.mapOverrides.push(fresh);
+    return { ok: true };
   }
 
   function buildSkillPresetForCharacter(presetId, learnedSkills = {}, existingSkills = [], inferFn = null) {
@@ -982,7 +992,7 @@
 
   function setMapOverrideMonsterRules(cfg, mapId, nextRules) {
     const mid = String(mapId || "").trim();
-    if (!mid) return;
+    if (!mid) return { ok: false, reason: "no_map" };
     if (!Array.isArray(cfg.mapOverrides)) cfg.mapOverrides = [];
     const cleanRules = Array.isArray(nextRules) ? clone(nextRules).slice(0, 40) : [];
     const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
@@ -990,29 +1000,47 @@
     if (idx >= 0) {
       const entry = cfg.mapOverrides[idx];
       if (entry.maps.length > 1) {
+        if (cleanRules.length && cfg.mapOverrides.length >= 12) {
+          return { ok: false, reason: "limit_reached" };
+        }
         // Split this map out cleanly so edits don't accidentally alter sibling maps
         entry.maps = entry.maps.filter((m) => m !== mid);
-        if (cleanRules.length && cfg.mapOverrides.length < 12) {
+        if (cleanRules.length) {
           const cloned = clone(entry);
           cloned.maps = [mid];
           cloned.monsterRules = cleanRules;
           cfg.mapOverrides.splice(idx + 1, 0, cloned);
         }
-      } else if (cleanRules.length) {
+        return { ok: true };
+      }
+      if (cleanRules.length) {
         entry.monsterRules = cleanRules;
       } else {
         delete entry.monsterRules;
-        const hasOther = Boolean(
-          entry.lootFilter
-          || entry.lootPriority?.rare
-          || entry.lootPriority?.items?.length
-          || entry.rarePickup?.length
-        );
-        if (!hasOther) cfg.mapOverrides.splice(idx, 1);
+        if (!hasMapOverrideContent(entry)) cfg.mapOverrides.splice(idx, 1);
       }
-    } else if (cleanRules.length && cfg.mapOverrides.length < 12) {
-      cfg.mapOverrides.push({ maps: [mid], monsterRules: cleanRules });
+      return { ok: true };
     }
+    if (!cleanRules.length) return { ok: true };
+    if (cfg.mapOverrides.length >= 12) {
+      return { ok: false, reason: "limit_reached" };
+    }
+    cfg.mapOverrides.push({ maps: [mid], monsterRules: cleanRules });
+    return { ok: true };
+  }
+
+  function removeMapOverrideForMap(cfg, mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return false;
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (idx < 0) return false;
+    const entry = cfg.mapOverrides[idx];
+    if (entry.maps.length > 1) {
+      entry.maps = entry.maps.filter((m) => m !== mid);
+    } else {
+      cfg.mapOverrides.splice(idx, 1);
+    }
+    return true;
   }
 
   function ensureMapRotation(cfg) {
@@ -1126,6 +1154,7 @@
     setMapOverrideMonsterRules,
     getMapOverrideEntry,
     patchMapOverrideLoot,
+    removeMapOverrideForMap,
     buildSkillPresetForCharacter,
     ensureMapRotation,
     addRotationStop,

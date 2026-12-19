@@ -81,12 +81,16 @@
         query: "",
         filter: "all", // all | map | configured | boss | aggro
         searchAll: false,
+        msg: "",
+        msgTone: "",
       },
       loot: {
         scope: "mapOverride", // default to Single-Map mode!
         mapId: "",
         query: "",
         cat: "all", // all | card | equipment | consumable | material | configured
+        msg: "",
+        msgTone: "",
       },
       teamOps: {
         open: false,
@@ -883,6 +887,45 @@
       ]);
     }
 
+    // Shared helper: amber 12/12 cap warning box with 1-click release + switch to global
+    function buildMapOverrideCapBox(d, activeMapId, onSwitchGlobal, onAfterRelease) {
+      const list = Array.isArray(d.mapOverrides) ? d.mapOverrides : [];
+      if (list.length < 12) return null;
+      if (activeMapId && M.getMapOverrideEntry(d, activeMapId)) return null;
+      const rows = [];
+      list.forEach((entry) => {
+        (entry.maps || []).forEach((mid) => {
+          const label = catalogs.mapById.get(mid)?.name || mid;
+          const flags = [];
+          if (entry.monsterRules?.length) flags.push(`怪${entry.monsterRules.length}`);
+          if (entry.lootFilter || entry.lootPriority || entry.rarePickup) flags.push("掉落");
+          rows.push(el("div", { class: "qc-sk-bar" }, [
+            el("span", { class: "qc-sk-name", title: mapLabel(mid) }, [label]),
+            flags.length ? el("span", { class: "qc-sk-meta" }, [flags.join("・")]) : null,
+            el("button", {
+              type: "button",
+              class: "btn tiny",
+              onClick: () => {
+                updateDraft((cfg) => { M.removeMapOverrideForMap(cfg, mid); }, false);
+                onAfterRelease(mid, label);
+              },
+            }, ["釋出"]),
+          ]));
+        });
+      });
+      return el("div", { class: "qc-mc-cap-box" }, [
+        el("div", { class: "qc-row" }, [
+          el("strong", { style: "font-size:11.5px;color:#8a5200" }, ["單一地圖覆寫已滿 12/12 筆"]),
+          el("button", { type: "button", class: "btn tiny primary", onClick: onSwitchGlobal }, ["改切全域設定"]),
+        ]),
+        el("p", { class: "qc-hint", style: "color:#8a5200" }, ["請先釋出不用的地圖覆寫，或改切全域規則。"]),
+        el("details", { class: "qc-details", open: true }, [
+          el("summary", {}, [`已佔用地圖（${rows.length} 張）`, el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
+          el("div", { class: "qc-details-body" }, rows),
+        ]),
+      ]);
+    }
+
     // ========================================================================
     // TAB 1: Compact Map + Collapsible Rotation/Targets + Single-Map Monster Control
     // ========================================================================
@@ -968,10 +1011,12 @@
       const activeMapId = mc.mapId || d.lockMap || "";
       const activeMap = catalogs.mapById.get(activeMapId);
       const isMapScope = mc.scope === "mapOverride";
+      const overrideCount = Array.isArray(d.mapOverrides) ? d.mapOverrides.length : 0;
       const getActiveRules = (cfg = d) => (isMapScope ? M.getMapOverrideMonsterRules(cfg, activeMapId) : (cfg.monsterRules || []));
       const writeActiveRules = (cfg, nextRules) => {
-        if (isMapScope) M.setMapOverrideMonsterRules(cfg, activeMapId, nextRules);
-        else cfg.monsterRules = nextRules;
+        if (isMapScope) return M.setMapOverrideMonsterRules(cfg, activeMapId, nextRules);
+        cfg.monsterRules = nextRules;
+        return { ok: true };
       };
 
       const MC_ACTIONS = [["", "預設"], ["attack", "主動"], ["priority", "優先"], ["defend", "不主動"], ["lure", "引怪"]];
@@ -1019,6 +1064,14 @@
 
       const countPill = el("span", { class: "qc-pill-tag" });
       const shownCountEl = el("span", { style: "font-size:11px;color:var(--dim);font-weight:600" });
+      const mcMsgEl = el("p", { class: "qc-mc-inline-msg", "data-tone": mc.msgTone || "", hidden: !mc.msg }, [mc.msg]);
+      const setMcMsg = (text, tone = "ok") => {
+        mc.msg = text || "";
+        mc.msgTone = tone || "";
+        mcMsgEl.textContent = mc.msg;
+        mcMsgEl.dataset.tone = mc.msgTone;
+        mcMsgEl.hidden = !mc.msg;
+      };
       const listContainer = el("div", { class: "qc-mc-list" });
       let lastVisibleItems = [];
 
@@ -1043,7 +1096,24 @@
           const hasAdv = Boolean(r && (r.minBaseLv || r.hpAbove || r.spAbove));
           const advOpen = Boolean(qstate.openDetails[advKey]);
           const patchThis = (patch) => {
-            updateDraft((cfg) => { writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, patch)); }, false);
+            let writeRes = { ok: true };
+            updateDraft((cfg) => {
+              writeRes = writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, patch));
+            }, false);
+            if (!writeRes?.ok) {
+              setMcMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+              setStatus("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+              render();
+              return;
+            }
+            const scopeTag = isMapScope ? `本圖` : `全域`;
+            if (patch.action !== undefined) {
+              const actTxt = (MC_ACTIONS.find((x) => x[0] === patch.action) || ["", "預設"])[1];
+              setMcMsg(`✓ ${item.name} 已設為「${actTxt}」（${scopeTag}）`, "ok");
+            } else if (patch.escape !== undefined) {
+              const escTxt = (MC_ESCAPES.find((x) => x[0] === patch.escape) || ["", "不逃"])[1];
+              setMcMsg(`✓ ${item.name} 逃生已設為「${escTxt}」（${scopeTag}）`, "ok");
+            }
             rebuildMcList();
           };
           listContainer.append(el("div", { class: `qc-mc-row${r ? " is-configured" : ""}` }, [
@@ -1093,25 +1163,73 @@
       }
 
       const runMcBatch = (preset) => {
-        if (isMapScope && !activeMapId) return;
+        if (isMapScope && !activeMapId) {
+          setMcMsg("請先選擇一張地圖再套用單圖覆寫", "warn");
+          return;
+        }
+        if (!lastVisibleItems.length) {
+          setMcMsg("目前篩選沒有可套用的怪物", "warn");
+          return;
+        }
+        if (preset === "mvp_escape" || preset === "mvp_skip") {
+          const bossCount = lastVisibleItems.filter((m) => m.boss === "mvp" || m.boss === "boss").length;
+          if (!bossCount) {
+            setMcMsg("目前顯示的怪物中沒有 MVP／Boss（無須設定）", "warn");
+            return;
+          }
+        }
+        let writeRes = { ok: true };
         updateDraft((cfg) => {
-          writeActiveRules(cfg, M.applyBatchMonsterPreset(getActiveRules(cfg), lastVisibleItems, preset));
-          if (preset === "assist_only") cfg.partyAssist = true;
-          if (preset === "lure_mode") cfg.lureCount = Math.max(3, cfg.lureCount || 3);
+          writeRes = writeActiveRules(cfg, M.applyBatchMonsterPreset(getActiveRules(cfg), lastVisibleItems, preset));
+          if (writeRes?.ok) {
+            if (preset === "assist_only") cfg.partyAssist = true;
+            if (preset === "lure_mode") cfg.lureCount = Math.max(3, cfg.lureCount || 3);
+          }
         }, false);
-        const scopeLabel = isMapScope ? `「${activeMap?.name || activeMapId}」` : "全域";
-        if (preset === "lure_mode") setStatus(`✓ 已對${scopeLabel}套用引怪模式（非王怪設為引怪）`, "ok");
-        else if (preset === "assist_only") setStatus(`✓ 已對${scopeLabel}套用只協助不主動打怪（已開啟組隊協助）`, "ok");
+        if (!writeRes?.ok) {
+          setMcMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+          setStatus("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+          render();
+          return;
+        }
+        const scopeLabel = isMapScope ? `本圖` : "全域";
+        const count = lastVisibleItems.length;
+        if (preset === "lure_mode") {
+          const nonBoss = lastVisibleItems.filter((m) => m.boss !== "mvp" && m.boss !== "boss").length;
+          setMcMsg(`✓ 已將${scopeLabel} ${nonBoss} 隻怪物設為「引怪」`, "ok");
+          setStatus(`✓ 已對${scopeLabel}套用引怪模式（非王怪 ${nonBoss} 隻設為引怪）`, "ok");
+        } else if (preset === "assist_only") {
+          setMcMsg(`✓ 已將${scopeLabel} ${count} 隻怪物設為「不主動（只協助）」`, "ok");
+          setStatus(`✓ 已對${scopeLabel}套用只協助不主動打怪（已開啟組隊協助）`, "ok");
+        } else if (preset === "mvp_escape") {
+          const bc = lastVisibleItems.filter((m) => m.boss === "mvp" || m.boss === "boss").length;
+          setMcMsg(`✓ 已將${scopeLabel} ${bc} 隻 MVP／Boss 設為「見面逃」`, "ok");
+        } else if (preset === "mvp_skip") {
+          const bc = lastVisibleItems.filter((m) => m.boss === "mvp" || m.boss === "boss").length;
+          setMcMsg(`✓ 已將${scopeLabel} ${bc} 隻 MVP／Boss 設為「跳過（不主動／不逃）」`, "ok");
+        } else if (preset === "all_priority") {
+          setMcMsg(`✓ 已將${scopeLabel} ${count} 隻怪物設為「優先」`, "ok");
+        } else if (preset === "clear") {
+          setMcMsg(`✓ 已清除${scopeLabel} ${count} 隻怪物規則`, "ok");
+        }
         rebuildMcList();
       };
+
+      const mcCapBox = isMapScope ? buildMapOverrideCapBox(
+        d,
+        activeMapId,
+        () => { mc.scope = "global"; setMcMsg("已切換至全域怪物控制", "ok"); render(); },
+        (_mid, lbl) => { setMcMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
+      ) : null;
 
       const monCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, ["怪物控制面板", countPill]),
         el("div", { class: "qc-mc-scope" }, [
-          el("button", { type: "button", class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`, onClick: () => { mc.scope = "mapOverride"; if (!mc.mapId) mc.mapId = d.lockMap || ""; render(); } }, [`${isMapScope ? "◉" : "○"} 單一地圖覆寫`]),
-          el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { mc.scope = "global"; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域怪物控制`]),
+          el("button", { type: "button", class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`, onClick: () => { mc.scope = "mapOverride"; if (!mc.mapId) mc.mapId = d.lockMap || ""; mc.msg = ""; render(); } }, [`${isMapScope ? "◉" : "○"} 單圖覆寫 (${overrideCount}/12)`]),
+          el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { mc.scope = "global"; mc.msg = ""; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域怪物控制`]),
         ]),
-        buildSmartMapPicker(activeMapId, (mid) => { mc.mapId = mid; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        buildSmartMapPicker(activeMapId, (mid) => { mc.mapId = mid; mc.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        mcCapBox,
         el("div", { class: "qc-mc-filter-row" }, [
           el("input", { type: "search", class: "qc-search", placeholder: "搜尋怪物名稱或 ID…", value: mc.query, onInput: (e) => { mc.query = e.target.value; rebuildMcList(); } }),
           makeSelect([["all", "全部"], ["map", "本圖"], ["configured", "已設"], ["boss", "王/MVP"], ["aggro", "主動"]], mc.filter, (v) => { mc.filter = v; rebuildMcList(); }),
@@ -1128,6 +1246,7 @@
           el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runMcBatch("all_priority") }, ["全優先"]),
           el("button", { type: "button", class: "qc-mc-batch-btn is-danger", onClick: () => runMcBatch("clear") }, ["清除"]),
         ]),
+        mcMsgEl,
         listContainer,
       ]);
       rebuildMcList();
@@ -1280,10 +1399,10 @@
 
       const mutateLoot = (cfg, fn) => {
         if (isMapScope) {
-          M.patchMapOverrideLoot(cfg, activeMapId, fn);
-        } else {
-          fn(cfg);
+          return M.patchMapOverrideLoot(cfg, activeMapId, fn);
         }
+        fn(cfg);
+        return { ok: true };
       };
 
       const getDropStatus = (st, itemId) => {
@@ -1295,40 +1414,47 @@
         return "default";
       };
 
-      const setDropStatus = (cfg, itemId, mode) => {
-        mutateLoot(cfg, (target) => {
-          // Ensure base containers when initializing mapOverride
-          const baseFilter = target.lootFilter || (isMapScope && d.lootFilter ? M.clone(d.lootFilter) : { mode: "except", items: [] });
-          const basePrio = target.lootPriority || (isMapScope && d.lootPriority ? M.clone(d.lootPriority) : { items: [] });
-          const baseRare = Array.isArray(target.rarePickup) ? target.rarePickup.slice() : (isMapScope ? (d.rarePickup || []).slice() : []);
+      const setDropStatus = (cfg, itemId, mode) => mutateLoot(cfg, (target) => {
+        // Ensure base containers when initializing mapOverride
+        const baseFilter = target.lootFilter || (isMapScope && d.lootFilter ? M.clone(d.lootFilter) : { mode: "except", items: [] });
+        const basePrio = target.lootPriority || (isMapScope && d.lootPriority ? M.clone(d.lootPriority) : { items: [] });
+        const baseRare = Array.isArray(target.rarePickup) ? target.rarePickup.slice() : (isMapScope ? (d.rarePickup || []).slice() : []);
 
-          // Remove item from all three lists first
-          const nextFilterItems = (baseFilter.items || []).filter((x) => x !== itemId);
-          const nextPrioItems = (basePrio.items || []).filter((x) => x !== itemId);
-          const nextRareItems = baseRare.filter((x) => x !== itemId);
+        // Remove item from all three lists first
+        const nextFilterItems = (baseFilter.items || []).filter((x) => x !== itemId);
+        const nextPrioItems = (basePrio.items || []).filter((x) => x !== itemId);
+        const nextRareItems = baseRare.filter((x) => x !== itemId);
 
-          if (mode === "skip") {
-            baseFilter.mode = "except";
-            baseFilter.items = [...nextFilterItems, itemId];
-          } else {
-            baseFilter.items = nextFilterItems;
-          }
-          if (mode === "prio") basePrio.items = [...nextPrioItems, itemId];
-          else basePrio.items = nextPrioItems;
-          if (mode === "must") nextRareItems.push(itemId);
+        if (mode === "skip") {
+          baseFilter.mode = "except";
+          baseFilter.items = [...nextFilterItems, itemId];
+        } else {
+          baseFilter.items = nextFilterItems;
+        }
+        if (mode === "prio") basePrio.items = [...nextPrioItems, itemId];
+        else basePrio.items = nextPrioItems;
+        if (mode === "must") nextRareItems.push(itemId);
 
-          if (baseFilter.mode === "only" || baseFilter.items.length || baseFilter.skipRare) target.lootFilter = baseFilter;
-          else delete target.lootFilter;
-          if (basePrio.rare || basePrio.items.length) target.lootPriority = basePrio;
-          else delete target.lootPriority;
-          if (nextRareItems.length || !isMapScope) target.rarePickup = nextRareItems;
-          else delete target.rarePickup;
-        });
-      };
+        if (baseFilter.mode === "only" || baseFilter.items.length || baseFilter.skipRare) target.lootFilter = baseFilter;
+        else delete target.lootFilter;
+        if (basePrio.rare || basePrio.items.length) target.lootPriority = basePrio;
+        else delete target.lootPriority;
+        if (nextRareItems.length || !isMapScope) target.rarePickup = nextRareItems;
+        else delete target.rarePickup;
+      });
 
       const dropListContainer = el("div", { class: "qc-mc-list" });
       const dropCountPill = el("span", { class: "qc-pill-tag" });
       const dropShownEl = el("span", { style: "font-size:11px;color:var(--dim);font-weight:600" });
+      const lootMsgEl = el("p", { class: "qc-mc-inline-msg", "data-tone": lt.msgTone || "", hidden: !lt.msg }, [lt.msg]);
+      const setLootMsg = (text, tone = "ok") => {
+        lt.msg = text || "";
+        lt.msgTone = tone || "";
+        lootMsgEl.textContent = lt.msg;
+        lootMsgEl.dataset.tone = lt.msgTone;
+        lootMsgEl.hidden = !lt.msg;
+      };
+      const overrideCount = Array.isArray(d.mapOverrides) ? d.mapOverrides.length : 0;
 
       function rebuildDropList() {
         const st = getLootState(d);
@@ -1374,7 +1500,15 @@
                 type: "button",
                 class: `qc-mc-pill${curStatus === mval ? (mval === "default" ? " is-active is-default" : mval === "skip" ? " is-active is-danger" : " is-active") : ""}`,
                 onClick: () => {
-                  updateDraft((cfg) => { setDropStatus(cfg, row.id, mval); }, false);
+                  let writeRes = { ok: true };
+                  updateDraft((cfg) => { writeRes = setDropStatus(cfg, row.id, mval); }, false);
+                  if (!writeRes?.ok) {
+                    setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                    setStatus("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                    render();
+                    return;
+                  }
+                  setLootMsg(`✓ ${row.name} 已設為「${mlbl}」`, "ok");
                   rebuildDropList();
                 },
               }, [mlbl]))),
@@ -1383,13 +1517,21 @@
         }
       }
 
+      const lootCapBox = isMapScope ? buildMapOverrideCapBox(
+        d,
+        activeMapId,
+        () => { lt.scope = "global"; setLootMsg("已切換至全域撿取規則", "ok"); render(); },
+        (_mid, lbl) => { setLootMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
+      ) : null;
+
       const lootCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, ["掉落與撿取面板", dropCountPill]),
         el("div", { class: "qc-mc-scope" }, [
-          el("button", { type: "button", class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "mapOverride"; if (!lt.mapId) lt.mapId = d.lockMap || ""; render(); } }, [`${isMapScope ? "◉" : "○"} 單一地圖覆寫`]),
-          el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "global"; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域撿取規則`]),
+          el("button", { type: "button", class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "mapOverride"; if (!lt.mapId) lt.mapId = d.lockMap || ""; lt.msg = ""; render(); } }, [`${isMapScope ? "◉" : "○"} 單圖覆寫 (${overrideCount}/12)`]),
+          el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "global"; lt.msg = ""; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域撿取規則`]),
         ]),
-        buildSmartMapPicker(activeMapId, (mid) => { lt.mapId = mid; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        buildSmartMapPicker(activeMapId, (mid) => { lt.mapId = mid; lt.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        lootCapBox,
         el("div", { class: "qc-mc-filter-row" }, [
           el("input", { type: "search", class: "qc-search", placeholder: "搜尋本地圖掉落物…", value: lt.query, onInput: (e) => { lt.query = e.target.value; rebuildDropList(); } }),
           makeSelect([["all", "全部"], ["card", "卡片"], ["equipment", "裝備"], ["consumable", "消耗"], ["material", "材料"], ["configured", "已設"]], lt.cat, (v) => { lt.cat = v; rebuildDropList(); }),
@@ -1399,12 +1541,21 @@
             el("button", {
               type: "button", class: "qc-mc-batch-btn",
               onClick: () => {
+                let writeRes = { ok: true };
+                let nextRare = false;
                 updateDraft((cfg) => {
-                  mutateLoot(cfg, (target) => {
+                  writeRes = mutateLoot(cfg, (target) => {
                     const p = target.lootPriority || { items: [] };
-                    target.lootPriority = { ...p, rare: !p.rare };
+                    nextRare = !p.rare;
+                    target.lootPriority = { ...p, rare: nextRare };
                   });
                 }, false);
+                if (!writeRes?.ok) {
+                  setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                  render();
+                  return;
+                }
+                setLootMsg(nextRare ? "✓ 已開啟稀有優先撿" : "已關閉稀有優先撿", "ok");
                 rebuildDropList();
               },
             }, ["切換稀有優先"]),
@@ -1412,7 +1563,23 @@
               type: "button", class: "qc-mc-batch-btn is-accent",
               onClick: () => {
                 const cards = (catalogs.mapDrops[activeMapId] || []).filter((t) => t[2]).map((t) => Number(t[0]));
-                updateDraft((cfg) => { cards.forEach((cid) => setDropStatus(cfg, cid, "must")); }, false);
+                if (!cards.length) {
+                  setLootMsg("本地圖沒有卡片掉落", "warn");
+                  return;
+                }
+                let writeRes = { ok: true };
+                updateDraft((cfg) => {
+                  for (const cid of cards) {
+                    const r = setDropStatus(cfg, cid, "must");
+                    if (!r?.ok) { writeRes = r; break; }
+                  }
+                }, false);
+                if (!writeRes?.ok) {
+                  setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                  render();
+                  return;
+                }
+                setLootMsg(`✓ 已將本地圖 ${cards.length} 張卡片設為「必撿」`, "ok");
                 rebuildDropList();
               },
             }, ["卡片全必撿"]),
@@ -1426,12 +1593,14 @@
                     delete entry.rarePickup;
                   });
                 }, false);
+                setLootMsg("✓ 已清除本圖掉落覆寫，恢復沿用全域", "ok");
                 rebuildDropList();
               },
             }, ["恢復全域"]) : null,
           ]),
           dropShownEl,
         ]),
+        lootMsgEl,
         dropListContainer,
       ]);
       rebuildDropList();
