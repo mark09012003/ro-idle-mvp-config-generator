@@ -213,3 +213,56 @@ test("monster control pill patch, batch presets, and per-map mapOverrides monste
   M.setMapOverrideMonsterRules(cfg, "gl_knt02", []);
   assert.equal(cfg.mapOverrides.length, 0);
 });
+
+test("lure_mode, assist_only presets, patchMapOverrideLoot, and buildSkillPresetForCharacter", () => {
+  const mons = [
+    { id: 1219, name: "深淵騎士", boss: "" },
+    { id: 1268, name: "血腥騎士", boss: "" },
+    { id: 1272, name: "黑暗之王", boss: "mvp" },
+  ];
+  // First mark MVP escape
+  let rules = M.applyBatchMonsterPreset([], mons, "mvp_escape");
+  // lure_mode sets non-MVP/Boss to lure while keeping MVP escape intact
+  rules = M.applyBatchMonsterPreset(rules, mons, "lure_mode");
+  assert.equal(rules.find((r) => r.monsterId === 1219).action, "lure");
+  assert.equal(rules.find((r) => r.monsterId === 1268).action, "lure");
+  assert.equal(rules.find((r) => r.monsterId === 1272).escape, "sight");
+  assert.equal(rules.find((r) => r.monsterId === 1272).action, "defend");
+
+  // assist_only sets all to defend
+  rules = M.applyBatchMonsterPreset(rules, mons, "assist_only");
+  assert.ok(rules.every((r) => r.action === "defend"));
+
+  // Single-map loot override split & cleanup
+  const cfg = M.ensureDraftShape({
+    lockMap: "gl_knt02",
+    mapOverrides: [{ maps: ["gl_knt02", "gl_cas02"], rarePickup: [4147] }],
+  });
+  M.patchMapOverrideLoot(cfg, "gl_knt02", (e) => {
+    e.lootFilter = { mode: "except", items: [909] };
+  });
+  assert.equal(cfg.mapOverrides.length, 2);
+  assert.deepEqual(M.getMapOverrideEntry(cfg, "gl_cas02").maps, ["gl_cas02"]);
+  assert.deepEqual(M.getMapOverrideEntry(cfg, "gl_knt02").lootFilter, { mode: "except", items: [909] });
+  M.patchMapOverrideLoot(cfg, "gl_knt02", (e) => {
+    delete e.lootFilter;
+    delete e.rarePickup;
+  });
+  assert.equal(cfg.mapOverrides.length, 1);
+  assert.equal(M.getMapOverrideEntry(cfg, "gl_knt02"), null);
+
+  // Skill preset builders
+  const priestLearned = { AL_HEAL: 10, AL_BLESSING: 10, PR_SUFFRAGIUM: 3, PR_MAGNIFICAT: 5 };
+  const pSkills = M.buildSkillPresetForCharacter("priest_support", priestLearned, []);
+  assert.ok(pSkills.some((s) => s.skill === "AL_HEAL" && s.use === "heal"));
+  assert.ok(pSkills.some((s) => s.skill === "PR_SUFFRAGIUM" && s.target === "allies"));
+  assert.ok(pSkills.some((s) => s.skill === "AL_BLESSING" && s.use === "buff"));
+
+  const bardLearned = { BA_POEMBRAGI: 10, BA_ASSASSINCROSS: 10, BD_ADAPTATION: 1 };
+  const bSkills = M.buildSkillPresetForCharacter("bard_dance_rotate", bardLearned, []);
+  assert.deepEqual(bSkills.find((s) => s.skill === "BA_POEMBRAGI").cond, { allyLacks: ["BA_POEMBRAGI"] });
+  assert.deepEqual(bSkills.find((s) => s.skill === "BD_ADAPTATION").cond, { performingSec: 25 });
+  assert.equal(M.SUPPORT_SCOPE.PR_MAGNIFICAT, "party");
+  assert.ok(M.COND_BLOCK_DEFS.some((b) => b.key === "selfHas"));
+  assert.ok(M.COND_BLOCK_DEFS.some((b) => b.key === "allyTargetLacks"));
+});

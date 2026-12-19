@@ -128,6 +128,160 @@
     ["HVAN_EXPLOSION", "生物自爆（巴尼米樂斯）"],
   ];
 
+  // Official SUPPORT_SCOPE matching ro-src/src/game/combat/skillEffects.ts
+  const SUPPORT_SCOPE = {
+    PF_SOULCHANGE: "others",
+    SA_DISPELL: "others",
+    AS_ENCHANTPOISON: "single",
+    HP_ASSUMPTIO: "single",
+    SN_WINDWALK: "party",
+    AL_HEAL: "single",
+    AM_POTIONPITCHER: "single",
+    CR_SLIMPITCHER: "party",
+    CR_FULLPROTECTION: "single",
+    AM_CP_WEAPON: "single",
+    AM_CP_SHIELD: "single",
+    AM_CP_ARMOR: "single",
+    AM_CP_HELM: "single",
+    AL_BLESSING: "single",
+    AL_INCAGI: "single",
+    AL_ANGELUS: "party",
+    AL_CURE: "single",
+    TF_DETOXIFY: "single",
+    PR_STRECOVERY: "others",
+    PR_SLOWPOISON: "single",
+    PR_IMPOSITIO: "single",
+    PR_SUFFRAGIUM: "single",
+    PR_ASPERSIO: "single",
+    PR_BENEDICTIO: "party",
+    SA_VOLCANO: "party",
+    SA_DELUGE: "party",
+    SA_VIOLENTGALE: "party",
+    SA_LANDPROTECTOR: "party",
+    SA_FLAMELAUNCHER: "single",
+    SA_FROSTWEAPON: "single",
+    SA_LIGHTNINGLOADER: "single",
+    SA_SEISMICWEAPON: "single",
+    PR_SANCTUARY: "party",
+    PR_KYRIE: "single",
+    MG_SAFETYWALL: "single",
+    AL_PNEUMA: "single",
+    PR_MAGNIFICAT: "party",
+    PR_GLORIA: "party",
+    ALL_RESURRECTION: "others",
+    BS_ADRENALINE: "party",
+    BS_WEAPONPERFECT: "party",
+    BS_OVERTHRUST: "party",
+    CR_PROVIDENCE: "others",
+    CR_DEVOTION: "others",
+    CG_MARIONETTE: "others",
+    PF_FOGWALL: "party",
+  };
+
+  const HEAL_TOO = {
+    AL_BLESSING: "解詛咒、石化",
+    SA_DISPELL: "對隊友解異常（最後手段）",
+    MO_ABSORBSPIRITS: "自己的氣彈換 SP",
+  };
+
+  const AILMENT_LABELS = {
+    deadlyPoison: "致命毒", poison: "中毒", stun: "暈眩", sleep: "睡眠", silence: "沉默",
+    blind: "黑暗", curse: "詛咒", stoneWait: "石化中", stone: "石化", freeze: "冰凍",
+    provoke: "挑釁", spiderweb: "易燃之網", decagi: "緩速術", aeterna: "天使之怒",
+    slowcast: "減緩詠唱", quagmire: "泥沼地", bleeding: "出血", criticalWound: "致命傷口",
+    stop: "無法移動", confusion: "混亂", changeUndead: "不死屬性",
+    stripWeapon: "武器被卸除", stripShield: "盾牌被卸除", stripArmor: "鎧甲被卸除",
+    stripHelm: "頭盔被卸除", landProtector: "地元素領域", closeConfine: "緊閉牢籠",
+  };
+
+  const MOB_STATUS_LABELS = {
+    tigerRoot: "伏虎束縛", jointBeat: "關節破壞", stun: "暈眩", freeze: "冰凍",
+    stoneWait: "石化中", stone: "石化", deadlyPoison: "致命毒", poison: "中毒",
+    blind: "黑暗", decagi: "緩速", provoke: "挑釁", crucis: "天使之光",
+    agiup: "加速", autoguard: "自動防禦", endure: "霸體", adrenaline: "速度激發",
+    incagi: "加速術", defender: "光之盾", hiding: "隱匿", cloaking: "偽裝",
+    assumptio: "聖母之祈福", reflectShield: "反射盾", safetywall: "暗之障壁",
+    pneuma: "光之障壁", quagmire: "泥沼地", sleep: "睡眠", silence: "沉默",
+    aeterna: "天使之怒", curse: "詛咒", bleeding: "出血", mindBreaker: "精神撼動",
+    spiderweb: "易燃之網", fogwall: "薄霧牆", blessing: "天使之賜福",
+    criticalWound: "致命傷口", stripWeapon: "卸除武器", stripShield: "卸除盾牌",
+    stripArmor: "卸除鎧甲", stripHelm: "卸除頭盔",
+  };
+
+  const JOB_FAMILY_OPTIONS = [
+    ["swordman", "劍士系"], ["knight", "騎士／領主"], ["crusader", "十字軍／聖殿"],
+    ["mage", "法師系"], ["wizard", "巫師／超魔導"], ["sage", "賢者／智者"],
+    ["archer", "弓箭手系"], ["hunter", "獵人／神射手"], ["bard", "詩人／丑角"], ["dancer", "舞孃／冷豔"],
+    ["acolyte", "服事系"], ["priest", "祭司／神官"], ["monk", "武僧／武術"],
+    ["merchant", "商人系"], ["blacksmith", "鐵匠／神工匠"], ["alchemist", "鍊金／創造"],
+    ["thief", "盜賊系"], ["assassin", "刺客／十字刺"], ["rogue", "流氓／神行"],
+  ];
+
+  // Official add-on-demand condition blocks matching ConditionBlocks.tsx
+  const COND_BLOCK_DEFS = [
+    // 自己
+    { key: "hpAbove", label: "自己 HP ≥ %", group: "自己", type: "num", min: 0, max: 100, defaultVal: 50, unit: "%" },
+    { key: "hpBelow", label: "自己 HP < %", group: "自己", type: "num", min: 0, max: 100, defaultVal: 50, unit: "%" },
+    { key: "spAbove", label: "自己 SP ≥ %", group: "自己", type: "num", min: 0, max: 100, defaultVal: 30, unit: "%" },
+    { key: "spBelow", label: "自己 SP < %", group: "自己", type: "num", min: 0, max: 100, defaultVal: 50, unit: "%" },
+    { key: "selfHas", label: "自己有這些狀態", group: "自己", type: "statusList", defaultVal: [] },
+    { key: "selfLacks", label: "自己沒有這些狀態", group: "自己", type: "statusList", defaultVal: [] },
+    { key: "spheresAtLeast", label: "氣彈 ≥ 顆", group: "自己", type: "num", min: 0, max: 5, defaultVal: 5, unit: "顆" },
+    { key: "spheresBelow", label: "氣彈 < 顆", group: "自己", type: "num", min: 0, max: 5, defaultVal: 5, unit: "顆" },
+    { key: "performingSec", label: "演奏已超過", group: "自己", type: "num", min: 1, max: 300, defaultVal: 25, unit: "秒" },
+    { key: "afterSkill", label: "上一招是", group: "自己", type: "skillList", defaultVal: [] },
+    { key: "engaged", label: "交戰狀態", group: "自己", type: "bool", trueLabel: "交戰中", falseLabel: "非交戰", defaultVal: true },
+    { key: "minIntervalSec", label: "兩次至少間隔", group: "自己", type: "num", min: 1, max: 3600, defaultVal: 5, unit: "秒" },
+    { key: "refreshBeforeSec", label: "Buff 提前刷新", group: "自己", type: "num", min: 0, max: 600, defaultVal: 10, unit: "秒" },
+    { key: "weightAbove", label: "負重 ≥ %", group: "自己", type: "num", min: 0, max: 100, defaultVal: 50, unit: "%" },
+    { key: "weightBelow", label: "負重 < %", group: "自己", type: "num", min: 0, max: 100, defaultVal: 50, unit: "%" },
+    { key: "inTown", label: "城鎮狀態", group: "自己", type: "bool", trueLabel: "在城鎮", falseLabel: "不在城鎮", defaultVal: false },
+    { key: "maps", label: "只在這些地圖", group: "自己", type: "mapList", defaultVal: [] },
+    // 隊友
+    { key: "allyHas", label: "隊友身上有狀態", group: "隊友", type: "statusList", defaultVal: [] },
+    { key: "allyLacks", label: "隊友身上都沒有", group: "隊友", type: "statusList", defaultVal: [] },
+    { key: "allyAnyLacks", label: "有隊友身上沒有", group: "隊友", type: "statusList", defaultVal: [] },
+    { key: "allyHpBelow", label: "有隊友 HP < %", group: "隊友", type: "num", min: 1, max: 100, defaultVal: 50, unit: "%" },
+    { key: "allyDead", label: "有同圖隊友死亡", group: "隊友", type: "bool", trueLabel: "成立", falseLabel: "不成立", defaultVal: true },
+    { key: "allyTargetHpBelow", label: "目標隊友 HP < %", group: "隊友", type: "num", min: 1, max: 100, defaultVal: 60, unit: "%" },
+    { key: "allyTargetSpBelow", label: "目標隊友 SP < %", group: "隊友", type: "num", min: 1, max: 100, defaultVal: 30, unit: "%" },
+    { key: "allyTargetHas", label: "目標隊友有狀態", group: "隊友", type: "statusList", defaultVal: [] },
+    { key: "allyTargetLacks", label: "目標隊友沒有狀態", group: "隊友", type: "statusList", defaultVal: [] },
+    { key: "allyTargetJobs", label: "目標隊友是職業", group: "隊友", type: "jobList", defaultVal: [] },
+    { key: "allyTargetNotJobs", label: "目標隊友不是職業", group: "隊友", type: "jobList", defaultVal: [] },
+    { key: "inParty", label: "隊伍狀態", group: "隊友", type: "bool", trueLabel: "在隊伍中", falseLabel: "不在隊伍", defaultVal: false },
+    { key: "partyAtLeast", label: "同圖隊友 ≥ 位", group: "隊友", type: "num", min: 0, max: 12, defaultVal: 1, unit: "位" },
+    { key: "partyBelow", label: "同圖隊友 < 位", group: "隊友", type: "num", min: 1, max: 12, defaultVal: 1, unit: "位" },
+    { key: "partyAttackersMin", label: "打隊伍的怪 ≥ 隻", group: "隊友", type: "num", min: 0, max: 30, defaultVal: 3, unit: "隻" },
+    { key: "partyAttackersMax", label: "打隊伍的怪 ≤ 隻", group: "隊友", type: "num", min: 0, max: 30, defaultVal: 0, unit: "隻" },
+    // 正在打的怪
+    { key: "targetHpAbove", label: "目標 HP ≥ %", group: "正在打的怪", type: "num", min: 0, max: 100, defaultVal: 50, unit: "%" },
+    { key: "targetHpBelow", label: "目標 HP < %", group: "正在打的怪", type: "num", min: 0, max: 100, defaultVal: 30, unit: "%" },
+    { key: "targetHas", label: "目標有這些狀態", group: "正在打的怪", type: "mobStatusList", defaultVal: [] },
+    { key: "targetLacks", label: "目標沒有這些狀態", group: "正在打的怪", type: "mobStatusList", defaultVal: [] },
+    { key: "monsters", label: "指定目標怪物", group: "正在打的怪", type: "monsterList", defaultVal: [] },
+    { key: "elements", label: "目標屬性", group: "正在打的怪", type: "enumList", options: ELEMENTS, defaultVal: [] },
+    { key: "races", label: "目標種族", group: "正在打的怪", type: "enumList", options: RACES, defaultVal: [] },
+    { key: "sizes", label: "目標體型", group: "正在打的怪", type: "enumList", options: SIZES, defaultVal: [] },
+    { key: "boss", label: "目標 Boss", group: "正在打的怪", type: "bool", trueLabel: "僅 Boss", falseLabel: "僅非 Boss", defaultVal: false },
+    { key: "targetAggro", label: "目標正在打我", group: "正在打的怪", type: "bool", trueLabel: "打我", falseLabel: "沒打我", defaultVal: true },
+    { key: "targetOnAlly", label: "目標正在打隊友", group: "正在打的怪", type: "bool", trueLabel: "打隊友", falseLabel: "沒打隊友", defaultVal: true },
+    { key: "targetMisses", label: "對目標打空 ≥ 次", group: "正在打的怪", type: "num", min: 1, max: 50, defaultVal: 3, unit: "次" },
+    // 周圍
+    { key: "minEnemies", label: "身邊打我怪 ≥ 隻", group: "周圍", type: "num", min: 0, max: 30, defaultVal: 2, unit: "隻" },
+    { key: "maxEnemies", label: "身邊打我怪 ≤ 隻", group: "周圍", type: "num", min: 0, max: 30, defaultVal: 1, unit: "隻" },
+    { key: "nearMonsters", label: "身邊有這些怪", group: "周圍", type: "monsterList", defaultVal: [] },
+    { key: "notNearMonsters", label: "身邊沒有這些怪", group: "周圍", type: "monsterList", defaultVal: [] },
+  ];
+
+  const SKILL_PRESETS = [
+    { id: "auto_learned", label: "自動帶入已學核心技" },
+    { id: "priest_support", label: "神官輔助範本" },
+    { id: "sniper_dps", label: "神射輸出範本" },
+    { id: "tank_lure", label: "騎士／十字坦引怪" },
+    { id: "bard_dance_rotate", label: "詩舞自動輪唱" },
+  ];
+
   function clone(value) {
     if (value === undefined) return undefined;
     return JSON.parse(JSON.stringify(value));
@@ -692,11 +846,131 @@
         if (isBoss) next = applyMonsterControlPatch(next, id, { action: "defend", escape: "" });
       } else if (preset === "all_priority") {
         next = applyMonsterControlPatch(next, id, { action: "priority" });
-      } else if (preset === "all_defend") {
+      } else if (preset === "all_defend" || preset === "assist_only") {
         next = applyMonsterControlPatch(next, id, { action: "defend" });
+      } else if (preset === "lure_mode") {
+        if (!isBoss) next = applyMonsterControlPatch(next, id, { action: "lure" });
       }
     }
     return next;
+  }
+
+  function getMapOverrideEntry(cfg, mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return null;
+    return cfg.mapOverrides.find((o) => Array.isArray(o?.maps) && o.maps.includes(mid)) || null;
+  }
+
+  function hasMapOverrideContent(entry) {
+    if (!entry || typeof entry !== "object") return false;
+    return Boolean(
+      entry.lootFilter
+      || entry.lootPriority
+      || Array.isArray(entry.rarePickup)
+      || (Array.isArray(entry.monsterRules) && entry.monsterRules.length)
+    );
+  }
+
+  function patchMapOverrideLoot(cfg, mapId, mutator) {
+    const mid = String(mapId || "").trim();
+    if (!mid) return;
+    if (!Array.isArray(cfg.mapOverrides)) cfg.mapOverrides = [];
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+
+    if (idx >= 0) {
+      const entry = cfg.mapOverrides[idx];
+      if (entry.maps.length > 1) {
+        // Split out so sibling maps are untouched
+        entry.maps = entry.maps.filter((m) => m !== mid);
+        const cloned = clone(entry);
+        cloned.maps = [mid];
+        mutator(cloned);
+        if (hasMapOverrideContent(cloned) && cfg.mapOverrides.length < 12) {
+          cfg.mapOverrides.splice(idx + 1, 0, cloned);
+        }
+      } else {
+        mutator(entry);
+        if (!hasMapOverrideContent(entry)) cfg.mapOverrides.splice(idx, 1);
+      }
+    } else if (cfg.mapOverrides.length < 12) {
+      const fresh = { maps: [mid] };
+      mutator(fresh);
+      if (hasMapOverrideContent(fresh)) cfg.mapOverrides.push(fresh);
+    }
+  }
+
+  function buildSkillPresetForCharacter(presetId, learnedSkills = {}, existingSkills = [], inferFn = null) {
+    const learned = isPlainObject(learnedSkills) ? learnedSkills : {};
+    const has = (id) => Number(learned[id]) > 0;
+    const lvOf = (id, cap = 10) => clampInt(learned[id] || cap, 1, cap, 10);
+    const out = [];
+    const add = (skill, use, percent, extra = {}) => {
+      if (!has(skill)) return;
+      out.push({ skill, lv: lvOf(skill), use, percent, ...extra });
+    };
+
+    if (presetId === "priest_support") {
+      add("ALL_RESURRECTION", "heal", 100);
+      add("AL_HEAL", "heal", 65);
+      add("AL_BLESSING", "heal", 0);
+      add("PR_STRECOVERY", "heal", 0);
+      add("AL_BLESSING", "buff", 0);
+      add("AL_INCAGI", "buff", 0);
+      add("HP_ASSUMPTIO", "buff", 0);
+      add("PR_KYRIE", "buff", 0);
+      add("PR_MAGNIFICAT", "buff", 0);
+      add("PR_GLORIA", "buff", 0);
+      add("PR_IMPOSITIO", "buff", 0);
+      add("PR_SUFFRAGIUM", "buff", 0, { target: "allies" });
+      add("AL_ANGELUS", "buff", 0);
+      return out.length ? out : clone(existingSkills || []);
+    }
+    if (presetId === "sniper_dps") {
+      add("AC_CONCENTRATION", "buff", 0);
+      add("SN_SIGHT", "buff", 0);
+      add("SN_WINDWALK", "buff", 0);
+      add("SN_SHARPSHOOTING", "attack", 20);
+      add("AC_DOUBLE", "attack", 10);
+      add("SN_FALCONASSAULT", "attack", 25);
+      return out.length ? out : clone(existingSkills || []);
+    }
+    if (presetId === "tank_lure") {
+      add("SM_ENDURE", "buff", 0);
+      add("KN_TWOHANDQUICKEN", "buff", 0);
+      add("LK_AURABLADE", "buff", 0);
+      add("LK_CONCENTRATION", "buff", 0);
+      add("LK_PARRYING", "buff", 0);
+      add("CR_AUTOGUARD", "buff", 0);
+      add("CR_DEFENDER", "buff", 0);
+      add("CR_REFLECTSHIELD", "buff", 0);
+      add("SM_PROVOKE", "attack", 10, { repeat: "once" });
+      add("KN_BOWLINGBASH", "attack", 15);
+      return out.length ? out : clone(existingSkills || []);
+    }
+    if (presetId === "bard_dance_rotate") {
+      const songs = [
+        "BA_POEMBRAGI", "BA_ASSASSINCROSS", "BA_APPLEIDUN", "BA_WHISTLE",
+        "DC_SERVICEFORYOU", "DC_FORTUNEKISS", "DC_HUMMING", "DC_DONTFORGETME",
+      ];
+      songs.forEach((sid) => add(sid, "buff", 0, { cond: { allyLacks: [sid] } }));
+      if (out.length && has("BD_ADAPTATION")) {
+        add("BD_ADAPTATION", "buff", 0, { cond: { performingSec: 25 } });
+      }
+      return out.length ? out : clone(existingSkills || []);
+    }
+    // auto_learned fallback
+    const skipPassive = new Set([
+      "NV_BASIC", "SM_SWORD", "SM_TWOHAND", "SM_RECOVERY", "AC_OWL", "AC_VULTURE",
+      "AL_DP", "AL_DEMONBANE", "MG_SRECOVERY", "TF_DOUBLE", "TF_MISS", "AS_KATAR",
+      "KN_RIDING", "KN_CAVALIERMASTERY", "KN_SPEARMASTERY", "HP_MEDITATIO", "HP_MANARECHARGE",
+    ]);
+    for (const [sid, lv] of Object.entries(learned)) {
+      if (!(Number(lv) > 0) || skipPassive.has(sid)) continue;
+      if (out.length >= 16) break;
+      const info = inferFn ? inferFn(sid) : { use: "attack", percent: 10 };
+      out.push({ skill: sid, lv: clampInt(lv, 1, 10, 10), use: info.use, percent: info.use === "buff" ? 0 : info.percent });
+    }
+    return out.length ? out : clone(existingSkills || []);
   }
 
   function getMapOverrideMonsterRules(cfg, mapId) {
@@ -815,6 +1089,13 @@
     SIZES,
     MACRO_STEP_DEFS,
     HOMUN_SKILLS,
+    SUPPORT_SCOPE,
+    HEAL_TOO,
+    AILMENT_LABELS,
+    MOB_STATUS_LABELS,
+    JOB_FAMILY_OPTIONS,
+    COND_BLOCK_DEFS,
+    SKILL_PRESETS,
     clone,
     deepEqual,
     clampInt,
@@ -843,6 +1124,9 @@
     applyBatchMonsterPreset,
     getMapOverrideMonsterRules,
     setMapOverrideMonsterRules,
+    getMapOverrideEntry,
+    patchMapOverrideLoot,
+    buildSkillPresetForCharacter,
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,

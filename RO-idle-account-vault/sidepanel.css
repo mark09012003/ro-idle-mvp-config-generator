@@ -1279,7 +1279,7 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   padding-right: 2px;
 }
 .qc-status {
@@ -1306,12 +1306,12 @@ body {
 }
 .qc-card {
   border: 1px solid #dde4ec;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--paper);
-  padding: 8px;
+  padding: 6px 7px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 .qc-card-title {
   margin: 0;
@@ -2105,6 +2105,199 @@ body {
   padding-top: 4px;
   border-top: 1px dashed var(--line);
 }
+
+/* ==========================================================================
+   v1.18 Compact 1-Line Rows, Condition Blocks, Team Ops, & Drop Pills
+   ========================================================================== */
+.qc-team-panel {
+  border-color: #2c65b8;
+  background: #f8fbff;
+}
+.qc-mc-batch-btn.is-accent {
+  border-color: var(--accent);
+  background: var(--using);
+  color: var(--accent);
+  font-weight: 700;
+}
+.qc-mc-batch-btn.is-accent:hover {
+  background: var(--accent);
+  color: #fff;
+}
+.qc-mc-pill.is-active.is-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+.qc-sk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.qc-sk-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 29px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  min-width: 0;
+}
+.qc-sk-bar.is-open {
+  border-color: var(--accent);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  background: #f4f8fd;
+}
+.qc-sk-bar.is-off {
+  opacity: 0.58;
+}
+.qc-sk-bar input[type="checkbox"] {
+  margin: 0;
+  flex: 0 0 auto;
+}
+.qc-sk-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 1px 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+}
+.qc-sk-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--title);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qc-sk-meta {
+  font-size: 10.5px;
+  color: var(--dim);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qc-sk-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.qc-ico-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #d5dee8;
+  border-radius: 4px;
+  background: var(--head);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qc-ico-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--using);
+}
+.qc-ico-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.qc-sk-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  margin-top: -3px;
+  border: 1px solid var(--accent);
+  border-top: 0;
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+  background: #f8fbff;
+}
+.qc-sel-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.qc-sel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #c5d6ea;
+  background: #edf4fc;
+  color: var(--title);
+  font-size: 11px;
+  font-weight: 600;
+  max-width: 100%;
+}
+.qc-cond-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qc-cond-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border: 1px solid #d5dee8;
+  border-radius: 6px;
+  background: var(--paper);
+}
+.qc-cond-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.qc-cond-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--title);
+}
+.qc-cond-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.qc-combo.is-compact .qc-combo-trigger {
+  min-height: 24px;
+  padding: 1px 7px;
+  font-size: 11.5px;
+}
+.qc-topbar .qc-profile-row {
+  gap: 4px;
+}
+.qc-topbar .qc-profile-row .btn.tiny {
+  padding: 0 5px;
+  font-size: 11px;
+  height: 23px;
+  min-height: 23px;
+  white-space: nowrap;
+}
+.caption-tools .btn.tiny {
+  padding: 0 5px;
+  font-size: 11px;
+}
+
 
 
 

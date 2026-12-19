@@ -2498,9 +2498,220 @@ function buildPreviewSnapshot(charId, charName) {
   return JSON.parse(JSON.stringify(previewQuickConfigStore.get(key)));
 }
 
+async function readAccountCharactersInTab() {
+  try {
+    const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(12000) });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, characters: [] };
+    const data = await res.json();
+    const list = Array.isArray(data?.characters) ? data.characters : [];
+    return {
+      ok: true,
+      characters: list
+        .filter((c) => c && c.id != null)
+        .map((c) => ({ id: c.id, name: String(c.name || "").trim(), job: c.job || "" })),
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err), characters: [] };
+  }
+}
+
+async function runTeamProfileOperation({ scope, teamName, action, profileName, onProgress }) {
+  const cleanProfName = String(profileName || "").trim();
+  const actionLabel = action === "switchProfile" ? "切換配置" : "存當前配置";
+  if (action === "switchProfile" && !cleanProfName) {
+    throw new Error("全隊切換配置請先指定目標配置檔名稱（例如 01、練功、掛王）。");
+  }
+
+  const report = (msg) => {
+    if (typeof onProgress === "function") onProgress(msg);
+  };
+
+  const applyToCharactersInTab = async (tab, chars, acctLabel) => {
+    const out = [];
+    for (const ch of chars) {
+      const cid = String(ch.id);
+      const cname = String(ch.name || cid);
+      const prefix = acctLabel ? `${acctLabel}/${cname}` : cname;
+      report(`處理中：${prefix}…`);
+      let snap;
+      if (preview || !globalThis.chrome?.scripting) {
+        snap = buildPreviewSnapshot(cid, cname);
+      } else {
+        const [inj] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: readGameCharacterConfigInTab,
+          args: [cid, cleanLabel(cname, 24)],
+        });
+        snap = inj?.result;
+      }
+      if (!snap || !snap.ok) {
+        out.push(`✕ ${prefix}（讀取失敗）`);
+        continue;
+      }
+      let cmd = null;
+      let targetName = cleanProfName;
+      if (action === "saveCurrent") {
+        targetName = cleanProfName || snap.activeProfile || "01";
+        cmd = { type: "profileSave", name: targetName, config: snap.config || {} };
+      } else {
+        const hasProf = Array.isArray(snap.profiles) && snap.profiles.some((p) => p && p.name === cleanProfName);
+        if (!hasProf) {
+          out.push(`－ ${prefix}（無「${cleanProfName}」）`);
+          continue;
+        }
+        cmd = { type: "profileApply", name: cleanProfName };
+      }
+
+      let cmdRes;
+      if (preview || !globalThis.chrome?.scripting) {
+        const storeSnap = buildPreviewSnapshot(cid, cname);
+        if (cmd.type === "profileSave") {
+          const idx = storeSnap.profiles.findIndex((p) => p.name === cmd.name);
+          if (idx >= 0) storeSnap.profiles[idx].config = JSON.parse(JSON.stringify(cmd.config));
+          else storeSnap.profiles.push({ name: cmd.name, config: JSON.parse(JSON.stringify(cmd.config)) });
+          storeSnap.activeProfile = cmd.name;
+        } else {
+          const found = storeSnap.profiles.find((p) => p.name === cmd.name);
+          if (found) {
+            storeSnap.activeProfile = found.name;
+            storeSnap.config = JSON.parse(JSON.stringify(found.config));
+          }
+        }
+        previewQuickConfigStore.set(cid, storeSnap);
+        cmdRes = { ok: true };
+      } else {
+        const [inj] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: sendGameCharacterCommandInTab,
+          args: [cid, cmd],
+        });
+        cmdRes = inj?.result;
+      }
+      if (cmdRes?.ok) out.push(`✓ ${prefix}→${targetName}`);
+      else out.push(`✕ ${prefix}（${cmdRes?.error || "失敗"}）`);
+    }
+    return out;
+  };
+
+  if (scope === "currentAccount") {
+    const chars = liveApplyCharacters();
+    if (!chars.length) throw new Error("目前帳號沒有可操作的角色。");
+    const tab = (preview || !globalThis.chrome?.scripting) ? null : await findActiveGameTab();
+    if (!preview && (!tab || tab.id == null)) throw new Error("找不到已開啟的 playpq.com 遊戲分頁。");
+    const results = await applyToCharactersInTab(tab, chars, "");
+    return { summary: `目前帳號${actionLabel}完成`, results };
+  }
+
+  // scope === "vaultTeam" (cross-account across saved Vault team profiles)
+  const targetProfiles = (state.profiles || []).filter((p) => {
+    if (!p) return false;
+    if (!teamName || teamName === "__ALL__") return true;
+    if (teamName === "__NONE__") return !cleanLabel(p.team, 16);
+    return p.team === teamName;
+  });
+  if (!targetProfiles.length) throw new Error("選取的隊伍沒有已保存的帳號。");
+
+  if (preview || !globalThis.chrome?.scripting) {
+    const allResults = [];
+    for (const prof of targetProfiles) {
+      const label = shownLabel(prof) || prof.name || prof.id;
+      if (AccountVault.isGoogleAccount(prof)) {
+        allResults.push(`－ ${label}（跳過 Google 帳號）`);
+        continue;
+      }
+      const chars = Array.isArray(prof.characters) ? prof.characters.filter((c) => c && c.id != null) : [];
+      if (!chars.length) {
+        allResults.push(`－ ${label}（無角色資料）`);
+        continue;
+      }
+      allResults.push(...await applyToCharactersInTab(null, chars, label));
+    }
+    return { summary: `整隊${actionLabel}完成（${targetProfiles.length} 帳）`, results: allResults };
+  }
+
+  // Live extension cross-account switching with full restore in finally
+  if (state.routeBusy || sessionBusy) throw new Error("請等目前帳號切換或批次操作完成。");
+  sessionBusy = true;
+  const allResults = [];
+  try {
+    await navigator.locks.request("playpq-session", async () => {
+      const tabs = await chrome.tabs.query({ currentWindow: true });
+      const tab = tabs.find((t) => t.active && isGameUrl(t.url))
+        || tabs.find((t) => isGameUrl(t.url))
+        || (await chrome.tabs.query({ url: AccountVault.SITE + "*" })).find((t) => !t.incognito && isGameUrl(t.url));
+      if (!tab || tab.id == null) throw new Error("找不到已開啟的 playpq.com 遊戲分頁。");
+      const store = (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(tab.id));
+      if (!store || tab.incognito) throw new Error("請在一般視窗執行整隊跨帳號操作。");
+
+      const originalProfile = activeProfile();
+      const verifyAccountInTab = async () => {
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: async () => {
+            const response = await fetch("/api/auth/me", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+            return response.ok ? response.json() : null;
+          },
+        });
+        return AccountVault.pickAccountId(result?.result);
+      };
+
+      await AccountVault.setSwitchLock(true);
+      let switchedAway = false;
+      try {
+        for (const prof of targetProfiles) {
+          const label = shownLabel(prof) || prof.name || prof.id;
+          if (AccountVault.isGoogleAccount(prof)) {
+            allResults.push(`－ ${label}（跳過 Google 帳號）`);
+            continue;
+          }
+          report(`切換帳號：${label}…`);
+          try {
+            await AccountVault.replaceSession(store.id, prof, verifyAccountInTab);
+            switchedAway = true;
+          } catch (err) {
+            allResults.push(`✕ ${label}（切換失敗：${err?.message || "錯誤"}）`);
+            continue;
+          }
+          const [charsInj] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: readAccountCharactersInTab,
+          });
+          const liveChars = charsInj?.result?.ok ? charsInj.result.characters : [];
+          if (!liveChars.length) {
+            allResults.push(`－ ${label}（讀不到角色清單）`);
+            continue;
+          }
+          allResults.push(...await applyToCharactersInTab(tab, liveChars, label));
+        }
+      } finally {
+        if (switchedAway && originalProfile && !AccountVault.isGoogleAccount(originalProfile)) {
+          report(`還原原帳號：${shownLabel(originalProfile) || originalProfile.name}…`);
+          await AccountVault.replaceSession(store.id, originalProfile, verifyAccountInTab).catch(() => {});
+        }
+        await AccountVault.setSwitchLock(false);
+      }
+    });
+  } finally {
+    sessionBusy = false;
+  }
+  return { summary: `整隊${actionLabel}完成（${targetProfiles.length} 帳）`, results: allResults };
+}
+
 const quickConfigController = globalThis.QuickConfigUI
   ? globalThis.QuickConfigUI.createQuickConfigController({
       getLiveCharacters: () => liveApplyCharacters(),
+      getVaultTeams: () => ({
+        teams: orderedTeams(),
+        viewTeam: state.viewTeam || "",
+        profiles: (state.profiles || []).map((p) => ({
+          id: p.id,
+          name: shownLabel(p) || p.name || p.id,
+          team: cleanLabel(p.team, 16),
+          provider: p.provider || "",
+          characters: Array.isArray(p.characters) ? p.characters : [],
+        })),
+      }),
+      runTeamProfileOp: runTeamProfileOperation,
       getVaultCharacterNames: () => {
         const names = [];
         for (const p of (state.profiles || [])) {
@@ -2582,4 +2793,13 @@ function openQuickConfigFor(character) {
 const openQuickConfigBtn = document.querySelector("#open-quick-config");
 if (openQuickConfigBtn) {
   openQuickConfigBtn.addEventListener("click", () => openQuickConfigFor(null));
+}
+const openTeamOpsBtn = document.querySelector("#open-team-ops");
+if (openTeamOpsBtn) {
+  openTeamOpsBtn.addEventListener("click", () => {
+    if (!quickConfigController) return;
+    quickConfigController.openForCharacter(null, { openTeamOps: true }).catch((err) => {
+      setToast(err?.message || String(err));
+    });
+  });
 }

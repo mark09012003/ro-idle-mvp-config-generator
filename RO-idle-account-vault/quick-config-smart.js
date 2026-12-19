@@ -525,7 +525,72 @@
     };
     liveChars.forEach((c) => add(c?.name, "同帳號"));
     vaultNames.forEach((n) => add(n, "帳號櫃"));
-    return out.slice(0, 16);
+    return out.slice(0, 24);
+  }
+
+  function buildTeammateOptions({ liveChars = [], vaultNames = [], selfName = "", activeNames = [] }) {
+    const activeSet = new Set(activeNames || []);
+    const list = recommendTeammates({ liveChars, vaultNames, selfName });
+    return list.map((tm, idx) => ({
+      value: tm.name,
+      label: tm.name,
+      subtitle: tm.source,
+      badge: tm.source === "同帳號" ? "同帳" : "",
+      reason: activeSet.has(tm.name) ? "已加入" : (idx < 4 ? "隊友推薦" : ""),
+      recommended: tm.source === "同帳號",
+      recScore: tm.source === "同帳號" ? 100 - idx : 50 - idx,
+      tags: [tm.source === "同帳號" ? "rec" : "", "all"].filter(Boolean),
+      searchFields: [tm.name, tm.source],
+    }));
+  }
+
+  function buildStatusOptions({ kind = "player", model, catalogs }) {
+    const seen = new Set();
+    const out = [];
+    const push = (id, name, group, score) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      out.push({
+        value: id,
+        label: name || id,
+        subtitle: `${group} · ${id}`,
+        badge: group,
+        reason: "",
+        recommended: score >= 80,
+        recScore: score,
+        tags: [score >= 80 ? "rec" : "", "all"].filter(Boolean),
+        searchFields: [id, group],
+      });
+    };
+    if (kind === "mob") {
+      Object.entries(model?.MOB_STATUS_LABELS || {}).forEach(([id, name]) => push(id, name, "怪物狀態", 80));
+    } else {
+      Object.entries(model?.AILMENT_LABELS || {}).forEach(([id, name]) => push(id, name, "異常", 85));
+      Object.entries(catalogs?.skills || {}).forEach(([id, name]) => {
+        if (BUFF_SKILLS.has(id)) push(id, name, "Buff", 75);
+      });
+    }
+    out.sort((a, b) => (b.recScore - a.recScore) || a.label.localeCompare(b.label, "zh-Hant"));
+    return out;
+  }
+
+  function buildMapDropOptions({ mapDrops = [], catalogs }) {
+    const itemById = catalogs?.itemById || new Map();
+    return mapDrops.map((tuple) => {
+      const id = Number(tuple[0]);
+      const rate = Number(tuple[1]) || 0;
+      const isCard = Boolean(tuple[2]);
+      const meta = itemById.get(id);
+      const pct = rate >= 10000 ? "100%" : rate >= 100 ? `${(rate / 100).toFixed(rate % 100 === 0 ? 0 : 1)}%` : `${(rate / 100).toFixed(2)}%`;
+      return {
+        id,
+        name: meta ? meta.name : `#${id}`,
+        cat: isCard ? "card" : (meta?.cat || "etc"),
+        rate,
+        pct,
+        isCard,
+      };
+    });
   }
 
   // ==========================================================================
@@ -543,6 +608,7 @@
       keepOpenOnSelect = false,
       actionLabel = "", // e.g. "+ 加入" when used as quick-add picker
       activeSet = null, // Set of values already added (for multi-add toggle)
+      allowFreeText = false,
       disabled = false,
       compact = false,
       onSelect,
@@ -703,11 +769,33 @@
     function renderList() {
       listBox.replaceChildren();
       const rows = getFilteredOptions();
+      const q = query.trim();
+      if (allowFreeText && q && !rows.some((r) => String(r.value) === q)) {
+        listBox.append(el("button", {
+          type: "button",
+          class: "qc-combo-opt",
+          onClick: () => {
+            if (!actionLabel) {
+              currentValue = q;
+              updateTriggerText();
+            }
+            if (!keepOpenOnSelect) setOpen(false);
+            if (onSelect) onSelect(q, { value: q, label: q, custom: true });
+          },
+        }, [
+          el("span", { class: "qc-combo-opt-main" }, [
+            el("span", { class: "qc-combo-opt-title" }, [`直接使用「${q}」`]),
+            el("span", { class: "qc-combo-opt-sub" }, ["手動輸入項目"]),
+          ]),
+          el("span", { class: "qc-combo-act" }, [actionLabel || "選取"]),
+        ]));
+      }
       if (!rows.length) {
-        listBox.append(el("div", { class: "qc-combo-empty" }, ["找不到符合項目，可試試縮短關鍵字或切換「全部」"]));
+        if (!allowFreeText || !q) {
+          listBox.append(el("div", { class: "qc-combo-empty" }, ["找不到符合項目，可試試縮短關鍵字或切換「全部」"]));
+        }
         return;
       }
-      const q = query.trim();
       if (!q && (!activeFilter || activeFilter === "all")) {
         const recs = rows.filter((r) => r.recommended);
         const others = rows.filter((r) => !r.recommended);
@@ -773,6 +861,9 @@
     recommendItemsForContext,
     buildMonsterOptions,
     recommendTeammates,
+    buildTeammateOptions,
+    buildStatusOptions,
+    buildMapDropOptions,
     createSmartCombobox,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
