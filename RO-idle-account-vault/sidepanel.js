@@ -1795,6 +1795,7 @@ async function changeSession(profile, team = "") {
           }
         }
         setToast(profile ? "已切換到「" + mentionName(profile) + "」。" : "請在遊戲用 Discord 登入，完成後會自動加入清單。");
+        notifyToolsRefresh();
       } finally {
         await AccountVault.setSwitchLock(false);
       }
@@ -3040,5 +3041,70 @@ if (openTeamOpsBtn) {
     quickConfigController.openForCharacter(null, { openTeamOps: true }).catch((err) => {
       setToast(err?.message || String(err));
     });
+  });
+}
+
+// ==========================================================================
+// Integrated Tools Sub-view (Batch Refine / Market Buy / Quick Mail)
+// ==========================================================================
+const toolsViewEl = document.querySelector("#tools-view");
+const toolsFrameEl = document.querySelector("#tools-frame");
+const mainCaptionEl = document.querySelector("#main-caption");
+const vaultViewEl = document.querySelector("#vault-view");
+const qcViewEl = document.querySelector("#quick-config-view");
+let toolsFrameLoaded = false;
+
+function notifyToolsRefresh() {
+  if (toolsFrameLoaded && toolsFrameEl?.contentWindow) {
+    try { toolsFrameEl.contentWindow.postMessage({ type: "vault-tools:refresh" }, "*"); } catch {}
+  }
+}
+
+function openToolsView(initialTab = "") {
+  if (!toolsViewEl || !toolsFrameEl) return;
+  if (qcViewEl) qcViewEl.hidden = true;
+  if (vaultViewEl) vaultViewEl.hidden = true;
+  if (mainCaptionEl) mainCaptionEl.hidden = true;
+  toolsViewEl.hidden = false;
+  if (!toolsFrameLoaded) {
+    toolsFrameLoaded = true;
+    const qs = new URLSearchParams({ embed: "1" });
+    if (preview) qs.set("preview", "1");
+    toolsFrameEl.src = `tools/tools.html?${qs.toString()}`;
+    if (initialTab) {
+      toolsFrameEl.addEventListener("load", () => {
+        try { toolsFrameEl.contentWindow?.postMessage({ type: "vault-tools:activate", tab: initialTab }, "*"); } catch {}
+      }, { once: true });
+    }
+  } else {
+    if (initialTab) {
+      try { toolsFrameEl.contentWindow?.postMessage({ type: "vault-tools:activate", tab: initialTab }, "*"); } catch {}
+    }
+    notifyToolsRefresh();
+  }
+}
+
+function closeToolsView() {
+  if (!toolsViewEl) return;
+  toolsViewEl.hidden = true;
+  if (mainCaptionEl) mainCaptionEl.hidden = false;
+  if (vaultViewEl) vaultViewEl.hidden = false;
+  if (!preview) refresh().catch(() => {});
+}
+
+const openToolsBtn = document.querySelector("#open-tools");
+if (openToolsBtn) openToolsBtn.addEventListener("click", () => openToolsView());
+const toolsBackBtn = document.querySelector("#tools-back");
+if (toolsBackBtn) toolsBackBtn.addEventListener("click", closeToolsView);
+const toolsPopoutBtn = document.querySelector("#tools-popout");
+if (toolsPopoutBtn) {
+  toolsPopoutBtn.addEventListener("click", async () => {
+    const qs = preview ? "?preview=1" : "";
+    const url = globalThis.chrome?.runtime?.getURL ? chrome.runtime.getURL(`tools/tools.html${qs}`) : `tools/tools.html${qs}`;
+    if (globalThis.chrome?.windows?.create) {
+      await chrome.windows.create({ url, type: "popup", width: 420, height: 740, focused: true }).catch(() => {});
+    } else {
+      window.open(url, "_blank", "width=420,height=740");
+    }
   });
 }

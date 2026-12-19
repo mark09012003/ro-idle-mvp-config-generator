@@ -59,16 +59,50 @@
 
   const QUIVER_ARROWS = [
     { id: 1750, name: "箭矢" },
-    { id: 1751, name: "銀箭矢" },
-    { id: 1752, name: "火箭矢" },
+    { id: 1770, name: "鐵箭矢" },
     { id: 1753, name: "鋼鐵箭矢" },
-    { id: 1754, name: "水晶箭矢" },
+    { id: 1765, name: "神之金屬箭矢" },
+    { id: 1752, name: "火箭矢" },
+    { id: 1751, name: "銀箭矢" },
     { id: 1755, name: "風靈箭矢" },
     { id: 1756, name: "地靈箭矢" },
+    { id: 1754, name: "水靈箭矢" },
+    { id: 1767, name: "影子箭矢" },
     { id: 1757, name: "無形箭矢" },
-    { id: 1765, name: "神之金屬箭矢" },
-    { id: 1770, name: "鐵箭矢" },
+    { id: 1762, name: "鐵鏽箭矢" },
+    { id: 1772, name: "神聖箭矢" },
   ];
+
+  const QUIVER_TO_ARROW = {
+    12004: 1750,
+    12005: 1770,
+    12006: 1753,
+    12007: 1765,
+    12008: 1752,
+    12009: 1751,
+    12010: 1755,
+    12011: 1756,
+    12012: 1754,
+    12013: 1767,
+    12014: 1757,
+    12015: 1762,
+    12183: 1772,
+  };
+
+  const OVERRIDE_PICK_MAX = 50;
+  const OVERRIDE_LOOT_MAX = 200;
+  const GLOBAL_PICK_MAX = 200;
+  const GLOBAL_LOOT_MAX = 500;
+
+  const ITEM_CAT_LABELS = {
+    all: "全部分類",
+    card: "卡片",
+    equipment: "裝備",
+    material: "材料",
+    consumable: "消耗品",
+    ammo: "箭矢",
+    etc: "其他",
+  };
 
   const GEMSTONE_ITEMS = [
     { id: 715, name: "黃色魔力礦石" },
@@ -1079,6 +1113,384 @@
     return Object.keys(out).length ? out : undefined;
   }
 
+  // ==========================================================================
+  // Unified Loot Manager (v1.20.0, aligned with Tampermonkey batch-profile-sync)
+  // ==========================================================================
+  function isMapLootAction(action) {
+    return action === "rarePickup" || action === "priority" || action === "skip";
+  }
+
+  function getLootFlags(cfg, scopeMapId = "") {
+    const safeCfg = cfg && typeof cfg === "object" ? cfg : {};
+    const entry = scopeMapId ? (getMapOverrideEntry(safeCfg, scopeMapId) || {}) : safeCfg;
+    const rareSet = new Set(Array.isArray(entry.rarePickup) ? entry.rarePickup.map(Number) : []);
+    const prioSet = new Set(Array.isArray(entry.lootPriority?.items) ? entry.lootPriority.items.map(Number) : []);
+    const storageSet = new Set(Array.isArray(safeCfg.autoStorage?.items) ? safeCfg.autoStorage.items.map(Number) : []);
+    const sellSet = new Set(Array.isArray(safeCfg.autoSell) ? safeCfg.autoSell.map(Number) : []);
+    const lf = entry.lootFilter && typeof entry.lootFilter === "object" ? entry.lootFilter : null;
+    const filterItems = new Set(Array.isArray(lf?.items) ? lf.items.map(Number) : []);
+    const isSkipped = (id) => {
+      const nid = Number(id);
+      if (!lf) return false;
+      if (lf.mode === "only") return !filterItems.has(nid);
+      return filterItems.has(nid);
+    };
+    return { rareSet, prioSet, storageSet, sellSet, isSkipped, hasOverride: Boolean(scopeMapId && getMapOverrideEntry(safeCfg, scopeMapId)) };
+  }
+
+  function applyBulkLootAction(cfg, itemIds, action, scopeMapId = "", dropIds = null) {
+    const restrictToMap = Boolean(scopeMapId && isMapLootAction(action));
+    const inScope = (id) => !restrictToMap || !dropIds || Boolean(dropIds.has(Number(id)));
+    const ids = uniqueIds(restrictToMap && Array.isArray(itemIds) ? itemIds.filter(inScope) : itemIds);
+    if (!ids.length) return { ok: true, changed: 0, note: "" };
+    const idSet = new Set(ids);
+
+    if (action === "storage") {
+      if (!cfg.autoStorage || typeof cfg.autoStorage !== "object") {
+        cfg.autoStorage = { enabled: true, abovePercent: 50, items: [] };
+      }
+      cfg.autoStorage.enabled = true;
+      cfg.autoStorage.items = uniqueIds([...(cfg.autoStorage.items || []), ...ids]);
+      cfg.autoSell = uniqueIds((cfg.autoSell || []).filter((id) => !idSet.has(id)));
+      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項存倉（已自賣出移出）` };
+    }
+
+    if (action === "sell") {
+      cfg.autoSell = uniqueIds([...(cfg.autoSell || []), ...ids]);
+      if (cfg.autoStorage && Array.isArray(cfg.autoStorage.items)) {
+        cfg.autoStorage.items = uniqueIds(cfg.autoStorage.items.filter((id) => !idSet.has(id)));
+      }
+      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項賣出（已自存倉移出）` };
+    }
+
+    const pickMax = scopeMapId ? OVERRIDE_PICK_MAX : GLOBAL_PICK_MAX;
+    const lootMax = scopeMapId ? OVERRIDE_LOOT_MAX : GLOBAL_LOOT_MAX;
+
+    if (action === "clear") {
+      if (cfg.autoStorage && Array.isArray(cfg.autoStorage.items)) {
+        cfg.autoStorage.items = cfg.autoStorage.items.filter((id) => !idSet.has(id));
+      }
+      if (Array.isArray(cfg.autoSell)) {
+        cfg.autoSell = cfg.autoSell.filter((id) => !idSet.has(id));
+      }
+      const clearTarget = (target) => {
+        if (Array.isArray(target.rarePickup)) target.rarePickup = target.rarePickup.filter((id) => !idSet.has(id));
+        if (target.lootPriority && Array.isArray(target.lootPriority.items)) {
+          target.lootPriority.items = target.lootPriority.items.filter((id) => !idSet.has(id));
+          if (!target.lootPriority.items.length && !target.lootPriority.rare) delete target.lootPriority;
+        }
+        if (target.lootFilter && Array.isArray(target.lootFilter.items)) {
+          if (target.lootFilter.mode === "only") {
+            target.lootFilter.items = uniqueIds([...target.lootFilter.items, ...ids]);
+          } else {
+            target.lootFilter.items = target.lootFilter.items.filter((id) => !idSet.has(id));
+            if (!target.lootFilter.items.length && !target.lootFilter.skipRare) delete target.lootFilter;
+          }
+        }
+        if (Array.isArray(target.rarePickup) && !target.rarePickup.length && scopeMapId) delete target.rarePickup;
+      };
+      if (scopeMapId) {
+        if (getMapOverrideEntry(cfg, scopeMapId)) {
+          patchMapOverrideLoot(cfg, scopeMapId, clearTarget);
+        }
+      } else {
+        clearTarget(cfg);
+      }
+      return { ok: true, changed: ids.length, note: `已清除 ${ids.length} 項設定` };
+    }
+
+    const mutatePickup = (target) => {
+      if (action === "rarePickup") {
+        const merged = uniqueIds([...(target.rarePickup || []).filter(inScope), ...ids]).slice(0, pickMax);
+        target.rarePickup = merged;
+        if (target.lootFilter?.mode === "except" && Array.isArray(target.lootFilter.items)) {
+          target.lootFilter.items = uniqueIds(target.lootFilter.items.filter((id) => inScope(id) && !idSet.has(id))).slice(0, lootMax);
+          if (!target.lootFilter.items.length && !target.lootFilter.skipRare) delete target.lootFilter;
+        }
+        const truncated = ids.some((id) => !merged.includes(id));
+        return {
+          changed: merged.length,
+          note: truncated ? `已達${scopeMapId ? "單圖" : "全域"}必撿上限 ${pickMax} 項，保留前 ${pickMax} 項` : "",
+        };
+      }
+      if (action === "priority") {
+        const prev = target.lootPriority && typeof target.lootPriority === "object" ? target.lootPriority : { items: [] };
+        const merged = uniqueIds([...(prev.items || []).filter(inScope), ...ids]).slice(0, pickMax);
+        target.lootPriority = { ...(prev.rare ? { rare: true } : {}), items: merged };
+        if (target.lootFilter?.mode === "except" && Array.isArray(target.lootFilter.items)) {
+          target.lootFilter.items = uniqueIds(target.lootFilter.items.filter((id) => inScope(id) && !idSet.has(id))).slice(0, lootMax);
+          if (!target.lootFilter.items.length && !target.lootFilter.skipRare) delete target.lootFilter;
+        }
+        const truncated = ids.some((id) => !merged.includes(id));
+        return {
+          changed: merged.length,
+          note: truncated ? `已達優先撿上限 ${pickMax} 項，保留前 ${pickMax} 項` : "",
+        };
+      }
+      if (action === "skip") {
+        const curFilter = target.lootFilter && typeof target.lootFilter === "object"
+          ? clone(target.lootFilter)
+          : { mode: "except", items: [] };
+        if (curFilter.mode === "only") {
+          curFilter.items = uniqueIds((curFilter.items || []).filter((id) => inScope(id) && !idSet.has(id))).slice(0, lootMax);
+        } else {
+          curFilter.mode = "except";
+          curFilter.items = uniqueIds([...(curFilter.items || []).filter(inScope), ...ids]).slice(0, lootMax);
+        }
+        target.lootFilter = curFilter;
+        if (Array.isArray(target.rarePickup)) {
+          target.rarePickup = target.rarePickup.filter((id) => !idSet.has(id));
+          if (!target.rarePickup.length && scopeMapId) delete target.rarePickup;
+        }
+        if (target.lootPriority && Array.isArray(target.lootPriority.items)) {
+          target.lootPriority.items = target.lootPriority.items.filter((id) => !idSet.has(id));
+          if (!target.lootPriority.items.length && !target.lootPriority.rare) delete target.lootPriority;
+        }
+        return { changed: ids.length, note: "" };
+      }
+      return { changed: 0, note: "" };
+    };
+
+    let outcome = { changed: 0, note: "" };
+    if (scopeMapId) {
+      const res = patchMapOverrideLoot(cfg, scopeMapId, (entry) => { outcome = mutatePickup(entry); });
+      if (!res || !res.ok) return { ok: false, changed: 0, reason: res?.reason || "limit_reached", note: "" };
+    } else {
+      outcome = mutatePickup(cfg);
+    }
+    return { ok: true, ...outcome };
+  }
+
+  function toggleSingleLootAction(cfg, itemId, kind, scopeMapId = "", dropIds = null) {
+    const id = Number(itemId);
+    if (!Number.isFinite(id) || id <= 0) return { ok: false, changed: 0, note: "" };
+    const flags = getLootFlags(cfg, scopeMapId);
+    if (kind === "storage") {
+      if (flags.storageSet.has(id)) {
+        cfg.autoStorage.items = (cfg.autoStorage.items || []).filter((x) => Number(x) !== id);
+        return { ok: true, changed: 1, active: false, note: "" };
+      }
+      return { ...applyBulkLootAction(cfg, [id], "storage", scopeMapId, dropIds), active: true };
+    }
+    if (kind === "sell") {
+      if (flags.sellSet.has(id)) {
+        cfg.autoSell = (cfg.autoSell || []).filter((x) => Number(x) !== id);
+        return { ok: true, changed: 1, active: false, note: "" };
+      }
+      return { ...applyBulkLootAction(cfg, [id], "sell", scopeMapId, dropIds), active: true };
+    }
+    if (kind === "rarePickup") {
+      if (flags.rareSet.has(id)) {
+        const removeRare = (t) => {
+          t.rarePickup = (t.rarePickup || []).filter((x) => Number(x) !== id);
+          if (!t.rarePickup.length && scopeMapId) delete t.rarePickup;
+        };
+        if (scopeMapId) patchMapOverrideLoot(cfg, scopeMapId, removeRare);
+        else removeRare(cfg);
+        return { ok: true, changed: 1, active: false, note: "" };
+      }
+      return { ...applyBulkLootAction(cfg, [id], "rarePickup", scopeMapId, dropIds), active: true };
+    }
+    if (kind === "priority") {
+      if (flags.prioSet.has(id)) {
+        const removePrio = (t) => {
+          if (!t.lootPriority) return;
+          t.lootPriority.items = (t.lootPriority.items || []).filter((x) => Number(x) !== id);
+          if (!t.lootPriority.items.length && !t.lootPriority.rare) delete t.lootPriority;
+        };
+        if (scopeMapId) patchMapOverrideLoot(cfg, scopeMapId, removePrio);
+        else removePrio(cfg);
+        return { ok: true, changed: 1, active: false, note: "" };
+      }
+      return { ...applyBulkLootAction(cfg, [id], "priority", scopeMapId, dropIds), active: true };
+    }
+    if (kind === "skip") {
+      if (flags.isSkipped(id)) {
+        const removeSkip = (t) => {
+          if (!t.lootFilter) return;
+          if (t.lootFilter.mode === "only") {
+            t.lootFilter.items = uniqueIds([...(t.lootFilter.items || []), id]);
+          } else {
+            t.lootFilter.items = (t.lootFilter.items || []).filter((x) => Number(x) !== id);
+            if (!t.lootFilter.items.length && !t.lootFilter.skipRare) delete t.lootFilter;
+          }
+        };
+        if (scopeMapId) patchMapOverrideLoot(cfg, scopeMapId, removeSkip);
+        else removeSkip(cfg);
+        return { ok: true, changed: 1, active: false, note: "" };
+      }
+      return { ...applyBulkLootAction(cfg, [id], "skip", scopeMapId, dropIds), active: true };
+    }
+    return { ok: false, changed: 0, note: "" };
+  }
+
+  function buildDropItemsForMaps(dropCatalog, mapIds) {
+    if (!dropCatalog || !Array.isArray(dropCatalog.maps) || !dropCatalog.monsters || !dropCatalog.items) return [];
+    const mapById = new Map(dropCatalog.maps.map((m) => [m[0], m]));
+    const agg = new Map();
+    const seenMaps = new Set();
+    for (const mid of (mapIds || [])) {
+      if (!mid || seenMaps.has(mid)) continue;
+      seenMaps.add(mid);
+      const mapRow = mapById.get(mid);
+      if (!mapRow || !Array.isArray(mapRow[2])) continue;
+      for (const monId of mapRow[2]) {
+        const mon = dropCatalog.monsters[String(monId)];
+        if (!mon || !Array.isArray(mon[7])) continue;
+        const monName = String(mon[0] || monId);
+        for (const drop of mon[7]) {
+          const itemId = Number(drop[0]);
+          const rate = Number(drop[1]) || 0;
+          const isCard = Boolean(drop[2] === 1 || (itemId >= 4001 && itemId <= 4600));
+          const info = dropCatalog.items[String(itemId)];
+          if (!info) continue;
+          let rec = agg.get(itemId);
+          if (!rec) {
+            rec = {
+              id: itemId,
+              name: String(info[0] || itemId),
+              cat: isCard ? "card" : String(info[1] || "etc"),
+              sell: Number(info[2]) || 0,
+              weight: Number(info[3]) || 0,
+              isCard,
+              maxRate: rate,
+              sources: [monName],
+            };
+            agg.set(itemId, rec);
+          } else {
+            if (rate > rec.maxRate) rec.maxRate = rate;
+            if (!rec.sources.includes(monName)) rec.sources.push(monName);
+          }
+        }
+      }
+    }
+    return [...agg.values()];
+  }
+
+  function applyRotationRarePickupByMap(cfg, dropCatalog) {
+    const rotMaps = uniqueStrings((cfg?.mapRotation?.maps || []).map((s) => (typeof s === "string" ? s : s?.mapId)));
+    if (!cfg?.mapRotation?.enabled || !rotMaps.length) {
+      return { ok: false, mapCount: 0, truncatedMaps: 0, reason: "no_rotation" };
+    }
+    let mapCount = 0;
+    let truncatedMaps = 0;
+    for (const mid of rotMaps) {
+      const drops = buildDropItemsForMaps(dropCatalog, [mid])
+        .sort((a, b) => (b.maxRate - a.maxRate) || (b.sell - a.sell) || (a.id - b.id));
+      if (!drops.length) continue;
+      if (drops.length > OVERRIDE_PICK_MAX) truncatedMaps += 1;
+      const topIds = drops.slice(0, OVERRIDE_PICK_MAX).map((d) => d.id);
+      const dropIds = new Set(drops.map((d) => d.id));
+      const res = patchMapOverrideLoot(cfg, mid, (entry) => {
+        entry.rarePickup = topIds;
+        if (entry.lootFilter?.mode === "except" && Array.isArray(entry.lootFilter.items)) {
+          entry.lootFilter.items = entry.lootFilter.items.filter((x) => !topIds.includes(Number(x)));
+          if (!entry.lootFilter.items.length && !entry.lootFilter.skipRare) delete entry.lootFilter;
+        }
+      });
+      if (!res || !res.ok) {
+        return { ok: false, mapCount, truncatedMaps, reason: res?.reason || "limit_reached" };
+      }
+      if (dropIds.size) mapCount += 1;
+    }
+    return { ok: true, mapCount, truncatedMaps, reason: "" };
+  }
+
+  // ==========================================================================
+  // Unified Supply Manager (v1.20.0: arrows/quivers + potions/wings/gems)
+  // ==========================================================================
+  function defaultSupplyQtyForItem(itemId, cat = "") {
+    const id = Number(itemId);
+    if (QUIVER_TO_ARROW[id]) return { below: 2, qty: 10, source: "restock" };
+    if (cat === "ammo" || (id >= 1750 && id <= 1772)) return { below: 200, qty: 1000, source: "townBuy" };
+    if (id === 601 || id === 602) return { below: 20, qty: 100, source: "townBuy" };
+    if (id === 715 || id === 716 || id === 717) return { below: 20, qty: 100, source: "townBuy" };
+    if (cat === "sp" || id === 505) return { below: 15, qty: 60, source: "restock" };
+    if (cat === "buff" || id === 645 || id === 656 || id === 657) return { below: 5, qty: 20, source: "townBuy" };
+    if (cat === "hp" || cat === "hpsp" || (id >= 501 && id <= 504) || id === 547) return { below: 30, qty: 120, source: "townBuy" };
+    return { below: 20, qty: 100, source: "restock" };
+  }
+
+  function listMergedSupplyRules(cfg) {
+    const map = new Map();
+    for (const r of (cfg?.townBuy || [])) {
+      const id = Number(r.itemId);
+      if (!Number.isFinite(id) || id <= 0) continue;
+      map.set(id, { itemId: id, below: Number(r.below) || 1, qty: Number(r.qty) || 1, inShop: true, inStorage: false });
+    }
+    for (const r of (cfg?.restock || [])) {
+      const id = Number(r.itemId);
+      if (!Number.isFinite(id) || id <= 0) continue;
+      const cur = map.get(id);
+      if (cur) {
+        cur.inStorage = true;
+      } else {
+        map.set(id, { itemId: id, below: Number(r.below) || 1, qty: Number(r.qty) || 1, inShop: false, inStorage: true });
+      }
+    }
+    return [...map.values()].map((row) => ({
+      itemId: row.itemId,
+      below: row.below,
+      qty: row.qty,
+      source: row.inShop && row.inStorage ? "both" : row.inShop ? "townBuy" : "restock",
+    }));
+  }
+
+  function setSupplyRule(cfg, itemId, opts = {}) {
+    const id = Number(itemId);
+    if (!Number.isFinite(id) || id <= 0) return { autoLinkedArrow: null };
+    const source = opts.source || "townBuy";
+    if (source === "remove") {
+      cfg.townBuy = removeRestockRule(cfg.townBuy, id);
+      cfg.restock = removeRestockRule(cfg.restock, id);
+      return { autoLinkedArrow: null };
+    }
+    const existing = listMergedSupplyRules(cfg).find((r) => r.itemId === id);
+    const below = clampInt(opts.below ?? existing?.below ?? 20, 1, 30000, 20);
+    const qty = clampInt(opts.qty ?? existing?.qty ?? Math.max(below, 100), 1, 30000, Math.max(below, 100));
+    if (source === "townBuy") {
+      cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty);
+      cfg.restock = removeRestockRule(cfg.restock, id);
+    } else if (source === "restock") {
+      cfg.restock = upsertRestockRule(cfg.restock, id, below, qty);
+      cfg.townBuy = removeRestockRule(cfg.townBuy, id);
+    } else if (source === "both") {
+      cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty);
+      cfg.restock = upsertRestockRule(cfg.restock, id, below, qty);
+    }
+    let autoLinkedArrow = null;
+    const arrowId = QUIVER_TO_ARROW[id];
+    if (arrowId) {
+      if (!cfg.autoBuy || typeof cfg.autoBuy !== "object") cfg.autoBuy = {};
+      const quivers = uniqueIds(cfg.autoBuy.quivers || []);
+      if (!quivers.includes(arrowId)) {
+        cfg.autoBuy.quivers = [...quivers, arrowId];
+        autoLinkedArrow = arrowId;
+      }
+      if (!cfg.autoBuy.quiverBelow) cfg.autoBuy.quiverBelow = 50;
+    }
+    return { autoLinkedArrow };
+  }
+
+  function importPotionsToSupply(cfg, itemCatMap = null) {
+    const existing = new Set(listMergedSupplyRules(cfg).map((r) => r.itemId));
+    const candidates = [
+      ...(cfg?.hpPotion?.items || []).map((id) => [Number(id), "hp"]),
+      ...(cfg?.spPotion?.items || []).map((id) => [Number(id), "sp"]),
+      ...(cfg?.buffPotion?.items || []).map((id) => [Number(id), "buff"]),
+    ];
+    let added = 0;
+    for (const [id, fallbackCat] of candidates) {
+      if (!Number.isFinite(id) || id <= 0 || existing.has(id)) continue;
+      const cat = (itemCatMap && itemCatMap.get(id)) || fallbackCat;
+      const def = defaultSupplyQtyForItem(id, cat);
+      setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty });
+      existing.add(id);
+      added += 1;
+    }
+    return added;
+  }
+
   function exportAutoConfigJson(config, meta = {}) {
     return {
       format: "ro-idle-autoconfig",
@@ -1110,6 +1522,10 @@
     NUMERIC_PROFILE_RE,
     SYNC_SECTIONS,
     QUIVER_ARROWS,
+    QUIVER_TO_ARROW,
+    OVERRIDE_PICK_MAX,
+    OVERRIDE_LOOT_MAX,
+    ITEM_CAT_LABELS,
     GEMSTONE_ITEMS,
     STAT_KEYS,
     ELEMENTS,
@@ -1146,6 +1562,16 @@
     upsertGemRule,
     removeGemRule,
     setStorageKeep,
+    isMapLootAction,
+    getLootFlags,
+    applyBulkLootAction,
+    toggleSingleLootAction,
+    buildDropItemsForMaps,
+    applyRotationRarePickupByMap,
+    defaultSupplyQtyForItem,
+    listMergedSupplyRules,
+    setSupplyRule,
+    importPotionsToSupply,
     upsertMonsterRule,
     removeMonsterRule,
     applyMonsterControlPatch,

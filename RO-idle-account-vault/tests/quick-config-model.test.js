@@ -304,3 +304,76 @@ test("mapOverrides 12-entry limit returns limit_reached without corrupting sibli
   assert.deepEqual(okRes, { ok: true });
   assert.equal(cfg.mapOverrides.length, 12);
 });
+
+test("unified loot manager toggles 5 states with mutual exclusion and rotation rarePickup", () => {
+  const cfg = M.ensureDraftShape({
+    mapRotation: { enabled: true, maps: [{ mapId: "pay_fild02", minutes: 10 }] },
+    autoStorage: { enabled: false, abovePercent: 50, items: [] },
+    autoSell: [],
+    rarePickup: [],
+    lootPriority: { items: [] },
+  });
+  // Storage & Sell are mutually exclusive
+  assert.equal(M.toggleSingleLootAction(cfg, 926, "storage").ok, true);
+  assert.equal(M.getLootFlags(cfg).storageSet.has(926), true);
+  assert.equal(M.toggleSingleLootAction(cfg, 926, "sell").ok, true);
+  assert.equal(M.getLootFlags(cfg).storageSet.has(926), false);
+  assert.equal(M.getLootFlags(cfg).sellSet.has(926), true);
+
+  // Skip clears rarePickup & priority
+  assert.equal(M.toggleSingleLootAction(cfg, 920, "rarePickup").ok, true);
+  assert.equal(M.getLootFlags(cfg).rareSet.has(920), true);
+  assert.equal(M.toggleSingleLootAction(cfg, 920, "skip").ok, true);
+  assert.equal(M.getLootFlags(cfg).rareSet.has(920), false);
+  assert.equal(M.getLootFlags(cfg).isSkipped(920), true);
+
+  // Bulk clear removes all actions
+  assert.equal(M.applyBulkLootAction(cfg, [920, 926], "clear").ok, true);
+  assert.equal(M.getLootFlags(cfg).sellSet.has(926), false);
+  assert.equal(M.getLootFlags(cfg).isSkipped(920), false);
+
+  // applyRotationRarePickupByMap writes mapOverride capped at OVERRIDE_PICK_MAX (50)
+  const fakeDrops = Array.from({ length: 60 }, (_, i) => [1000 + i, 6000 - i * 50, 0]);
+  const fakeItems = Object.fromEntries(fakeDrops.map(([id]) => [String(id), [`道具${id}`, "material", 10, 1]]));
+  const dropCatalog = {
+    maps: [["pay_fild02", "斐揚森林 02", [1025]]],
+    monsters: { 1025: ["青蛇", 15, 0, 0, "earth", "brute", "medium", fakeDrops] },
+    items: fakeItems,
+  };
+  const rotRes = M.applyRotationRarePickupByMap(cfg, dropCatalog);
+  assert.equal(rotRes.ok, true);
+  assert.equal(rotRes.mapCount, 1);
+  assert.equal(rotRes.truncatedMaps, 1);
+  assert.equal(M.getMapOverrideEntry(cfg, "pay_fild02").rarePickup.length, M.OVERRIDE_PICK_MAX);
+});
+
+test("unified supply manager merges townBuy/restock, auto-links quivers, and imports potions", () => {
+  const cfg = M.ensureDraftShape({
+    hpPotion: { enabled: true, belowPercent: 50, items: [547, 504] },
+    spPotion: { enabled: true, belowPercent: 25, items: [505] },
+    buffPotion: { enabled: true, belowPercent: 0, items: [656] },
+    autoBuy: { quivers: [], quiverBelow: 0, potions: [] },
+    townBuy: [],
+    restock: [],
+  });
+
+  // Import potions from Tab 2 recovery settings
+  const added = M.importPotionsToSupply(cfg);
+  assert.equal(added, 4);
+  const merged = M.listMergedSupplyRules(cfg);
+  assert.equal(merged.length, 4);
+  assert.equal(merged.find((r) => r.itemId === 547).source, "townBuy");
+  assert.equal(merged.find((r) => r.itemId === 505).source, "restock");
+  assert.equal(merged.find((r) => r.itemId === 656).qty, 20);
+
+  // Switch 547 to "both" and verify present in both arrays
+  M.setSupplyRule(cfg, 547, { source: "both", below: 40, qty: 150 });
+  assert.equal(cfg.townBuy.find((x) => x.itemId === 547).qty, 150);
+  assert.equal(cfg.restock.find((x) => x.itemId === 547).qty, 150);
+
+  // Adding a quiver (12009 銀箭矢筒) auto-links 1751 (銀箭矢) into autoBuy.quivers
+  const qRes = M.setSupplyRule(cfg, 12009, { source: "restock", below: 2, qty: 10 });
+  assert.equal(qRes.autoLinkedArrow, 1751);
+  assert.equal(cfg.autoBuy.quivers.includes(1751), true);
+  assert.ok(cfg.autoBuy.quiverBelow > 0);
+});

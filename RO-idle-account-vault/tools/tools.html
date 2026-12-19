@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>諾倫放置實用工具（精練・攤位・寄信）</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="tools.css">
+  <script defer src="tools-bootstrap.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="tool-header">
+      <div class="brand">
+        <h1>諾倫放置工具</h1>
+        <span class="version-pill">v1.20.0</span>
+      </div>
+      <div class="header-actions">
+        <button id="keep-awake" class="btn-pill" type="button" hidden title="懸浮視窗開啟時定時模擬滑鼠滑動，避免頁面進入休息">● 防休息</button>
+        <button id="theme-toggle" class="btn-icon" type="button" title="切換淺色／深色主題" aria-label="切換淺色／深色主題">◐</button>
+        <button id="open-floating" class="btn-ghost" type="button" hidden>浮動視窗</button>
+      </div>
+    </header>
+
+    <div class="role-card">
+      <div class="role-top">
+        <p id="character">讀取目前角色中…</p>
+        <button id="refresh" class="btn-ghost btn-sm" type="button" disabled>更新</button>
+      </div>
+      <div id="role-meta" class="role-meta" hidden>
+        <span id="role-town" class="meta-chip"></span>
+        <span id="role-weight" class="meta-chip"></span>
+        <span id="role-slots" class="meta-chip"></span>
+        <span id="role-zeny" class="meta-chip meta-gold"></span>
+      </div>
+    </div>
+
+    <nav id="tool-tabs" class="tool-tabs tool-tabs-3" role="tablist" aria-label="工具分類">
+      <button id="tab-refine" type="button" role="tab" aria-controls="panel-refine" aria-selected="true">🔨 裝備精練</button>
+      <button id="tab-market" type="button" role="tab" aria-controls="panel-market" aria-selected="false" tabindex="-1">🛒 攤位購買</button>
+      <button id="tab-mail" type="button" role="tab" aria-controls="panel-mail" aria-selected="false" tabindex="-1">✉ 快速寄信</button>
+    </nav>
+
+    <main class="app-main">
+      <section id="panel-refine" class="tool-panel" role="tabpanel" aria-labelledby="tab-refine">
+        <div class="card">
+          <div class="field-grid-2">
+            <label class="field">
+              <span class="field-label">精練方式</span>
+              <select id="mode" disabled>
+                <option value="weapon">武器（神工匠技能）</option>
+                <option value="weapon-npc">武器（城鎮精練師）</option>
+                <option value="armor">防具（城鎮精練師）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">目標等級</span>
+              <select id="target" disabled><option value="0">安全值（100%）</option></select>
+            </label>
+          </div>
+          <p id="mode-help" class="helper-text"></p>
+
+          <details id="refine-options" class="accordion">
+            <summary id="refine-options-summary">補給與進階設定：商店金屬</summary>
+            <div class="accordion-body">
+              <label class="check-row"><input id="storage-materials" type="checkbox" disabled><span>從倉庫補足材料</span></label>
+              <label class="check-row"><input id="storage-weapons" type="checkbox" disabled><span>從倉庫挑選裝備</span></label>
+              <label class="check-row"><input id="refine-shop-metals" type="checkbox" disabled><span>倉庫缺一／二級金屬時自動從商店買（普隆德拉）</span></label>
+              <label class="check-row"><input id="refine-buy-materials" type="checkbox" disabled><span>缺材料時自動從目前城鎮攤位購買</span></label>
+              <div id="refine-buy-options" class="refine-buy-options" hidden>
+                <label class="field" data-refine-mat="984"><span class="field-label">神之金屬上限</span><input id="refine-max-984" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="985"><span class="field-label">鋁上限</span><input id="refine-max-985" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="1010"><span class="field-label">一級金屬上限</span><input id="refine-max-1010" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="1011"><span class="field-label">二級金屬上限</span><input id="refine-max-1011" type="number" min="1" step="1" placeholder="留空不買"></label>
+              </div>
+              <label id="auto-equip-option" class="check-row" hidden><input id="auto-equip" type="checkbox"><span>自動穿戴防具後精練，完成後換回原裝</span></label>
+            </div>
+          </details>
+        </div>
+
+        <fieldset id="gear" class="card gear-card" disabled>
+          <legend class="sr-only">選擇裝備</legend>
+          <div class="equipment-filters">
+            <input id="equipment-query" type="search" placeholder="搜尋裝備名稱或道具 ID" aria-label="搜尋裝備">
+            <select id="equipment-location" aria-label="裝備來源">
+              <option value="">全部來源</option>
+              <option value="bag">背包</option>
+              <option value="worn">已穿戴</option>
+              <option value="storage">倉庫</option>
+            </select>
+          </div>
+          <div class="gear-toolbar">
+            <label class="check-inline"><input id="select-all" type="checkbox"><span>全選篩選結果</span></label>
+            <span id="equipment-count" class="count-pill" aria-live="polite"></span>
+          </div>
+          <div id="equipment" class="gear-list"></div>
+        </fieldset>
+
+        <p id="plan" class="callout callout-info"></p>
+        <p id="results" class="callout callout-result" aria-live="polite" hidden></p>
+
+        <div class="actions actions-split">
+          <button id="start" class="btn-primary" type="button" disabled>開始精練</button>
+          <button id="stop" class="btn-danger" type="button" disabled>停止批次</button>
+        </div>
+      </section>
+
+      <section id="panel-market" class="tool-panel" role="tabpanel" aria-labelledby="tab-market" hidden>
+        <div id="market" class="card">
+          <div class="card-head">
+            <h2>攤位搜尋與限價購買</h2>
+            <span class="badge-soft">同攤位合併買</span>
+          </div>
+          <fieldset id="market-fields" class="bare-fieldset" disabled>
+            <div class="market-presets">
+              <select id="market-preset-select" aria-label="常用掃貨預設">
+                <option value="">— 常用掃貨預設 —</option>
+              </select>
+              <button id="market-preset-save" class="btn-secondary btn-sm" type="button">存常用</button>
+              <button id="market-preset-delete" class="btn-ghost btn-sm btn-danger-text" type="button" disabled>刪除</button>
+            </div>
+            <label class="field">
+              <span class="field-label">道具名稱</span>
+              <input id="market-name" maxlength="40" type="search" placeholder="輸入裝備、材料、卡片或消耗品關鍵字">
+            </label>
+            <div class="market-limits">
+              <label class="field">
+                <span class="field-label">類型／洞數</span>
+                <select id="market-holes">
+                  <option value="any">不限（含非裝備）</option>
+                  <option value="non-equip">僅非裝備</option>
+                  <option value="0">0 洞裝備</option>
+                  <option value="1">1 洞裝備</option>
+                  <option value="2">2 洞裝備</option>
+                  <option value="3">3 洞裝備</option>
+                  <option value="4">4 洞裝備</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">單價上限（Zeny）</span>
+                <input id="market-price" type="number" min="1" step="1" placeholder="例：25000">
+              </label>
+              <label class="field">
+                <span class="field-label">數量</span>
+                <input id="market-qty" type="number" min="1" max="10000" value="1">
+              </label>
+            </div>
+            <label class="check-row check-highlight"><input id="market-auto-store" type="checkbox"><span>負重超過 50% 自動存倉（僅存本次買到的物品）</span></label>
+            <label class="check-row"><input id="market-store-after" type="checkbox"><span>購買完成後自動將本次買到的物品全部存倉</span></label>
+            <div class="actions actions-split">
+              <button id="market-search" class="btn-secondary" type="button">搜尋並預覽</button>
+              <button id="market-buy" class="btn-primary" type="button" disabled>確認批次購買</button>
+            </div>
+          </fieldset>
+          <p id="market-status" class="status-banner" role="status">搜尋各城鎮攤位（含裝備與非裝備），同攤位會合併一次購買。</p>
+          <ul id="market-preview" class="item-list" hidden></ul>
+          <div id="market-other" class="remote-section" hidden>
+            <p class="section-sub">其他城鎮 · 到當地後重新搜尋即可購買</p>
+            <ul id="market-remote-list" class="item-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-mail" class="tool-panel" role="tabpanel" aria-labelledby="tab-mail" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>快速批次寄信</h2>
+            <span class="badge-soft">每封最多 5 件</span>
+          </div>
+          <p class="helper-text">自動將背包或倉庫中可交易、未上鎖、未穿戴的物品分批寄出；從倉庫領出材料類時會依剩餘負重領到上限後一次寄出。僅能寄給互為好友且不同帳號的角色，須在有卡普拉倉庫的城鎮。</p>
+          <div class="field-grid-2">
+            <label class="field">
+              <span class="field-label">收件人（角色名稱）</span>
+              <input id="mail-to" type="text" maxlength="40" placeholder="互為好友的角色名稱" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">留言（選填）</span>
+              <input id="mail-note" type="text" maxlength="200" placeholder="可留空" autocomplete="off">
+            </label>
+          </div>
+          <label class="check-row"><input id="mail-include-storage" type="checkbox"><span>包含倉庫物品（依剩餘負重自動分批領出寄送）</span></label>
+        </div>
+
+        <fieldset id="mail-gear" class="card gear-card" disabled>
+          <legend class="sr-only">選擇要寄出的物品</legend>
+          <div class="mail-filters">
+            <input id="mail-query" type="search" placeholder="搜尋道具名稱或 ID" aria-label="搜尋可寄物品">
+            <select id="mail-location" aria-label="物品來源">
+              <option value="">全部來源</option>
+              <option value="bag">背包</option>
+              <option value="storage">倉庫</option>
+            </select>
+            <select id="mail-category" aria-label="物品種類">
+              <option value="">全部種類</option>
+              <option value="material">材料</option>
+              <option value="consumable">消耗品</option>
+              <option value="equipment">裝備</option>
+              <option value="card">卡片</option>
+              <option value="ammo">箭矢</option>
+              <option value="etc">其他</option>
+            </select>
+          </div>
+          <div class="gear-toolbar">
+            <label class="check-inline"><input id="mail-select-all" type="checkbox"><span>全選篩選結果</span></label>
+            <span id="mail-count" class="count-pill" aria-live="polite"></span>
+          </div>
+          <div id="mail-items" class="gear-list"></div>
+        </fieldset>
+
+        <p id="mail-plan" class="callout callout-info"></p>
+        <p id="mail-results" class="callout callout-result" aria-live="polite" hidden></p>
+
+        <div class="actions actions-split">
+          <button id="mail-start" class="btn-primary" type="button" disabled>開始全部寄出</button>
+          <button id="mail-stop" class="btn-danger" type="button" disabled>停止寄信</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="utility">
+      <p id="status" class="footer-status" role="status" aria-live="polite">讀取遊戲角色中…</p>
+      <details id="settings-sync" class="settings-sync">
+        <summary>同步設定（跨電腦匯出／匯入）</summary>
+        <div class="actions actions-split">
+          <button id="settings-export" class="btn-secondary btn-sm" type="button">複製設定 JSON</button>
+          <button id="settings-import" class="btn-secondary btn-sm" type="button">匯入設定 JSON</button>
+        </div>
+        <p id="settings-status" class="helper-text" role="status"></p>
+      </details>
+    </footer>
+  </div>
+</body>
+</html>

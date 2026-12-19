@@ -52,6 +52,7 @@
       maps: [],
       mapById: new Map(),
       mapDrops: {},
+      dropCatalog: null,
       items: [],
       itemById: new Map(),
       monsters: [],
@@ -84,11 +85,19 @@
         msg: "",
         msgTone: "",
       },
+      itemsSubTab: "drops", // drops | supply
       loot: {
         scope: "mapOverride", // default to Single-Map mode!
         mapId: "",
         query: "",
-        cat: "all", // all | card | equipment | consumable | material | configured
+        source: "map", // map | rotation | all | configured
+        cat: "all", // all | card | equipment | material | consumable | ammo | etc
+        stateFilter: "all", // all | unset | rarePickup | priority | storage | sell | skip
+        sort: "rate", // rate | sell | name
+        msg: "",
+        msgTone: "",
+      },
+      supply: {
         msg: "",
         msgTone: "",
       },
@@ -122,9 +131,10 @@
             return fallback;
           }
         };
-        const [maps, mapDrops, items, monstersObj, monsterMetaObj, skills] = await Promise.all([
+        const [maps, mapDrops, dropCatalog, items, monstersObj, monsterMetaObj, skills] = await Promise.all([
           loadJson("ro-catalog.json", []),
           loadJson("map-drops.json", {}),
+          loadJson("data/ro-drop-catalog.json", null),
           loadJson("item-labels.json", []),
           loadJson("monster-labels.json", {}),
           loadJson("monster-meta.json", {}),
@@ -133,8 +143,27 @@
         catalogs.maps = Array.isArray(maps) ? maps : [];
         catalogs.mapById = new Map(catalogs.maps.map((m) => [m.id, m]));
         catalogs.mapDrops = mapDrops && typeof mapDrops === "object" ? mapDrops : {};
-        catalogs.items = Array.isArray(items) ? items : [];
+        catalogs.dropCatalog = dropCatalog && typeof dropCatalog === "object" ? dropCatalog : null;
+        catalogs.items = Array.isArray(items) ? items.slice() : [];
         catalogs.itemById = new Map(catalogs.items.map((it) => [it[0], { id: it[0], name: it[1], cat: it[2] }]));
+        if (catalogs.dropCatalog?.items) {
+          for (const [idStr, info] of Object.entries(catalogs.dropCatalog.items)) {
+            const id = Number(idStr);
+            if (!id || !Array.isArray(info)) continue;
+            const sell = Number(info[2]) || 0;
+            const weight = Number(info[3]) || 0;
+            const existing = catalogs.itemById.get(id);
+            if (existing) {
+              existing.sell = sell;
+              existing.weight = weight;
+              existing.dropCat = String(info[1] || existing.cat || "etc");
+            } else {
+              const cat = String(info[1] || "etc");
+              catalogs.items.push([id, String(info[0] || id), cat]);
+              catalogs.itemById.set(id, { id, name: String(info[0] || id), cat, dropCat: cat, sell, weight });
+            }
+          }
+        }
         catalogs.monsterById = new Map();
         catalogs.monsterMetaById = new Map();
         const mons = [];
@@ -555,19 +584,29 @@
       const recs = S.recommendItemsForContext({ mode: mode || "general", catalogs, snapshot: qstate.snapshot, recentIds: S.loadRecent("item") });
       const recMap = new Map(recs.map((r) => [r.id, r]));
       const allowedCats = extraOpts.filterCats ? new Set(extraOpts.filterCats) : null;
+      const predicate = typeof extraOpts.predicate === "function" ? extraOpts.predicate : null;
+      const bagQtyById = new Map();
+      for (const it of (qstate.snapshot?.inventory || [])) {
+        if (it?.itemId) bagQtyById.set(Number(it.itemId), (bagQtyById.get(Number(it.itemId)) || 0) + (Number(it.qty) || 1));
+      }
       const options = [];
       for (const [id, name, cat] of catalogs.items) {
         if (allowedCats && !allowedCats.has(cat)) continue;
+        if (predicate && !predicate(id, name, cat)) continue;
         const rec = recMap.get(id);
+        const qty = rec?.qty ?? bagQtyById.get(id) ?? 0;
+        const isQuiver = Boolean(M.QUIVER_TO_ARROW?.[id]);
+        const isPotion = ["hp", "sp", "hpsp", "buff"].includes(cat) || (id >= 501 && id <= 506) || id === 547 || id === 645 || id === 656 || id === 657;
+        const isWingGem = [601, 602, 611, 715, 716, 717].includes(id);
         options.push({
           value: String(id),
           label: name,
-          subtitle: `#${id}${rec?.qty ? ` · 背包×${rec.qty}` : ""}`,
-          badge: cat === "ammo" ? "箭矢" : cat === "card" ? "卡" : "",
+          subtitle: `#${id}${qty ? ` · 背包×${qty}` : ""}`,
+          badge: isQuiver ? "箭筒" : cat === "ammo" ? "箭矢" : cat === "card" ? "卡" : "",
           reason: rec ? rec.reason : "",
           recommended: Boolean(rec),
-          recScore: rec ? rec.score : 0,
-          tags: [rec ? "rec" : "", rec?.qty ? "bag" : "", "all"].filter(Boolean),
+          recScore: rec ? rec.score : (isQuiver || isWingGem ? 10 : 0),
+          tags: [rec ? "rec" : "", qty ? "bag" : "", isPotion ? "potion" : "", isWingGem ? "winggem" : "", isQuiver ? "quiver" : "", cat === "ammo" ? "ammo" : "", "all"].filter(Boolean),
           searchFields: [String(id)],
         });
       }
@@ -1435,114 +1474,118 @@
     }
 
     // ========================================================================
-    // TAB 3: Single-Map Item/Drop Control Panel + Collapsible Global Lists
+    // TAB 3: Enhanced Drop Manager (Tampermonkey parity) + Optimized Supply Tab
     // ========================================================================
-    function buildRestockDet(listKey, title, recMode) {
-      const rules = qstate.draft[listKey] || [];
-      const body = el("div", { class: "qc-details-body" }, [
-        ...rules.map((r) => el("div", { class: "qc-sk-bar" }, [
-          el("span", { class: "qc-sk-name", title: itemName(r.itemId) }, [itemName(r.itemId)]),
-          el("span", { class: "qc-num-unit" }, ["<", makeNumInput(r.below, 1, 30000, (v) => updateDraft((cfg) => { cfg[listKey] = M.upsertRestockRule(cfg[listKey], r.itemId, v, Math.max(v, r.qty)); }))]),
-          el("span", { class: "qc-num-unit" }, ["→", makeNumInput(r.qty, 1, 30000, (v) => updateDraft((cfg) => { cfg[listKey] = M.upsertRestockRule(cfg[listKey], r.itemId, r.below, v); }))]),
-          el("button", { class: "qc-ico-btn", type: "button", onClick: () => updateDraft((cfg) => { cfg[listKey] = M.removeRestockRule(cfg[listKey], r.itemId); }, true) }, ["×"]),
-        ])),
-        buildSmartItemSinglePicker(0, recMode, (id) => updateDraft((cfg) => {
-          const exists = (cfg[listKey] || []).some((x) => Number(x.itemId) === id);
-          cfg[listKey] = exists ? M.removeRestockRule(cfg[listKey], id) : M.upsertRestockRule(cfg[listKey], id, 50, 300);
-        }, true), { actionLabel: "+ 加", emptyLabel: "+ 搜尋新增補貨道具…", activeSet: new Set(rules.map((r) => String(r.itemId))) }),
-      ]);
-      const det = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[listKey]) }, [
-        el("summary", { onClick: () => { qstate.openDetails[listKey] = !det.open; } }, [title, el("span", { class: "qc-pill-tag" }, [`${rules.length} 項`])]),
-        body,
-      ]);
-      return det;
-    }
-
-    function buildIdListDet(detailKey, title, getList, setList, recMode) {
-      const list = getList();
-      const det = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[detailKey]) }, [
-        el("summary", { onClick: () => { qstate.openDetails[detailKey] = !det.open; } }, [title, el("span", { class: "qc-pill-tag" }, [`${list.length} 項`])]),
-        el("div", { class: "qc-details-body" }, [
-          buildSelectedItemPills(list, (id) => updateDraft((cfg) => { setList(cfg, M.toggleIdInList(getList(), id)); }, true)),
-          buildSmartItemSinglePicker(0, recMode, (id) => updateDraft((cfg) => { setList(cfg, M.toggleIdInList(getList(), id)); }, true), { actionLabel: "+ 加", emptyLabel: "+ 搜尋加入道具…", activeSet: new Set(list.map(String)) }),
-        ]),
-      ]);
-      return det;
-    }
-
     function buildItemsTab() {
       const d = qstate.draft;
       const lt = qstate.loot;
+      const sup = qstate.supply;
+      const subTabs = el("div", { class: "qc-subtabs", role: "tablist" }, [
+        el("button", {
+          type: "button",
+          class: `qc-subtab${qstate.itemsSubTab === "drops" ? " is-active" : ""}`,
+          role: "tab",
+          "aria-selected": String(qstate.itemsSubTab === "drops"),
+          onClick: () => { qstate.itemsSubTab = "drops"; render(); },
+        }, ["📦 掉落物管理"]),
+        el("button", {
+          type: "button",
+          class: `qc-subtab${qstate.itemsSubTab === "supply" ? " is-active" : ""}`,
+          role: "tab",
+          "aria-selected": String(qstate.itemsSubTab === "supply"),
+          onClick: () => { qstate.itemsSubTab = "supply"; render(); },
+        }, ["🎒 補給與存倉"]),
+      ]);
+
+      if (qstate.itemsSubTab === "supply") {
+        return [subTabs, ...buildSupplySubTab(d, sup)];
+      }
+      return [subTabs, ...buildDropsSubTab(d, lt)];
+    }
+
+    function buildDropsSubTab(d, lt) {
       const activeMapId = lt.mapId || d.lockMap || "";
-      const activeMap = catalogs.mapById.get(activeMapId);
       const isMapScope = lt.scope === "mapOverride";
+      const scopeMapId = isMapScope ? activeMapId : "";
+      const overrideCount = Array.isArray(d.mapOverrides) ? d.mapOverrides.length : 0;
 
-      // Read/Write loot state depending on scope (Single-Map mapOverrides vs Global)
-      const getLootState = (cfg = d) => {
-        if (isMapScope) {
-          const entry = M.getMapOverrideEntry(cfg, activeMapId) || {};
-          return {
-            filter: entry.lootFilter || null,
-            priority: entry.lootPriority || null,
-            rarePickup: Array.isArray(entry.rarePickup) ? entry.rarePickup : null,
-          };
-        }
-        return {
-          filter: cfg.lootFilter || null,
-          priority: cfg.lootPriority || null,
-          rarePickup: Array.isArray(cfg.rarePickup) ? cfg.rarePickup : [],
-        };
+      const dropCatalog = catalogs.dropCatalog;
+      const getRotMapIds = () => {
+        const list = (d.mapRotation?.maps || []).map((s) => (typeof s === "string" ? s : s?.mapId)).filter(Boolean);
+        return list.length ? [...new Set(list)] : (activeMapId ? [activeMapId] : []);
       };
 
-      const mutateLoot = (cfg, fn) => {
-        if (isMapScope) {
-          return M.patchMapOverrideLoot(cfg, activeMapId, fn);
+      // Build drop lookup map for the currently selected single map (needed for map-scoped gating)
+      const activeMapDrops = activeMapId && dropCatalog
+        ? M.buildDropItemsForMaps(dropCatalog, [activeMapId])
+        : (catalogs.mapDrops[activeMapId] || []).map(([id, pct, isCard]) => {
+            const meta = catalogs.itemById.get(Number(id));
+            return {
+              id: Number(id),
+              name: meta?.name || String(id),
+              cat: isCard ? "card" : (meta?.dropCat || meta?.cat || "etc"),
+              sell: meta?.sell || 0,
+              isCard: Boolean(isCard),
+              maxRate: Math.round((Number(pct) || 0) * 100),
+              sources: [],
+            };
+          });
+      const activeDropIds = new Set(activeMapDrops.map((r) => r.id));
+
+      const collectSourceItems = () => {
+        if (lt.source === "map") return activeMapDrops;
+        if (lt.source === "rotation" && dropCatalog) {
+          return M.buildDropItemsForMaps(dropCatalog, getRotMapIds());
         }
-        fn(cfg);
-        return { ok: true };
-      };
-
-      const getDropStatus = (st, itemId) => {
-        const isRare = Array.isArray(st.rarePickup) && st.rarePickup.includes(itemId);
-        if (isRare) return "must";
-        const isPrio = Array.isArray(st.priority?.items) && st.priority.items.includes(itemId);
-        if (isPrio) return "prio";
-        if (st.filter?.mode === "except" && Array.isArray(st.filter.items) && st.filter.items.includes(itemId)) return "skip";
-        return "default";
-      };
-
-      const setDropStatus = (cfg, itemId, mode) => mutateLoot(cfg, (target) => {
-        // Ensure base containers when initializing mapOverride
-        const baseFilter = target.lootFilter || (isMapScope && d.lootFilter ? M.clone(d.lootFilter) : { mode: "except", items: [] });
-        const basePrio = target.lootPriority || (isMapScope && d.lootPriority ? M.clone(d.lootPriority) : { items: [] });
-        const baseRare = Array.isArray(target.rarePickup) ? target.rarePickup.slice() : (isMapScope ? (d.rarePickup || []).slice() : []);
-
-        // Remove item from all three lists first
-        const nextFilterItems = (baseFilter.items || []).filter((x) => x !== itemId);
-        const nextPrioItems = (basePrio.items || []).filter((x) => x !== itemId);
-        const nextRareItems = baseRare.filter((x) => x !== itemId);
-
-        if (mode === "skip") {
-          baseFilter.mode = "except";
-          baseFilter.items = [...nextFilterItems, itemId];
-        } else {
-          baseFilter.items = nextFilterItems;
+        const byId = new Map(activeMapDrops.map((x) => [x.id, x]));
+        if (lt.source === "all" && dropCatalog?.items) {
+          for (const [idStr, info] of Object.entries(dropCatalog.items)) {
+            const id = Number(idStr);
+            if (!id || byId.has(id) || !Array.isArray(info)) continue;
+            byId.set(id, {
+              id,
+              name: String(info[0] || id),
+              cat: String(info[1] || "etc"),
+              sell: Number(info[2]) || 0,
+              isCard: info[1] === "card" || (id >= 4001 && id <= 4600),
+              maxRate: 0,
+              sources: [],
+            });
+          }
+          return [...byId.values()];
         }
-        if (mode === "prio") basePrio.items = [...nextPrioItems, itemId];
-        else basePrio.items = nextPrioItems;
-        if (mode === "must") nextRareItems.push(itemId);
-
-        if (baseFilter.mode === "only" || baseFilter.items.length || baseFilter.skipRare) target.lootFilter = baseFilter;
-        else delete target.lootFilter;
-        if (basePrio.rare || basePrio.items.length) target.lootPriority = basePrio;
-        else delete target.lootPriority;
-        if (nextRareItems.length || !isMapScope) target.rarePickup = nextRareItems;
-        else delete target.rarePickup;
-      });
+        // "configured" or fallback
+        const flags = M.getLootFlags(d, scopeMapId);
+        const cfgIds = new Set([
+          ...flags.rareSet,
+          ...flags.prioSet,
+          ...flags.storageSet,
+          ...flags.sellSet,
+          ...((d.lootFilter?.items || []).map(Number)),
+          ...((scopeMapId ? M.getMapOverrideEntry(d, scopeMapId)?.lootFilter?.items || [] : []).map(Number)),
+        ]);
+        const list = [];
+        for (const id of cfgIds) {
+          if (!id) continue;
+          if (byId.has(id)) { list.push(byId.get(id)); continue; }
+          const meta = catalogs.itemById.get(id);
+          const info = dropCatalog?.items?.[String(id)];
+          list.push({
+            id,
+            name: String(info?.[0] || meta?.name || `道具 #${id}`),
+            cat: String(info?.[1] || meta?.dropCat || meta?.cat || "etc"),
+            sell: Number(info?.[2] ?? meta?.sell ?? 0),
+            isCard: (id >= 4001 && id <= 4600) || info?.[1] === "card",
+            maxRate: 0,
+            sources: [],
+          });
+        }
+        return list;
+      };
 
       const dropListContainer = el("div", { class: "qc-mc-table" });
-      const dropCountPill = el("span", { class: "qc-pill-tag" });
-      const dropShownEl = el("span", { style: "font-size:11px;color:var(--dim);font-weight:600" });
+      const dropStatsEl = el("div", { class: "qc-drop-stats" });
+      const dropShownEl = el("span", { style: "font-size:10.5px;color:var(--dim);font-weight:700;white-space:nowrap" });
       const lootMsgEl = el("p", { class: "qc-mc-inline-msg", "data-tone": lt.msgTone || "", hidden: !lt.msg }, [lt.msg]);
       const setLootMsg = (text, tone = "ok") => {
         lt.msg = text || "";
@@ -1551,161 +1594,386 @@
         lootMsgEl.dataset.tone = lt.msgTone;
         lootMsgEl.hidden = !lt.msg;
       };
-      const overrideCount = Array.isArray(d.mapOverrides) ? d.mapOverrides.length : 0;
+
+      let lastFilteredIds = [];
+
+      const normalizeCat = (row) => {
+        if (row.isCard || row.cat === "card") return "card";
+        if (row.cat === "equipment" || row.cat === "weapon" || row.cat === "armor") return "equipment";
+        if (row.cat === "ammo") return "ammo";
+        if (row.cat === "material") return "material";
+        if (["consumable", "hp", "sp", "hpsp", "buff"].includes(row.cat)) return "consumable";
+        return "etc";
+      };
 
       function rebuildDropList() {
-        const st = getLootState(d);
-        const rawDrops = catalogs.mapDrops[activeMapId] || [];
-        const dropRows = S ? S.buildMapDropOptions({ mapDrops: rawDrops, catalogs }) : [];
+        const flags = M.getLootFlags(d, scopeMapId);
+        const sourceItems = collectSourceItems();
         const kw = String(lt.query || "").trim();
-        const filtered = dropRows.filter((row) => {
-          const status = getDropStatus(st, row.id);
-          if (lt.cat === "card" && !row.isCard) return false;
-          if (lt.cat === "equipment" && row.cat !== "equipment") return false;
-          if (lt.cat === "consumable" && !["hp", "sp", "hpsp", "buff", "consumable", "ammo"].includes(row.cat)) return false;
-          if (lt.cat === "material" && row.cat !== "material" && row.cat !== "etc") return false;
-          if (lt.cat === "configured" && status === "default") return false;
+
+        const filtered = sourceItems.filter((row) => {
+          const cat = normalizeCat(row);
+          if (lt.cat !== "all" && cat !== lt.cat) return false;
+          const isRare = flags.rareSet.has(row.id);
+          const isPrio = flags.prioSet.has(row.id);
+          const isStore = flags.storageSet.has(row.id);
+          const isSell = flags.sellSet.has(row.id);
+          const isSkip = flags.isSkipped(row.id);
+          const isAny = isRare || isPrio || isStore || isSell || isSkip;
+          if (lt.stateFilter === "unset" && isAny) return false;
+          if (lt.stateFilter === "rarePickup" && !isRare) return false;
+          if (lt.stateFilter === "priority" && !isPrio) return false;
+          if (lt.stateFilter === "storage" && !isStore) return false;
+          if (lt.stateFilter === "sell" && !isSell) return false;
+          if (lt.stateFilter === "skip" && !isSkip) return false;
           if (kw) {
-            const sc = S ? S.scoreTextMatch(kw, row.name, [String(row.id)]) : (row.name.includes(kw) || String(row.id).includes(kw) ? 60 : 0);
+            const sc = S
+              ? S.scoreTextMatch(kw, row.name, [String(row.id), ...(row.sources || [])])
+              : (row.name.includes(kw) || String(row.id).includes(kw) ? 60 : 0);
             if (sc <= 0) return false;
           }
           return true;
         });
-        const configuredCnt = dropRows.filter((r) => getDropStatus(st, r.id) !== "default").length;
-        dropCountPill.textContent = isMapScope
-          ? (M.getMapOverrideEntry(d, activeMapId)?.lootFilter || M.getMapOverrideEntry(d, activeMapId)?.lootPriority || M.getMapOverrideEntry(d, activeMapId)?.rarePickup ? `覆寫中 (${configuredCnt})` : "沿用全域")
-          : `全域 (${configuredCnt})`;
 
-        const shown = filtered.slice(0, 60);
-        dropShownEl.textContent = `${shown.length}/${filtered.length}`;
+        filtered.sort((a, b) => {
+          if (lt.sort === "sell") return (b.sell - a.sell) || (b.maxRate - a.maxRate) || (a.id - b.id);
+          if (lt.sort === "name") return a.name.localeCompare(b.name, "zh-Hant") || (a.id - b.id);
+          return (b.maxRate - a.maxRate) || (b.sell - a.sell) || (a.id - b.id);
+        });
+
+        lastFilteredIds = filtered.map((x) => x.id);
+
+        if (isMapScope) {
+          dropStatsEl.textContent = `必撿 ${flags.rareSet.size}/${M.OVERRIDE_PICK_MAX} · 優先 ${flags.prioSet.size}/${M.OVERRIDE_PICK_MAX} · 存倉 ${flags.storageSet.size} · 賣出 ${flags.sellSet.size}`;
+        } else {
+          dropStatsEl.textContent = `存倉 ${flags.storageSet.size} · 賣出 ${flags.sellSet.size} · 必撿進包 ${flags.rareSet.size} · 優先 ${flags.prioSet.size}`;
+        }
+
+        const shown = filtered.slice(0, 80);
+        dropShownEl.textContent = `${shown.length}/${filtered.length} 項`;
         dropListContainer.replaceChildren();
         if (!shown.length) {
-          dropListContainer.append(el("span", { class: "qc-hint" }, ["此篩選無符合掉落物"]));
+          dropListContainer.append(el("div", { class: "qc-mc-empty" }, ["沒有符合篩選條件的掉落物"]));
           return;
         }
-        const DROP_MODES = [["default", "預設"], ["skip", "不撿"], ["prio", "優先"], ["must", "必撿"]];
+
+        const ACTION_BTNS = [
+          ["rarePickup", "必撿", "is-must", "必撿進包（直進背包）"],
+          ["priority", "優先", "is-prio", "優先撿"],
+          ["skip", "不撿", "is-danger", "不撿"],
+          ["storage", "存倉", "is-store", "自動存倉（全圖共用）"],
+          ["sell", "賣出", "is-sell", "回城自動賣出（全圖共用）"],
+        ];
+
         for (const row of shown) {
-          const curStatus = getDropStatus(st, row.id);
-          dropListContainer.append(el("div", { class: `qc-drop-tr${curStatus !== "default" ? " is-configured" : ""}` }, [
-            el("div", { class: "qc-mc-title" }, [
-              el("span", { class: "qc-mc-name", title: `${row.name} (#${row.id})` }, [row.name]),
-              row.isCard ? el("span", { class: "qc-mc-tag is-mvp" }, ["卡"]) : null,
-              el("span", { class: "qc-mc-lv" }, [row.pct]),
+          const cat = normalizeCat(row);
+          const catLbl = M.ITEM_CAT_LABELS[cat] || "其他";
+          const rateText = row.maxRate > 0 ? `${(row.maxRate / 100).toFixed(row.maxRate < 100 ? 2 : 1)}%` : "—";
+          const isRare = flags.rareSet.has(row.id);
+          const isPrio = flags.prioSet.has(row.id);
+          const isSkip = flags.isSkipped(row.id);
+          const isStore = flags.storageSet.has(row.id);
+          const isSell = flags.sellSet.has(row.id);
+          const activeMap = { rarePickup: isRare, priority: isPrio, skip: isSkip, storage: isStore, sell: isSell };
+          const anySet = isRare || isPrio || isSkip || isStore || isSell;
+
+          dropListContainer.append(el("div", { class: `qc-drop-card-tr${anySet ? " is-configured" : ""}` }, [
+            el("div", { class: "qc-mc-r1" }, [
+              el("div", { class: "qc-mc-title" }, [
+                el("span", { class: "qc-mc-name", title: `${row.name} (#${row.id})` }, [row.name]),
+                row.isCard ? el("span", { class: "qc-mc-tag is-mvp" }, ["卡"]) : null,
+                el("span", { class: "qc-mc-lv" }, [`#${row.id}·${catLbl}`]),
+              ]),
+              el("div", { class: "qc-drop-meta-right" }, [
+                el("span", {}, [rateText]),
+                el("span", { class: "qc-drop-price" }, [row.sell ? `${row.sell}z` : "—"]),
+              ]),
             ]),
-            el("div", { class: "qc-seg is-drop" }, DROP_MODES.map(([mval, mlbl]) => el("button", {
-              type: "button",
-              class: `qc-seg-btn${curStatus === mval ? (mval === "default" ? " is-active is-default" : mval === "skip" ? " is-active is-danger" : " is-active") : ""}`,
-              onClick: () => {
-                let writeRes = { ok: true };
-                updateDraft((cfg) => { writeRes = setDropStatus(cfg, row.id, mval); }, false);
-                if (!writeRes?.ok) {
-                  setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
-                  setStatus("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
-                  render();
-                  return;
-                }
-                setLootMsg(`✓ ${row.name} 已設為「${mlbl}」`, "ok");
-                rebuildDropList();
-              },
-            }, [mlbl]))),
+            row.sources?.length ? el("div", { class: "qc-drop-src", title: `來源：${row.sources.join("、")}` }, [
+              `來源：${row.sources.slice(0, 4).join("、")}${row.sources.length > 4 ? "…" : ""}`,
+            ]) : null,
+            el("div", { class: "qc-seg is-full-5" }, ACTION_BTNS.map(([kind, lbl, activeCls, tip]) => {
+              const disabled = isMapScope && M.isMapLootAction(kind) && !activeDropIds.has(row.id);
+              return el("button", {
+                type: "button",
+                class: `qc-seg-btn${activeMap[kind] ? ` is-active ${activeCls}` : ""}`,
+                title: disabled ? "非此地圖掉落物（請切全域或選該地圖）" : tip,
+                disabled,
+                onClick: () => {
+                  let res = { ok: true };
+                  updateDraft((cfg) => { res = M.toggleSingleLootAction(cfg, row.id, kind, scopeMapId, activeDropIds); }, false);
+                  if (!res?.ok) {
+                    setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                    render();
+                    return;
+                  }
+                  const stateTxt = res.active ? `已設「${lbl}」` : `已取消「${lbl}」`;
+                  setLootMsg(`✓ ${row.name} ${stateTxt}${res.note ? `（${res.note}）` : ""}`, "ok");
+                  rebuildDropList();
+                },
+              }, [lbl]);
+            })),
           ]));
         }
       }
 
+      const runBulk = (action, label) => {
+        if (!lastFilteredIds.length) {
+          setLootMsg("目前篩選沒有可套用的道具", "warn");
+          return;
+        }
+        let res = { ok: true };
+        updateDraft((cfg) => { res = M.applyBulkLootAction(cfg, lastFilteredIds, action, scopeMapId, activeDropIds); }, false);
+        if (!res?.ok) {
+          setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+          render();
+          return;
+        }
+        setLootMsg(`✓ ${label}（${res.changed} 項）${res.note ? `・${res.note}` : ""}`, "ok");
+        rebuildDropList();
+      };
+
       const lootCapBox = isMapScope ? buildMapOverrideCapBox(
         d,
         activeMapId,
-        () => { lt.scope = "global"; setLootMsg("已切換至全域撿取規則", "ok"); render(); },
+        () => { lt.scope = "global"; setLootMsg("已切換至全域掉落設定", "ok"); render(); },
         (_mid, lbl) => { setLootMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
       ) : null;
 
+      const catOpts = Object.entries(M.ITEM_CAT_LABELS || { all: "全部分類" });
       const lootCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["掉落與撿取面板", dropCountPill]),
+        el("h3", { class: "qc-card-title" }, ["掉落物管理", dropShownEl]),
         el("div", { class: "qc-mc-scope" }, [
-          el("button", { type: "button", class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "mapOverride"; if (!lt.mapId) lt.mapId = d.lockMap || ""; lt.msg = ""; render(); } }, [`${isMapScope ? "◉" : "○"} 單圖覆寫 (${overrideCount}/12)`]),
-          el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "global"; lt.msg = ""; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域撿取規則`]),
+          el("button", { type: "button", class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "mapOverride"; lt.source = "map"; if (!lt.mapId) lt.mapId = d.lockMap || ""; lt.msg = ""; render(); } }, [`${isMapScope ? "◉" : "○"} 單圖覆寫 (${overrideCount}/12)`]),
+          el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "global"; lt.msg = ""; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域設定`]),
         ]),
         buildSmartMapPicker(activeMapId, (mid) => { lt.mapId = mid; lt.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        dropStatsEl,
         lootCapBox,
         el("div", { class: "qc-mc-filter-row" }, [
-          el("input", { type: "search", class: "qc-search", placeholder: "搜尋本地圖掉落物…", value: lt.query, onInput: (e) => { lt.query = e.target.value; rebuildDropList(); } }),
-          makeSelect([["all", "全部"], ["card", "卡片"], ["equipment", "裝備"], ["consumable", "消耗"], ["material", "材料"], ["configured", "已設"]], lt.cat, (v) => { lt.cat = v; rebuildDropList(); }),
+          el("input", { type: "search", class: "qc-search", placeholder: "搜尋道具名稱、ID 或怪物…", value: lt.query, onInput: (e) => { lt.query = e.target.value; rebuildDropList(); } }),
+          makeSelect([["map", "此地圖掉落物"], ["rotation", "全部巡迴掉落"], ["all", "全部道具"], ["configured", "僅已設定項目"]], lt.source, (v) => { lt.source = v; rebuildDropList(); }),
         ]),
-        el("div", { class: "qc-row" }, [
-          el("div", { class: "qc-mc-batch" }, [
-            el("button", {
-              type: "button", class: "qc-mc-batch-btn",
-              onClick: () => {
-                let writeRes = { ok: true };
-                let nextRare = false;
-                updateDraft((cfg) => {
-                  writeRes = mutateLoot(cfg, (target) => {
-                    const p = target.lootPriority || { items: [] };
-                    nextRare = !p.rare;
-                    target.lootPriority = { ...p, rare: nextRare };
-                  });
-                }, false);
-                if (!writeRes?.ok) {
-                  setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
-                  render();
-                  return;
-                }
-                setLootMsg(nextRare ? "✓ 已開啟稀有優先撿" : "已關閉稀有優先撿", "ok");
-                rebuildDropList();
-              },
-            }, ["切換稀有優先"]),
-            el("button", {
-              type: "button", class: "qc-mc-batch-btn is-accent",
-              onClick: () => {
-                const cards = (catalogs.mapDrops[activeMapId] || []).filter((t) => t[2]).map((t) => Number(t[0]));
-                if (!cards.length) {
-                  setLootMsg("本地圖沒有卡片掉落", "warn");
-                  return;
-                }
-                let writeRes = { ok: true };
-                updateDraft((cfg) => {
-                  for (const cid of cards) {
-                    const r = setDropStatus(cfg, cid, "must");
-                    if (!r?.ok) { writeRes = r; break; }
-                  }
-                }, false);
-                if (!writeRes?.ok) {
-                  setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
-                  render();
-                  return;
-                }
-                setLootMsg(`✓ 已將本地圖 ${cards.length} 張卡片設為「必撿」`, "ok");
-                rebuildDropList();
-              },
-            }, ["卡片全必撿"]),
-            isMapScope ? el("button", {
-              type: "button", class: "qc-mc-batch-btn is-danger",
-              onClick: () => {
-                updateDraft((cfg) => {
-                  M.patchMapOverrideLoot(cfg, activeMapId, (entry) => {
-                    delete entry.lootFilter;
-                    delete entry.lootPriority;
-                    delete entry.rarePickup;
-                  });
-                }, false);
-                setLootMsg("✓ 已清除本圖掉落覆寫，恢復沿用全域", "ok");
-                rebuildDropList();
-              },
-            }, ["恢復全域"]) : null,
-          ]),
-          dropShownEl,
+        el("div", { class: "qc-drop-filter-3" }, [
+          makeSelect(catOpts, lt.cat, (v) => { lt.cat = v; rebuildDropList(); }),
+          makeSelect([["all", "全部狀態"], ["unset", "未設定"], ["rarePickup", "必撿進包"], ["priority", "優先撿"], ["storage", "存倉"], ["sell", "賣出"], ["skip", "不撿"]], lt.stateFilter, (v) => { lt.stateFilter = v; rebuildDropList(); }),
+          makeSelect([["rate", "掉落率優先"], ["sell", "賣價高→低"], ["name", "依名稱"]], lt.sort, (v) => { lt.sort = v; rebuildDropList(); }),
+        ]),
+        el("div", { class: "qc-mc-batch" }, [
+          el("button", {
+            type: "button",
+            class: "qc-mc-batch-btn is-accent",
+            onClick: () => {
+              if (!dropCatalog) { setLootMsg("掉落目錄尚未載入", "warn"); return; }
+              let res = null;
+              updateDraft((cfg) => { res = M.applyRotationRarePickupByMap(cfg, dropCatalog); }, false);
+              if (!res?.ok) {
+                setLootMsg(res?.reason === "no_rotation" ? "目前未啟用巡迴地圖，請先到「地圖與怪控」啟用輪替" : "單圖覆寫已達 12 筆上限，請先釋出舊圖", "error");
+                render();
+                return;
+              }
+              lt.scope = "mapOverride";
+              setLootMsg(`✓ 已將 ${res.mapCount} 張巡迴圖掉落物設必撿${res.truncatedMaps ? `（${res.truncatedMaps} 張取前 50 項）` : ""}`, "ok");
+              render();
+            },
+          }, ["巡迴各圖必撿"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("rarePickup", "全部必撿進包") }, ["全必撿"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("priority", "全部優先撿") }, ["全優先"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("storage", "全部存倉") }, ["全存倉"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("sell", "全部賣出") }, ["全賣出"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn is-danger", onClick: () => runBulk("skip", "全部不撿") }, ["全不撿"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("clear", "清除篩選設定") }, ["清除"]),
         ]),
         lootMsgEl,
         dropListContainer,
       ]);
       rebuildDropList();
+      return [lootCard];
+    }
 
-      // Compact collapsible global item controls
+    function buildSupplySubTab(d, sup) {
+      const msgEl = el("p", { class: "qc-mc-inline-msg", "data-tone": sup.msgTone || "", hidden: !sup.msg }, [sup.msg]);
+      const setSupMsg = (text, tone = "ok") => {
+        sup.msg = text || "";
+        sup.msgTone = tone || "";
+        msgEl.textContent = sup.msg;
+        msgEl.dataset.tone = sup.msgTone;
+        msgEl.hidden = !sup.msg;
+      };
+
+      const isArrowOrQuiver = (id) => {
+        const nid = Number(id);
+        if (M.QUIVER_TO_ARROW?.[nid]) return true;
+        const meta = catalogs.itemById.get(nid);
+        return meta?.cat === "ammo" || meta?.dropCat === "ammo" || (nid >= 1750 && nid <= 1772);
+      };
+      const isPotionItem = (id) => {
+        const nid = Number(id);
+        const meta = catalogs.itemById.get(nid);
+        const cat = meta?.cat || "";
+        return ["hp", "sp", "hpsp", "buff"].includes(cat) || (nid >= 501 && nid <= 506) || nid === 547 || nid === 645 || nid === 656 || nid === 657;
+      };
+
+      const mergedAll = M.listMergedSupplyRules(d);
+      const arrowRules = mergedAll.filter((r) => isArrowOrQuiver(r.itemId));
+      const generalRules = mergedAll.filter((r) => !isArrowOrQuiver(r.itemId));
+      const SOURCE_BTNS = [["townBuy", "商店"], ["restock", "倉庫"], ["both", "雙補"]];
+
+      const renderSupplyRow = (rule, showBuyNow = false) => {
+        const inPotions = (d.autoBuy.potions || []).includes(rule.itemId);
+        return el("div", { class: "qc-supply-tr" }, [
+          el("div", { class: "qc-supply-r1" }, [
+            el("span", { class: "qc-mc-name", title: `${itemName(rule.itemId)} (#${rule.itemId})` }, [
+              itemName(rule.itemId),
+              M.QUIVER_TO_ARROW?.[rule.itemId] ? el("span", { class: "qc-mc-lv", style: "margin-left:3px" }, ["(箭筒)"]) : null,
+            ]),
+            el("div", { class: "qc-mc-r1-right" }, [
+              el("span", { class: "qc-seg" }, SOURCE_BTNS.map(([sv, sl]) => el("button", {
+                type: "button",
+                class: `qc-seg-btn${rule.source === sv ? " is-active" : ""}`,
+                onClick: () => {
+                  updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: sv }); }, true);
+                  setSupMsg(`✓ ${itemName(rule.itemId)} 改為「${sl}」補給`, "ok");
+                },
+              }, [sl]))),
+              showBuyNow && isPotionItem(rule.itemId) ? el("button", {
+                type: "button",
+                class: `qc-buy-pill${inPotions ? " is-active" : ""}`,
+                title: "用完時是否直接商店即買（autoBuy.potions）",
+                onClick: () => updateDraft((cfg) => { cfg.autoBuy.potions = M.toggleIdInList(cfg.autoBuy.potions, rule.itemId); }, true),
+              }, ["即買"]) : null,
+              el("button", {
+                class: "qc-ico-btn",
+                type: "button",
+                title: "移除此補給規則",
+                onClick: () => updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: "remove" }); }, true),
+              }, ["×"]),
+            ]),
+          ]),
+          el("div", { class: "qc-supply-r2" }, [
+            el("span", { class: "qc-num-unit" }, [
+              "少於",
+              makeNumInput(rule.below, 1, 30000, (v) => updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: rule.source, below: v, qty: Math.max(v, rule.qty) }); })),
+            ]),
+            el("span", { class: "qc-num-unit" }, [
+              "補到",
+              makeNumInput(rule.qty, 1, 30000, (v) => updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: rule.source, below: rule.below, qty: v }); })),
+            ]),
+          ]),
+        ]);
+      };
+
+      // Card 1: Arrows & Quivers
+      const arrowCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["🎯 箭矢與箭筒補給", el("span", { class: "qc-pill-tag" }, [`${arrowRules.length} 項`])]),
+        el("div", { class: "qc-arrow-toggle-bar" }, [
+          makeCheckboxRow("箭矢用完自動買基礎箭", Boolean(d.autoBuy.arrows?.enabled), (v) => updateDraft((cfg) => { cfg.autoBuy.arrows = { enabled: v, qty: cfg.autoBuy.arrows?.qty || 500 }; }, true)),
+          el("span", { class: "qc-num-unit" }, ["買", makeNumInput(d.autoBuy.arrows?.qty || 500, 100, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.arrows = { enabled: Boolean(cfg.autoBuy.arrows?.enabled), qty: v }; }), true)]),
+        ]),
+        arrowRules.length
+          ? el("div", { class: "qc-mc-table" }, arrowRules.map((r) => renderSupplyRow(r, false)))
+          : el("p", { class: "qc-hint" }, ["尚未設定箭矢或箭筒補給（選箭筒會自動勾選開筒）。"]),
+        buildSmartItemSinglePicker(0, "townBuy", (id) => {
+          const meta = catalogs.itemById.get(id);
+          const def = M.defaultSupplyQtyForItem(id, meta?.cat || "");
+          let linked = null;
+          updateDraft((cfg) => { linked = M.setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty }).autoLinkedArrow; }, true);
+          setSupMsg(`✓ 已加入 ${itemName(id)}（<${def.below} → ${def.qty}）${linked ? `，並自動勾選開啟「${itemName(linked)}」` : ""}`, "ok");
+        }, {
+          predicate: (id) => isArrowOrQuiver(id),
+          filters: [{ id: "all", label: "全部" }, { id: "quiver", label: "箭矢筒" }, { id: "ammo", label: "箭矢" }],
+          emptyLabel: "+ 搜尋新增箭矢／箭筒補給…",
+          actionLabel: "+ 加",
+        }),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["箭少於", makeNumInput(d.autoBuy.quiverBelow, 0, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.quiverBelow = v; }), true), "自動開筒"]),
+        ]),
+        el("details", { class: "qc-details", open: Boolean(qstate.openDetails.quiverTypes) }, [
+          el("summary", { onClick: (e) => { qstate.openDetails.quiverTypes = !e.currentTarget.parentElement.open; } }, [
+            "自動開筒箭矢種類",
+            el("span", { class: "qc-pill-tag" }, [`已勾 ${(d.autoBuy.quivers || []).length}`]),
+          ]),
+          el("div", { class: "qc-details-body" }, [
+            el("div", { class: "qc-sel-pills" }, M.QUIVER_ARROWS.map((a) => {
+              const on = (d.autoBuy.quivers || []).includes(a.id);
+              return el("button", { type: "button", class: `qc-mc-pill${on ? " is-active" : ""}`, onClick: () => updateDraft((cfg) => { cfg.autoBuy.quivers = M.toggleIdInList(cfg.autoBuy.quivers, a.id); }, true) }, [a.name]);
+            })),
+          ]),
+        ]),
+      ]);
+
+      // Card 2: Unified Potions / Wings / Consumables Supply
+      const itemCatMap = new Map([...catalogs.itemById.entries()].map(([id, m]) => [id, m.cat]));
+      const generalCard = el("div", { class: "qc-card" }, [
+        el("div", { class: "qc-card-title" }, [
+          "🧪 藥水・翅膀・道具補給",
+          el("button", {
+            type: "button",
+            class: "qc-mc-batch-btn is-accent",
+            title: "從「喝水與逃生」分頁自動帶入已設定的 HP / SP / 輔助藥水",
+            onClick: () => {
+              let added = 0;
+              updateDraft((cfg) => { added = M.importPotionsToSupply(cfg, itemCatMap); }, true);
+              setSupMsg(added > 0 ? `✓ 已從喝水設定帶入 ${added} 項藥水補給` : "喝水設定的藥水皆已在補給表中", added > 0 ? "ok" : "warn");
+            },
+          }, ["+ 帶入喝水設定"]),
+        ]),
+        msgEl,
+        el("div", { class: "qc-row-wrap" }, [
+          makeCheckboxRow("翅膀即買", d.autoBuy.wings, (v) => updateDraft((cfg) => { cfg.autoBuy.wings = v; })),
+          makeCheckboxRow("放大鏡即買", d.autoBuy.glass, (v) => updateDraft((cfg) => { cfg.autoBuy.glass = v; })),
+          makeCheckboxRow("缺貨即停", d.autoBuy.stopOnShortage, (v) => updateDraft((cfg) => { cfg.autoBuy.stopOnShortage = v; })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          "壞裝修理",
+          makeSelect(REPAIR_MODES, d.autoRepair || "", (v) => updateDraft((cfg) => { if (v) cfg.autoRepair = v; else delete cfg.autoRepair; })),
+        ]),
+        generalRules.length
+          ? el("div", { class: "qc-mc-table" }, generalRules.map((r) => renderSupplyRow(r, true)))
+          : el("p", { class: "qc-hint" }, ["尚無藥水或道具補給，可點右上「+ 帶入喝水設定」或下方搜尋新增。"]),
+        buildSmartItemSinglePicker(0, "hp", (id) => {
+          const meta = catalogs.itemById.get(id);
+          const def = M.defaultSupplyQtyForItem(id, meta?.cat || "");
+          updateDraft((cfg) => { M.setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty }); }, true);
+          setSupMsg(`✓ 已加入 ${itemName(id)}（<${def.below} → ${def.qty}）`, "ok");
+        }, {
+          predicate: (id) => !isArrowOrQuiver(id),
+          filters: [{ id: "all", label: "全部" }, { id: "potion", label: "藥水" }, { id: "winggem", label: "翅膀礦石" }, { id: "bag", label: "背包持有" }],
+          emptyLabel: "+ 搜尋新增藥水／翅膀／道具補給…",
+          actionLabel: "+ 加",
+        }),
+      ]);
+
+      // Collapsible Gemstones & Budget
+      const gemDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.itemCore) }, [
+        el("summary", { onClick: () => { qstate.openDetails.itemCore = !gemDet.open; } }, ["魔力礦石與購買預算", el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
+        el("div", { class: "qc-details-body" }, [
+          ...M.GEMSTONE_ITEMS.map((gDef) => {
+            const cur = (d.autoBuy.gems || []).find((x) => x.itemId === gDef.id);
+            return el("div", { class: "qc-sk-bar" }, [
+              makeCheckboxRow(gDef.name, Boolean(cur), (on) => updateDraft((cfg) => { cfg.autoBuy.gems = on ? M.upsertGemRule(cfg.autoBuy.gems, gDef.id, 20, 100) : M.removeGemRule(cfg.autoBuy.gems, gDef.id); }, true)),
+              ...(cur ? [el("span", { class: "qc-num-unit" }, ["<", makeNumInput(cur.below, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, v, Math.max(v, cur.upTo)); }))]), el("span", { class: "qc-num-unit" }, ["→", makeNumInput(cur.upTo, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, cur.below, v); }))])] : []),
+            ]);
+          }),
+          el("div", { class: "qc-grid-2" }, [
+            el("label", { class: "qc-field" }, ["保留 Zeny", makeNumInput(d.autoBuy.reserveZeny, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.reserveZeny = v; }), true)]),
+            el("label", { class: "qc-field" }, ["本次預算", makeNumInput(d.autoBuy.budget, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.budget = v; }), true)]),
+          ]),
+        ]),
+      ]);
+
+      // Collapsible Storage / Sell / Pickup globals
       const stoItems = d.autoStorage.items || [];
       const stoKeep = d.autoStorage.keep || {};
       const stoDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.autoStorageItems) }, [
-        el("summary", { onClick: () => { qstate.openDetails.autoStorageItems = !stoDet.open; } }, ["自動存倉清單（含背包保留量）", el("span", { class: "qc-pill-tag" }, [`${stoItems.length} 項`])]),
+        el("summary", { onClick: () => { qstate.openDetails.autoStorageItems = !stoDet.open; } }, ["自動撿取・負重存倉與保留量", el("span", { class: "qc-pill-tag" }, [`存倉 ${stoItems.length}`])]),
         el("div", { class: "qc-details-body" }, [
+          el("div", { class: "qc-row-wrap" }, [
+            makeCheckboxRow("自動撿取", d.autoLoot, (v) => updateDraft((cfg) => { cfg.autoLoot = v; })),
+            makeCheckboxRow("自動鑑定", d.autoIdentify, (v) => updateDraft((cfg) => { cfg.autoIdentify = v; })),
+          ]),
+          el("div", { class: "qc-row" }, [makeCheckboxRow("負重自動存倉", d.autoStorage.enabled, (v) => updateDraft((cfg) => { cfg.autoStorage.enabled = v; })), el("span", { class: "qc-num-unit" }, ["≥", makeNumInput(d.autoStorage.abovePercent, 10, 89, (v) => updateDraft((cfg) => { cfg.autoStorage.abovePercent = v; })), "%"])]),
+          el("div", { class: "qc-row" }, [makeCheckboxRow("回城順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })), el("span", { class: "qc-num-unit" }, ["回城賣≥", makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })), "%"])]),
           ...stoItems.map((id) => el("div", { class: "qc-sk-bar" }, [
             el("span", { class: "qc-sk-name", title: itemName(id) }, [itemName(id)]),
             el("span", { class: "qc-num-unit" }, ["留", makeNumInput(stoKeep[id] || 0, 0, 30000, (v) => updateDraft((cfg) => {
@@ -1722,46 +1990,7 @@
         ]),
       ]);
 
-      const globalSwitches = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.itemCore) }, [
-        el("summary", { onClick: () => { qstate.openDetails.itemCore = !globalSwitches.open; } }, ["存倉／修裝／箭筒／魔力礦石・預算", el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
-        el("div", { class: "qc-details-body" }, [
-          el("div", { class: "qc-row-wrap" }, [
-            makeCheckboxRow("自動撿取", d.autoLoot, (v) => updateDraft((cfg) => { cfg.autoLoot = v; })),
-            makeCheckboxRow("自動鑑定", d.autoIdentify, (v) => updateDraft((cfg) => { cfg.autoIdentify = v; })),
-            makeCheckboxRow("放大鏡即買", d.autoBuy.glass, (v) => updateDraft((cfg) => { cfg.autoBuy.glass = v; })),
-            makeCheckboxRow("翅膀即買", d.autoBuy.wings, (v) => updateDraft((cfg) => { cfg.autoBuy.wings = v; })),
-          ]),
-          el("div", { class: "qc-row" }, [makeCheckboxRow("負重自動存倉", d.autoStorage.enabled, (v) => updateDraft((cfg) => { cfg.autoStorage.enabled = v; })), el("span", { class: "qc-num-unit" }, ["≥", makeNumInput(d.autoStorage.abovePercent, 10, 89, (v) => updateDraft((cfg) => { cfg.autoStorage.abovePercent = v; })), "%"])]),
-          el("div", { class: "qc-row" }, [makeCheckboxRow("回城順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })), el("span", { class: "qc-num-unit" }, ["回城賣≥", makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })), "%"])]),
-          el("div", { class: "qc-row" }, ["壞裝修理", makeSelect(REPAIR_MODES, d.autoRepair || "", (v) => updateDraft((cfg) => { if (v) cfg.autoRepair = v; else delete cfg.autoRepair; }))]),
-          el("div", { class: "qc-row" }, ["箭矢少於開筒", makeNumInput(d.autoBuy.quiverBelow, 0, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.quiverBelow = v; }), true)]),
-          el("div", { class: "qc-sel-pills" }, M.QUIVER_ARROWS.map((a) => {
-            const on = d.autoBuy.quivers.includes(a.id);
-            return el("button", { type: "button", class: `qc-mc-pill${on ? " is-active" : ""}`, onClick: () => updateDraft((cfg) => { cfg.autoBuy.quivers = M.toggleIdInList(cfg.autoBuy.quivers, a.id); }, true) }, [a.name]);
-          })),
-          ...M.GEMSTONE_ITEMS.map((gDef) => {
-            const cur = (d.autoBuy.gems || []).find((x) => x.itemId === gDef.id);
-            return el("div", { class: "qc-sk-bar" }, [
-              makeCheckboxRow(gDef.name, Boolean(cur), (on) => updateDraft((cfg) => { cfg.autoBuy.gems = on ? M.upsertGemRule(cfg.autoBuy.gems, gDef.id, 20, 100) : M.removeGemRule(cfg.autoBuy.gems, gDef.id); }, true)),
-              ...(cur ? [el("span", { class: "qc-num-unit" }, ["<", makeNumInput(cur.below, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, v, Math.max(v, cur.upTo)); }))]), el("span", { class: "qc-num-unit" }, ["→", makeNumInput(cur.upTo, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, cur.below, v); }))])] : []),
-            ]);
-          }),
-          el("div", { class: "qc-grid-2" }, [
-            el("label", { class: "qc-field" }, ["保留 Zeny", makeNumInput(d.autoBuy.reserveZeny, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.reserveZeny = v; }), true)]),
-            el("label", { class: "qc-field" }, ["本次預算", makeNumInput(d.autoBuy.budget, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.budget = v; }), true)]),
-          ]),
-        ]),
-      ]);
-
-      return [
-        lootCard,
-        globalSwitches,
-        buildIdListDet("autoSell", "回城自動賣出清單", () => d.autoSell, (cfg, v) => { cfg.autoSell = v; }, "sell"),
-        stoDet,
-        buildRestockDet("townBuy", "回城商店補貨", "townBuy"),
-        buildRestockDet("restock", "倉庫自動補給", "restock"),
-        buildIdListDet("buyPotions", "藥水即買清單", () => d.autoBuy.potions, (cfg, v) => { cfg.autoBuy.potions = v; }, "hp"),
-      ];
+      return [arrowCard, generalCard, gemDet, stoDet];
     }
 
     function buildSaveBar() {

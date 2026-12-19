@@ -2565,6 +2565,237 @@ body {
   white-space: nowrap;
 }
 
+/* ==========================================================================
+   v1.20.0 Integrated Tools View, Enhanced Drop Manager & Supply Sub-tabs
+   ========================================================================== */
+.caption-tools {
+  gap: 3px;
+}
+.caption-tools .btn.tiny {
+  padding: 0 4.5px;
+  font-size: 11px;
+}
+.tools-view {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 12px);
+  min-height: 0;
+  gap: 4px;
+}
+.tools-view[hidden] {
+  display: none !important;
+}
+.tools-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 1px solid #d7dee6;
+  border-radius: 8px;
+  background: var(--paper);
+}
+.tools-topbar .btn.tiny {
+  flex: 0 0 auto;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.tools-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tools-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid #d7dee6;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+/* Tab 3 sub-tab switcher (Drops vs Supply) */
+.qc-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid #d5dee8;
+  border-radius: 7px;
+  background: var(--paper);
+}
+.qc-subtab {
+  height: 25px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qc-subtab.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Enhanced drop manager row (2-line compact table matching Tampermonkey panel) */
+.qc-drop-filter-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+.qc-drop-filter-3 .qc-select {
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 11px;
+  height: 24px;
+}
+.qc-drop-card-tr {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 5px;
+  border-bottom: 1px solid #e6ecf2;
+  background: var(--paper);
+}
+.qc-drop-card-tr:last-child {
+  border-bottom: 0;
+}
+.qc-drop-card-tr.is-configured {
+  background: #f5f9ff;
+  box-shadow: inset 2.5px 0 0 var(--accent);
+}
+.qc-drop-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.qc-drop-price {
+  color: #8a5a00;
+  font-weight: 600;
+}
+.qc-drop-src {
+  font-size: 10px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+.qc-seg.is-full-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+}
+.qc-seg.is-full-5 .qc-seg-btn {
+  height: 20px;
+  padding: 0 2px;
+  font-size: 10.5px;
+}
+.qc-seg-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.qc-seg-btn.is-active.is-must {
+  background: #1d4ed8;
+  color: #fff;
+}
+.qc-seg-btn.is-active.is-prio {
+  background: #0f766e;
+  color: #fff;
+}
+.qc-seg-btn.is-active.is-store {
+  background: #4338ca;
+  color: #fff;
+}
+.qc-seg-btn.is-active.is-sell {
+  background: #b45309;
+  color: #fff;
+}
+.qc-drop-stats {
+  font-size: 10.5px;
+  color: var(--dim);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* Supply manager compact rows */
+.qc-supply-tr {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px;
+  border-bottom: 1px solid #e6ecf2;
+  background: var(--paper);
+}
+.qc-supply-tr:last-child {
+  border-bottom: 0;
+}
+.qc-supply-r1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.qc-supply-r2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  font-size: 11px;
+  color: var(--dim);
+}
+.qc-supply-r2 .qc-input-num {
+  width: 56px;
+  height: 21px;
+  font-size: 11px;
+}
+.qc-buy-pill {
+  height: 19px;
+  padding: 0 4px;
+  border: 1px solid #cbd6e2;
+  border-radius: 4px;
+  background: var(--head);
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.qc-buy-pill.is-active {
+  border-color: #15803d;
+  background: #e6f4ea;
+  color: #15803d;
+}
+.qc-arrow-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.qc-arrow-toggle-bar .qc-input-num {
+  width: 60px;
+  height: 22px;
+}
+
 
 
 
