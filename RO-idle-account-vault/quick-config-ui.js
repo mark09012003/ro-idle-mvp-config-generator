@@ -1020,7 +1020,7 @@
       };
 
       const MC_ACTIONS = [["", "預設"], ["attack", "主動"], ["priority", "優先"], ["defend", "不主動"], ["lure", "引怪"]];
-      const MC_ESCAPES = [["", "不逃"], ["sight", "見面逃"], ["attacked", "被打逃"], ["afterTarget", "打完再逃"]];
+      const MC_ESCAPES = [["", "不逃", "不逃"], ["sight", "見面", "見面逃"], ["attacked", "被打", "被打逃"], ["afterTarget", "打完", "打完再逃"]];
       const mapMonIds = new Set((activeMap?.monsters || []).map((m) => Number(m.id)));
 
       const buildCandidatePool = () => {
@@ -1072,7 +1072,7 @@
         mcMsgEl.dataset.tone = mc.msgTone;
         mcMsgEl.hidden = !mc.msg;
       };
-      const listContainer = el("div", { class: "qc-mc-list" });
+      const listContainer = el("div", { class: "qc-mc-table" });
       let lastVisibleItems = [];
 
       function rebuildMcList() {
@@ -1080,20 +1080,21 @@
         countPill.textContent = isMapScope ? `本圖已設 ${curRules.length}` : `全域已設 ${curRules.length}`;
         const filtered = filterCandidates(buildCandidatePool());
         lastVisibleItems = filtered;
-        const limit = mc.searchAll && !mc.query.trim() ? 50 : 100;
+        const limit = mc.searchAll && !mc.query.trim() ? 60 : 120;
         const shown = filtered.slice(0, limit);
         shownCountEl.textContent = `${shown.length}/${filtered.length}`;
         listContainer.replaceChildren();
         if (!shown.length) {
-          listContainer.append(el("span", { class: "qc-hint" }, ["無符合怪物，可切換地圖或勾選搜尋全伺服器"]));
+          listContainer.append(el("div", { class: "qc-mc-empty" }, ["無符合怪物，可切換地圖或勾選搜尋全伺服器"]));
           return;
         }
         for (const item of shown) {
           const r = item.rule;
           const curAct = r ? r.action : "";
           const curEsc = r?.escape || "";
+          const curWeight = r?.weight ?? 1;
           const advKey = `mc_adv_${isMapScope ? activeMapId : "g"}_${item.id}`;
-          const hasAdv = Boolean(r && (r.minBaseLv || r.hpAbove || r.spAbove));
+          const hasAdv = Boolean(r && ((r.weight !== undefined && r.weight !== 1) || r.minBaseLv || r.hpAbove || r.spAbove));
           const advOpen = Boolean(qstate.openDetails[advKey]);
           const patchThis = (patch) => {
             let writeRes = { ok: true };
@@ -1111,48 +1112,50 @@
               const actTxt = (MC_ACTIONS.find((x) => x[0] === patch.action) || ["", "預設"])[1];
               setMcMsg(`✓ ${item.name} 已設為「${actTxt}」（${scopeTag}）`, "ok");
             } else if (patch.escape !== undefined) {
-              const escTxt = (MC_ESCAPES.find((x) => x[0] === patch.escape) || ["", "不逃"])[1];
+              const escTxt = (MC_ESCAPES.find((x) => x[0] === patch.escape) || ["", "不逃", "不逃"])[2];
               setMcMsg(`✓ ${item.name} 逃生已設為「${escTxt}」（${scopeTag}）`, "ok");
             }
             rebuildMcList();
           };
-          listContainer.append(el("div", { class: `qc-mc-row${r ? " is-configured" : ""}` }, [
-            el("div", { class: "qc-mc-head" }, [
+          listContainer.append(el("div", { class: `qc-mc-tr${r ? " is-configured" : ""}` }, [
+            el("div", { class: "qc-mc-r1" }, [
               el("div", { class: "qc-mc-title" }, [
-                el("span", { class: "qc-mc-name" }, [item.name]),
-                item.lv ? el("span", { class: "qc-mc-lv" }, [`Lv.${item.lv}`]) : null,
+                el("span", { class: "qc-mc-name", title: `${item.name} (#${item.id})` }, [item.name]),
+                item.lv ? el("span", { class: "qc-mc-lv" }, [`${item.lv}`]) : null,
                 item.boss === "mvp" ? el("span", { class: "qc-mc-tag is-mvp" }, ["MVP"]) : null,
                 item.boss === "boss" ? el("span", { class: "qc-mc-tag is-boss" }, ["Boss"]) : null,
-                item.aggro ? el("span", { class: "qc-mc-tag is-aggro" }, ["主動"]) : null,
-                !item.onMap && activeMap ? el("span", { class: "qc-mc-tag is-other" }, ["他圖"]) : null,
+                item.aggro ? el("span", { class: "qc-mc-tag is-aggro", title: "主動怪" }, ["主"]) : null,
+                !item.onMap && activeMap ? el("span", { class: "qc-mc-tag is-other", title: "他圖怪物" }, ["他"]) : null,
               ]),
-              el("div", { class: "qc-mc-right" }, [
-                el("span", { style: "font-size:10px;color:var(--dim)" }, ["重"]),
-                el("input", {
-                  type: "number", step: "0.5", min: 0, max: 10, class: "qc-mc-weight", title: "圍攻權重", value: r?.weight ?? 1,
-                  onChange: (e) => { const n = Number(e.target.value); if (Number.isFinite(n)) patchThis({ weight: n }); },
-                }),
-                el("button", { type: "button", class: `qc-mc-adv-btn${hasAdv ? " has-adv" : ""}`, onClick: () => { qstate.openDetails[advKey] = !advOpen; rebuildMcList(); } }, [hasAdv ? "門檻●" : "進階"]),
+              el("div", { class: "qc-mc-r1-right" }, [
+                el("div", { class: "qc-seg is-esc" }, MC_ESCAPES.map(([val, shortLbl, fullLbl]) => el("button", {
+                  type: "button",
+                  title: `逃生：${fullLbl}`,
+                  class: `qc-seg-btn${curEsc === val ? (val === "" ? " is-active is-default" : " is-active is-escape") : ""}`,
+                  onClick: () => patchThis({ escape: val }),
+                }, [shortLbl]))),
+                el("button", {
+                  type: "button",
+                  class: `qc-mc-wt-btn${hasAdv ? " has-adv" : ""}${advOpen ? " is-open" : ""}`,
+                  title: "設定圍攻權重與進階門檻（Lv / HP / SP）",
+                  onClick: () => { qstate.openDetails[advKey] = !advOpen; rebuildMcList(); },
+                }, [`重${curWeight}${hasAdv ? "●" : ""}`]),
               ]),
             ]),
-            el("div", { class: "qc-mc-pill-line" }, [
-              el("span", { class: "qc-mc-pill-lbl" }, ["打法"]),
-              el("div", { class: "qc-mc-pills" }, MC_ACTIONS.map(([val, label]) => el("button", {
-                type: "button",
-                class: `qc-mc-pill${curAct === val ? (val === "" ? " is-active is-default" : " is-active") : ""}`,
-                onClick: () => patchThis({ action: val }),
-              }, [label]))),
-            ]),
-            el("div", { class: "qc-mc-pill-line" }, [
-              el("span", { class: "qc-mc-pill-lbl" }, ["逃生"]),
-              el("div", { class: "qc-mc-pills" }, MC_ESCAPES.map(([val, label]) => el("button", {
-                type: "button",
-                class: `qc-mc-pill${curEsc === val ? (val === "" ? " is-active is-default" : " is-active is-escape") : ""}`,
-                onClick: () => patchThis({ escape: val }),
-              }, [label]))),
-            ]),
+            el("div", { class: "qc-seg is-full" }, MC_ACTIONS.map(([val, label]) => el("button", {
+              type: "button",
+              class: `qc-seg-btn${curAct === val ? (val === "" ? " is-active is-default" : " is-active") : ""}`,
+              onClick: () => patchThis({ action: val }),
+            }, [label]))),
             advOpen ? el("div", { class: "qc-mc-adv-box" }, [
               el("div", { class: "qc-grid-2" }, [
+                el("label", { class: "qc-field" }, [
+                  "圍攻權重（預設 1）",
+                  el("input", {
+                    type: "number", step: "0.5", min: 0, max: 10, class: "qc-input-num", value: curWeight,
+                    onChange: (e) => { const n = Number(e.target.value); if (Number.isFinite(n)) patchThis({ weight: n }); },
+                  }),
+                ]),
                 el("label", { class: "qc-field" }, ["最低 Base Lv", makeNumInput(r?.minBaseLv || 0, 0, 99, (v) => updateDraft((cfg) => { writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, { minBaseLv: v })); }))]),
                 el("label", { class: "qc-field" }, ["HP ≥ %", makeNumInput(r?.hpAbove || 0, 0, 100, (v) => updateDraft((cfg) => { writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, { hpAbove: v })); }))]),
                 el("label", { class: "qc-field" }, ["SP ≥ %", makeNumInput(r?.spAbove || 0, 0, 100, (v) => updateDraft((cfg) => { writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, { spAbove: v })); }))]),
@@ -1443,7 +1446,7 @@
         else delete target.rarePickup;
       });
 
-      const dropListContainer = el("div", { class: "qc-mc-list" });
+      const dropListContainer = el("div", { class: "qc-mc-table" });
       const dropCountPill = el("span", { class: "qc-pill-tag" });
       const dropShownEl = el("span", { style: "font-size:11px;color:var(--dim);font-weight:600" });
       const lootMsgEl = el("p", { class: "qc-mc-inline-msg", "data-tone": lt.msgTone || "", hidden: !lt.msg }, [lt.msg]);
@@ -1489,30 +1492,28 @@
         const DROP_MODES = [["default", "預設"], ["skip", "不撿"], ["prio", "優先"], ["must", "必撿"]];
         for (const row of shown) {
           const curStatus = getDropStatus(st, row.id);
-          dropListContainer.append(el("div", { class: `qc-mc-row${curStatus !== "default" ? " is-configured" : ""}` }, [
-            el("div", { class: "qc-mc-head" }, [
-              el("div", { class: "qc-mc-title" }, [
-                el("span", { class: "qc-mc-name" }, [row.name]),
-                row.isCard ? el("span", { class: "qc-mc-tag is-mvp" }, ["卡"]) : null,
-                el("span", { class: "qc-mc-lv" }, [row.pct]),
-              ]),
-              el("div", { class: "qc-mc-pills", style: "flex:0 0 auto" }, DROP_MODES.map(([mval, mlbl]) => el("button", {
-                type: "button",
-                class: `qc-mc-pill${curStatus === mval ? (mval === "default" ? " is-active is-default" : mval === "skip" ? " is-active is-danger" : " is-active") : ""}`,
-                onClick: () => {
-                  let writeRes = { ok: true };
-                  updateDraft((cfg) => { writeRes = setDropStatus(cfg, row.id, mval); }, false);
-                  if (!writeRes?.ok) {
-                    setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
-                    setStatus("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
-                    render();
-                    return;
-                  }
-                  setLootMsg(`✓ ${row.name} 已設為「${mlbl}」`, "ok");
-                  rebuildDropList();
-                },
-              }, [mlbl]))),
+          dropListContainer.append(el("div", { class: `qc-drop-tr${curStatus !== "default" ? " is-configured" : ""}` }, [
+            el("div", { class: "qc-mc-title" }, [
+              el("span", { class: "qc-mc-name", title: `${row.name} (#${row.id})` }, [row.name]),
+              row.isCard ? el("span", { class: "qc-mc-tag is-mvp" }, ["卡"]) : null,
+              el("span", { class: "qc-mc-lv" }, [row.pct]),
             ]),
+            el("div", { class: "qc-seg is-drop" }, DROP_MODES.map(([mval, mlbl]) => el("button", {
+              type: "button",
+              class: `qc-seg-btn${curStatus === mval ? (mval === "default" ? " is-active is-default" : mval === "skip" ? " is-active is-danger" : " is-active") : ""}`,
+              onClick: () => {
+                let writeRes = { ok: true };
+                updateDraft((cfg) => { writeRes = setDropStatus(cfg, row.id, mval); }, false);
+                if (!writeRes?.ok) {
+                  setLootMsg("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                  setStatus("單圖覆寫已達 12 筆上限，請先釋出舊圖或改切全域", "error");
+                  render();
+                  return;
+                }
+                setLootMsg(`✓ ${row.name} 已設為「${mlbl}」`, "ok");
+                rebuildDropList();
+              },
+            }, [mlbl]))),
           ]));
         }
       }
