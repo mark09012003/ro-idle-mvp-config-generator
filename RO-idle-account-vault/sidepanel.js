@@ -2517,9 +2517,16 @@ async function readAccountCharactersInTab() {
 
 async function runTeamProfileOperation({ scope, teamName, action, profileName, onProgress }) {
   const cleanProfName = String(profileName || "").trim();
-  const actionLabel = action === "switchProfile" ? "切換配置" : "存當前配置";
+  const actionLabel = action === "switchProfile"
+    ? "切換配置"
+    : action === "deleteProfile"
+      ? "刪除配置"
+      : "存當前配置";
   if (action === "switchProfile" && !cleanProfName) {
     throw new Error("全隊切換配置請先指定目標配置檔名稱（例如 01、練功、掛王）。");
+  }
+  if (action === "deleteProfile" && !cleanProfName) {
+    throw new Error("全隊刪除配置請先指定要刪除的配置檔名稱（例如 01、練功、掛王）。");
   }
 
   const report = (msg) => {
@@ -2553,6 +2560,13 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
       if (action === "saveCurrent") {
         targetName = cleanProfName || snap.activeProfile || "01";
         cmd = { type: "profileSave", name: targetName, config: snap.config || {} };
+      } else if (action === "deleteProfile") {
+        const hasProf = Array.isArray(snap.profiles) && snap.profiles.some((p) => p && p.name === cleanProfName);
+        if (!hasProf) {
+          out.push(`－ ${prefix}（無「${cleanProfName}」）`);
+          continue;
+        }
+        cmd = { type: "profileDelete", name: cleanProfName };
       } else {
         const hasProf = Array.isArray(snap.profiles) && snap.profiles.some((p) => p && p.name === cleanProfName);
         if (!hasProf) {
@@ -2570,6 +2584,9 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
           if (idx >= 0) storeSnap.profiles[idx].config = JSON.parse(JSON.stringify(cmd.config));
           else storeSnap.profiles.push({ name: cmd.name, config: JSON.parse(JSON.stringify(cmd.config)) });
           storeSnap.activeProfile = cmd.name;
+        } else if (cmd.type === "profileDelete") {
+          storeSnap.profiles = (storeSnap.profiles || []).filter((p) => p.name !== cmd.name);
+          if (storeSnap.activeProfile === cmd.name) storeSnap.activeProfile = null;
         } else {
           const found = storeSnap.profiles.find((p) => p.name === cmd.name);
           if (found) {
@@ -2587,8 +2604,12 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
         });
         cmdRes = inj?.result;
       }
-      if (cmdRes?.ok) out.push(`✓ ${prefix}→${targetName}`);
-      else out.push(`✕ ${prefix}（${cmdRes?.error || "失敗"}）`);
+      if (cmdRes?.ok) {
+        if (action === "deleteProfile") out.push(`✓ ${prefix} 已刪「${targetName}」`);
+        else out.push(`✓ ${prefix}→${targetName}`);
+      } else {
+        out.push(`✕ ${prefix}（${cmdRes?.error || "失敗"}）`);
+      }
     }
     return out;
   };

@@ -363,8 +363,21 @@
         render();
         return;
       }
+      if (action === "deleteProfile" && !profName) {
+        tOps.log = "請先選擇或輸入要刪除的配置檔名稱（如 01、練功、掛王）。";
+        render();
+        return;
+      }
+      if (action === "deleteProfile") {
+        const scopeText = tOps.scope === "vaultTeam" ? "帳號櫃整隊（跨帳號）" : "目前帳號全角色";
+        if (!window.confirm(`確定要從「${scopeText}」刪除配置檔「${profName}」？（沒有此配置檔的角色會自動略過）`)) return;
+      }
       tOps.busy = true;
-      tOps.log = action === "switchProfile" ? `正在執行全隊切換至「${profName}」…` : "正在執行全隊存當前配置…";
+      tOps.log = action === "switchProfile"
+        ? `正在執行全隊切換至「${profName}」…`
+        : action === "deleteProfile"
+          ? `正在執行全隊刪除「${profName}」…`
+          : "正在執行全隊存當前配置…";
       render();
       try {
         const res = await bridge.runTeamProfileOp({
@@ -381,7 +394,7 @@
         const lines = Array.isArray(res?.results) ? res.results.join(" · ") : "";
         tOps.log = `✓ ${res?.summary || "完成"}${lines ? `：${lines}` : ""}`;
         if (bridge.onToast) bridge.onToast(res?.summary || "全隊操作完成");
-        if (qstate.charId && action === "switchProfile") {
+        if (qstate.charId && (action === "switchProfile" || action === "deleteProfile")) {
           await loadCharacter(qstate.charId, qstate.charName);
         }
       } catch (err) {
@@ -698,10 +711,25 @@
         },
       }, ["套用"]);
 
+      const delProfBtn = el("button", {
+        class: "btn tiny danger qc-prof-del-btn",
+        type: "button",
+        title: "刪除此角色所選配置檔",
+        "aria-label": "刪除所選配置檔",
+        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
+        onClick: async () => {
+          const name = profSelect.value;
+          if (!name) return;
+          if (!window.confirm(`確定要刪除「${qstate.charName}」的配置檔「${name}」？`)) return;
+          await runInstantCommand({ type: "profileDelete", name }, `刪除配置「${name}」`);
+          await loadCharacter(qstate.charId, qstate.charName);
+        },
+      }, ["刪"]);
+
       const teamBtn = el("button", {
         class: `btn tiny ${qstate.teamOps.open ? "primary" : ""}`,
         type: "button",
-        title: "全隊存當前配置／全隊同時切換配置",
+        title: "全隊存檔／切換／刪除配置",
         onClick: () => {
           qstate.teamOps.open = !qstate.teamOps.open;
           if (qstate.teamOps.open) qstate.batchOpen = false;
@@ -727,7 +755,7 @@
 
       return el("header", { class: "qc-topbar" }, [
         topRow,
-        el("div", { class: "qc-profile-row" }, [el("span", { class: "qc-profile-label" }, ["配置"]), profSelect, applyProfBtn, teamBtn, batchBtn]),
+        el("div", { class: "qc-profile-row" }, [el("span", { class: "qc-profile-label" }, ["配置"]), profSelect, applyProfBtn, delProfBtn, teamBtn, batchBtn]),
       ]);
     }
 
@@ -780,7 +808,7 @@
           makeSelect(teamSelOpts, tOps.teamName, (v) => { tOps.teamName = v; render(); }),
         ]) : null,
         el("div", { class: "qc-field" }, [
-          "目標配置檔名（存檔留空＝覆寫各角目前檔）",
+          "目標配置檔名（存檔留空＝覆寫各角目前檔；切換／刪除必填）",
           S ? S.createSmartCombobox(el, {
             options: profOpts,
             value: tOps.profileName,
@@ -791,19 +819,28 @@
             onSelect: (val) => { tOps.profileName = String(val || "").trim(); render(); },
           }) : null,
         ]),
-        el("div", { class: "qc-mc-scope" }, [
+        el("div", { class: "qc-team-actions" }, [
           el("button", {
             type: "button",
             class: "btn tiny primary",
+            title: "全隊存當前配置",
             disabled: tOps.busy,
             onClick: () => runTeamOps("saveCurrent"),
-          }, [tOps.busy ? "執行中…" : "💾 全隊存當前配置"]),
+          }, [tOps.busy ? "執行中…" : "💾 全隊存檔"]),
           el("button", {
             type: "button",
             class: "btn tiny",
+            title: "全隊同時切換配置",
             disabled: tOps.busy,
             onClick: () => runTeamOps("switchProfile"),
-          }, [tOps.busy ? "執行中…" : "🔀 全隊切換配置"]),
+          }, [tOps.busy ? "執行中…" : "🔀 全隊切換"]),
+          el("button", {
+            type: "button",
+            class: "btn tiny danger",
+            title: "全隊批次刪除指定配置檔",
+            disabled: tOps.busy,
+            onClick: () => runTeamOps("deleteProfile"),
+          }, [tOps.busy ? "執行中…" : "🗑 全隊刪除"]),
         ]),
         tOps.log ? el("p", { id: "qc-team-ops-log", class: "qc-hint", style: "color:var(--title);font-weight:600" }, [tOps.log]) : el("p", { id: "qc-team-ops-log", class: "qc-hint" }, ["跨帳號執行完會自動切回原登入帳號（跳過 Google 帳號）。"]),
       ]);
