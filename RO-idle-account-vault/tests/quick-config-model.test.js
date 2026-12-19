@@ -177,3 +177,39 @@ test("detailed helpers: gems, storage keep, monster advanced fields, moveItem, r
   assert.equal(parsed.name, "測試匯出");
   assert.equal(parsed.config.lockMap, "gl_knt02");
 });
+
+test("monster control pill patch, batch presets, and per-map mapOverrides monsterRules", () => {
+  let rules = [];
+  rules = M.applyMonsterControlPatch(rules, 1219, { action: "priority" });
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].action, "priority");
+
+  // Resetting to default ("") with no escape/weight removes the rule cleanly
+  rules = M.applyMonsterControlPatch(rules, 1219, { action: "" });
+  assert.equal(rules.length, 0);
+
+  // Batch presets
+  const mapMons = [
+    { id: 1219, name: "深淵騎士", boss: "" },
+    { id: 1203, name: "弒神者", boss: "boss" },
+    { id: 1272, name: "黑暗之王", boss: "mvp" },
+  ];
+  rules = M.applyBatchMonsterPreset(rules, mapMons, "mvp_escape");
+  assert.equal(rules.length, 2);
+  assert.equal(rules.find((r) => r.monsterId === 1272).escape, "sight");
+  assert.equal(rules.find((r) => r.monsterId === 1203).action, "defend");
+
+  rules = M.applyBatchMonsterPreset(rules, mapMons, "all_priority");
+  assert.equal(rules.length, 3);
+  assert.ok(rules.every((r) => r.action === "priority"));
+
+  rules = M.applyBatchMonsterPreset(rules, mapMons, "clear");
+  assert.equal(rules.length, 0);
+
+  // Per-map mapOverrides monsterRules read/write + cleanup
+  const cfg = M.ensureDraftShape({ lockMap: "gl_knt02", mapOverrides: [] });
+  M.setMapOverrideMonsterRules(cfg, "gl_knt02", [{ monsterId: 1219, action: "priority" }]);
+  assert.equal(M.getMapOverrideMonsterRules(cfg, "gl_knt02").length, 1);
+  M.setMapOverrideMonsterRules(cfg, "gl_knt02", []);
+  assert.equal(cfg.mapOverrides.length, 0);
+});

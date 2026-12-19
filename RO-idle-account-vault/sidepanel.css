@@ -1880,5 +1880,232 @@ body {
   font-weight: 500;
 }
 
+/* ==========================================================================
+   v1.17 Pill-Based Monster Control Panel (Enhanced Helper Style, 360px Fit)
+   ========================================================================== */
+.qc-mc-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.qc-mc-scope-btn {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #cfd8e3;
+  border-radius: 6px;
+  background: var(--head);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-mc-scope-btn.is-active {
+  border-color: var(--accent);
+  background: var(--using);
+  color: var(--accent);
+  font-weight: 700;
+}
+.qc-mc-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.qc-mc-filter-row .qc-search {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.qc-mc-filter-row .qc-select {
+  flex: 0 0 auto;
+  max-width: 112px;
+}
+.qc-mc-batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.qc-mc-batch-btn {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #c5d3e3;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--title);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qc-mc-batch-btn:hover {
+  border-color: var(--accent);
+  background: var(--using);
+  color: var(--accent);
+}
+.qc-mc-batch-btn.is-danger:hover {
+  border-color: var(--danger);
+  background: #fdecec;
+  color: var(--danger);
+}
+.qc-mc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.qc-mc-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+}
+.qc-mc-row.is-configured {
+  border-left: 3px solid var(--accent);
+  background: #fbfdff;
+}
+.qc-mc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.qc-mc-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.qc-mc-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--title);
+  line-height: 1.25;
+}
+.qc-mc-lv {
+  font-size: 11px;
+  color: var(--dim);
+  font-weight: 600;
+}
+.qc-mc-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 4px;
+  line-height: 15px;
+}
+.qc-mc-tag.is-aggro {
+  background: #e5effc;
+  color: #1f5ca8;
+}
+.qc-mc-tag.is-mvp {
+  background: #fdebd0;
+  color: #9b5200;
+}
+.qc-mc-tag.is-boss {
+  background: #f3e8fd;
+  color: #6b2fb3;
+}
+.qc-mc-tag.is-other {
+  background: #eef1f5;
+  color: var(--dim);
+  font-weight: 600;
+}
+.qc-mc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.qc-mc-weight {
+  width: 42px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid #cfd8e3;
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  text-align: center;
+}
+.qc-mc-adv-btn {
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid #cfd8e3;
+  border-radius: 5px;
+  background: var(--head);
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qc-mc-adv-btn.has-adv {
+  border-color: var(--accent);
+  background: var(--using);
+  color: var(--accent);
+}
+.qc-mc-pill-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.qc-mc-pill-lbl {
+  flex: 0 0 26px;
+  font-size: 10.5px;
+  color: var(--dim);
+  font-weight: 600;
+}
+.qc-mc-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qc-mc-pill {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid #d1dbe6;
+  border-radius: 999px;
+  background: var(--head);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qc-mc-pill:hover {
+  border-color: #9ab7db;
+  background: #eef5fd;
+}
+.qc-mc-pill.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.qc-mc-pill.is-active.is-escape {
+  border-color: #2c65b8;
+  background: #2c65b8;
+  color: #fff;
+}
+.qc-mc-pill.is-active.is-default {
+  border-color: #7c8ea3;
+  background: #64778c;
+  color: #fff;
+}
+.qc-mc-adv-box {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+
+
 
 

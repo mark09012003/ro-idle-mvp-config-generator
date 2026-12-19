@@ -629,6 +629,118 @@
     return (Array.isArray(list) ? list : []).filter((r) => r && Number(r.monsterId) !== id).map(clone);
   }
 
+  function applyMonsterControlPatch(list, monsterId, patch = {}) {
+    const id = Number(monsterId);
+    if (!Number.isInteger(id) || id <= 0) return Array.isArray(list) ? clone(list) : [];
+    const cur = Array.isArray(list) ? clone(list) : [];
+    const prev = cur.find((r) => r && Number(r.monsterId) === id);
+
+    // Clicking "預設" (action === "") clears the rule if no escape/weight/advanced threshold remains
+    const nextEscape = patch.escape !== undefined ? (patch.escape || undefined) : prev?.escape;
+    const nextWeight = patch.weight !== undefined ? Number(patch.weight) : (prev?.weight ?? 1);
+    const nextMinLv = patch.minBaseLv !== undefined ? clampInt(patch.minBaseLv, 0, 99, 0) : (prev?.minBaseLv || 0);
+    const nextHpAbove = patch.hpAbove !== undefined ? clampInt(patch.hpAbove, 0, 100, 0) : (prev?.hpAbove || 0);
+    const nextSpAbove = patch.spAbove !== undefined ? clampInt(patch.spAbove, 0, 100, 0) : (prev?.spAbove || 0);
+
+    const hasNonDefaultMeta = Boolean(
+      nextEscape
+      || (Number.isFinite(nextWeight) && Math.round(nextWeight * 10) / 10 !== 1)
+      || nextMinLv > 0
+      || nextHpAbove > 0
+      || nextSpAbove > 0
+    );
+
+    if (patch.action === "") {
+      if (!hasNonDefaultMeta) return removeMonsterRule(cur, id);
+      return upsertMonsterRule(cur, {
+        monsterId: id,
+        action: "attack",
+        escape: nextEscape,
+        weight: nextWeight,
+        minBaseLv: nextMinLv,
+        hpAbove: nextHpAbove,
+        spAbove: nextSpAbove,
+      });
+    }
+
+    const nextAction = patch.action !== undefined ? patch.action : (prev?.action || "attack");
+    return upsertMonsterRule(cur, {
+      monsterId: id,
+      action: nextAction,
+      escape: nextEscape,
+      weight: nextWeight,
+      minBaseLv: nextMinLv,
+      hpAbove: nextHpAbove,
+      spAbove: nextSpAbove,
+    });
+  }
+
+  function applyBatchMonsterPreset(list, monsters, preset) {
+    let next = Array.isArray(list) ? clone(list) : [];
+    const items = Array.isArray(monsters) ? monsters : [];
+    if (preset === "clear") {
+      const idSet = new Set(items.map((m) => Number(m.id)));
+      return next.filter((r) => !idSet.has(Number(r.monsterId)));
+    }
+    for (const m of items) {
+      const id = Number(m?.id);
+      if (!id) continue;
+      const isBoss = m.boss === "mvp" || m.boss === "boss" || m.kind === "mvp" || m.kind === "boss";
+      if (preset === "mvp_escape") {
+        if (isBoss) next = applyMonsterControlPatch(next, id, { action: "defend", escape: "sight" });
+      } else if (preset === "mvp_skip") {
+        if (isBoss) next = applyMonsterControlPatch(next, id, { action: "defend", escape: "" });
+      } else if (preset === "all_priority") {
+        next = applyMonsterControlPatch(next, id, { action: "priority" });
+      } else if (preset === "all_defend") {
+        next = applyMonsterControlPatch(next, id, { action: "defend" });
+      }
+    }
+    return next;
+  }
+
+  function getMapOverrideMonsterRules(cfg, mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return [];
+    const hit = cfg.mapOverrides.find((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    return Array.isArray(hit?.monsterRules) ? hit.monsterRules : [];
+  }
+
+  function setMapOverrideMonsterRules(cfg, mapId, nextRules) {
+    const mid = String(mapId || "").trim();
+    if (!mid) return;
+    if (!Array.isArray(cfg.mapOverrides)) cfg.mapOverrides = [];
+    const cleanRules = Array.isArray(nextRules) ? clone(nextRules).slice(0, 40) : [];
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+
+    if (idx >= 0) {
+      const entry = cfg.mapOverrides[idx];
+      if (entry.maps.length > 1) {
+        // Split this map out cleanly so edits don't accidentally alter sibling maps
+        entry.maps = entry.maps.filter((m) => m !== mid);
+        if (cleanRules.length && cfg.mapOverrides.length < 12) {
+          const cloned = clone(entry);
+          cloned.maps = [mid];
+          cloned.monsterRules = cleanRules;
+          cfg.mapOverrides.splice(idx + 1, 0, cloned);
+        }
+      } else if (cleanRules.length) {
+        entry.monsterRules = cleanRules;
+      } else {
+        delete entry.monsterRules;
+        const hasOther = Boolean(
+          entry.lootFilter
+          || entry.lootPriority?.rare
+          || entry.lootPriority?.items?.length
+          || entry.rarePickup?.length
+        );
+        if (!hasOther) cfg.mapOverrides.splice(idx, 1);
+      }
+    } else if (cleanRules.length && cfg.mapOverrides.length < 12) {
+      cfg.mapOverrides.push({ maps: [mid], monsterRules: cleanRules });
+    }
+  }
+
   function ensureMapRotation(cfg) {
     if (!isPlainObject(cfg.mapRotation)) {
       cfg.mapRotation = {
@@ -727,6 +839,10 @@
     setStorageKeep,
     upsertMonsterRule,
     removeMonsterRule,
+    applyMonsterControlPatch,
+    applyBatchMonsterPreset,
+    getMapOverrideMonsterRules,
+    setMapOverrideMonsterRules,
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,

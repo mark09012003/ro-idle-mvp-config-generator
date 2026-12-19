@@ -68,6 +68,7 @@
       itemById: new Map(),
       monsters: [],
       monsterById: new Map(),
+      monsterMetaById: new Map(),
       skills: {},
     };
 
@@ -93,6 +94,13 @@
       },
       openDetails: {},
       monsterSearch: "",
+      mc: {
+        scope: "global", // global | mapOverride
+        mapId: "",
+        query: "",
+        filter: "all", // all | map | configured | boss | aggro
+        searchAll: false,
+      },
       targetSearch: { whitelist: "", blacklist: "" },
       batchOpen: false,
       batchChars: new Set(),
@@ -116,10 +124,11 @@
             return fallback;
           }
         };
-        const [maps, items, monstersObj, skills] = await Promise.all([
+        const [maps, items, monstersObj, monsterMetaObj, skills] = await Promise.all([
           loadJson("ro-catalog.json", []),
           loadJson("item-labels.json", []),
           loadJson("monster-labels.json", {}),
+          loadJson("monster-meta.json", {}),
           loadJson("skill-labels.json", {}),
         ]);
         catalogs.maps = Array.isArray(maps) ? maps : [];
@@ -127,19 +136,36 @@
         catalogs.items = Array.isArray(items) ? items : [];
         catalogs.itemById = new Map(catalogs.items.map((it) => [it[0], { id: it[0], name: it[1], cat: it[2] }]));
         catalogs.monsterById = new Map();
+        catalogs.monsterMetaById = new Map();
         const mons = [];
+        for (const [idStr, tuple] of Object.entries(monsterMetaObj || {})) {
+          const id = Number(idStr);
+          if (id > 0 && Array.isArray(tuple) && tuple[0]) {
+            const meta = { id, name: String(tuple[0]), lv: Number(tuple[1]) || 0, aggro: Boolean(tuple[2]), boss: tuple[3] || "" };
+            catalogs.monsterById.set(id, meta.name);
+            catalogs.monsterMetaById.set(id, meta);
+            mons.push(meta);
+          }
+        }
         for (const [idStr, name] of Object.entries(monstersObj || {})) {
           const id = Number(idStr);
-          if (id > 0 && name) {
+          if (id > 0 && name && !catalogs.monsterById.has(id)) {
+            const meta = { id, name, lv: 0, aggro: false, boss: "" };
             catalogs.monsterById.set(id, name);
-            mons.push({ id, name });
+            catalogs.monsterMetaById.set(id, meta);
+            mons.push(meta);
           }
         }
         for (const mp of catalogs.maps) {
           for (const mon of (mp.monsters || [])) {
-            if (mon && mon.id && !catalogs.monsterById.has(mon.id)) {
+            if (!mon || !mon.id) continue;
+            if (!catalogs.monsterById.has(mon.id)) {
+              const meta = { id: mon.id, name: mon.name, lv: 0, aggro: false, boss: mon.kind === "mvp" || mon.kind === "boss" ? mon.kind : "" };
               catalogs.monsterById.set(mon.id, mon.name);
-              mons.push({ id: mon.id, name: mon.name });
+              catalogs.monsterMetaById.set(mon.id, meta);
+              mons.push(meta);
+            } else if ((mon.kind === "mvp" || mon.kind === "boss") && !catalogs.monsterMetaById.get(mon.id)?.boss) {
+              catalogs.monsterMetaById.get(mon.id).boss = mon.kind;
             }
           }
         }
@@ -205,6 +231,8 @@
         qstate.baseConfig = M.clone(normalized);
         qstate.draft = M.clone(normalized);
         qstate.syncMode = M.recommendSyncMode(snap);
+        qstate.mc.mapId = normalized.lockMap || "";
+        qstate.mc.query = "";
         qstate.batchOpen = false;
         qstate.batchLog = "";
         qstate.status = "";
@@ -1025,93 +1053,277 @@
         blDet,
       ]);
 
-      // 3. Monster control rules (with advanced weight / minBaseLv / hpAbove / spAbove)
-      const curMap = catalogs.mapById.get(d.lockMap);
-      const monCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, [
-          "怪物控制表（含進階門檻）",
-          el("span", { class: "qc-pill-tag" }, [`${d.monsterRules.length} 筆`]),
-        ]),
-      ]);
-      if (curMap?.monsters?.length) {
-        const curIds = new Set(d.monsterRules.map((r) => Number(r.monsterId)));
-        monCard.append(
-          el("p", { class: "qc-hint" }, [`點擊加入目前地圖「${curMap.name}」怪物：`]),
-          el("div", { class: "qc-chips" }, curMap.monsters.map((m) => {
-            const added = curIds.has(m.id);
-            return el("button", {
-              type: "button",
-              class: `qc-chip ${added ? "is-active" : ""}`,
-              onClick: () => updateDraft((cfg) => {
-                cfg.monsterRules = added
-                  ? M.removeMonsterRule(cfg.monsterRules, m.id)
-                  : M.upsertMonsterRule(cfg.monsterRules, { monsterId: m.id, action: m.kind === "mvp" || m.kind === "boss" ? "priority" : "defend" });
-              }, true),
-            }, [`${added ? "✓ " : "+ "}${m.name}${m.kind === "mvp" ? " [MVP]" : m.kind === "boss" ? " [Boss]" : ""}`]);
-          }))
-        );
+      // 3. Pill-Based Monster Control Panel (Enhanced Helper Style)
+      const mc = qstate.mc;
+      const activeMapId = mc.mapId || d.lockMap || "";
+      const activeMap = catalogs.mapById.get(activeMapId);
+      const isMapScope = mc.scope === "mapOverride";
+
+      const getActiveRules = (cfg = d) => (isMapScope ? M.getMapOverrideMonsterRules(cfg, activeMapId) : (cfg.monsterRules || []));
+      const writeActiveRules = (cfg, nextRules) => {
+        if (isMapScope) M.setMapOverrideMonsterRules(cfg, activeMapId, nextRules);
+        else cfg.monsterRules = nextRules;
+      };
+
+      const MC_ACTIONS = [
+        ["", "預設"],
+        ["attack", "主動"],
+        ["priority", "優先"],
+        ["defend", "不主動"],
+        ["lure", "引怪"],
+      ];
+      const MC_ESCAPES = [
+        ["", "不逃"],
+        ["sight", "見面逃"],
+        ["attacked", "被打逃"],
+        ["afterTarget", "打完再逃"],
+      ];
+
+      const mapMonIds = new Set((activeMap?.monsters || []).map((m) => Number(m.id)));
+      const buildCandidatePool = () => {
+        const curRules = getActiveRules(d);
+        const ruleById = new Map(curRules.map((r) => [Number(r.monsterId), r]));
+        const out = [];
+        const seen = new Set();
+        const pushMon = (id, mapEntry = null) => {
+          const nid = Number(id);
+          if (!nid || seen.has(nid)) return;
+          seen.add(nid);
+          const meta = catalogs.monsterMetaById.get(nid);
+          const boss = meta?.boss || (mapEntry?.kind === "mvp" || mapEntry?.kind === "boss" ? mapEntry.kind : "");
+          out.push({
+            id: nid,
+            name: meta?.name || mapEntry?.name || monsterName(nid),
+            lv: meta?.lv || 0,
+            aggro: Boolean(meta?.aggro),
+            boss,
+            onMap: mapMonIds.has(nid),
+            rule: ruleById.get(nid) || null,
+          });
+        };
+
+        if (mc.searchAll) {
+          // Put current-map & configured monsters first, then remaining server catalog
+          (activeMap?.monsters || []).forEach((m) => pushMon(m.id, m));
+          curRules.forEach((r) => pushMon(r.monsterId));
+          catalogs.monsters.forEach((m) => pushMon(m.id));
+        } else {
+          // Configured rules first (including other maps), followed by remaining monsters on selected map
+          curRules.forEach((r) => pushMon(r.monsterId));
+          (activeMap?.monsters || []).forEach((m) => pushMon(m.id, m));
+        }
+        return out;
+      };
+
+      const filterCandidates = (pool) => {
+        const kw = String(mc.query || "").trim();
+        const filtered = [];
+        for (const item of pool) {
+          if (mc.filter === "map" && !item.onMap) continue;
+          if (mc.filter === "configured" && !item.rule) continue;
+          if (mc.filter === "boss" && !item.boss) continue;
+          if (mc.filter === "aggro" && !item.aggro) continue;
+          if (kw) {
+            const sc = S
+              ? S.scoreTextMatch(kw, item.name, [String(item.id), item.boss])
+              : (item.name.toLowerCase().includes(kw.toLowerCase()) || String(item.id).includes(kw) ? 60 : 0);
+            if (sc <= 0) continue;
+          }
+          filtered.push(item);
+        }
+        return filtered;
+      };
+
+      const countPill = el("span", { class: "qc-pill-tag" });
+      const shownCountEl = el("span", { style: "font-size:11.5px;color:var(--dim);font-weight:600" });
+      const listContainer = el("div", { class: "qc-mc-list" });
+
+      let lastVisibleItems = [];
+
+      function rebuildMcList() {
+        const curRules = getActiveRules(d);
+        countPill.textContent = `已設 ${curRules.length} 隻`;
+        const pool = buildCandidatePool();
+        const filtered = filterCandidates(pool);
+        lastVisibleItems = filtered;
+        const limit = mc.searchAll && !mc.query.trim() ? 60 : 120;
+        const shown = filtered.slice(0, limit);
+        shownCountEl.textContent = `顯示 ${shown.length} / ${filtered.length} 隻`;
+
+        listContainer.replaceChildren();
+        if (!shown.length) {
+          listContainer.append(el("span", { class: "qc-hint" }, [
+            mc.searchAll ? "找不到符合條件的怪物" : "目前範圍無符合怪物，可切換地圖或勾選「全伺服器」搜尋",
+          ]));
+          return;
+        }
+
+        for (const item of shown) {
+          const r = item.rule;
+          const curAct = r ? r.action : "";
+          const curEsc = r?.escape || "";
+          const curWeight = r?.weight ?? 1;
+          const advKey = `mc_adv_${isMapScope ? activeMapId : "g"}_${item.id}`;
+          const hasAdv = Boolean(r && (r.minBaseLv || r.hpAbove || r.spAbove));
+          const advOpen = Boolean(qstate.openDetails[advKey]);
+
+          const patchThis = (patch) => {
+            updateDraft((cfg) => {
+              const next = M.applyMonsterControlPatch(getActiveRules(cfg), item.id, patch);
+              writeActiveRules(cfg, next);
+            }, false);
+            rebuildMcList();
+          };
+
+          const rowEl = el("div", { class: `qc-mc-row${r ? " is-configured" : ""}` }, [
+            el("div", { class: "qc-mc-head" }, [
+              el("div", { class: "qc-mc-title" }, [
+                el("span", { class: "qc-mc-name", title: `${item.name} (#${item.id})` }, [item.name]),
+                item.lv ? el("span", { class: "qc-mc-lv" }, [`Lv.${item.lv}`]) : null,
+                item.boss === "mvp" ? el("span", { class: "qc-mc-tag is-mvp" }, ["MVP"]) : null,
+                item.boss === "boss" ? el("span", { class: "qc-mc-tag is-boss" }, ["Boss"]) : null,
+                item.aggro ? el("span", { class: "qc-mc-tag is-aggro" }, ["主動"]) : null,
+                !item.onMap && activeMap ? el("span", { class: "qc-mc-tag is-other" }, ["他圖"]) : null,
+              ]),
+              el("div", { class: "qc-mc-right" }, [
+                el("span", { style: "font-size:10.5px;color:var(--dim)" }, ["重"]),
+                el("input", {
+                  type: "number",
+                  step: "0.5",
+                  min: 0,
+                  max: 10,
+                  class: "qc-mc-weight",
+                  title: "圍攻權重（預設 1）",
+                  value: curWeight,
+                  onChange: (e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n)) patchThis({ weight: n });
+                  },
+                }),
+                el("button", {
+                  type: "button",
+                  class: `qc-mc-adv-btn${hasAdv ? " has-adv" : ""}`,
+                  title: "設定最低等級／HP／SP 門檻",
+                  onClick: () => {
+                    qstate.openDetails[advKey] = !qstate.openDetails[advKey];
+                    rebuildMcList();
+                  },
+                }, [hasAdv ? "門檻●" : "進階"]),
+              ]),
+            ]),
+            el("div", { class: "qc-mc-pill-line" }, [
+              el("span", { class: "qc-mc-pill-lbl" }, ["打法"]),
+              el("div", { class: "qc-mc-pills" }, MC_ACTIONS.map(([val, label]) => el("button", {
+                type: "button",
+                class: `qc-mc-pill${curAct === val ? (val === "" ? " is-active is-default" : " is-active") : ""}`,
+                onClick: () => patchThis({ action: val }),
+              }, [label]))),
+            ]),
+            el("div", { class: "qc-mc-pill-line" }, [
+              el("span", { class: "qc-mc-pill-lbl" }, ["逃生"]),
+              el("div", { class: "qc-mc-pills" }, MC_ESCAPES.map(([val, label]) => el("button", {
+                type: "button",
+                class: `qc-mc-pill${curEsc === val ? (val === "" ? " is-active is-default" : " is-active is-escape") : ""}`,
+                onClick: () => patchThis({ escape: val }),
+              }, [label]))),
+            ]),
+            advOpen ? el("div", { class: "qc-mc-adv-box" }, [
+              el("div", { class: "qc-grid-2" }, [
+                el("label", { class: "qc-field" }, [
+                  "最低 Base Lv 才打",
+                  makeNumInput(r?.minBaseLv || 0, 0, 99, (v) => updateDraft((cfg) => {
+                    writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, { minBaseLv: v }));
+                  })),
+                ]),
+                el("label", { class: "qc-field" }, [
+                  "HP ≥ % 才主動打",
+                  makeNumInput(r?.hpAbove || 0, 0, 100, (v) => updateDraft((cfg) => {
+                    writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, { hpAbove: v }));
+                  })),
+                ]),
+                el("label", { class: "qc-field" }, [
+                  "SP ≥ % 才主動打",
+                  makeNumInput(r?.spAbove || 0, 0, 100, (v) => updateDraft((cfg) => {
+                    writeActiveRules(cfg, M.applyMonsterControlPatch(getActiveRules(cfg), item.id, { spAbove: v }));
+                  })),
+                ]),
+              ]),
+            ]) : null,
+          ]);
+          listContainer.append(rowEl);
+        }
+
+        if (filtered.length > shown.length) {
+          listContainer.append(el("p", { class: "qc-hint" }, [`僅顯示前 ${shown.length} 隻，請輸入怪物名稱或 ID 精準篩選。`]));
+        }
       }
 
-      d.monsterRules.forEach((r) => {
-        const advKey = `mon_adv_${r.monsterId}`;
-        const hasAdv = Boolean((r.weight !== undefined && r.weight !== 1) || r.minBaseLv || r.hpAbove || r.spAbove);
-        const advDet = el("details", { class: "qc-details", style: "width:100%", open: Boolean(qstate.openDetails[advKey]) }, [
-          el("summary", { onClick: () => { qstate.openDetails[advKey] = !advDet.open; } }, [
-            hasAdv ? "進階門檻（已設定）" : "進階門檻（圍攻權重／等級／HP／SP）",
-            el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"]),
-          ]),
-          el("div", { class: "qc-grid-2", style: "margin-top:5px" }, [
-            el("label", { class: "qc-field" }, [
-              "圍攻權重（預設 1）",
-              el("input", {
-                type: "number",
-                step: "0.5",
-                class: "qc-input-num",
-                min: 0,
-                max: 10,
-                value: r.weight ?? 1,
-                onInput: (e) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, weight: Number(e.target.value) }); }),
-              }),
-            ]),
-            el("label", { class: "qc-field" }, [
-              "最低 Base Lv 才打",
-              makeNumInput(r.minBaseLv || 0, 0, 99, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, minBaseLv: v }); })),
-            ]),
-            el("label", { class: "qc-field" }, [
-              "HP ≥ % 才主動打",
-              makeNumInput(r.hpAbove || 0, 0, 100, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, hpAbove: v }); })),
-            ]),
-            el("label", { class: "qc-field" }, [
-              "SP ≥ % 才主動打",
-              makeNumInput(r.spAbove || 0, 0, 100, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, spAbove: v }); })),
-            ]),
-          ]),
-        ]);
+      const runMcBatch = (preset) => {
+        if (isMapScope && !activeMapId) return;
+        const targets = lastVisibleItems;
+        updateDraft((cfg) => {
+          const next = M.applyBatchMonsterPreset(getActiveRules(cfg), targets, preset);
+          writeActiveRules(cfg, next);
+        }, false);
+        rebuildMcList();
+      };
 
-        monCard.append(el("div", { class: "qc-rule-row" }, [
-          el("div", { class: "qc-rule-head" }, [
-            el("span", { class: "qc-rule-name", title: `${monsterName(r.monsterId)} (#${r.monsterId})` }, [monsterName(r.monsterId)]),
-            el("button", { class: "qc-chip-x", type: "button", onClick: () => updateDraft((cfg) => { cfg.monsterRules = M.removeMonsterRule(cfg.monsterRules, r.monsterId); }, true) }, ["×"]),
-          ]),
-          el("div", { class: "qc-row-wrap" }, [
-            makeSelect(MONSTER_ACTIONS, r.action, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, action: v }); })),
-            makeSelect(MONSTER_ESCAPES, r.escape || "", (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, escape: v || undefined }); })),
-          ]),
-          advDet,
-        ]));
-      });
+      const mcMapPicker = buildSmartMapPicker(activeMapId, (mid) => {
+        mc.mapId = mid;
+        render();
+      }, { emptyLabel: "選擇要檢視／設定的地圖…" });
 
-      monCard.append(...buildMonsterListPicker(
-        d.monsterRules.map((r) => r.monsterId),
-        qstate.monsterSearch,
-        (v) => { qstate.monsterSearch = v; },
-        (id) => updateDraft((cfg) => {
-          const exists = cfg.monsterRules.some((r) => Number(r.monsterId) === id);
-          cfg.monsterRules = exists ? M.removeMonsterRule(cfg.monsterRules, id) : M.upsertMonsterRule(cfg.monsterRules, { monsterId: id, action: "defend", escape: "sight" });
-        }, true),
-        "搜尋全怪物名稱或 ID 加入控制表…",
-        false
-      ));
+      const monCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, [
+          "怪物控制面板",
+          countPill,
+        ]),
+        el("div", { class: "qc-mc-scope" }, [
+          el("button", {
+            type: "button",
+            class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`,
+            onClick: () => { mc.scope = "global"; render(); },
+          }, [`${!isMapScope ? "◉" : "○"} 全域怪物控制`]),
+          el("button", {
+            type: "button",
+            class: `qc-mc-scope-btn${isMapScope ? " is-active" : ""}`,
+            onClick: () => { mc.scope = "mapOverride"; if (!mc.mapId) mc.mapId = d.lockMap || ""; render(); },
+          }, [`${isMapScope ? "◉" : "○"} 依地圖另外設定`]),
+        ]),
+        mcMapPicker,
+        isMapScope && !activeMapId
+          ? el("p", { class: "qc-hint", style: "color:var(--danger)" }, ["請先從上方選擇一張地圖，即可單獨設定該地圖的怪物控制（mapOverrides）。"])
+          : null,
+        el("div", { class: "qc-mc-filter-row" }, [
+          el("input", {
+            type: "search",
+            class: "qc-search",
+            placeholder: "搜尋怪物名稱或 ID…",
+            value: mc.query,
+            onInput: (e) => { mc.query = e.target.value; rebuildMcList(); },
+          }),
+          makeSelect([
+            ["all", "全部怪物"],
+            ["map", "僅本圖"],
+            ["configured", "僅已設"],
+            ["boss", "MVP / Boss"],
+            ["aggro", "主動怪"],
+          ], mc.filter, (v) => { mc.filter = v; rebuildMcList(); }),
+        ]),
+        el("div", { class: "qc-row" }, [
+          makeCheckboxRow(`搜尋全伺服器怪物（${catalogs.monsters.length} 隻）`, mc.searchAll, (v) => { mc.searchAll = v; rebuildMcList(); }),
+          shownCountEl,
+        ]),
+        el("div", { class: "qc-mc-batch" }, [
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runMcBatch("mvp_escape") }, ["MVP/Mini 見面逃"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runMcBatch("mvp_skip") }, ["跳過 MVP/Mini"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runMcBatch("all_priority") }, ["全部優先打"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runMcBatch("all_defend") }, ["全部不主動打"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn is-danger", onClick: () => runMcBatch("clear") }, ["清除"]),
+        ]),
+        listContainer,
+      ].filter(Boolean));
+      rebuildMcList();
 
       // 4. Map Overrides (mapOverrides)
       const moCard = el("div", { class: "qc-card" }, [
