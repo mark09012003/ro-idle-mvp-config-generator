@@ -8,26 +8,31 @@
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
-    <header class="caption">
-      <h1>北歐神話：諾倫放置帳號管理</h1>
-      <span class="caption-site">playpq.com</span>
+    <header class="caption" id="main-caption">
+      <h1 title="北歐神話：諾倫放置帳號管理 · playpq.com">諾倫帳號櫃</h1>
+      <div class="caption-tools">
+        <button class="btn tiny primary" id="open-quick-config" type="button" title="快速調整目前登入帳號下任一角色的掛機設定">⚙ 快速設定</button>
+        <button class="btn tiny" id="top-route-zip" type="button" title="匯入或切換巡迴配置 ZIP">巡迴 ZIP</button>
+        <button class="icon-btn live-refresh" id="refresh-live" type="button" title="重新同步遊戲狀態" aria-label="重新同步遊戲狀態">↻</button>
+      </div>
     </header>
 
-    <main>
-      <section class="live-account" aria-label="目前遊戲狀態" aria-live="polite">
+    <main id="vault-view">
+      <section class="live-account live-compact" aria-label="目前遊戲狀態" aria-live="polite">
         <div class="live-top">
           <span class="live-dot" id="live-status-dot" aria-hidden="true"></span>
-          <div class="live-fields">
-            <div class="live-line"><span class="live-label">目前帳號</span><strong id="live-account-name">讀取中…</strong></div>
-            <div class="live-line"><span class="live-label">目前角色</span><strong id="live-character-name">讀取中…</strong></div>
+          <div class="live-inline">
+            <strong id="live-account-name">讀取中…</strong>
+            <span class="live-sep" aria-hidden="true">·</span>
+            <span class="live-char" id="live-character-name">讀取中…</span>
           </div>
-          <button class="icon-btn live-refresh" id="refresh-live" type="button" title="重新同步遊戲狀態" aria-label="重新同步遊戲狀態">↻</button>
+          <button class="btn tiny primary live-remember-btn" id="remember-current" type="button" hidden>+ 記住</button>
+          <button class="icon-btn live-info-btn" id="live-cookie-info" type="button" title="登入與 Cookie 說明" aria-label="登入與 Cookie 說明" aria-expanded="false">ⓘ</button>
         </div>
         <div class="live-sub" id="live-status-note" hidden></div>
-        <button class="btn tiny" id="remember-current" type="button" hidden>記住目前登入</button>
-        <p class="new-account-note">Discord 登入後，遊戲 Cookie 會保存在本機（未加密）。切換會重載所有遊戲分頁。</p>
+        <p class="new-account-note" id="live-cookie-note" hidden>Discord 登入後，遊戲 Cookie 會保存在本機（未加密）。切換帳號會重載所有遊戲分頁。</p>
       </section>
-      <section class="route-apply" id="route-apply" aria-label="巡迴配置套用"></section>
+      <section class="route-apply" id="route-apply" aria-label="巡迴配置套用" hidden></section>
       <input id="route-zip-input" type="file" accept=".zip,.json,application/zip,application/json" hidden />
       <input id="vault-backup-input" type="file" accept=".json,application/json" hidden />
       <section class="list-wrap">
@@ -62,6 +67,9 @@
 
       <p class="toast" id="toast" role="status" title="點擊關閉提示"></p>
     </main>
-    <script src="extension-gate.js" data-tool-name="北歐神話：諾倫放置帳號櫃" data-scripts="lib.js,route-apply.js,sidepanel.js"></script>
+
+    <section id="quick-config-view" class="qc-view" aria-label="角色快速掛機設定" hidden></section>
+
+    <script src="extension-gate.js" data-tool-name="北歐神話：諾倫放置帳號櫃" data-scripts="lib.js,route-apply.js,quick-config-model.js,quick-config-ui.js,sidepanel.js"></script>
   </body>
 </html>

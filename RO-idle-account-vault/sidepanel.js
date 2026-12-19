@@ -957,13 +957,27 @@ function renderCharacterList(profile) {
     }
     enter.append(name);
     row.append(enter);
+    const isLiveAcctProfile = Boolean(activeProfile() && activeProfile().id === profile.id);
+    const rowBtns = [];
+    if (isLiveAcctProfile && character.id != null && globalThis.QuickConfigUI) {
+      rowBtns.push(el("button", {
+        class: "btn tiny char-qc-btn",
+        type: "button",
+        title: `快速設定「${character.name || character.id}」的掛機配置`,
+        "aria-label": `快速設定 ${character.name || character.id}`,
+        onClick: () => openQuickConfigFor(character),
+      }, ["⚙"]));
+    }
     if (character.name) {
-      row.append(el("button", {
+      rowBtns.push(el("button", {
         class: "btn tiny copy",
         type: "button",
         title: "複製角色名稱",
         onClick: guard(() => copyText(character.name)),
       }, ["複製"]));
+    }
+    if (rowBtns.length) {
+      row.append(el("span", { class: "char-row-actions" }, rowBtns));
     }
     list.append(row);
   });
@@ -1169,7 +1183,17 @@ function renderLiveIdentity() {
     noteEl.hidden = !note;
   }
   const remember = document.querySelector("#remember-current");
-  remember.hidden = !current?.loggedIn || AccountVault.isGoogleAccount(current);
+  if (remember) {
+    remember.hidden = !current?.loggedIn || AccountVault.isGoogleAccount(current) || Boolean(activeProfile());
+  }
+  const qcBtn = document.querySelector("#open-quick-config");
+  if (qcBtn) {
+    const canQc = Boolean(preview || (current?.loggedIn && liveApplyCharacters().length));
+    qcBtn.disabled = !canQc;
+    qcBtn.title = canQc
+      ? "快速調整目前登入帳號下任一角色的掛機設定"
+      : "請先開啟並登入 playpq.com 即可快速調整角色掛機設定";
+  }
 }
 
 function render() {
@@ -1869,6 +1893,7 @@ async function readGameCharacterConfigInTab(charId, expectedName) {
     return {
       ok: true,
       name: liveName || expectedName || "",
+      running: Boolean(payload.running ?? snapshot.running ?? snapshot.character?.running),
       config: snapshot.config && typeof snapshot.config === "object" ? snapshot.config : {},
       profiles: Array.isArray(snapshot.profiles) ? snapshot.profiles : [],
       activeProfile: snapshot.activeProfile || null,
@@ -2063,30 +2088,33 @@ function renderRouteApply() {
   if (!routeApplyEl || !RouteApply) return;
   const pack = state.routePack;
   routeApplyEl.replaceChildren();
+  const topRouteBtn = document.querySelector("#top-route-zip");
+
+  if (!pack) {
+    if (topRouteBtn) {
+      topRouteBtn.textContent = "巡迴 ZIP";
+      topRouteBtn.classList.remove("primary");
+    }
+    if (!state.routeStatus) {
+      routeApplyEl.hidden = true;
+      return;
+    }
+    routeApplyEl.hidden = false;
+    routeApplyEl.append(el("p", {
+      class: "route-apply-status",
+      "data-tone": state.routeStatusTone || "",
+    }, [state.routeStatus]));
+    return;
+  }
+
+  routeApplyEl.hidden = false;
+  if (topRouteBtn) {
+    topRouteBtn.textContent = state.routeCollapsed ? "巡迴 ●" : "收合巡迴";
+  }
 
   const head = el("div", { class: "route-apply-head" }, [
     el("h2", { class: "route-apply-title" }, ["巡迴配置套用"]),
   ]);
-
-  if (!pack) {
-    head.append(
-      el("span", { class: "route-apply-summary-pill" }, [""]),
-      el("button", {
-        class: "btn tiny",
-        type: "button",
-        ...(state.routeBusy ? { disabled: "" } : {}),
-        onClick: () => routeZipInputEl && routeZipInputEl.click(),
-      }, ["匯入 ZIP…"])
-    );
-    routeApplyEl.append(head);
-    if (state.routeStatus) {
-      routeApplyEl.append(el("p", {
-        class: "route-apply-status",
-        "data-tone": state.routeStatusTone || "",
-      }, [state.routeStatus]));
-    }
-    return;
-  }
 
   const progress = countAppliedSummary();
   const progressText = progress.scoped && progress.total
@@ -2322,4 +2350,181 @@ if (importBackupBtn && vaultBackupInputEl) {
       importVaultBackupFile(file).catch((error) => setToast(error.message || String(error)));
     }
   });
+}
+
+const cookieInfoBtn = document.querySelector("#live-cookie-info");
+const cookieInfoNote = document.querySelector("#live-cookie-note");
+if (cookieInfoBtn && cookieInfoNote) {
+  cookieInfoBtn.addEventListener("click", () => {
+    const nextOpen = cookieInfoNote.hidden;
+    cookieInfoNote.hidden = !nextOpen;
+    cookieInfoBtn.setAttribute("aria-expanded", String(nextOpen));
+  });
+}
+
+const topRouteZipBtn = document.querySelector("#top-route-zip");
+if (topRouteZipBtn) {
+  topRouteZipBtn.addEventListener("click", () => {
+    if (!state.routePack) {
+      if (routeZipInputEl) routeZipInputEl.click();
+    } else {
+      state.routeCollapsed = !state.routeCollapsed;
+      renderRouteApply();
+    }
+  });
+}
+
+// ============================================================================
+// Quick Auto-Config Sub-View Wiring
+// ============================================================================
+const previewQuickConfigStore = new Map();
+
+function buildPreviewSnapshot(charId, charName) {
+  const key = String(charId || "preview-1");
+  if (!previewQuickConfigStore.has(key)) {
+    const baseCfg = {
+      lockMap: "gl_knt02",
+      mapRotation: {
+        enabled: true,
+        maps: [
+          { mapId: "gl_knt02", minutes: 10 },
+          { mapId: "gl_cas02", minutes: 10 },
+          { mapId: "lhz_dun02", minutes: 15 },
+        ],
+        bossWait: true,
+        bossWaitMin: 10,
+        leaveAfterMvp: true,
+        stayForMvp: false,
+        stayForMvpMin: 10,
+        skipMvpDown: true,
+      },
+      autoLoot: true,
+      autoIdentify: true,
+      autoRepair: "onReturn",
+      supplyWeightPercent: 55,
+      autoStorage: { enabled: true, abovePercent: 70, onReturn: true, items: [984, 985] },
+      autoBuy: { wings: true, glass: true, quivers: [1751], quiverBelow: 300, reserveZeny: 100000, budget: 0, stopOnShortage: false, potions: [], arrows: { enabled: false, qty: 500 } },
+      townBuy: [{ itemId: 1751, below: 200, qty: 1000 }, { itemId: 547, below: 30, qty: 120 }],
+      restock: [{ itemId: 717, below: 20, qty: 80 }],
+      autoSell: [909, 914],
+      rarePickup: [4147],
+      hpPotion: { enabled: true, belowPercent: 55, items: [547, 504] },
+      spPotion: { enabled: true, belowPercent: 25, items: [505] },
+      buffPotion: { enabled: true, belowPercent: 0, items: [656] },
+      sit: { enabled: false, hpBelow: 40, hpUntil: 90, spBelow: 0, spUntil: 90 },
+      recovery: { order: "itemFirst", hysteresis: 5 },
+      escape: { lowHp: { action: "fly", belowPercent: 25 }, siege: "fly", danger: "fly", noTarget: "none", searchTimeoutSec: 15, dangerMonsters: [], dangerLvGap: 0, avoidMvp: false, lootFirstSec: 0 },
+      siegeThreshold: 4,
+      autoReturnAfterWing: true,
+      combat: { skillOnly: false, unavailable: "recover" },
+      partyAssist: true,
+      partySupport: true,
+      autoBerserk: false,
+      autoResumeAfterDeath: true,
+      deathLimit: 3,
+      stopOnOverweight: false,
+      stopOnNoIncome: false,
+      targets: { whitelist: [], blacklist: [], minLv: 0, maxLv: 0, avoidAggressive: false, priority: "arrival" },
+      skills: [
+        { skill: "AC_DOUBLE", lv: 10, use: "attack", percent: 15 },
+        { skill: "SN_SIGHT", lv: 10, use: "buff", percent: 0, cond: { spAbove: 30 } },
+        { skill: "AL_HEAL", lv: 10, use: "heal", percent: 65, enabled: false },
+      ],
+      equipRules: [
+        { monsters: [1219], weapon: 1001, ammo: 1002 },
+        { whileSitting: true, gear: [1005], enabled: false },
+      ],
+      monsterRules: [
+        { monsterId: 1219, action: "priority" },
+        { monsterId: 1268, action: "defend", escape: "sight" },
+      ],
+    };
+    previewQuickConfigStore.set(key, {
+      ok: true,
+      name: charName || "P大神官Q",
+      running: true,
+      activeProfile: "01",
+      config: JSON.parse(JSON.stringify(baseCfg)),
+      profiles: [
+        { name: "01", config: JSON.parse(JSON.stringify(baseCfg)) },
+        { name: "02", config: JSON.parse(JSON.stringify({ ...baseCfg, lockMap: "gl_cas02" })) },
+        { name: "03", config: JSON.parse(JSON.stringify({ ...baseCfg, lockMap: "lhz_dun02" })) },
+      ],
+    });
+  }
+  return JSON.parse(JSON.stringify(previewQuickConfigStore.get(key)));
+}
+
+const quickConfigController = globalThis.QuickConfigUI
+  ? globalThis.QuickConfigUI.createQuickConfigController({
+      getLiveCharacters: () => liveApplyCharacters(),
+      getDefaultCharacter: () => {
+        const chars = liveApplyCharacters();
+        const activeName = cleanLabel(state.current?.activeCharacterName, 24);
+        return chars.find((c) => activeName && cleanLabel(c.name, 24) === activeName) || chars[0] || null;
+      },
+      readCharacter: async (charId, charName) => {
+        if (preview || !globalThis.chrome?.scripting) {
+          return buildPreviewSnapshot(charId, charName);
+        }
+        const tab = await findActiveGameTab();
+        if (!tab || tab.id == null) {
+          return { ok: false, error: "找不到已開啟的 playpq.com 遊戲分頁。" };
+        }
+        const [injected] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: readGameCharacterConfigInTab,
+          args: [String(charId), cleanLabel(charName, 24)],
+        });
+        return injected?.result || { ok: false, error: "無法從遊戲分頁讀取角色設定。" };
+      },
+      sendCommand: async (charId, command) => {
+        if (preview || !globalThis.chrome?.scripting) {
+          const snap = buildPreviewSnapshot(charId);
+          if (command.type === "start") snap.running = true;
+          else if (command.type === "stop") snap.running = false;
+          else if (command.type === "selectMap") snap.config.lockMap = command.mapId;
+          else if (command.type === "updateConfig") snap.config = JSON.parse(JSON.stringify(command.config));
+          else if (command.type === "profileSave") {
+            const idx = snap.profiles.findIndex((p) => p.name === command.name);
+            if (idx >= 0) snap.profiles[idx].config = JSON.parse(JSON.stringify(command.config));
+            else snap.profiles.push({ name: command.name, config: JSON.parse(JSON.stringify(command.config)) });
+          } else if (command.type === "profileApply") {
+            const found = snap.profiles.find((p) => p.name === command.name);
+            if (found) {
+              snap.activeProfile = found.name;
+              snap.config = JSON.parse(JSON.stringify(found.config));
+            }
+          }
+          previewQuickConfigStore.set(String(charId), snap);
+          return { ok: true };
+        }
+        const tab = await findActiveGameTab();
+        if (!tab || tab.id == null) {
+          return { ok: false, error: "找不到已開啟的 playpq.com 遊戲分頁。" };
+        }
+        const [injected] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: sendGameCharacterCommandInTab,
+          args: [String(charId), command],
+        });
+        return injected?.result || { ok: false, error: "送出指令失敗。" };
+      },
+      onToast: (msg) => setToast(msg, 3500),
+      onClose: () => {
+        if (!preview) refresh().catch(() => {});
+      },
+    })
+  : null;
+
+function openQuickConfigFor(character) {
+  if (!quickConfigController) return;
+  quickConfigController.openForCharacter(character).catch((err) => {
+    setToast(err?.message || String(err));
+  });
+}
+
+const openQuickConfigBtn = document.querySelector("#open-quick-config");
+if (openQuickConfigBtn) {
+  openQuickConfigBtn.addEventListener("click", () => openQuickConfigFor(null));
 }
