@@ -1,5 +1,6 @@
 (function (root) {
   const M = root.QuickConfigModel;
+  const S = root.QuickConfigSmart;
 
   const SKILL_USE_OPTIONS = [
     ["attack", "攻擊"],
@@ -30,7 +31,7 @@
   ];
 
   function buildCondEditor(ctx, condObj, onCondChange, compact = false) {
-    const { el, makeNumInput, makeCheckboxRow, makeSelect } = ctx;
+    const { el, catalogs, makeNumInput, makeCheckboxRow, makeSelect, buildSmartMapPicker } = ctx;
     const c = condObj && typeof condObj === "object" ? condObj : {};
     const patch = (key, val) => {
       const next = { ...c };
@@ -106,18 +107,30 @@
       triState("隊伍狀態", "inParty", "在隊伍中", "不在隊伍"),
       triState("城鎮狀態", "inTown", "在城鎮", "不在城鎮"),
       makeCheckboxRow("有同圖隊友死亡", Boolean(c.allyDead), (v) => patch("allyDead", v ? true : undefined)),
-      el("label", { class: "qc-field" }, [
-        "僅限這些地圖代碼（逗號分隔，空白=不限）",
-        el("input", {
-          type: "text",
-          class: "qc-search",
-          placeholder: "如 gl_knt02, gl_cas02",
-          value: Array.isArray(c.maps) ? c.maps.join(", ") : "",
-          onChange: (e) => {
-            const list = e.target.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
-            patch("maps", list.length ? list : undefined);
-          },
-        }),
+      el("div", { class: "qc-field" }, [
+        "僅限這些地圖（留空＝不限）",
+        Array.isArray(c.maps) && c.maps.length
+          ? el("div", { class: "qc-chips" }, c.maps.map((mid) => el("span", { class: "qc-chip is-active" }, [
+              catalogs?.mapById?.get(mid)?.name || mid,
+              el("button", {
+                class: "qc-chip-x",
+                type: "button",
+                onClick: () => {
+                  const next = c.maps.filter((x) => x !== mid);
+                  patch("maps", next.length ? next : undefined);
+                  ctx.render();
+                },
+              }, ["×"]),
+            ])))
+          : null,
+        buildSmartMapPicker ? buildSmartMapPicker("", (mid) => {
+          if (!mid) return;
+          const cur = Array.isArray(c.maps) ? c.maps : [];
+          if (!cur.includes(mid)) {
+            patch("maps", [...cur, mid]);
+            ctx.render();
+          }
+        }, { actionLabel: "+ 限定", emptyLabel: "+ 搜尋新增限定地圖…", activeSet: new Set(c.maps || []) }) : null,
       ]),
     ]);
 
@@ -128,56 +141,68 @@
   // TAB 4: Skills (Full CRUD + Cond + Duel) & Equip Rules (Backpack UIDs)
   // ==========================================================================
   function buildSkillsAndEquipTab(ctx) {
-    const { el, qstate, catalogs, updateDraft, skillName, itemName, monsterName, makeNumInput, makeSelect, makeCheckboxRow } = ctx;
+    const {
+      el, qstate, catalogs, updateDraft, skillName, itemName, monsterName,
+      makeNumInput, makeSelect, makeCheckboxRow,
+      buildSmartSkillPicker, buildMonsterListPicker, getTeammateSuggestions,
+    } = ctx;
     const d = qstate.draft;
     const learned = qstate.snapshot?.learnedSkills || {};
-    const learnedIds = Object.keys(learned).filter((k) => Number(learned[k]) > 0);
-    const allSkillEntries = Object.entries(catalogs.skills || {});
+    const teammates = getTeammateSuggestions ? getTeammateSuggestions() : [];
 
-    // Add Skill picker
-    const addSkillSel = el("select", { class: "qc-select", style: "flex:1 1 auto" });
-    if (learnedIds.length) {
-      const grp = el("optgroup", { label: "角色已學技能" });
-      learnedIds.forEach((id) => grp.append(el("option", { value: id }, [`${skillName(id)} (最高 Lv.${learned[id]})`])));
-      addSkillSel.append(grp);
-    }
-    const allGrp = el("optgroup", { label: "全部技能" });
-    allSkillEntries.slice(0, 260).forEach(([id, name]) => {
-      if (!learnedIds.includes(id)) allGrp.append(el("option", { value: id }, [`${name} (${id})`]));
+    const addSkillRule = (sid, opt) => {
+      if (!sid || d.skills.length >= 30) return;
+      const inferred = S ? S.inferSkillUse(sid) : { use: "attack", percent: 10 };
+      const use = opt?.inferredUse || inferred.use;
+      const pct = opt?.inferredPercent ?? inferred.percent;
+      const maxLv = Number(learned[sid]) || opt?.maxLv || 10;
+      updateDraft((cfg) => {
+        cfg.skills.push({
+          skill: sid,
+          lv: M.clampInt(maxLv, 1, 10, 10),
+          use,
+          percent: pct,
+        });
+      }, true);
+    };
+
+    // 1-click Smart Recommended Skills (unadded active learned skills first!)
+    const recSkills = S
+      ? S.buildSkillOptions({ catalogs, snapshot: qstate.snapshot, draft: d, recentIds: S.loadRecent("skill") })
+          .filter((o) => o.recommended && !d.skills.some((x) => x.skill === o.value))
+          .slice(0, 6)
+      : [];
+    const recSkillBar = recSkills.length
+      ? el("div", { class: "qc-rec-bar" }, [
+          el("span", { class: "qc-rec-label" }, ["★ 已學快加"]),
+          ...recSkills.map((o) => el("button", {
+            type: "button",
+            class: "qc-chip is-rec",
+            disabled: d.skills.length >= 30,
+            title: `${o.label} (${o.value}) · ${o.reason} · 自動判別為「${o.badge}」`,
+            onClick: () => {
+              if (S) S.recordRecent("skill", o.value);
+              addSkillRule(o.value, o);
+            },
+          }, [`+ ${o.label}`, el("span", { class: "qc-chip-meta" }, [o.badge])])),
+        ])
+      : null;
+
+    const addSkillCombo = buildSmartSkillPicker("", (sid, opt) => addSkillRule(sid, opt), {
+      actionLabel: "+ 新增",
+      emptyLabel: "+ 搜尋或從推薦新增掛機技能（自動帶入用途與等級）…",
+      disabled: d.skills.length >= 30,
+      activeSet: new Set(d.skills.map((x) => x.skill)),
     });
-    addSkillSel.append(allGrp);
-
-    const addUseSel = makeSelect(SKILL_USE_OPTIONS, "attack", () => {});
 
     const skillCard = el("div", { class: "qc-card" }, [
       el("h3", { class: "qc-card-title" }, [
         "掛機技能規則（完整細項）",
         el("span", { class: "qc-pill-tag" }, [`${d.skills.length}/30`]),
       ]),
-      el("div", { class: "qc-row" }, [
-        addSkillSel,
-        addUseSel,
-        el("button", {
-          class: "btn tiny primary",
-          type: "button",
-          disabled: d.skills.length >= 30,
-          onClick: () => {
-            const sid = addSkillSel.value;
-            if (!sid) return;
-            const use = addUseSel.value || "attack";
-            const maxLv = Number(learned[sid]) || 10;
-            updateDraft((cfg) => {
-              cfg.skills.push({
-                skill: sid,
-                lv: M.clampInt(maxLv, 1, 10, 10),
-                use,
-                percent: use === "attack" ? 10 : use === "heal" ? 65 : use === "escape" ? 25 : 0,
-              });
-            }, true);
-          },
-        }, ["+ 新增"]),
-      ]),
-    ]);
+      recSkillBar,
+      addSkillCombo,
+    ].filter(Boolean));
 
     if (!d.skills.length) {
       skillCard.append(el("span", { class: "qc-hint" }, ["尚無掛機技能規則，可從上方選擇已學技能新增。"]));
@@ -250,7 +275,7 @@
             ]),
           ]),
           el("label", { class: "qc-field" }, [
-            "只對指定隊友施放（角色名，逗號分隔；空=全部隊友）",
+            "只對指定隊友施放（點選下方隊友或手動輸入，空=全部隊友）",
             el("input", {
               type: "text",
               class: "qc-search",
@@ -259,21 +284,41 @@
               onChange: (e) => updateDraft((cfg) => {
                 const names = M.uniqueStrings(e.target.value.split(/[,，]/));
                 if (names.length) cfg.skills[idx].allyNames = names; else delete cfg.skills[idx].allyNames;
-              }),
+              }, true),
             }),
+            teammates.length ? el("div", { class: "qc-rec-bar", style: "margin-top:3px" }, [
+              el("span", { class: "qc-rec-label" }, ["★ 隊友"]),
+              ...teammates.slice(0, 8).map((tm) => {
+                const on = (sk.allyNames || []).includes(tm.name);
+                return el("button", {
+                  type: "button",
+                  class: `qc-chip ${on ? "is-active" : "is-rec"}`,
+                  onClick: () => updateDraft((cfg) => {
+                    const cur = Array.isArray(cfg.skills[idx].allyNames) ? cfg.skills[idx].allyNames.slice() : [];
+                    const next = cur.includes(tm.name) ? cur.filter((x) => x !== tm.name) : [...cur, tm.name];
+                    if (next.length) cfg.skills[idx].allyNames = next; else delete cfg.skills[idx].allyNames;
+                  }, true),
+                }, [`${on ? "✓ " : "+ "}${tm.name}`]);
+              }),
+            ]) : null,
           ]),
           makeCheckboxRow("藥水投擲也補生命體（homun）", Boolean(sk.homun), (v) => updateDraft((cfg) => {
             if (v) cfg.skills[idx].homun = true; else delete cfg.skills[idx].homun;
           })),
-          el("div", { class: "qc-row" }, [
-            el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["連段下一招"]),
-            makeSelect([["", "無"], ...learnedIds.map((id) => [id, skillName(id)])], sk.then?.skill || "", (v) => updateDraft((cfg) => {
-              if (!v) delete cfg.skills[idx].then;
-              else cfg.skills[idx].then = { skill: v, lv: cfg.skills[idx].then?.lv || Number(learned[v]) || 10 };
-            }, true)),
-            sk.then?.skill ? makeNumInput(sk.then.lv || 1, 1, 10, (v) => updateDraft((cfg) => {
-              if (cfg.skills[idx].then) cfg.skills[idx].then.lv = v;
-            })) : null,
+          el("div", { class: "qc-field" }, [
+            "連段下一招（施放本技能後緊接施放）",
+            el("div", { class: "qc-row" }, [
+              buildSmartSkillPicker(sk.then?.skill || "", (v, opt) => updateDraft((cfg) => {
+                if (!v) delete cfg.skills[idx].then;
+                else cfg.skills[idx].then = { skill: v, lv: cfg.skills[idx].then?.lv || Number(learned[v]) || opt?.maxLv || 10 };
+              }, true), { allowEmpty: true, emptyLabel: "無連段", compact: true }),
+              sk.then?.skill ? el("span", { class: "qc-num-unit" }, [
+                "Lv",
+                makeNumInput(sk.then.lv || 1, 1, 10, (v) => updateDraft((cfg) => {
+                  if (cfg.skills[idx].then) cfg.skills[idx].then.lv = v;
+                })),
+              ]) : null,
+            ]),
           ]),
           el("strong", { style: "font-size:11.5px;margin-top:2px" }, ["進階條件積木（cond）"]),
           buildCondEditor(ctx, sk.cond, (nextCond) => updateDraft((cfg) => {
@@ -312,33 +357,40 @@
             if (!cfg.duel.skills.length && !cfg.duel.skillOnly) delete cfg.duel;
           }, true) }, ["×"]),
         ])),
-        el("div", { class: "qc-row" }, [
-          el("button", {
-            class: "btn tiny",
-            type: "button",
-            disabled: duelSkills.length >= 10 || !addSkillSel.value,
-            onClick: () => {
-              const sid = addSkillSel.value;
-              if (!sid) return;
-              updateDraft((cfg) => {
-                if (!cfg.duel) cfg.duel = { skills: [], skillOnly: false };
-                cfg.duel.skills.push({ skill: sid, lv: Number(learned[sid]) || 10, use: "attack", percent: 10 });
-              }, true);
-            },
-          }, ["+ 用上方所選技能加入切磋"]),
-        ]),
+        buildSmartSkillPicker("", (sid, opt) => {
+          if (!sid || duelSkills.length >= 10) return;
+          updateDraft((cfg) => {
+            if (!cfg.duel) cfg.duel = { skills: [], skillOnly: false };
+            cfg.duel.skills.push({ skill: sid, lv: Number(learned[sid]) || opt?.maxLv || 10, use: opt?.inferredUse || "attack", percent: 10 });
+          }, true);
+        }, { actionLabel: "+ 切磋", emptyLabel: "+ 搜尋新增切磋技能…", disabled: duelSkills.length >= 10 }),
       ]),
     ]);
     skillCard.append(duelDet);
 
-    // Equip Rules Card (with backpack UID selection!)
+    // Equip Rules Card (Smart slot-filtered backpack UID selection!)
     const inv = Array.isArray(qstate.snapshot?.inventory) ? qstate.snapshot.inventory : [];
-    const formatInv = (it) => {
-      const ref = it.refine ? `+${it.refine} ` : "";
-      const cards = Array.isArray(it.cards) && it.cards.length ? ` [${it.cards.length}卡]` : "";
-      return `${ref}${itemName(it.itemId)}${cards} (#${it.uid})`;
+    const job = qstate.snapshot?.job || "";
+    const buildSlotEquipPicker = (slot, currentUid, onPick) => {
+      const opts = S
+        ? S.buildEquipOptions({ slot, inventory: inv, catalogs, job })
+        : [["", "（不更換）"], ...inv.map((it) => [String(it.uid), `${itemName(it.itemId)} (#${it.uid})`])].map(([v, l]) => ({ value: v, label: l, tags: ["slot", "all"] }));
+      return S
+        ? S.createSmartCombobox(el, {
+            options: opts,
+            value: currentUid ? String(currentUid) : "",
+            placeholder: "搜尋裝備名稱、卡片、精煉或 UID…",
+            emptyLabel: "（不更換此部位）",
+            filters: [
+              { id: "slot", label: "★ 符合部位" },
+              { id: "all", label: "全部背包" },
+            ],
+            defaultFilter: "slot",
+            maxShown: 45,
+            onSelect: (val) => onPick(val ? Number(val) : 0),
+          })
+        : makeSelect(opts.map((o) => [o.value, o.label]), currentUid ? String(currentUid) : "", (v) => onPick(v ? Number(v) : 0));
     };
-    const invOptions = [["", "（不更換）"], ...inv.map((it) => [String(it.uid), formatInv(it)])];
 
     const equipCard = el("div", { class: "qc-card" }, [
       el("h3", { class: "qc-card-title" }, [
@@ -392,22 +444,23 @@
           if (next.length) cfg.equipRules[idx][field] = next; else delete cfg.equipRules[idx][field];
         }, true);
 
+        const eqMonSearchKey = `equip_mon_${idx}`;
         const eqBody = el("div", { class: "qc-details-body" }, [
           makeCheckboxRow("坐下休息時套用（whileSitting）", Boolean(eq.whileSitting), (v) => updateDraft((cfg) => {
             if (v) cfg.equipRules[idx].whileSitting = true; else delete cfg.equipRules[idx].whileSitting;
           }, true)),
-          el("label", { class: "qc-field" }, [
-            "指定怪物 ID（逗號分隔，空白=不限）",
-            el("input", {
-              type: "text",
-              class: "qc-search",
-              placeholder: "如 1219, 1268",
-              value: Array.isArray(eq.monsters) ? eq.monsters.join(", ") : "",
-              onChange: (e) => updateDraft((cfg) => {
-                const ids = M.uniqueIds(e.target.value.split(/[,，\s]+/));
-                if (ids.length) cfg.equipRules[idx].monsters = ids; else delete cfg.equipRules[idx].monsters;
+          el("div", { class: "qc-field" }, [
+            "指定怪物（空白＝不限，點下方本圖怪物快加）",
+            ...(buildMonsterListPicker ? buildMonsterListPicker(
+              Array.isArray(eq.monsters) ? eq.monsters : [],
+              qstate.itemSearch[eqMonSearchKey] || "",
+              (v) => { qstate.itemSearch[eqMonSearchKey] = v; },
+              (id) => updateDraft((cfg) => {
+                const next = M.toggleIdInList(cfg.equipRules[idx].monsters || [], id);
+                if (next.length) cfg.equipRules[idx].monsters = next; else delete cfg.equipRules[idx].monsters;
               }, true),
-            }),
+              "搜尋怪物名稱或 ID 加入換裝目標…"
+            ) : []),
           ]),
           el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["屬性條件"]),
           el("div", { class: "qc-chips" }, M.ELEMENTS.map(([eid, ename]) => {
@@ -424,22 +477,22 @@
             const on = (eq.sizes || []).includes(sid);
             return el("button", { type: "button", class: `qc-chip ${on ? "is-active" : ""}`, onClick: () => toggleArr("sizes", sid) }, [sname]);
           })),
-          el("label", { class: "qc-field" }, [
-            "武器（背包 UID）",
-            makeSelect(invOptions, eq.weapon ? String(eq.weapon) : "", (v) => updateDraft((cfg) => {
-              if (v) cfg.equipRules[idx].weapon = Number(v); else delete cfg.equipRules[idx].weapon;
+          el("div", { class: "qc-field" }, [
+            "武器（自動篩選背包武器，精煉／插卡優先）",
+            buildSlotEquipPicker("weapon", eq.weapon, (uid) => updateDraft((cfg) => {
+              if (uid) cfg.equipRules[idx].weapon = uid; else delete cfg.equipRules[idx].weapon;
             })),
           ]),
-          el("label", { class: "qc-field" }, [
-            "盾牌／左手（背包 UID）",
-            makeSelect(invOptions, eq.shield ? String(eq.shield) : "", (v) => updateDraft((cfg) => {
-              if (v) cfg.equipRules[idx].shield = Number(v); else delete cfg.equipRules[idx].shield;
+          el("div", { class: "qc-field" }, [
+            "盾牌／左手（自動篩選背包盾牌）",
+            buildSlotEquipPicker("shield", eq.shield, (uid) => updateDraft((cfg) => {
+              if (uid) cfg.equipRules[idx].shield = uid; else delete cfg.equipRules[idx].shield;
             })),
           ]),
-          el("label", { class: "qc-field" }, [
-            "箭矢（背包 UID）",
-            makeSelect(invOptions, eq.ammo ? String(eq.ammo) : "", (v) => updateDraft((cfg) => {
-              if (v) cfg.equipRules[idx].ammo = Number(v); else delete cfg.equipRules[idx].ammo;
+          el("div", { class: "qc-field" }, [
+            "箭矢（自動篩選背包箭矢與數量）",
+            buildSlotEquipPicker("ammo", eq.ammo, (uid) => updateDraft((cfg) => {
+              if (uid) cfg.equipRules[idx].ammo = uid; else delete cfg.equipRules[idx].ammo;
             })),
           ]),
         ]);
@@ -460,8 +513,9 @@
   // TAB 5: Combat/Party/AssistNames + Homun + Pet Capture + Auto Stats
   // ==========================================================================
   function buildPartyPetStatsTab(ctx) {
-    const { el, qstate, catalogs, updateDraft, monsterName, makeNumInput, makeSelect, makeCheckboxRow } = ctx;
+    const { el, qstate, catalogs, updateDraft, monsterName, makeNumInput, makeSelect, makeCheckboxRow, getTeammateSuggestions } = ctx;
     const d = qstate.draft;
+    const teammates = getTeammateSuggestions ? getTeammateSuggestions() : [];
 
     const combatPartyCard = el("div", { class: "qc-card" }, [
       el("h3", { class: "qc-card-title" }, ["戰鬥・組隊・停止條件"]),
@@ -478,7 +532,7 @@
         makeCheckboxRow("狂暴狀態自動開", d.autoBerserk, (v) => updateDraft((cfg) => { cfg.autoBerserk = v; })),
       ]),
       el("label", { class: "qc-field" }, [
-        "只協助這些隊友打怪（角色名稱，逗號分隔；空=全部隊友）",
+        "只協助這些隊友打怪（點選下方隊友或輸入名稱，空=全部隊友）",
         el("input", {
           type: "text",
           class: "qc-search",
@@ -487,8 +541,24 @@
           onChange: (e) => updateDraft((cfg) => {
             const list = M.uniqueStrings(e.target.value.split(/[,，]/));
             if (list.length) cfg.partyAssistNames = list; else delete cfg.partyAssistNames;
-          }),
+          }, true),
         }),
+        teammates.length ? el("div", { class: "qc-rec-bar", style: "margin-top:3px" }, [
+          el("span", { class: "qc-rec-label" }, ["★ 同帳／帳號櫃"]),
+          ...teammates.slice(0, 8).map((tm) => {
+            const on = (d.partyAssistNames || []).includes(tm.name);
+            return el("button", {
+              type: "button",
+              class: `qc-chip ${on ? "is-active" : "is-rec"}`,
+              title: `${tm.name}（${tm.source}）`,
+              onClick: () => updateDraft((cfg) => {
+                const cur = Array.isArray(cfg.partyAssistNames) ? cfg.partyAssistNames.slice() : [];
+                const next = cur.includes(tm.name) ? cur.filter((x) => x !== tm.name) : [...cur, tm.name];
+                if (next.length) cfg.partyAssistNames = next; else delete cfg.partyAssistNames;
+              }, true),
+            }, [`${on ? "✓ " : "+ "}${tm.name}`]);
+          }),
+        ]) : null,
       ]),
       el("div", { class: "qc-row" }, [
         makeCheckboxRow("死後自動復掛", d.autoResumeAfterDeath, (v) => updateDraft((cfg) => { cfg.autoResumeAfterDeath = v; })),
@@ -559,8 +629,32 @@
       ]),
     ]);
 
-    // Pet Capture card
+    // Pet Capture card (with current/rotation monster smart chips + fuzzy search)
     const petCapList = d.pet.capture || [];
+    const petCapIds = new Set(petCapList.map((x) => Number(x.monsterId)));
+    const addPetCap = (mid) => updateDraft((cfg) => {
+      if (!Array.isArray(cfg.pet.capture)) cfg.pet.capture = [];
+      if (cfg.pet.capture.length < 8 && !cfg.pet.capture.some((x) => x.monsterId === mid)) {
+        cfg.pet.capture.push({ monsterId: mid, hpBelow: 30 });
+      }
+    }, true);
+    const petRecMons = S
+      ? S.buildMonsterOptions({ catalogs, draft: d, recentIds: S.loadRecent("monster") })
+          .filter((m) => m.recommended && !petCapIds.has(m.numId))
+          .slice(0, 6)
+      : [];
+    const petRecBar = petRecMons.length
+      ? el("div", { class: "qc-rec-bar" }, [
+          el("span", { class: "qc-rec-label" }, ["★ 本圖怪物"]),
+          ...petRecMons.map((m) => el("button", {
+            type: "button",
+            class: "qc-chip is-rec",
+            disabled: petCapList.length >= 8,
+            onClick: () => { if (S) S.recordRecent("monster", m.numId); addPetCap(m.numId); },
+          }, [`+ ${m.label}`])),
+        ])
+      : null;
+
     const petMonSearchBox = el("div", { class: "qc-picker-results", hidden: true });
     const petMonInput = el("input", {
       type: "search",
@@ -568,10 +662,16 @@
       placeholder: "搜尋怪物名稱或 ID 加入自動捕捉…",
       onInput: (e) => {
         petMonSearchBox.replaceChildren();
-        const kw = e.target.value.trim().toLowerCase();
+        const kw = e.target.value.trim();
         if (!kw) { petMonSearchBox.hidden = true; return; }
         petMonSearchBox.hidden = false;
-        const matches = catalogs.monsters.filter((m) => m.name.toLowerCase().includes(kw) || String(m.id).includes(kw)).slice(0, 15);
+        const scored = [];
+        for (const m of catalogs.monsters) {
+          const sc = S ? S.scoreTextMatch(kw, m.name, [String(m.id)]) : (m.name.toLowerCase().includes(kw.toLowerCase()) || String(m.id).includes(kw) ? 60 : 0);
+          if (sc > 0) scored.push({ m, sc });
+        }
+        scored.sort((a, b) => (b.sc - a.sc) || a.m.id - b.m.id);
+        const matches = scored.slice(0, 15).map((x) => x.m);
         if (!matches.length) { petMonSearchBox.append(el("span", { class: "qc-hint" }, ["找不到符合怪物"])); return; }
         matches.forEach((m) => {
           petMonSearchBox.append(el("div", { class: "qc-picker-item" }, [
@@ -579,12 +679,7 @@
             el("button", {
               class: "btn tiny primary",
               type: "button",
-              onClick: () => updateDraft((cfg) => {
-                if (!Array.isArray(cfg.pet.capture)) cfg.pet.capture = [];
-                if (cfg.pet.capture.length < 8 && !cfg.pet.capture.some((x) => x.monsterId === m.id)) {
-                  cfg.pet.capture.push({ monsterId: m.id, hpBelow: 30 });
-                }
-              }, true),
+              onClick: () => { if (S) S.recordRecent("monster", m.id); addPetCap(m.id); },
             }, ["+ 捕捉"]),
           ]));
         });
@@ -612,9 +707,10 @@
         ]),
         el("button", { class: "qc-chip-x", type: "button", onClick: () => updateDraft((cfg) => { cfg.pet.capture.splice(idx, 1); }, true) }, ["×"]),
       ])),
+      petRecBar,
       petMonInput,
       petMonSearchBox,
-    ]);
+    ].filter(Boolean));
 
     // Auto Stats card
     const addStatSel = makeSelect(M.STAT_KEYS.map((s) => [s.id, s.label]), "str", () => {});
@@ -653,7 +749,11 @@
   // TAB 6: Profile CRUD + JSON Export/Import + ProfileSwitch + Macros
   // ==========================================================================
   function buildMacrosAndProfilesTab(ctx) {
-    const { el, qstate, catalogs, updateDraft, runInstantCommand, loadCharacter, setStatus, makeNumInput, makeSelect, makeCheckboxRow, skillName } = ctx;
+    const {
+      el, qstate, updateDraft, runInstantCommand, loadCharacter, setStatus,
+      makeNumInput, makeSelect, makeCheckboxRow,
+      buildSmartMapPicker, buildSmartSkillPicker, buildSmartItemSinglePicker,
+    } = ctx;
     const d = qstate.draft;
     const profiles = Array.isArray(qstate.snapshot?.profiles) ? qstate.snapshot.profiles : [];
     const profNames = profiles.map((p) => p.name);
@@ -841,17 +941,29 @@
           } else if (st.do === "profile") {
             valWidgets.push(makeSelect(profNames.length ? profNames.map((n) => [n, n]) : [["01", "01"]], st.name || "01", (v) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].name = v; })));
           } else if (st.do === "map") {
-            valWidgets.push(el("input", { type: "text", class: "qc-search", style: "width:110px", placeholder: "地圖代碼", value: st.mapId || "", onChange: (e) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].mapId = e.target.value.trim(); }) }));
+            valWidgets.push(buildSmartMapPicker
+              ? buildSmartMapPicker(st.mapId || "", (mid) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].mapId = mid; }, true), { emptyLabel: "選擇目標地圖…" })
+              : el("input", { type: "text", class: "qc-search", style: "width:110px", placeholder: "地圖代碼", value: st.mapId || "", onChange: (e) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].mapId = e.target.value.trim(); }) })
+            );
           } else if (st.do === "town") {
             valWidgets.push(makeCheckboxRow("順便開倉", Boolean(st.storage), (v) => updateDraft((cfg) => {
               if (v) cfg.macros[idx].steps[sIdx].storage = true; else delete cfg.macros[idx].steps[sIdx].storage;
             })));
           } else if (st.do === "item" || st.do === "equip") {
-            valWidgets.push(el("span", { class: "qc-num-unit" }, ["ID", makeNumInput(st.itemId || 0, 1, 99999, (v) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].itemId = v; }), true)]));
+            valWidgets.push(buildSmartItemSinglePicker
+              ? buildSmartItemSinglePicker(st.itemId || 0, st.do === "equip" ? "macroEquip" : "macroItem", (iid) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].itemId = iid; }, true), { emptyLabel: st.do === "equip" ? "搜尋裝備…" : "搜尋道具…" })
+              : el("span", { class: "qc-num-unit" }, ["ID", makeNumInput(st.itemId || 0, 1, 99999, (v) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].itemId = v; }), true)])
+            );
           } else if (st.do === "unequip") {
             valWidgets.push(makeSelect(EQUIP_SLOTS, st.slot || "weapon", (v) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].slot = v; })));
           } else if (st.do === "skill") {
-            valWidgets.push(el("input", { type: "text", class: "qc-search", style: "width:95px", placeholder: "技能ID", value: st.skill || "", onChange: (e) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].skill = e.target.value.trim(); }) }));
+            valWidgets.push(buildSmartSkillPicker
+              ? buildSmartSkillPicker(st.skill || "", (sid, opt) => updateDraft((cfg) => {
+                  cfg.macros[idx].steps[sIdx].skill = sid;
+                  if (opt?.maxLv) cfg.macros[idx].steps[sIdx].lv = M.clampInt(opt.maxLv, 1, 10, 10);
+                }, true), { emptyLabel: "搜尋技能…" })
+              : el("input", { type: "text", class: "qc-search", style: "width:95px", placeholder: "技能ID", value: st.skill || "", onChange: (e) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].skill = e.target.value.trim(); }) })
+            );
             valWidgets.push(el("span", { class: "qc-num-unit" }, ["Lv", makeNumInput(st.lv || 1, 1, 10, (v) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].lv = v; }))]));
           } else if (st.do === "log") {
             valWidgets.push(el("input", { type: "text", class: "qc-search", style: "width:120px", placeholder: "紀錄文字", value: st.text || "", onChange: (e) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].text = e.target.value; }) }));

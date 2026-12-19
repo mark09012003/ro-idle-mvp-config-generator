@@ -1909,6 +1909,7 @@ async function readGameCharacterConfigInTab(charId, expectedName) {
       ok: true,
       name: liveName || expectedName || "",
       job: snapshot.character.job || "",
+      currentMap: snapshot.character.mapId || snapshot.mapId || "",
       running: Boolean(payload.running ?? snapshot.running ?? snapshot.character?.running),
       learnedSkills,
       inventory: inv,
@@ -2471,13 +2472,20 @@ function buildPreviewSnapshot(charId, charName) {
       ok: true,
       name: charName || "P大神官Q",
       job: "sniper",
+      currentMap: "gl_knt02",
       running: true,
       activeProfile: "01",
-      learnedSkills: { AC_DOUBLE: 10, SN_SIGHT: 10, AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10 },
+      learnedSkills: { AC_DOUBLE: 10, SN_SIGHT: 10, SN_SHARPSHOOTING: 5, SN_WINDWALK: 10, AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10, AC_OWL: 10 },
       inventory: [
         { uid: 1001, itemId: 1722, refine: 7, cards: [4069, 4069], qty: 1 },
         { uid: 1002, itemId: 1751, refine: 0, cards: [], qty: 1000 },
         { uid: 1003, itemId: 2104, refine: 4, cards: [4058], qty: 1 },
+        { uid: 1004, itemId: 547, refine: 0, cards: [], qty: 85 },
+        { uid: 1005, itemId: 505, refine: 0, cards: [], qty: 40 },
+        { uid: 1006, itemId: 656, refine: 0, cards: [], qty: 12 },
+        { uid: 1007, itemId: 601, refine: 0, cards: [], qty: 60 },
+        { uid: 1008, itemId: 909, refine: 0, cards: [], qty: 24 },
+        { uid: 1009, itemId: 4069, refine: 0, cards: [], qty: 1 },
       ],
       config: JSON.parse(JSON.stringify(baseCfg)),
       profiles: [
@@ -2493,6 +2501,15 @@ function buildPreviewSnapshot(charId, charName) {
 const quickConfigController = globalThis.QuickConfigUI
   ? globalThis.QuickConfigUI.createQuickConfigController({
       getLiveCharacters: () => liveApplyCharacters(),
+      getVaultCharacterNames: () => {
+        const names = [];
+        for (const p of (state.profiles || [])) {
+          for (const c of (p?.characters || [])) {
+            if (c?.name) names.push(String(c.name));
+          }
+        }
+        return names;
+      },
       getDefaultCharacter: () => {
         const chars = liveApplyCharacters();
         const activeName = cleanLabel(state.current?.activeCharacterName, 24);

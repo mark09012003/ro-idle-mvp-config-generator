@@ -1,5 +1,6 @@
 (function (root) {
   const M = root.QuickConfigModel;
+  const S = root.QuickConfigSmart;
 
   const ESCAPE_ACTIONS = [
     ["none", "不逃"],
@@ -38,6 +39,8 @@
       if (k === "onClick") node.addEventListener("click", v);
       else if (k === "onChange") node.addEventListener("change", v);
       else if (k === "onInput") node.addEventListener("input", v);
+      else if (k === "onKeyDown") node.addEventListener("keydown", v);
+      else if (k === "onFocus") node.addEventListener("focus", v);
       else if (k === "checked") node.checked = Boolean(v);
       else if (k === "value") node.value = String(v);
       else if (k === "disabled") node.disabled = Boolean(v);
@@ -599,30 +602,66 @@
 
     function rebuildPickerList(box, query, activeList, filterCats, onToggle) {
       box.replaceChildren();
-      const q = String(query || "").trim().toLowerCase();
+      const q = String(query || "").trim();
       if (!q) { box.hidden = true; return; }
       const allowedCats = filterCats ? new Set(filterCats) : null;
-      const matches = [];
+      const scored = [];
       for (const [id, name, cat] of catalogs.items) {
         if (allowedCats && !allowedCats.has(cat)) continue;
-        if (!name.toLowerCase().includes(q) && !String(id).includes(q)) continue;
-        matches.push([id, name]);
-        if (matches.length >= 25) break;
+        const sc = S ? S.scoreTextMatch(q, name, [String(id)]) : (name.toLowerCase().includes(q.toLowerCase()) || String(id).includes(q) ? 60 : 0);
+        if (sc <= 0) continue;
+        scored.push({ id, name, sc });
       }
+      scored.sort((a, b) => (b.sc - a.sc) || a.id - b.id);
+      const matches = scored.slice(0, 25);
       box.hidden = false;
       if (!matches.length) { box.append(el("span", { class: "qc-hint" }, ["找不到符合的道具"])); return; }
       const set = new Set(activeList);
-      matches.forEach(([id, name]) => {
+      matches.forEach(({ id, name }) => {
         const added = set.has(id);
         box.append(el("div", { class: "qc-picker-item" }, [
           el("span", { class: "qc-picker-name", title: `${name} (#${id})` }, [`${name} `, el("small", { style: "color:var(--dim)" }, [`#${id}`])]),
-          el("button", { class: `btn tiny ${added ? "" : "primary"}`, type: "button", onClick: () => onToggle(id) }, [added ? "移除" : "+ 加入"]),
+          el("button", {
+            class: `btn tiny ${added ? "" : "primary"}`,
+            type: "button",
+            onClick: () => {
+              if (!added && S) S.recordRecent("item", id);
+              onToggle(id);
+            },
+          }, [added ? "移除" : "+ 加入"]),
         ]));
       });
     }
 
-    function buildItemChipsAndSearch(list, searchKey, filterCats, onToggle, placeholder) {
-      const q = (qstate.itemSearch[searchKey] || "").trim().toLowerCase();
+    function buildSmartRecItemChips(activeList, recMode, onToggle) {
+      if (!S || !recMode) return null;
+      const recs = S.recommendItemsForContext({
+        mode: recMode,
+        catalogs,
+        snapshot: qstate.snapshot,
+        recentIds: S.loadRecent("item"),
+        excludeIds: activeList,
+      }).slice(0, 7);
+      if (!recs.length) return null;
+      return el("div", { class: "qc-rec-bar" }, [
+        el("span", { class: "qc-rec-label" }, ["★ 推薦"]),
+        ...recs.map((r) => el("button", {
+          type: "button",
+          class: "qc-chip is-rec",
+          title: `${r.name} (#${r.id}) · ${r.reason}`,
+          onClick: () => {
+            S.recordRecent("item", r.id);
+            onToggle(r.id);
+          },
+        }, [
+          `+ ${r.name}`,
+          r.qty > 0 ? el("span", { class: "qc-chip-meta" }, [`×${r.qty}`]) : null,
+        ])),
+      ]);
+    }
+
+    function buildItemChipsAndSearch(list, searchKey, filterCats, onToggle, placeholder, recMode = "") {
+      const q = (qstate.itemSearch[searchKey] || "").trim();
       const chips = el("div", { class: "qc-chips" }, list.length
         ? list.map((id) => el("span", { class: "qc-chip is-active" }, [
             itemName(id),
@@ -630,6 +669,7 @@
           ]))
         : [el("span", { class: "qc-hint" }, ["（尚未設定）"])]
       );
+      const recBar = buildSmartRecItemChips(list, recMode, onToggle);
       const resultBox = el("div", { class: "qc-picker-results", hidden: !q });
       const searchInput = el("input", {
         type: "search",
@@ -642,31 +682,176 @@
         },
       });
       rebuildPickerList(resultBox, q, list, filterCats, onToggle);
-      return [chips, searchInput, resultBox];
+      return [chips, recBar, searchInput, resultBox].filter(Boolean);
     }
 
-    function buildMonsterListPicker(activeIds, searchVal, onSearchChange, onToggle, placeholder) {
-      const chips = el("div", { class: "qc-chips" }, activeIds.length
+    function buildSmartMapPicker(currentMapId, onPick, extraOpts = {}) {
+      if (!S) return el("span", { class: "qc-hint" }, [mapLabel(currentMapId)]);
+      const options = S.buildMapOptions({
+        catalogs,
+        snapshot: qstate.snapshot,
+        draft: qstate.draft,
+        recentIds: S.loadRecent("map"),
+      });
+      return S.createSmartCombobox(el, {
+        options,
+        value: currentMapId || "",
+        placeholder: "輸入地圖名、區域、代碼或怪物名（如 深淵、古城、gl_knt02）…",
+        emptyLabel: extraOpts.emptyLabel || "選擇地圖…",
+        filters: [
+          { id: "all", label: "全部" },
+          { id: "rec", label: "★ 推薦" },
+          { id: "mvp", label: "MVP 圖" },
+          { id: "boss", label: "Boss 圖" },
+        ],
+        defaultFilter: extraOpts.defaultFilter || "all",
+        maxShown: 45,
+        ...extraOpts,
+        onSelect: (val, opt) => {
+          if (val) S.recordRecent("map", val);
+          onPick(val, opt);
+        },
+      });
+    }
+
+    function buildSmartSkillPicker(currentSkillId, onPick, extraOpts = {}) {
+      if (!S) return el("span", { class: "qc-hint" }, [skillName(currentSkillId)]);
+      const baseOpts = S.buildSkillOptions({
+        catalogs,
+        snapshot: qstate.snapshot,
+        draft: qstate.draft,
+        recentIds: S.loadRecent("skill"),
+      });
+      const options = extraOpts.allowEmpty
+        ? [{ value: "", label: extraOpts.emptyLabel || "無", subtitle: "不設定", recommended: false, recScore: 999, tags: ["learned", "rec", "all"], searchFields: ["none", "無"] }, ...baseOpts]
+        : baseOpts;
+      return S.createSmartCombobox(el, {
+        options,
+        value: currentSkillId || "",
+        placeholder: "輸入技能中文名或代碼（如 治癒、二連、HEAL）…",
+        emptyLabel: extraOpts.emptyLabel || "選擇技能…",
+        filters: [
+          { id: "all", label: "全部" },
+          { id: "learned", label: "已學主動技" },
+          { id: "rec", label: "★ 推薦" },
+        ],
+        defaultFilter: extraOpts.defaultFilter || "all",
+        maxShown: 45,
+        ...extraOpts,
+        onSelect: (val, opt) => {
+          if (val) S.recordRecent("skill", val);
+          onPick(val, opt);
+        },
+      });
+    }
+
+    function buildSmartItemSinglePicker(currentItemId, mode, onPick, extraOpts = {}) {
+      if (!S) return el("span", { class: "qc-hint" }, [itemName(currentItemId)]);
+      const recs = S.recommendItemsForContext({
+        mode: mode || "macroItem",
+        catalogs,
+        snapshot: qstate.snapshot,
+        recentIds: S.loadRecent("item"),
+      });
+      const recMap = new Map(recs.map((r) => [r.id, r]));
+      const allowedCats = extraOpts.filterCats ? new Set(extraOpts.filterCats) : null;
+      const options = [];
+      for (const [id, name, cat] of catalogs.items) {
+        if (allowedCats && !allowedCats.has(cat)) continue;
+        const rec = recMap.get(id);
+        options.push({
+          value: String(id),
+          label: name,
+          subtitle: `#${id}${rec?.qty ? ` · 背包×${rec.qty}` : ""}`,
+          badge: cat === "ammo" ? "箭矢" : cat === "card" ? "卡" : "",
+          reason: rec ? rec.reason : "",
+          recommended: Boolean(rec),
+          recScore: rec ? rec.score : 0,
+          tags: [rec ? "rec" : "", rec?.qty ? "bag" : "", "all"].filter(Boolean),
+          searchFields: [String(id)],
+        });
+      }
+      options.sort((a, b) => (b.recScore - a.recScore) || Number(a.value) - Number(b.value));
+      return S.createSmartCombobox(el, {
+        options,
+        value: currentItemId ? String(currentItemId) : "",
+        placeholder: "輸入道具名稱或 ID 搜尋…",
+        emptyLabel: extraOpts.emptyLabel || "選擇道具…",
+        filters: [
+          { id: "all", label: "全部" },
+          { id: "rec", label: "★ 推薦" },
+          { id: "bag", label: "背包持有" },
+        ],
+        defaultFilter: "all",
+        maxShown: 45,
+        ...extraOpts,
+        onSelect: (val, opt) => {
+          if (val) S.recordRecent("item", Number(val));
+          onPick(Number(val), opt);
+        },
+      });
+    }
+
+    function buildMonsterListPicker(activeIds, searchVal, onSearchChange, onToggle, placeholder, showChips = true) {
+      const activeSet = new Set(activeIds.map(Number));
+      const chips = showChips ? el("div", { class: "qc-chips" }, activeIds.length
         ? activeIds.map((id) => el("span", { class: "qc-chip is-active" }, [
             monsterName(id),
             el("button", { class: "qc-chip-x", type: "button", onClick: () => onToggle(id) }, ["×"]),
           ]))
         : [el("span", { class: "qc-hint" }, ["（未設定）"])]
-      );
+      ) : null;
+
+      // Smart recommended monsters from current lockMap & rotation maps
+      let recBar = null;
+      if (S) {
+        const recMons = S.buildMonsterOptions({
+          catalogs,
+          draft: qstate.draft,
+          recentIds: S.loadRecent("monster"),
+        }).filter((m) => m.recommended && !activeSet.has(m.numId)).slice(0, 8);
+        if (recMons.length) {
+          recBar = el("div", { class: "qc-rec-bar" }, [
+            el("span", { class: "qc-rec-label" }, ["★ 本圖／輪替"]),
+            ...recMons.map((m) => el("button", {
+              type: "button",
+              class: "qc-chip is-rec",
+              title: `${m.label} (#${m.numId}) · ${m.reason}`,
+              onClick: () => {
+                S.recordRecent("monster", m.numId);
+                onToggle(m.numId);
+              },
+            }, [`+ ${m.label}${m.badge ? ` [${m.badge}]` : ""}`])),
+          ]);
+        }
+      }
+
       const resBox = el("div", { class: "qc-picker-results", hidden: !String(searchVal || "").trim() });
       const rebuild = (q) => {
         resBox.replaceChildren();
-        const kw = String(q || "").trim().toLowerCase();
+        const kw = String(q || "").trim();
         if (!kw) { resBox.hidden = true; return; }
         resBox.hidden = false;
-        const matches = catalogs.monsters.filter((m) => m.name.toLowerCase().includes(kw) || String(m.id).includes(kw)).slice(0, 18);
+        const scored = [];
+        for (const m of catalogs.monsters) {
+          const sc = S ? S.scoreTextMatch(kw, m.name, [String(m.id)]) : (m.name.toLowerCase().includes(kw.toLowerCase()) || String(m.id).includes(kw) ? 60 : 0);
+          if (sc > 0) scored.push({ m, sc });
+        }
+        scored.sort((a, b) => (b.sc - a.sc) || a.m.id - b.m.id);
+        const matches = scored.slice(0, 18).map((x) => x.m);
         if (!matches.length) { resBox.append(el("span", { class: "qc-hint" }, ["找不到符合怪物"])); return; }
-        const set = new Set(activeIds);
         matches.forEach((m) => {
-          const added = set.has(m.id);
+          const added = activeSet.has(m.id);
           resBox.append(el("div", { class: "qc-picker-item" }, [
             el("span", { class: "qc-picker-name" }, [`${m.name} #${m.id}`]),
-            el("button", { class: `btn tiny ${added ? "" : "primary"}`, type: "button", onClick: () => onToggle(m.id) }, [added ? "移除" : "+ 加入"]),
+            el("button", {
+              class: `btn tiny ${added ? "" : "primary"}`,
+              type: "button",
+              onClick: () => {
+                if (!added && S) S.recordRecent("monster", m.id);
+                onToggle(m.id);
+              },
+            }, [added ? "移除" : "+ 加入"]),
           ]));
         });
       };
@@ -678,7 +863,17 @@
         onInput: (e) => { onSearchChange(e.target.value); rebuild(e.target.value); },
       });
       rebuild(searchVal);
-      return [chips, inp, resBox];
+      return [chips, recBar, inp, resBox].filter(Boolean);
+    }
+
+    function getTeammateSuggestions() {
+      if (!S) return [];
+      const vaultNames = bridge.getVaultCharacterNames ? bridge.getVaultCharacterNames() : [];
+      return S.recommendTeammates({
+        liveChars: liveCharacters(),
+        vaultNames,
+        selfName: qstate.charName,
+      });
     }
 
     // ========================================================================
@@ -686,28 +881,46 @@
     // ========================================================================
     function buildMapTab() {
       const d = qstate.draft;
-      const q = qstate.mapSearch.trim().toLowerCase();
-      const filteredMaps = catalogs.maps.filter((m) =>
-        !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || (m.region || "").toLowerCase().includes(q)
-      ).slice(0, 60);
+      const smartMapPicker = buildSmartMapPicker(d.lockMap, (mapId) => {
+        updateDraft((cfg) => { cfg.lockMap = mapId; }, true);
+      }, { emptyLabel: "點此搜尋或選擇掛機地圖…" });
 
-      const mapSelect = el("select", {
-        class: "qc-select",
-        style: "width:100%",
-        onChange: (e) => updateDraft((cfg) => { cfg.lockMap = e.target.value; }, true),
-      });
-      if (d.lockMap && !filteredMaps.some((m) => m.id === d.lockMap)) {
-        mapSelect.append(el("option", { value: d.lockMap }, [mapLabel(d.lockMap)]));
-      }
-      filteredMaps.forEach((m) => {
-        const opt = el("option", { value: m.id }, [`${m.name} (${m.id})`]);
-        if (m.id === d.lockMap) opt.selected = true;
-        mapSelect.append(opt);
-      });
+      // 1-click quick recommended map chips (rotation/profile/recent/same-region MVP)
+      const quickMaps = S ? S.buildMapOptions({
+        catalogs,
+        snapshot: qstate.snapshot,
+        draft: d,
+        recentIds: S.loadRecent("map"),
+      }).filter((m) => m.recommended && m.value !== d.lockMap).slice(0, 5) : [];
+
+      const quickMapBar = quickMaps.length
+        ? el("div", { class: "qc-rec-bar" }, [
+            el("span", { class: "qc-rec-label" }, ["★ 常去／同區"]),
+            ...quickMaps.map((m) => el("button", {
+              type: "button",
+              class: "qc-chip is-rec",
+              title: `${m.label} (${m.value}) · ${m.reason}`,
+              onClick: () => {
+                if (S) S.recordRecent("map", m.value);
+                updateDraft((cfg) => { cfg.lockMap = m.value; }, true);
+              },
+            }, [`${m.label}${m.badge ? ` [${m.badge}]` : ""}`])),
+          ])
+        : null;
 
       // 1. Fixed Map & Full MapRotation Editor
       const rot = d.mapRotation;
       const rotStops = rot?.maps || [];
+      const rotAddPicker = buildSmartMapPicker("", (mapId) => {
+        if (!mapId) return;
+        updateDraft((cfg) => { M.addRotationStop(cfg, mapId, 10); }, true);
+      }, {
+        actionLabel: "+ 加站",
+        emptyLabel: "+ 搜尋或從推薦加入輪替站點…",
+        disabled: rotStops.length >= 12,
+        activeSet: new Set(rotStops.map((s) => s.mapId)),
+      });
+
       const rotDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.mapRotation) }, [
         el("summary", { onClick: () => { qstate.openDetails.mapRotation = !rotDet.open; } }, [
           `官方地圖輪替站點與規則（${rot?.enabled ? "啟用中" : "已關閉"} · ${rotStops.length}/12 站）`,
@@ -719,12 +932,13 @@
               M.ensureMapRotation(cfg).enabled = v;
             }, true)),
             el("button", {
-              class: "btn tiny primary",
+              class: "btn tiny",
               type: "button",
               disabled: !d.lockMap || rotStops.length >= 12,
               onClick: () => updateDraft((cfg) => { M.addRotationStop(cfg, d.lockMap, 10); }, true),
-            }, ["+ 加入上方地圖"]),
+            }, ["+ 加目前圖"]),
           ]),
+          rotAddPicker,
           ...rotStops.map((st, idx) => el("div", { class: "qc-rule-row" }, [
             el("span", { class: "qc-rule-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
             el("span", { class: "qc-num-unit" }, [
@@ -760,14 +974,8 @@
             onClick: () => runInstantCommand({ type: "selectMap", mapId: d.lockMap }, `切換地圖至 ${mapLabel(d.lockMap)}`),
           }, ["立即切圖"]),
         ]),
-        el("input", {
-          type: "search",
-          class: "qc-search",
-          placeholder: "搜尋地圖名稱、區域或代碼（如 古城、gl_knt02）…",
-          value: qstate.mapSearch,
-          onInput: (e) => { qstate.mapSearch = e.target.value; render(); },
-        }),
-        mapSelect,
+        smartMapPicker,
+        quickMapBar,
         rotDet,
       ]);
 
@@ -894,15 +1102,16 @@
       });
 
       monCard.append(...buildMonsterListPicker(
-        [],
+        d.monsterRules.map((r) => r.monsterId),
         qstate.monsterSearch,
         (v) => { qstate.monsterSearch = v; },
         (id) => updateDraft((cfg) => {
           const exists = cfg.monsterRules.some((r) => Number(r.monsterId) === id);
           cfg.monsterRules = exists ? M.removeMonsterRule(cfg.monsterRules, id) : M.upsertMonsterRule(cfg.monsterRules, { monsterId: id, action: "defend", escape: "sight" });
         }, true),
-        "搜尋全怪物名稱或 ID 加入控制表…"
-      ).slice(1));
+        "搜尋全怪物名稱或 ID 加入控制表…",
+        false
+      ));
 
       // 4. Map Overrides (mapOverrides)
       const moCard = el("div", { class: "qc-card" }, [
@@ -920,42 +1129,59 @@
         el("p", { class: "qc-hint" }, ["指定地圖可單獨覆寫撿取清單／優先撿／必撿／怪物控制，不影響其他地圖。"]),
       ]);
       d.mapOverrides.forEach((mo, idx) => {
+        const moMaps = Array.isArray(mo.maps) ? mo.maps : [];
+        const moRare = Array.isArray(mo.rarePickup) ? mo.rarePickup : [];
+        const moMapAdd = buildSmartMapPicker("", (mid) => {
+          if (!mid) return;
+          updateDraft((cfg) => {
+            const cur = Array.isArray(cfg.mapOverrides[idx].maps) ? cfg.mapOverrides[idx].maps : [];
+            if (!cur.includes(mid)) cfg.mapOverrides[idx].maps = [...cur, mid];
+          }, true);
+        }, { actionLabel: "+ 加入", emptyLabel: "+ 搜尋新增套用地圖…", activeSet: new Set(moMaps) });
+        const moRareAdd = buildSmartItemSinglePicker(0, "rare", (iid) => {
+          if (!iid) return;
+          updateDraft((cfg) => {
+            const cur = Array.isArray(cfg.mapOverrides[idx].rarePickup) ? cfg.mapOverrides[idx].rarePickup : [];
+            cfg.mapOverrides[idx].rarePickup = M.toggleIdInList(cur, iid);
+          }, true);
+        }, { actionLabel: "+ 必撿", emptyLabel: "+ 搜尋新增該地圖專屬必撿道具…", activeSet: new Set(moRare) });
+
         moCard.append(el("div", { class: "qc-rule-row" }, [
           el("div", { class: "qc-rule-head" }, [
-            el("span", { class: "qc-rule-name" }, [mo.maps.map((id) => catalogs.mapById.get(id)?.name || id).join("、")]),
+            el("span", { class: "qc-rule-name" }, [moMaps.map((id) => catalogs.mapById.get(id)?.name || id).join("、") || "未指定地圖"]),
             el("button", { class: "qc-chip-x", type: "button", onClick: () => updateDraft((cfg) => { cfg.mapOverrides.splice(idx, 1); }, true) }, ["×"]),
           ]),
-          el("label", { class: "qc-field", style: "width:100%" }, [
-            "套用地圖代碼（逗號分隔）",
-            el("input", {
-              type: "text",
-              class: "qc-search",
-              value: (mo.maps || []).join(", "),
-              onChange: (e) => updateDraft((cfg) => {
-                cfg.mapOverrides[idx].maps = M.uniqueStrings(e.target.value.split(/[,，\s]+/));
+          el("div", { class: "qc-chips", style: "width:100%" }, moMaps.map((mid) => el("span", { class: "qc-chip is-active" }, [
+            catalogs.mapById.get(mid)?.name || mid,
+            el("button", {
+              class: "qc-chip-x",
+              type: "button",
+              onClick: () => updateDraft((cfg) => {
+                cfg.mapOverrides[idx].maps = cfg.mapOverrides[idx].maps.filter((x) => x !== mid);
               }, true),
-            }),
-          ]),
+            }, ["×"]),
+          ]))),
+          moMapAdd,
           el("div", { class: "qc-row-wrap" }, [
             makeCheckboxRow("覆寫稀有優先撿", Boolean(mo.lootPriority?.rare), (v) => updateDraft((cfg) => {
               const prev = cfg.mapOverrides[idx].lootPriority || { items: [] };
               cfg.mapOverrides[idx].lootPriority = { ...prev, rare: v };
             })),
           ]),
-          el("label", { class: "qc-field", style: "width:100%" }, [
-            "該地圖專屬必撿道具 ID（逗號分隔）",
-            el("input", {
-              type: "text",
-              class: "qc-search",
-              placeholder: "留空=沿用全域必撿",
-              value: Array.isArray(mo.rarePickup) ? mo.rarePickup.join(", ") : "",
-              onChange: (e) => updateDraft((cfg) => {
-                const raw = e.target.value.trim();
-                if (!raw) delete cfg.mapOverrides[idx].rarePickup;
-                else cfg.mapOverrides[idx].rarePickup = M.uniqueIds(raw.split(/[,，\s]+/));
-              }),
-            }),
-          ]),
+          el("span", { style: "font-size:11.5px;color:var(--dim);width:100%" }, ["該地圖專屬必撿道具（留空=沿用全域必撿）"]),
+          moRare.length ? el("div", { class: "qc-chips", style: "width:100%" }, moRare.map((iid) => el("span", { class: "qc-chip is-active" }, [
+            itemName(iid),
+            el("button", {
+              class: "qc-chip-x",
+              type: "button",
+              onClick: () => updateDraft((cfg) => {
+                const next = (cfg.mapOverrides[idx].rarePickup || []).filter((x) => x !== iid);
+                if (next.length) cfg.mapOverrides[idx].rarePickup = next;
+                else delete cfg.mapOverrides[idx].rarePickup;
+              }, true),
+            }, ["×"]),
+          ]))) : null,
+          moRareAdd,
         ]));
       });
 
@@ -986,19 +1212,16 @@
           makeCheckboxRow("HP 藥水", d.hpPotion.enabled, (v) => updateDraft((cfg) => { cfg.hpPotion.enabled = v; })),
           el("span", { class: "qc-num-unit" }, ["低於", makeNumInput(d.hpPotion.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.hpPotion.belowPercent = v; })), "%"]),
         ]),
-        buildQuickPotionChips(d.hpPotion.items, [547, 504, 546, 522, 526], toggleHp),
-        ...buildItemChipsAndSearch(d.hpPotion.items, "hp", ["hp", "hpsp"], toggleHp, "搜尋其他 HP 藥水…"),
+        ...buildItemChipsAndSearch(d.hpPotion.items, "hp", ["hp", "hpsp"], toggleHp, "搜尋其他 HP 藥水…", "hp"),
         el("div", { class: "qc-row", style: "margin-top:4px;padding-top:5px;border-top:1px solid var(--line)" }, [
           makeCheckboxRow("SP 藥水", d.spPotion.enabled, (v) => updateDraft((cfg) => { cfg.spPotion.enabled = v; })),
           el("span", { class: "qc-num-unit" }, ["低於", makeNumInput(d.spPotion.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.spPotion.belowPercent = v; })), "%"]),
         ]),
-        buildQuickPotionChips(d.spPotion.items, [505, 578, 518, 526], toggleSp),
-        ...buildItemChipsAndSearch(d.spPotion.items, "sp", ["sp", "hpsp"], toggleSp, "搜尋其他 SP 藥水…"),
+        ...buildItemChipsAndSearch(d.spPotion.items, "sp", ["sp", "hpsp"], toggleSp, "搜尋其他 SP 藥水…", "sp"),
         el("div", { class: "qc-row", style: "margin-top:4px;padding-top:5px;border-top:1px solid var(--line)" }, [
           makeCheckboxRow("增益／攻速藥水", d.buffPotion.enabled, (v) => updateDraft((cfg) => { cfg.buffPotion.enabled = v; })),
         ]),
-        buildQuickPotionChips(d.buffPotion.items, [645, 656, 657, 678], toggleBuff),
-        ...buildItemChipsAndSearch(d.buffPotion.items, "buff", ["buff"], toggleBuff, "搜尋其他增益藥水…"),
+        ...buildItemChipsAndSearch(d.buffPotion.items, "buff", ["buff"], toggleBuff, "搜尋其他增益藥水…", "buff"),
       ]);
 
       // Cure items (undefined=auto, []=off, [...]=custom)
@@ -1013,12 +1236,9 @@
           }, true)),
         ]),
         ...(cureMode === "custom" ? [
-          buildQuickPotionChips(d.cureItems, [506, 525, 640, 526], (id) => updateDraft((cfg) => {
-            cfg.cureItems = M.toggleIdInList(cfg.cureItems, id);
-          }, true)),
           ...buildItemChipsAndSearch(d.cureItems, "cure", ["consumable", "hpsp"], (id) => updateDraft((cfg) => {
             cfg.cureItems = M.toggleIdInList(cfg.cureItems, id);
-          }, true), "搜尋解異常道具（綠藥水／萬能藥…）…"),
+          }, true), "搜尋解異常道具（綠藥水／萬能藥…）…", "cure"),
         ] : []),
       ]);
 
@@ -1090,10 +1310,10 @@
     // ========================================================================
     // TAB 3: Items, LootFilter, LootPriority, Storage+Keep, TownBuy, Restock, Gems, BuyPotions
     // ========================================================================
-    function buildRestockEditor(listKey, title, searchKey) {
+    function buildRestockEditor(listKey, title, searchKey, recMode = "") {
       const rules = qstate.draft[listKey] || [];
       const body = el("div", { class: "qc-details-body" });
-      if (!rules.length) body.append(el("span", { class: "qc-hint" }, ["尚未設定項目，在下方搜尋加入"]));
+      if (!rules.length) body.append(el("span", { class: "qc-hint" }, ["尚未設定項目，可直接點下方推薦或搜尋加入"]));
       else rules.forEach((r) => {
         body.append(el("div", { class: "qc-rule-row" }, [
           el("div", { class: "qc-rule-head" }, [
@@ -1111,6 +1331,7 @@
         const exists = (cfg[listKey] || []).some((x) => Number(x.itemId) === id);
         cfg[listKey] = exists ? M.removeRestockRule(cfg[listKey], id) : M.upsertRestockRule(cfg[listKey], id, 50, 300);
       }, true);
+      const recBar = buildSmartRecItemChips(rules.map((r) => r.itemId), recMode, onTog);
       const searchInput = el("input", {
         type: "search",
         class: "qc-search",
@@ -1119,6 +1340,7 @@
         onInput: (e) => { qstate.itemSearch[searchKey] = e.target.value; rebuildPickerList(resBox, e.target.value, rules.map((r) => r.itemId), null, onTog); },
       });
       rebuildPickerList(resBox, qstate.itemSearch[searchKey] || "", rules.map((r) => r.itemId), null, onTog);
+      if (recBar) body.append(recBar);
       body.append(searchInput, resBox);
       const det = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[listKey]) }, [
         el("summary", { onClick: () => { qstate.openDetails[listKey] = !det.open; } }, [title, el("span", { class: "qc-pill-tag" }, [`${rules.length} 項`])]),
@@ -1127,14 +1349,15 @@
       return det;
     }
 
-    function buildIdListEditor(detailKey, title, getList, setList, searchKey) {
+    function buildIdListEditor(detailKey, title, getList, setList, searchKey, recMode = "") {
       const list = getList();
       const body = el("div", { class: "qc-details-body" }, buildItemChipsAndSearch(
         list,
         searchKey,
         null,
         (id) => updateDraft((cfg) => { setList(cfg, M.toggleIdInList(getList(), id)); }, true),
-        "輸入道具名稱或 ID 搜尋加入…"
+        "輸入道具名稱或 ID 搜尋加入…",
+        recMode
       ));
       const det = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[detailKey]) }, [
         el("summary", { onClick: () => { qstate.openDetails[detailKey] = !det.open; } }, [title, el("span", { class: "qc-pill-tag" }, [`${list.length} 項`])]),
@@ -1195,6 +1418,8 @@
       });
       const stoResBox = el("div", { class: "qc-picker-results", hidden: !(qstate.itemSearch.store || "").trim() });
       const onStoTog = (id) => updateDraft((cfg) => { cfg.autoStorage.items = M.toggleIdInList(cfg.autoStorage.items, id); }, true);
+      const stoRecBar = buildSmartRecItemChips(stoItems, "store", onStoTog);
+      if (stoRecBar) stoBody.append(stoRecBar);
       stoBody.append(
         el("input", {
           type: "search",
@@ -1233,7 +1458,7 @@
             })),
             ...buildItemChipsAndSearch(lf.items || [], "lootFilter", null, (id) => updateDraft((cfg) => {
               cfg.lootFilter.items = M.toggleIdInList(cfg.lootFilter.items, id);
-            }, true), "搜尋道具加入撿取過濾…"),
+            }, true), "搜尋道具加入撿取過濾…", lfMode === "except" ? "sell" : "loot"),
           ] : []),
         ]),
       ]);
@@ -1255,7 +1480,7 @@
             const rare = Boolean(cfg.lootPriority?.rare);
             if (!rare && !nextItems.length) delete cfg.lootPriority;
             else cfg.lootPriority = { ...(rare ? { rare: true } : {}), items: nextItems };
-          }, true), "搜尋必搶優先撿道具…"),
+          }, true), "搜尋必搶優先撿道具…", "loot"),
         ]),
       ]);
 
@@ -1293,14 +1518,14 @@
 
       const listCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, ["道具與撿取清單（全部細項）"]),
-        buildIdListEditor("autoSell", "回城自動賣出清單", () => d.autoSell, (cfg, v) => { cfg.autoSell = v; }, "sell"),
+        buildIdListEditor("autoSell", "回城自動賣出清單", () => d.autoSell, (cfg, v) => { cfg.autoSell = v; }, "sell", "sell"),
         stoDet,
-        buildRestockEditor("townBuy", "回城商店補貨（箭矢／藥水／翅膀）", "townBuy"),
-        buildRestockEditor("restock", "倉庫自動補給（聖水／藍礦／箭筒）", "restock"),
+        buildRestockEditor("townBuy", "回城商店補貨（箭矢／藥水／翅膀）", "townBuy", "townBuy"),
+        buildRestockEditor("restock", "倉庫自動補給（聖水／藍礦／箭筒）", "restock", "restock"),
         lfDet,
         lpDet,
-        buildIdListEditor("rarePickup", "必撿清單（無視負重直入背包）", () => d.rarePickup, (cfg, v) => { cfg.rarePickup = v; }, "rare"),
-        buildIdListEditor("buyPotions", "藥水即買即用清單（autoBuy.potions）", () => d.autoBuy.potions, (cfg, v) => { cfg.autoBuy.potions = v; }, "buyPotions"),
+        buildIdListEditor("rarePickup", "必撿清單（無視負重直入背包）", () => d.rarePickup, (cfg, v) => { cfg.rarePickup = v; }, "rare", "rare"),
+        buildIdListEditor("buyPotions", "藥水即買即用清單（autoBuy.potions）", () => d.autoBuy.potions, (cfg, v) => { cfg.autoBuy.potions = v; }, "buyPotions", "hp"),
       ]);
 
       return [coreCard, quiverGemCard, listCard];
@@ -1373,6 +1598,8 @@
         runInstantCommand, loadCharacter, setStatus,
         itemName, monsterName, skillName, mapLabel,
         makeNumInput, makeSelect, makeCheckboxRow,
+        buildSmartMapPicker, buildSmartSkillPicker, buildSmartItemSinglePicker,
+        buildMonsterListPicker, getTeammateSuggestions,
       };
       const Panels = root.QuickConfigPanels;
 
