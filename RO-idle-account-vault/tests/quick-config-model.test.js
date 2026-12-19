@@ -133,3 +133,47 @@ test("T2 monsterRules and restock helpers upsert and remove cleanly", () => {
   tb = M.removeRestockRule(tb, 547);
   assert.deepEqual(tb, []);
 });
+
+test("fine-grained subsection sync isolates autoSell from townBuy/autoStorage", () => {
+  const source = M.ensureDraftShape({
+    autoSell: [909, 910, 914],
+    townBuy: [{ itemId: 1751, below: 200, qty: 1000 }],
+    autoStorage: { enabled: true, abovePercent: 75, onReturn: true, items: [984], keep: { 984: 2 } },
+  });
+  const target = {
+    autoSell: [909],
+    townBuy: [{ itemId: 547, below: 30, qty: 100 }],
+    autoStorage: { enabled: false, abovePercent: 70, items: [] },
+  };
+  const merged = M.mergeSectionKeys(target, source, ["items.sell"]);
+  assert.deepEqual(merged.autoSell, [909, 910, 914]);
+  assert.deepEqual(merged.townBuy, [{ itemId: 547, below: 30, qty: 100 }], "townBuy must stay untouched");
+  assert.equal(merged.autoStorage.enabled, false, "autoStorage must stay untouched");
+});
+
+test("detailed helpers: gems, storage keep, monster advanced fields, moveItem, rotation stops, JSON export/import", () => {
+  let gems = M.upsertGemRule([], 717, 20, 80);
+  gems = M.upsertGemRule(gems, 717, 30, 15); // upTo clamped >= below
+  assert.deepEqual(gems, [{ itemId: 717, below: 30, upTo: 30 }]);
+  assert.deepEqual(M.removeGemRule(gems, 717), []);
+
+  let keep = M.setStorageKeep({}, 984, 5);
+  assert.deepEqual(keep, { 984: 5 });
+  keep = M.setStorageKeep(keep, 984, 0);
+  assert.equal(keep, undefined);
+
+  const mr = M.upsertMonsterRule([], { monsterId: 1219, action: "priority", weight: 2.5, minBaseLv: 85, hpAbove: 60, spAbove: 30 });
+  assert.deepEqual(mr, [{ monsterId: 1219, action: "priority", weight: 2.5, minBaseLv: 85, hpAbove: 60, spAbove: 30 }]);
+
+  assert.deepEqual(M.moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+
+  const cfg = M.ensureDraftShape({ lockMap: "gl_knt02" });
+  M.addRotationStop(cfg, "gl_knt02", 12);
+  M.addRotationStop(cfg, "gl_cas02", 15);
+  assert.equal(cfg.mapRotation.maps.length, 2);
+
+  const exported = M.exportAutoConfigJson(cfg, { name: "測試匯出", job: "sniper" });
+  const parsed = M.parseImportedAutoConfigJson(JSON.stringify(exported));
+  assert.equal(parsed.name, "測試匯出");
+  assert.equal(parsed.config.lockMap, "gl_knt02");
+});

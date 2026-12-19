@@ -1890,10 +1890,28 @@ async function readGameCharacterConfigInTab(charId, expectedName) {
     if (expectedName && liveName && liveName !== expectedName) {
       return { ok: false, error: `角色不符（目前伺服器回傳「${liveName}」，非「${expectedName}」），請重新整理後再試。` };
     }
+    const inv = Array.isArray(snapshot.inventory)
+      ? snapshot.inventory
+          .filter((it) => it && it.uid != null && it.itemId != null)
+          .slice(0, 200)
+          .map((it) => ({
+            uid: it.uid,
+            itemId: it.itemId,
+            refine: it.refine || 0,
+            cards: Array.isArray(it.cards) ? it.cards : [],
+            qty: it.qty || 1,
+          }))
+      : [];
+    const learnedSkills = snapshot.character.skills && typeof snapshot.character.skills === "object"
+      ? snapshot.character.skills
+      : {};
     return {
       ok: true,
       name: liveName || expectedName || "",
+      job: snapshot.character.job || "",
       running: Boolean(payload.running ?? snapshot.running ?? snapshot.character?.running),
+      learnedSkills,
+      inventory: inv,
       config: snapshot.config && typeof snapshot.config === "object" ? snapshot.config : {},
       profiles: Array.isArray(snapshot.profiles) ? snapshot.profiles : [],
       activeProfile: snapshot.activeProfile || null,
@@ -2402,8 +2420,10 @@ function buildPreviewSnapshot(charId, charName) {
       autoIdentify: true,
       autoRepair: "onReturn",
       supplyWeightPercent: 55,
-      autoStorage: { enabled: true, abovePercent: 70, onReturn: true, items: [984, 985] },
-      autoBuy: { wings: true, glass: true, quivers: [1751], quiverBelow: 300, reserveZeny: 100000, budget: 0, stopOnShortage: false, potions: [], arrows: { enabled: false, qty: 500 } },
+      autoStorage: { enabled: true, abovePercent: 70, onReturn: true, items: [984, 985], keep: { 984: 2 } },
+      autoBuy: { wings: true, glass: true, quivers: [1751], quiverBelow: 300, gems: [{ itemId: 717, below: 20, upTo: 80 }], reserveZeny: 100000, budget: 0, stopOnShortage: false, potions: [547], arrows: { enabled: false, qty: 500 } },
+      lootFilter: { mode: "except", items: [909] },
+      lootPriority: { rare: true, items: [984] },
       townBuy: [{ itemId: 1751, below: 200, qty: 1000 }, { itemId: 547, below: 30, qty: 120 }],
       restock: [{ itemId: 717, below: 20, qty: 80 }],
       autoSell: [909, 914],
@@ -2418,13 +2438,18 @@ function buildPreviewSnapshot(charId, charName) {
       autoReturnAfterWing: true,
       combat: { skillOnly: false, unavailable: "recover" },
       partyAssist: true,
+      partyAssistNames: ["主坦騎士"],
       partySupport: true,
       autoBerserk: false,
       autoResumeAfterDeath: true,
       deathLimit: 3,
       stopOnOverweight: false,
       stopOnNoIncome: false,
-      targets: { whitelist: [], blacklist: [], minLv: 0, maxLv: 0, avoidAggressive: false, priority: "arrival" },
+      homun: { feedBelow: 25, restWhenStarving: true, fightAboveHp: 50, skills: [{ skill: "HLIF_HEAL", lv: 5, percent: 60 }] },
+      pet: { autoFeed: true, feedBelow: 75, capture: [{ monsterId: 1002, hpBelow: 30 }] },
+      statsAddAuto: { enabled: true, list: [{ stat: "agi", target: 90 }, { stat: "dex", target: 99 }] },
+      targets: { whitelist: [], blacklist: [1080], minLv: 0, maxLv: 99, avoidAggressive: false, priority: "arrival" },
+      lureCount: 3,
       skills: [
         { skill: "AC_DOUBLE", lv: 10, use: "attack", percent: 15 },
         { skill: "SN_SIGHT", lv: 10, use: "buff", percent: 0, cond: { spAbove: 30 } },
@@ -2435,15 +2460,25 @@ function buildPreviewSnapshot(charId, charName) {
         { whileSitting: true, gear: [1005], enabled: false },
       ],
       monsterRules: [
-        { monsterId: 1219, action: "priority" },
+        { monsterId: 1219, action: "priority", weight: 2 },
         { monsterId: 1268, action: "defend", escape: "sight" },
       ],
+      mapOverrides: [{ maps: ["gl_knt02"], lootPriority: { rare: true, items: [] }, rarePickup: [4147] }],
+      profileSwitch: [{ profile: "02", cond: { weightAbove: 75 } }],
+      macros: [{ name: "滿重回城存倉", cooldownSec: 60, cond: { weightAbove: 80 }, steps: [{ do: "town", storage: true }, { do: "wait", sec: 3 }] }],
     };
     previewQuickConfigStore.set(key, {
       ok: true,
       name: charName || "P大神官Q",
+      job: "sniper",
       running: true,
       activeProfile: "01",
+      learnedSkills: { AC_DOUBLE: 10, SN_SIGHT: 10, AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10 },
+      inventory: [
+        { uid: 1001, itemId: 1722, refine: 7, cards: [4069, 4069], qty: 1 },
+        { uid: 1002, itemId: 1751, refine: 0, cards: [], qty: 1000 },
+        { uid: 1003, itemId: 2104, refine: 4, cards: [4058], qty: 1 },
+      ],
       config: JSON.parse(JSON.stringify(baseCfg)),
       profiles: [
         { name: "01", config: JSON.parse(JSON.stringify(baseCfg)) },
@@ -2489,6 +2524,9 @@ const quickConfigController = globalThis.QuickConfigUI
             const idx = snap.profiles.findIndex((p) => p.name === command.name);
             if (idx >= 0) snap.profiles[idx].config = JSON.parse(JSON.stringify(command.config));
             else snap.profiles.push({ name: command.name, config: JSON.parse(JSON.stringify(command.config)) });
+          } else if (command.type === "profileDelete") {
+            snap.profiles = snap.profiles.filter((p) => p.name !== command.name);
+            if (snap.activeProfile === command.name) snap.activeProfile = null;
           } else if (command.type === "profileApply") {
             const found = snap.profiles.find((p) => p.name === command.name);
             if (found) {

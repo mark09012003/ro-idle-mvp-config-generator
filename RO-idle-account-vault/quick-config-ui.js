@@ -25,22 +25,10 @@
     ["attacked", "被打才逃"],
     ["afterTarget", "打完再逃"],
   ];
-  const SKILL_USE_LABELS = {
-    attack: "攻擊",
-    buff: "輔助",
-    heal: "回復",
-    escape: "逃生",
-  };
   const REPAIR_MODES = [
     ["", "不自動修"],
     ["onReturn", "回城順便修"],
     ["trip", "壞了專程修"],
-  ];
-  const UNAVAILABLE_MODES = [
-    ["recover", "安全回復"],
-    ["fly", "蒼蠅瞬移"],
-    ["butterfly", "蝴蝶回城"],
-    ["teleport", "瞬移技能"],
   ];
 
   function el(tag, attrs = {}, children = []) {
@@ -84,7 +72,7 @@
       open: false,
       busy: false,
       loadingChar: false,
-      tab: "basic", // basic | recovery | escape | items | skills
+      tab: "map", // map | recovery | items | skills | party | macros
       charId: "",
       charName: "",
       running: false,
@@ -95,12 +83,17 @@
       status: "",
       statusTone: "",
       mapSearch: "",
-      itemSearch: { hp: "", sp: "", buff: "", sell: "", store: "", townBuy: "", restock: "", rare: "" },
+      itemSearch: {
+        hp: "", sp: "", buff: "", cure: "",
+        sell: "", store: "", townBuy: "", restock: "", rare: "",
+        lootFilter: "", lootPriority: "", buyPotions: "",
+      },
       openDetails: {},
       monsterSearch: "",
+      targetSearch: { whitelist: "", blacklist: "" },
       batchOpen: false,
       batchChars: new Set(),
-      batchSections: new Set(["recovery", "escape", "items"]),
+      batchSections: new Set(["recovery.potions", "escape", "items.sell"]),
       batchSyncMode: "active",
       batchBusy: false,
       batchLog: "",
@@ -139,7 +132,6 @@
             mons.push({ id, name });
           }
         }
-        // Also collect any monsters present in ro-catalog.json maps
         for (const mp of catalogs.maps) {
           for (const mon of (mp.monsters || [])) {
             if (mon && mon.id && !catalogs.monsterById.has(mon.id)) {
@@ -267,7 +259,7 @@
       if (qstate.busy || !qstate.charId) return;
       qstate.busy = true;
       setStatus(`正在執行：${label}…`);
-      renderTopAndSave();
+      renderSaveBarOnly();
       try {
         const res = await bridge.sendCommand(qstate.charId, command);
         if (!res || !res.ok) throw new Error(res?.error || "伺服器拒絕指令");
@@ -302,7 +294,6 @@
           if (!res || !res.ok) throw new Error(res?.error || "寫入設定失敗");
           if (i < plan.commands.length - 1) await new Promise((r) => setTimeout(r, 110));
         }
-        // Refresh local snapshot state after save
         const updatedLive = plan.commands[0].config;
         qstate.snapshot = {
           ...qstate.snapshot,
@@ -332,16 +323,8 @@
       if (qstate.batchBusy || !qstate.draft) return;
       const targetIds = [...qstate.batchChars];
       const sectionIds = [...qstate.batchSections];
-      if (!targetIds.length) {
-        qstate.batchLog = "請先勾選至少 1 隻目標角色。";
-        render();
-        return;
-      }
-      if (!sectionIds.length) {
-        qstate.batchLog = "請先勾選至少 1 個要同步的區塊。";
-        render();
-        return;
-      }
+      if (!targetIds.length) { qstate.batchLog = "請先勾選至少 1 隻目標角色。"; render(); return; }
+      if (!sectionIds.length) { qstate.batchLog = "請先勾選至少 1 個要同步的子區塊。"; render(); return; }
       qstate.batchBusy = true;
       qstate.batchLog = `正在讀取 ${targetIds.length} 隻角色設定…`;
       render();
@@ -370,11 +353,7 @@
             qstate.batchLog = `同步「${plan.charName}」${cmd.type === "profileSave" ? `配置 ${cmd.name}` : "即時設定"}…`;
             render();
             const r = await bridge.sendCommand(plan.charId, cmd);
-            if (!r || !r.ok) {
-              ok = false;
-              errMsg = r?.error || "寫入失敗";
-              break;
-            }
+            if (!r || !r.ok) { ok = false; errMsg = r?.error || "寫入失敗"; break; }
             if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 110));
           }
           if (ok) {
@@ -385,7 +364,7 @@
           }
         }
         qstate.batchLog = results.join(" · ");
-        if (bridge.onToast) bridge.onToast(`多角色同步完成（${targetIds.length} 隻）`);
+        if (bridge.onToast) bridge.onToast(`多角色細粒度同步完成（${targetIds.length} 隻）`);
       } catch (err) {
         qstate.batchLog = `同步失敗：${err?.message || String(err)}`;
       } finally {
@@ -409,231 +388,9 @@
       if (bar) slot.append(bar);
     }
 
-    function renderTopAndSave() {
-      renderSaveBarOnly();
-    }
-
-    function buildTopBar() {
-      const chars = liveCharacters();
-      const charSelect = el("select", {
-        class: "qc-char-select",
-        "aria-label": "選擇角色",
-        disabled: qstate.busy || qstate.loadingChar,
-        onChange: (e) => {
-          const id = e.target.value;
-          const ch = chars.find((c) => String(c.id) === String(id));
-          loadCharacter(id, ch?.name || "");
-        },
-      });
-      chars.forEach((ch) => {
-        const prefix = ch.running ? "● " : "○ ";
-        const job = ch.jobLabel || (root.AccountVault?.jobName ? root.AccountVault.jobName(ch.job) : "") || "";
-        const opt = el("option", { value: String(ch.id) }, [`${prefix}${ch.name}${job ? ` (${job})` : ""}`]);
-        if (String(ch.id) === String(qstate.charId)) opt.selected = true;
-        charSelect.append(opt);
-      });
-      if (!chars.length) {
-        charSelect.append(el("option", { value: "" }, [qstate.charName || "無可用角色"]));
-      }
-
-      const runBtn = el("button", {
-        class: `btn tiny qc-run-btn ${qstate.running ? "is-running" : "is-stopped"}`,
-        type: "button",
-        disabled: qstate.busy || qstate.loadingChar || !qstate.snapshot,
-        title: qstate.running ? "立即停止掛機" : "立即開始掛機",
-        onClick: () => {
-          const nextRun = !qstate.running;
-          runInstantCommand(
-            { type: nextRun ? "start" : "stop" },
-            nextRun ? "開始掛機" : "停止掛機",
-            () => { qstate.running = nextRun; }
-          );
-        },
-      }, [qstate.running ? "⏹ 停掛" : "▶ 開掛"]);
-
-      const reloadBtn = el("button", {
-        class: "icon-btn live-refresh",
-        type: "button",
-        title: "重新讀取伺服器設定",
-        disabled: qstate.busy || qstate.loadingChar,
-        onClick: () => loadCharacter(qstate.charId, qstate.charName),
-      }, ["↻"]);
-
-      const topRow = el("div", { class: "qc-top-row" }, [
-        el("button", {
-          class: "btn tiny qc-back-btn",
-          type: "button",
-          onClick: close,
-        }, ["← 返回"]),
-        charSelect,
-        runBtn,
-        reloadBtn,
-      ]);
-
-      const profiles = Array.isArray(qstate.snapshot?.profiles) ? qstate.snapshot.profiles : [];
-      const profSelect = el("select", {
-        class: "qc-profile-select",
-        "aria-label": "快速切換配置檔",
-        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
-      });
-      if (!profiles.length) {
-        profSelect.append(el("option", { value: "" }, ["尚無已存配置檔"]));
-      } else {
-        profiles.forEach((p) => {
-          const isCur = p.name === qstate.snapshot?.activeProfile;
-          const opt = el("option", { value: p.name }, [`${p.name}${isCur ? "（目前）" : ""}`]);
-          if (isCur) opt.selected = true;
-          profSelect.append(opt);
-        });
-      }
-
-      const applyProfBtn = el("button", {
-        class: "btn tiny",
-        type: "button",
-        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
-        onClick: async () => {
-          const name = profSelect.value;
-          if (!name) return;
-          await runInstantCommand({ type: "profileApply", name }, `切換配置「${name}」`);
-          await loadCharacter(qstate.charId, qstate.charName);
-        },
-      }, ["套用"]);
-
-      const otherCount = chars.filter((c) => String(c.id) !== String(qstate.charId)).length;
-      const batchBtn = el("button", {
-        class: `btn tiny ${qstate.batchOpen ? "primary" : ""}`,
-        type: "button",
-        disabled: qstate.busy || qstate.loadingChar || !qstate.draft || otherCount === 0,
-        title: otherCount ? "將目前勾選的設定區塊批次同步到同帳號其他角色" : "同帳號沒有其他角色可同步",
-        onClick: () => {
-          qstate.batchOpen = !qstate.batchOpen;
-          if (qstate.batchOpen && qstate.batchChars.size === 0) {
-            chars.filter((c) => String(c.id) !== String(qstate.charId)).forEach((c) => qstate.batchChars.add(String(c.id)));
-          }
-          render();
-        },
-      }, ["⇄ 同步多角"]);
-
-      const profRow = el("div", { class: "qc-profile-row" }, [
-        el("span", { class: "qc-profile-label" }, ["配置"]),
-        profSelect,
-        applyProfBtn,
-        batchBtn,
-      ]);
-
-      return el("header", { class: "qc-topbar" }, [topRow, profRow]);
-    }
-
-    function buildTabs() {
-      const tabs = [
-        ["basic", "基本"],
-        ["recovery", "喝水"],
-        ["escape", "逃生"],
-        ["items", "補給"],
-        ["skills", "技能/怪"],
-      ];
-      return el("nav", { class: "qc-tabs", role: "tablist" }, tabs.map(([id, label]) =>
-        el("button", {
-          class: `qc-tab ${qstate.tab === id ? "is-active" : ""}`,
-          type: "button",
-          role: "tab",
-          "aria-selected": String(qstate.tab === id),
-          onClick: () => {
-            qstate.tab = id;
-            render();
-          },
-        }, [label])
-      ));
-    }
-
-    function buildBatchPanel() {
-      if (!qstate.batchOpen || !qstate.draft) return null;
-      const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
-
-      const charChecks = el("div", { class: "qc-batch-list" }, others.map((c) => {
-        const cid = String(c.id);
-        return el("label", { class: "qc-check" }, [
-          el("input", {
-            type: "checkbox",
-            checked: qstate.batchChars.has(cid),
-            disabled: qstate.batchBusy,
-            onChange: (e) => {
-              if (e.target.checked) qstate.batchChars.add(cid);
-              else qstate.batchChars.delete(cid);
-            },
-          }),
-          `${c.running ? "● " : "○ "}${c.name}`,
-        ]);
-      }));
-
-      const secChecks = el("div", { class: "qc-chips" }, M.SYNC_SECTIONS.map((sec) => {
-        const active = qstate.batchSections.has(sec.id);
-        return el("button", {
-          type: "button",
-          class: `qc-chip ${active ? "is-active" : ""}`,
-          disabled: qstate.batchBusy,
-          onClick: () => {
-            if (qstate.batchSections.has(sec.id)) qstate.batchSections.delete(sec.id);
-            else qstate.batchSections.add(sec.id);
-            render();
-          },
-        }, [`${active ? "✓ " : ""}${sec.label}`]);
-      }));
-
-      const modeSel = el("select", {
-        class: "qc-select",
-        disabled: qstate.batchBusy,
-        onChange: (e) => { qstate.batchSyncMode = e.target.value; },
-      }, [
-        ["live", "僅套用各角色目前即時設定"],
-        ["active", "同步覆寫各角色目前配置檔"],
-        ["numeric", "同步覆寫各角色全部巡迴配置（01～10）"],
-        ["all", "同步覆寫各角色全部配置檔"],
-      ].map(([v, t]) => {
-        const opt = el("option", { value: v }, [t]);
-        if (qstate.batchSyncMode === v) opt.selected = true;
-        return opt;
-      }));
-
-      return el("section", { class: "qc-batch-panel" }, [
-        el("div", { class: "qc-card-title" }, [
-          "⇄ 同帳號多角色批次同步",
-          el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchOpen = false; render(); } }, ["關閉"]),
-        ]),
-        el("p", { class: "qc-hint" }, [`將「${qstate.charName}」目前畫面上勾選的區塊，安全合併寫入所選角色（未勾選的區塊完整保留）。`]),
-        el("div", { class: "qc-row" }, [
-          el("strong", { style: "font-size:12px" }, ["1. 目標角色"]),
-          el("div", { class: "qc-row-wrap" }, [
-            el("button", { class: "btn tiny", type: "button", onClick: () => { others.forEach((c) => qstate.batchChars.add(String(c.id))); render(); } }, ["全選"]),
-            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchChars.clear(); render(); } }, ["清除"]),
-          ]),
-        ]),
-        charChecks,
-        el("strong", { style: "font-size:12px" }, ["2. 要同步的區塊"]),
-        secChecks,
-        el("div", { class: "qc-row" }, [
-          el("span", { style: "font-size:12px;color:var(--dim)" }, ["寫入方式"]),
-          modeSel,
-        ]),
-        el("div", { class: "qc-row" }, [
-          el("button", {
-            class: "btn tiny primary",
-            type: "button",
-            disabled: qstate.batchBusy,
-            onClick: runBatchSync,
-          }, [qstate.batchBusy ? "同步中…" : "開始批次同步"]),
-        ]),
-        qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
-      ]);
-    }
-
     function makeCheckboxRow(label, checkedVal, onToggle) {
       return el("label", { class: "qc-check" }, [
-        el("input", {
-          type: "checkbox",
-          checked: Boolean(checkedVal),
-          onChange: (e) => onToggle(e.target.checked),
-        }),
+        el("input", { type: "checkbox", checked: Boolean(checkedVal), onChange: (e) => onToggle(e.target.checked) }),
         label,
       ]);
     }
@@ -662,7 +419,272 @@
       });
     }
 
-    function buildBasicTab() {
+    function buildTopBar() {
+      const chars = liveCharacters();
+      const charSelect = el("select", {
+        class: "qc-char-select",
+        "aria-label": "選擇角色",
+        disabled: qstate.busy || qstate.loadingChar,
+        onChange: (e) => {
+          const id = e.target.value;
+          const ch = chars.find((c) => String(c.id) === String(id));
+          loadCharacter(id, ch?.name || "");
+        },
+      });
+      chars.forEach((ch) => {
+        const prefix = ch.running ? "● " : "○ ";
+        const job = ch.jobLabel || (root.AccountVault?.jobName ? root.AccountVault.jobName(ch.job) : "") || "";
+        const opt = el("option", { value: String(ch.id) }, [`${prefix}${ch.name}${job ? ` (${job})` : ""}`]);
+        if (String(ch.id) === String(qstate.charId)) opt.selected = true;
+        charSelect.append(opt);
+      });
+      if (!chars.length) charSelect.append(el("option", { value: "" }, [qstate.charName || "無可用角色"]));
+
+      const runBtn = el("button", {
+        class: `btn tiny qc-run-btn ${qstate.running ? "is-running" : "is-stopped"}`,
+        type: "button",
+        disabled: qstate.busy || qstate.loadingChar || !qstate.snapshot,
+        onClick: () => {
+          const nextRun = !qstate.running;
+          runInstantCommand({ type: nextRun ? "start" : "stop" }, nextRun ? "開始掛機" : "停止掛機", () => { qstate.running = nextRun; });
+        },
+      }, [qstate.running ? "⏹ 停掛" : "▶ 開掛"]);
+
+      const reloadBtn = el("button", {
+        class: "icon-btn live-refresh",
+        type: "button",
+        title: "重新讀取伺服器設定",
+        disabled: qstate.busy || qstate.loadingChar,
+        onClick: () => loadCharacter(qstate.charId, qstate.charName),
+      }, ["↻"]);
+
+      const topRow = el("div", { class: "qc-top-row" }, [
+        el("button", { class: "btn tiny qc-back-btn", type: "button", onClick: close }, ["← 返回"]),
+        charSelect,
+        runBtn,
+        reloadBtn,
+      ]);
+
+      const profiles = Array.isArray(qstate.snapshot?.profiles) ? qstate.snapshot.profiles : [];
+      const profSelect = el("select", {
+        class: "qc-profile-select",
+        "aria-label": "快速切換配置檔",
+        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
+      });
+      if (!profiles.length) profSelect.append(el("option", { value: "" }, ["尚無已存配置檔"]));
+      else profiles.forEach((p) => {
+        const isCur = p.name === qstate.snapshot?.activeProfile;
+        const opt = el("option", { value: p.name }, [`${p.name}${isCur ? "（目前）" : ""}`]);
+        if (isCur) opt.selected = true;
+        profSelect.append(opt);
+      });
+
+      const applyProfBtn = el("button", {
+        class: "btn tiny",
+        type: "button",
+        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
+        onClick: async () => {
+          const name = profSelect.value;
+          if (!name) return;
+          await runInstantCommand({ type: "profileApply", name }, `切換配置「${name}」`);
+          await loadCharacter(qstate.charId, qstate.charName);
+        },
+      }, ["套用"]);
+
+      const otherCount = chars.filter((c) => String(c.id) !== String(qstate.charId)).length;
+      const batchBtn = el("button", {
+        class: `btn tiny ${qstate.batchOpen ? "primary" : ""}`,
+        type: "button",
+        disabled: qstate.busy || qstate.loadingChar || !qstate.draft || otherCount === 0,
+        title: otherCount ? "細粒度多角色批次同步" : "同帳號沒有其他角色可同步",
+        onClick: () => {
+          qstate.batchOpen = !qstate.batchOpen;
+          if (qstate.batchOpen && qstate.batchChars.size === 0) {
+            chars.filter((c) => String(c.id) !== String(qstate.charId)).forEach((c) => qstate.batchChars.add(String(c.id)));
+          }
+          render();
+        },
+      }, ["⇄ 同步多角"]);
+
+      return el("header", { class: "qc-topbar" }, [
+        topRow,
+        el("div", { class: "qc-profile-row" }, [el("span", { class: "qc-profile-label" }, ["配置"]), profSelect, applyProfBtn, batchBtn]),
+      ]);
+    }
+
+    function buildTabs() {
+      const tabs = [
+        ["map", "基本與地圖"],
+        ["recovery", "喝水與逃生"],
+        ["items", "補給與撿取"],
+        ["skills", "技能與換裝"],
+        ["party", "組隊・寵・點"],
+        ["macros", "巨集與配置"],
+      ];
+      return el("nav", { class: "qc-tabs qc-tabs-6", role: "tablist" }, tabs.map(([id, label]) =>
+        el("button", {
+          class: `qc-tab ${qstate.tab === id ? "is-active" : ""}`,
+          type: "button",
+          role: "tab",
+          "aria-selected": String(qstate.tab === id),
+          onClick: () => { qstate.tab = id; render(); },
+        }, [label])
+      ));
+    }
+
+    function buildBatchPanel() {
+      if (!qstate.batchOpen || !qstate.draft) return null;
+      const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
+      const charChecks = el("div", { class: "qc-batch-list" }, others.map((c) => {
+        const cid = String(c.id);
+        return el("label", { class: "qc-check" }, [
+          el("input", {
+            type: "checkbox",
+            checked: qstate.batchChars.has(cid),
+            disabled: qstate.batchBusy,
+            onChange: (e) => { if (e.target.checked) qstate.batchChars.add(cid); else qstate.batchChars.delete(cid); },
+          }),
+          `${c.running ? "● " : "○ "}${c.name}`,
+        ]);
+      }));
+
+      const secChecks = el("div", { class: "qc-chips" }, M.SYNC_SECTIONS.map((sec) => {
+        const active = qstate.batchSections.has(sec.id);
+        return el("button", {
+          type: "button",
+          class: `qc-chip ${active ? "is-active" : ""}`,
+          disabled: qstate.batchBusy,
+          onClick: () => {
+            if (qstate.batchSections.has(sec.id)) qstate.batchSections.delete(sec.id);
+            else qstate.batchSections.add(sec.id);
+            render();
+          },
+        }, [`${active ? "✓ " : ""}${sec.label}`]);
+      }));
+
+      const modeSel = makeSelect([
+        ["live", "僅套用各角色即時設定"],
+        ["active", "同步覆寫各角色目前配置檔"],
+        ["numeric", "同步覆寫各角色全部巡迴配置（01～10）"],
+        ["all", "同步覆寫各角色全部配置檔"],
+      ], qstate.batchSyncMode, (v) => { qstate.batchSyncMode = v; });
+
+      return el("section", { class: "qc-batch-panel" }, [
+        el("div", { class: "qc-card-title" }, [
+          "⇄ 同帳號多角色細粒度同步",
+          el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchOpen = false; render(); } }, ["關閉"]),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("strong", { style: "font-size:12px" }, ["1. 目標角色"]),
+          el("div", { class: "qc-row-wrap" }, [
+            el("button", { class: "btn tiny", type: "button", onClick: () => { others.forEach((c) => qstate.batchChars.add(String(c.id))); render(); } }, ["全選"]),
+            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchChars.clear(); render(); } }, ["清除"]),
+          ]),
+        ]),
+        charChecks,
+        el("div", { class: "qc-row" }, [
+          el("strong", { style: "font-size:12px" }, [`2. 細項子區塊（已選 ${qstate.batchSections.size}）`]),
+          el("div", { class: "qc-row-wrap" }, [
+            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections = new Set(["recovery.potions", "escape", "items.sell"]); render(); } }, ["常用"]),
+            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections = new Set(M.SYNC_SECTIONS.map((s) => s.id)); render(); } }, ["全選"]),
+            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections.clear(); render(); } }, ["清空"]),
+          ]),
+        ]),
+        secChecks,
+        el("div", { class: "qc-row" }, [el("span", { style: "font-size:12px;color:var(--dim)" }, ["寫入方式"]), modeSel]),
+        el("button", { class: "btn tiny primary", type: "button", disabled: qstate.batchBusy, onClick: runBatchSync }, [qstate.batchBusy ? "同步中…" : "開始批次同步"]),
+        qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
+      ]);
+    }
+
+    function rebuildPickerList(box, query, activeList, filterCats, onToggle) {
+      box.replaceChildren();
+      const q = String(query || "").trim().toLowerCase();
+      if (!q) { box.hidden = true; return; }
+      const allowedCats = filterCats ? new Set(filterCats) : null;
+      const matches = [];
+      for (const [id, name, cat] of catalogs.items) {
+        if (allowedCats && !allowedCats.has(cat)) continue;
+        if (!name.toLowerCase().includes(q) && !String(id).includes(q)) continue;
+        matches.push([id, name]);
+        if (matches.length >= 25) break;
+      }
+      box.hidden = false;
+      if (!matches.length) { box.append(el("span", { class: "qc-hint" }, ["找不到符合的道具"])); return; }
+      const set = new Set(activeList);
+      matches.forEach(([id, name]) => {
+        const added = set.has(id);
+        box.append(el("div", { class: "qc-picker-item" }, [
+          el("span", { class: "qc-picker-name", title: `${name} (#${id})` }, [`${name} `, el("small", { style: "color:var(--dim)" }, [`#${id}`])]),
+          el("button", { class: `btn tiny ${added ? "" : "primary"}`, type: "button", onClick: () => onToggle(id) }, [added ? "移除" : "+ 加入"]),
+        ]));
+      });
+    }
+
+    function buildItemChipsAndSearch(list, searchKey, filterCats, onToggle, placeholder) {
+      const q = (qstate.itemSearch[searchKey] || "").trim().toLowerCase();
+      const chips = el("div", { class: "qc-chips" }, list.length
+        ? list.map((id) => el("span", { class: "qc-chip is-active" }, [
+            itemName(id),
+            el("button", { class: "qc-chip-x", type: "button", title: "移除", onClick: () => onToggle(id) }, ["×"]),
+          ]))
+        : [el("span", { class: "qc-hint" }, ["（尚未設定）"])]
+      );
+      const resultBox = el("div", { class: "qc-picker-results", hidden: !q });
+      const searchInput = el("input", {
+        type: "search",
+        class: "qc-search",
+        placeholder: placeholder || "搜尋道具名稱或 ID 加入…",
+        value: qstate.itemSearch[searchKey] || "",
+        onInput: (e) => {
+          qstate.itemSearch[searchKey] = e.target.value;
+          rebuildPickerList(resultBox, e.target.value, list, filterCats, onToggle);
+        },
+      });
+      rebuildPickerList(resultBox, q, list, filterCats, onToggle);
+      return [chips, searchInput, resultBox];
+    }
+
+    function buildMonsterListPicker(activeIds, searchVal, onSearchChange, onToggle, placeholder) {
+      const chips = el("div", { class: "qc-chips" }, activeIds.length
+        ? activeIds.map((id) => el("span", { class: "qc-chip is-active" }, [
+            monsterName(id),
+            el("button", { class: "qc-chip-x", type: "button", onClick: () => onToggle(id) }, ["×"]),
+          ]))
+        : [el("span", { class: "qc-hint" }, ["（未設定）"])]
+      );
+      const resBox = el("div", { class: "qc-picker-results", hidden: !String(searchVal || "").trim() });
+      const rebuild = (q) => {
+        resBox.replaceChildren();
+        const kw = String(q || "").trim().toLowerCase();
+        if (!kw) { resBox.hidden = true; return; }
+        resBox.hidden = false;
+        const matches = catalogs.monsters.filter((m) => m.name.toLowerCase().includes(kw) || String(m.id).includes(kw)).slice(0, 18);
+        if (!matches.length) { resBox.append(el("span", { class: "qc-hint" }, ["找不到符合怪物"])); return; }
+        const set = new Set(activeIds);
+        matches.forEach((m) => {
+          const added = set.has(m.id);
+          resBox.append(el("div", { class: "qc-picker-item" }, [
+            el("span", { class: "qc-picker-name" }, [`${m.name} #${m.id}`]),
+            el("button", { class: `btn tiny ${added ? "" : "primary"}`, type: "button", onClick: () => onToggle(m.id) }, [added ? "移除" : "+ 加入"]),
+          ]));
+        });
+      };
+      const inp = el("input", {
+        type: "search",
+        class: "qc-search",
+        placeholder: placeholder || "搜尋怪物名稱或 ID…",
+        value: searchVal || "",
+        onInput: (e) => { onSearchChange(e.target.value); rebuild(e.target.value); },
+      });
+      rebuild(searchVal);
+      return [chips, inp, resBox];
+    }
+
+    // ========================================================================
+    // TAB 1: Basic Map, Full MapRotation Stops, Targets, MonsterRules, MapOverrides
+    // ========================================================================
+    function buildMapTab() {
       const d = qstate.draft;
       const q = qstate.mapSearch.trim().toLowerCase();
       const filteredMaps = catalogs.maps.filter((m) =>
@@ -683,6 +705,51 @@
         mapSelect.append(opt);
       });
 
+      // 1. Fixed Map & Full MapRotation Editor
+      const rot = d.mapRotation;
+      const rotStops = rot?.maps || [];
+      const rotDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.mapRotation) }, [
+        el("summary", { onClick: () => { qstate.openDetails.mapRotation = !rotDet.open; } }, [
+          `官方地圖輪替站點與規則（${rot?.enabled ? "啟用中" : "已關閉"} · ${rotStops.length}/12 站）`,
+          el("span", { style: "font-size:11px;color:var(--dim)" }, ["展開 ▾"]),
+        ]),
+        el("div", { class: "qc-details-body" }, [
+          el("div", { class: "qc-row" }, [
+            makeCheckboxRow("啟用官方地圖輪替", Boolean(rot?.enabled), (v) => updateDraft((cfg) => {
+              M.ensureMapRotation(cfg).enabled = v;
+            }, true)),
+            el("button", {
+              class: "btn tiny primary",
+              type: "button",
+              disabled: !d.lockMap || rotStops.length >= 12,
+              onClick: () => updateDraft((cfg) => { M.addRotationStop(cfg, d.lockMap, 10); }, true),
+            }, ["+ 加入上方地圖"]),
+          ]),
+          ...rotStops.map((st, idx) => el("div", { class: "qc-rule-row" }, [
+            el("span", { class: "qc-rule-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
+            el("span", { class: "qc-num-unit" }, [
+              makeNumInput(st.minutes || 10, 1, 1440, (v) => updateDraft((cfg) => { cfg.mapRotation.maps[idx].minutes = v; })),
+              "分",
+            ]),
+            el("button", { class: "btn tiny", type: "button", disabled: idx === 0, onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx - 1); }, true) }, ["↑"]),
+            el("button", { class: "btn tiny", type: "button", disabled: idx === rotStops.length - 1, onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx + 1); }, true) }, ["↓"]),
+            el("button", { class: "qc-chip-x", type: "button", onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps.splice(idx, 1); }, true) }, ["×"]),
+          ])),
+          el("div", { class: "qc-row" }, [
+            makeCheckboxRow("打王延長", rot?.bossWait !== false, (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).bossWait = v; })),
+            el("span", { class: "qc-num-unit" }, ["最多", makeNumInput(rot?.bossWaitMin || 10, 1, 60, (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).bossWaitMin = v; })), "分"]),
+          ]),
+          el("div", { class: "qc-row" }, [
+            makeCheckboxRow("MVP 活著留打", Boolean(rot?.stayForMvp), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).stayForMvp = v; })),
+            el("span", { class: "qc-num-unit" }, ["最多", makeNumInput(rot?.stayForMvpMin || 10, 1, 60, (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).stayForMvpMin = v; })), "分"]),
+          ]),
+          el("div", { class: "qc-row-wrap" }, [
+            makeCheckboxRow("打倒 MVP 就換圖", Boolean(rot?.leaveAfterMvp), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).leaveAfterMvp = v; })),
+            makeCheckboxRow("重生中地圖直接跳過", Boolean(rot?.skipMvpDown), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).skipMvpDown = v; })),
+          ]),
+        ]),
+      ]);
+
       const mapCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, [
           "掛機地圖與官方輪替",
@@ -690,7 +757,6 @@
             class: "btn tiny",
             type: "button",
             disabled: !d.lockMap || qstate.busy,
-            title: "直接讓角色移動到這張地圖",
             onClick: () => runInstantCommand({ type: "selectMap", mapId: d.lockMap }, `切換地圖至 ${mapLabel(d.lockMap)}`),
           }, ["立即切圖"]),
         ]),
@@ -702,588 +768,64 @@
           onInput: (e) => { qstate.mapSearch = e.target.value; render(); },
         }),
         mapSelect,
+        rotDet,
       ]);
 
-      if (d.mapRotation && Array.isArray(d.mapRotation.maps) && d.mapRotation.maps.length) {
-        const rot = d.mapRotation;
-        mapCard.append(
-          el("div", { class: "qc-details", style: "margin-top:2px" }, [
-            el("div", { class: "qc-row" }, [
-              makeCheckboxRow(`啟用官方地圖輪替（${rot.maps.length} 站）`, rot.enabled, (v) =>
-                updateDraft((cfg) => { cfg.mapRotation.enabled = v; }, true)
-              ),
-            ]),
-            el("div", { class: "qc-row-wrap", style: "margin-top:4px" }, [
-              makeCheckboxRow("打倒 MVP 就換圖", rot.leaveAfterMvp, (v) => updateDraft((cfg) => { cfg.mapRotation.leaveAfterMvp = v; })),
-              makeCheckboxRow("重生中地圖直接跳過", rot.skipMvpDown, (v) => updateDraft((cfg) => { cfg.mapRotation.skipMvpDown = v; })),
-              makeCheckboxRow("打王延長", rot.bossWait, (v) => updateDraft((cfg) => { cfg.mapRotation.bossWait = v; })),
-            ]),
-            el("p", { class: "qc-hint", style: "margin-top:3px" }, [
-              `站點：${rot.maps.slice(0, 6).map((x) => `${catalogs.mapById.get(x.mapId)?.name || x.mapId}(${x.minutes}分)`).join(" → ")}${rot.maps.length > 6 ? " …" : ""}`,
-            ]),
-          ])
-        );
-      }
-
-      const combatCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["戰鬥與組隊行為"]),
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("只用技能（不普攻）", d.combat.skillOnly, (v) => updateDraft((cfg) => { cfg.combat.skillOnly = v; })),
-          makeSelect(UNAVAILABLE_MODES, d.combat.unavailable, (v) => updateDraft((cfg) => { cfg.combat.unavailable = v; })),
-        ]),
-        el("div", { class: "qc-row-wrap" }, [
-          makeCheckboxRow("組隊主動協助打怪", d.partyAssist, (v) => updateDraft((cfg) => { cfg.partyAssist = v; })),
-          makeCheckboxRow("協助時不打逃生怪", Boolean(d.partyAssistSkipEscape), (v) => updateDraft((cfg) => {
-            if (v) cfg.partyAssistSkipEscape = true;
-            else delete cfg.partyAssistSkipEscape;
-          })),
-          makeCheckboxRow("組隊自動輔助／補血", d.partySupport, (v) => updateDraft((cfg) => { cfg.partySupport = v; })),
-          makeCheckboxRow("狂暴狀態自動開啟", d.autoBerserk, (v) => updateDraft((cfg) => { cfg.autoBerserk = v; })),
-        ]),
+      // 2. Targets (minLv/maxLv/lureCount/whitelist/blacklist)
+      const wlDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.whitelist) }, [
+        el("summary", { onClick: () => { qstate.openDetails.whitelist = !wlDet.open; } }, ["白名單（只打這些怪）", el("span", { class: "qc-pill-tag" }, [`${d.targets.whitelist.length}`])]),
+        el("div", { class: "qc-details-body" }, buildMonsterListPicker(
+          d.targets.whitelist,
+          qstate.targetSearch.whitelist,
+          (v) => { qstate.targetSearch.whitelist = v; },
+          (id) => updateDraft((cfg) => { cfg.targets.whitelist = M.toggleIdInList(cfg.targets.whitelist, id); }, true),
+          "搜尋怪物加入白名單…"
+        )),
+      ]);
+      const blDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.blacklist) }, [
+        el("summary", { onClick: () => { qstate.openDetails.blacklist = !blDet.open; } }, ["黑名單（略過這些怪）", el("span", { class: "qc-pill-tag" }, [`${d.targets.blacklist.length}`])]),
+        el("div", { class: "qc-details-body" }, buildMonsterListPicker(
+          d.targets.blacklist,
+          qstate.targetSearch.blacklist,
+          (v) => { qstate.targetSearch.blacklist = v; },
+          (id) => updateDraft((cfg) => { cfg.targets.blacklist = M.toggleIdInList(cfg.targets.blacklist, id); }, true),
+          "搜尋怪物加入黑名單…"
+        )),
       ]);
 
-      const stopCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["復掛與停止條件"]),
+      const targetsCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["選怪過濾與引怪數量"]),
         el("div", { class: "qc-row" }, [
-          makeCheckboxRow("死後自動復掛", d.autoResumeAfterDeath, (v) => updateDraft((cfg) => { cfg.autoResumeAfterDeath = v; })),
-          el("span", { class: "qc-row-wrap" }, [
-            "連死上限",
-            makeNumInput(d.deathLimit, 0, 99, (v) => updateDraft((cfg) => { cfg.deathLimit = v; })),
-            "次(0=不限)",
-          ]),
-        ]),
-        el("div", { class: "qc-row-wrap" }, [
-          makeCheckboxRow("負重 90% 停掛", d.stopOnOverweight, (v) => updateDraft((cfg) => { cfg.stopOnOverweight = v; })),
-          makeCheckboxRow("無收益狀態停掛", d.stopOnNoIncome, (v) => updateDraft((cfg) => { cfg.stopOnNoIncome = v; })),
+          makeCheckboxRow("略過主動怪", d.targets.avoidAggressive, (v) => updateDraft((cfg) => { cfg.targets.avoidAggressive = v; })),
+          makeSelect([["arrival", "先到先打"], ["exp", "高經驗優先"], ["loot", "掉落優先"]], d.targets.priority, (v) => updateDraft((cfg) => { cfg.targets.priority = v; })),
         ]),
         el("div", { class: "qc-grid-2" }, [
           el("label", { class: "qc-field" }, [
-            "達 Base Lv 停掛（0=不限）",
-            makeNumInput(d.stopAtLv?.base || 0, 0, 99, (v) => updateDraft((cfg) => {
-              const next = { ...(cfg.stopAtLv || {}) };
-              if (v > 0) next.base = v; else delete next.base;
-              if (Object.keys(next).length) cfg.stopAtLv = next; else delete cfg.stopAtLv;
-            })),
+            "怪物最低 Lv（0=不限）",
+            makeNumInput(d.targets.minLv, 0, 99, (v) => updateDraft((cfg) => { cfg.targets.minLv = v; })),
           ]),
           el("label", { class: "qc-field" }, [
-            "達 Job Lv 停掛（0=不限）",
-            makeNumInput(d.stopAtLv?.job || 0, 0, 70, (v) => updateDraft((cfg) => {
-              const next = { ...(cfg.stopAtLv || {}) };
-              if (v > 0) next.job = v; else delete next.job;
-              if (Object.keys(next).length) cfg.stopAtLv = next; else delete cfg.stopAtLv;
-            })),
+            "怪物最高 Lv（0=不限）",
+            makeNumInput(d.targets.maxLv, 0, 99, (v) => updateDraft((cfg) => { cfg.targets.maxLv = v; })),
           ]),
         ]),
+        el("div", { class: "qc-row" }, [
+          "引怪聚怪數量（lureCount，2～20）",
+          makeNumInput(d.lureCount ?? 3, 2, 20, (v) => updateDraft((cfg) => { cfg.lureCount = v; })),
+        ]),
+        wlDet,
+        blDet,
       ]);
 
-      return [mapCard, combatCard, stopCard];
-    }
-
-    function buildItemChipsAndSearch(list, searchKey, filterCats, onToggle, placeholder) {
-      const q = (qstate.itemSearch[searchKey] || "").trim().toLowerCase();
-      const chips = el("div", { class: "qc-chips" }, list.length
-        ? list.map((id) => el("span", { class: "qc-chip is-active" }, [
-            itemName(id),
-            el("button", {
-              class: "qc-chip-x",
-              type: "button",
-              title: "移除",
-              onClick: () => onToggle(id),
-            }, ["×"]),
-          ]))
-        : [el("span", { class: "qc-hint" }, ["（尚未設定）"])]
-      );
-
-      const searchInput = el("input", {
-        type: "search",
-        class: "qc-search",
-        placeholder: placeholder || "搜尋道具名稱或 ID 加入…",
-        value: qstate.itemSearch[searchKey] || "",
-        onInput: (e) => {
-          qstate.itemSearch[searchKey] = e.target.value;
-          const box = e.target.nextSibling;
-          if (box) rebuildPickerList(box, e.target.value, list, filterCats, onToggle);
-        },
-      });
-
-      const resultBox = el("div", { class: "qc-picker-results" });
-      rebuildPickerList(resultBox, q, list, filterCats, onToggle);
-      return [chips, searchInput, resultBox];
-    }
-
-    function rebuildPickerList(box, query, activeList, filterCats, onToggle) {
-      box.replaceChildren();
-      const q = String(query || "").trim().toLowerCase();
-      if (!q) {
-        box.hidden = true;
-        return;
-      }
-      const allowedCats = filterCats ? new Set(filterCats) : null;
-      const matches = [];
-      for (const [id, name, cat] of catalogs.items) {
-        if (allowedCats && !allowedCats.has(cat)) continue;
-        if (!name.toLowerCase().includes(q) && !String(id).includes(q)) continue;
-        matches.push([id, name]);
-        if (matches.length >= 25) break;
-      }
-      box.hidden = false;
-      if (!matches.length) {
-        box.append(el("span", { class: "qc-hint" }, ["找不到符合的道具"]));
-        return;
-      }
-      const set = new Set(activeList);
-      matches.forEach(([id, name]) => {
-        const added = set.has(id);
-        box.append(el("div", { class: "qc-picker-item" }, [
-          el("span", { class: "qc-picker-name", title: `${name} (#${id})` }, [`${name} `, el("small", { style: "color:var(--dim)" }, [`#${id}`])]),
-          el("button", {
-            class: `btn tiny ${added ? "" : "primary"}`,
-            type: "button",
-            onClick: () => onToggle(id),
-          }, [added ? "移除" : "+ 加入"]),
-        ]));
-      });
-    }
-
-    function buildQuickPotionChips(activeList, presetIds, onToggle) {
-      const set = new Set(activeList);
-      return el("div", { class: "qc-chips" }, presetIds.map((id) => {
-        const on = set.has(id);
-        return el("button", {
-          type: "button",
-          class: `qc-chip ${on ? "is-active" : ""}`,
-          onClick: () => onToggle(id),
-        }, [`${on ? "✓ " : "+ "}${itemName(id)}`]);
-      }));
-    }
-
-    function buildRecoveryTab() {
-      const d = qstate.draft;
-      const toggleHp = (id) => updateDraft((cfg) => { cfg.hpPotion.items = M.toggleIdInList(cfg.hpPotion.items, id); }, true);
-      const toggleSp = (id) => updateDraft((cfg) => { cfg.spPotion.items = M.toggleIdInList(cfg.spPotion.items, id); }, true);
-      const toggleBuff = (id) => updateDraft((cfg) => { cfg.buffPotion.items = M.toggleIdInList(cfg.buffPotion.items, id); }, true);
-
-      const hpCard = el("div", { class: "qc-card" }, [
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("自動喝 HP 藥水", d.hpPotion.enabled, (v) => updateDraft((cfg) => { cfg.hpPotion.enabled = v; })),
-          el("span", { class: "qc-num-unit" }, [
-            "低於",
-            makeNumInput(d.hpPotion.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.hpPotion.belowPercent = v; })),
-            "%",
-          ]),
-        ]),
-        buildQuickPotionChips(d.hpPotion.items, [547, 504, 546, 522, 526], toggleHp),
-        ...buildItemChipsAndSearch(d.hpPotion.items, "hp", ["hp", "hpsp"], toggleHp, "搜尋其他 HP 藥水（名稱或 ID）…"),
-      ]);
-
-      const spCard = el("div", { class: "qc-card" }, [
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("自動喝 SP 藥水", d.spPotion.enabled, (v) => updateDraft((cfg) => { cfg.spPotion.enabled = v; })),
-          el("span", { class: "qc-num-unit" }, [
-            "低於",
-            makeNumInput(d.spPotion.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.spPotion.belowPercent = v; })),
-            "%",
-          ]),
-        ]),
-        buildQuickPotionChips(d.spPotion.items, [505, 578, 518, 526], toggleSp),
-        ...buildItemChipsAndSearch(d.spPotion.items, "sp", ["sp", "hpsp"], toggleSp, "搜尋其他 SP 藥水（名稱或 ID）…"),
-      ]);
-
-      const buffCard = el("div", { class: "qc-card" }, [
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("自動喝增益／攻速藥水", d.buffPotion.enabled, (v) => updateDraft((cfg) => { cfg.buffPotion.enabled = v; })),
-        ]),
-        buildQuickPotionChips(d.buffPotion.items, [645, 656, 657, 678], toggleBuff),
-        ...buildItemChipsAndSearch(d.buffPotion.items, "buff", ["buff"], toggleBuff, "搜尋其他增益藥水（名稱或 ID）…"),
-      ]);
-
-      const sitCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["坐下回復與回復順序"]),
-        makeCheckboxRow("啟用坐下休息", d.sit.enabled, (v) => updateDraft((cfg) => { cfg.sit.enabled = v; })),
-        el("div", { class: "qc-grid-2" }, [
-          el("label", { class: "qc-field" }, [
-            "HP 低於 % 坐下",
-            makeNumInput(d.sit.hpBelow, 0, 99, (v) => updateDraft((cfg) => { cfg.sit.hpBelow = v; })),
-          ]),
-          el("label", { class: "qc-field" }, [
-            "HP 回到 % 起身",
-            makeNumInput(d.sit.hpUntil, 1, 100, (v) => updateDraft((cfg) => { cfg.sit.hpUntil = v; })),
-          ]),
-          el("label", { class: "qc-field" }, [
-            "SP 低於 % 坐下（0=略過）",
-            makeNumInput(d.sit.spBelow, 0, 99, (v) => updateDraft((cfg) => { cfg.sit.spBelow = v; })),
-          ]),
-          el("label", { class: "qc-field" }, [
-            "SP 回到 % 起身",
-            makeNumInput(d.sit.spUntil, 0, 100, (v) => updateDraft((cfg) => { cfg.sit.spUntil = v; })),
-          ]),
-        ]),
-        el("div", { class: "qc-row" }, [
-          "回復先後",
-          makeSelect([["itemFirst", "先喝藥水"], ["skillFirst", "先放回復技"]], d.recovery.order, (v) =>
-            updateDraft((cfg) => { cfg.recovery.order = v; })
-          ),
-          "遲滯",
-          makeNumInput(d.recovery.hysteresis, 0, 50, (v) => updateDraft((cfg) => { cfg.recovery.hysteresis = v; })),
-          "%",
-        ]),
-      ]);
-
-      return [hpCard, spCard, buffCard, sitCard];
-    }
-
-    function buildEscapeTab() {
-      const d = qstate.draft;
-      const esc = d.escape;
-
-      const coreCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["核心逃生規則"]),
-        el("div", { class: "qc-row" }, [
-          el("span", { class: "qc-num-unit" }, [
-            "低 HP",
-            makeNumInput(esc.lowHp.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowHp.belowPercent = v; })),
-            "%",
-          ]),
-          makeSelect(ESCAPE_ACTIONS, esc.lowHp.action, (v) => updateDraft((cfg) => { cfg.escape.lowHp.action = v; })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          el("span", { class: "qc-num-unit" }, [
-            "被圍攻",
-            makeNumInput(d.siegeThreshold, 1, 20, (v) => updateDraft((cfg) => { cfg.siegeThreshold = v; })),
-            "隻",
-          ]),
-          makeSelect(ESCAPE_ACTIONS, esc.siege, (v) => updateDraft((cfg) => { cfg.escape.siege = v; })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          el("span", {}, ["危險怪動作"]),
-          makeSelect(DANGER_ACTIONS, esc.danger, (v) => updateDraft((cfg) => { cfg.escape.danger = v; })),
-        ]),
-        el("div", { class: "qc-row-wrap" }, [
-          makeCheckboxRow("避開 MVP（當危險怪逃）", esc.avoidMvp, (v) => updateDraft((cfg) => { cfg.escape.avoidMvp = v; })),
-          makeCheckboxRow("蝴蝶回城自動返回掛機圖", d.autoReturnAfterWing, (v) => updateDraft((cfg) => { cfg.autoReturnAfterWing = v; })),
-        ]),
-        el("div", { class: "qc-grid-2" }, [
-          el("label", { class: "qc-field" }, [
-            "危險等級差（0=關閉）",
-            makeNumInput(esc.dangerLvGap, 0, 99, (v) => updateDraft((cfg) => { cfg.escape.dangerLvGap = v; })),
-          ]),
-          el("label", { class: "qc-field" }, [
-            "危險怪先撿秒數（0=即逃）",
-            makeNumInput(esc.lootFirstSec, 0, 60, (v) => updateDraft((cfg) => { cfg.escape.lootFirstSec = v; })),
-          ]),
-        ]),
-      ]);
-
-      const extraCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["進階逃生觸發"]),
-        el("div", { class: "qc-row" }, [
-          el("span", { class: "qc-num-unit" }, [
-            "找不到怪",
-            makeNumInput(esc.searchTimeoutSec, 1, 300, (v) => updateDraft((cfg) => { cfg.escape.searchTimeoutSec = v; })),
-            "秒",
-          ]),
-          makeSelect(ESCAPE_ACTIONS, esc.noTarget, (v) => updateDraft((cfg) => { cfg.escape.noTarget = v; })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          el("span", { class: "qc-num-unit" }, [
-            "交戰低 SP",
-            makeNumInput(esc.lowSp?.belowPercent || 10, 1, 99, (v) => updateDraft((cfg) => {
-              cfg.escape.lowSp = { action: cfg.escape.lowSp?.action || "none", belowPercent: v };
-            })),
-            "%",
-          ]),
-          makeSelect(ESCAPE_ACTIONS, esc.lowSp?.action || "none", (v) => updateDraft((cfg) => {
-            if (v === "none") delete cfg.escape.lowSp;
-            else cfg.escape.lowSp = { action: v, belowPercent: cfg.escape.lowSp?.belowPercent || 10 };
-          })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          el("span", { class: "qc-num-unit" }, [
-            "單次重擊 ≥",
-            makeNumInput(esc.bigHit?.damage || 3000, 1, 999999, (v) => updateDraft((cfg) => {
-              cfg.escape.bigHit = { action: cfg.escape.bigHit?.action || "none", damage: v };
-            }), true),
-          ]),
-          makeSelect(ESCAPE_ACTIONS, esc.bigHit?.action || "none", (v) => updateDraft((cfg) => {
-            if (v === "none") delete cfg.escape.bigHit;
-            else cfg.escape.bigHit = { action: v, damage: cfg.escape.bigHit?.damage || 3000 };
-          })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          el("span", { class: "qc-num-unit" }, [
-            "連 Miss ≥",
-            makeNumInput(esc.missStreak?.count || 5, 1, 99, (v) => updateDraft((cfg) => {
-              cfg.escape.missStreak = { action: cfg.escape.missStreak?.action || "none", count: v };
-            })),
-            "次",
-          ]),
-          makeSelect(ESCAPE_ACTIONS, esc.missStreak?.action || "none", (v) => updateDraft((cfg) => {
-            if (v === "none") delete cfg.escape.missStreak;
-            else cfg.escape.missStreak = { action: v, count: cfg.escape.missStreak?.count || 5 };
-          })),
-        ]),
-      ]);
-
-      return [coreCard, extraCard];
-    }
-
-    function buildRestockEditor(listKey, title, searchKey) {
-      const rules = qstate.draft[listKey] || [];
-      const isOpen = Boolean(qstate.openDetails[listKey]);
-      const body = el("div", { class: "qc-details-body" });
-
-      if (!rules.length) {
-        body.append(el("span", { class: "qc-hint" }, ["尚未設定項目，在下方搜尋加入"]));
-      } else {
-        rules.forEach((r) => {
-          body.append(el("div", { class: "qc-rule-row" }, [
-            el("div", { class: "qc-rule-head" }, [
-              el("span", { class: "qc-rule-name", title: itemName(r.itemId) }, [itemName(r.itemId)]),
-              el("button", {
-                class: "qc-chip-x",
-                type: "button",
-                title: "移除",
-                onClick: () => updateDraft((cfg) => { cfg[listKey] = M.removeRestockRule(cfg[listKey], r.itemId); }, true),
-              }, ["×"]),
-            ]),
-            el("div", { class: "qc-row-wrap" }, [
-              el("span", { class: "qc-num-unit" }, [
-                "少於",
-                makeNumInput(r.below, 1, 30000, (v) => updateDraft((cfg) => {
-                  cfg[listKey] = M.upsertRestockRule(cfg[listKey], r.itemId, v, Math.max(v, r.qty));
-                })),
-              ]),
-              el("span", { class: "qc-num-unit" }, [
-                "補到",
-                makeNumInput(r.qty, 1, 30000, (v) => updateDraft((cfg) => {
-                  cfg[listKey] = M.upsertRestockRule(cfg[listKey], r.itemId, r.below, v);
-                })),
-              ]),
-            ]),
-          ]));
-        });
-      }
-
-      const searchInput = el("input", {
-        type: "search",
-        class: "qc-search",
-        placeholder: "輸入道具名或 ID 搜尋加入（如 銀箭矢、白水、蒼蠅翅膀）…",
-        value: qstate.itemSearch[searchKey] || "",
-        onInput: (e) => {
-          qstate.itemSearch[searchKey] = e.target.value;
-          rebuildPickerList(resBox, e.target.value, rules.map((r) => r.itemId), null, (id) => {
-            updateDraft((cfg) => {
-              const exists = (cfg[listKey] || []).some((x) => Number(x.itemId) === id);
-              cfg[listKey] = exists
-                ? M.removeRestockRule(cfg[listKey], id)
-                : M.upsertRestockRule(cfg[listKey], id, 50, 300);
-            }, true);
-          });
-        },
-      });
-      const resBox = el("div", { class: "qc-picker-results" });
-      rebuildPickerList(resBox, qstate.itemSearch[searchKey] || "", rules.map((r) => r.itemId), null, (id) => {
-        updateDraft((cfg) => {
-          const exists = (cfg[listKey] || []).some((x) => Number(x.itemId) === id);
-          cfg[listKey] = exists
-            ? M.removeRestockRule(cfg[listKey], id)
-            : M.upsertRestockRule(cfg[listKey], id, 50, 300);
-        }, true);
-      });
-      body.append(searchInput, resBox);
-
-      const det = el("details", { class: "qc-details", open: isOpen }, [
-        el("summary", {
-          onClick: () => { qstate.openDetails[listKey] = !det.open; },
-        }, [title, el("span", { class: "qc-pill-tag" }, [`${rules.length} 項`])]),
-        body,
-      ]);
-      return det;
-    }
-
-    function buildIdListEditor(detailKey, title, getList, setList, searchKey) {
-      const list = getList();
-      const isOpen = Boolean(qstate.openDetails[detailKey]);
-      const body = el("div", { class: "qc-details-body" }, buildItemChipsAndSearch(
-        list,
-        searchKey,
-        null,
-        (id) => updateDraft((cfg) => { setList(cfg, M.toggleIdInList(getList(), id)); }, true),
-        "輸入道具名稱或 ID 搜尋加入…"
-      ));
-      const det = el("details", { class: "qc-details", open: isOpen }, [
-        el("summary", {
-          onClick: () => { qstate.openDetails[detailKey] = !det.open; },
-        }, [title, el("span", { class: "qc-pill-tag" }, [`${list.length} 項`])]),
-        body,
-      ]);
-      return det;
-    }
-
-    function buildItemsTab() {
-      const d = qstate.draft;
-      const coreCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["撿取・存倉・修裝・補給開關"]),
-        el("div", { class: "qc-row-wrap" }, [
-          makeCheckboxRow("自動撿取", d.autoLoot, (v) => updateDraft((cfg) => { cfg.autoLoot = v; })),
-          makeCheckboxRow("自動鑑定裝備", d.autoIdentify, (v) => updateDraft((cfg) => { cfg.autoIdentify = v; })),
-          makeCheckboxRow("放大鏡即買", d.autoBuy.glass, (v) => updateDraft((cfg) => { cfg.autoBuy.glass = v; })),
-          makeCheckboxRow("翅膀即買即用", d.autoBuy.wings, (v) => updateDraft((cfg) => { cfg.autoBuy.wings = v; })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("負重自動存倉", d.autoStorage.enabled, (v) => updateDraft((cfg) => { cfg.autoStorage.enabled = v; })),
-          el("span", { class: "qc-row-wrap" }, [
-            "≥",
-            makeNumInput(d.autoStorage.abovePercent, 10, 89, (v) => updateDraft((cfg) => { cfg.autoStorage.abovePercent = v; })),
-            "%",
-          ]),
-        ]),
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("回城時順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })),
-          el("span", { class: "qc-row-wrap" }, [
-            "回城賣負重",
-            makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })),
-            "%",
-          ]),
-        ]),
-        el("div", { class: "qc-row" }, [
-          "壞裝自動修理",
-          makeSelect(REPAIR_MODES, d.autoRepair || "", (v) => updateDraft((cfg) => {
-            if (v) cfg.autoRepair = v;
-            else delete cfg.autoRepair;
-          })),
-        ]),
-      ]);
-
-      const quiverCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["箭矢筒自動開與購買預算"]),
-        el("div", { class: "qc-row" }, [
-          "箭矢少於此數開筒（0=用完開）",
-          makeNumInput(d.autoBuy.quiverBelow, 0, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.quiverBelow = v; }), true),
-        ]),
-        el("div", { class: "qc-chips" }, M.QUIVER_ARROWS.map((a) => {
-          const on = d.autoBuy.quivers.includes(a.id);
-          return el("button", {
-            type: "button",
-            class: `qc-chip ${on ? "is-active" : ""}`,
-            onClick: () => updateDraft((cfg) => { cfg.autoBuy.quivers = M.toggleIdInList(cfg.autoBuy.quivers, a.id); }, true),
-          }, [`${on ? "✓ " : ""}${a.name}`]);
-        })),
-        el("div", { class: "qc-grid-2" }, [
-          el("label", { class: "qc-field" }, [
-            "保留 Zeny（不花）",
-            makeNumInput(d.autoBuy.reserveZeny, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.reserveZeny = v; }), true),
-          ]),
-          el("label", { class: "qc-field" }, [
-            "本次預算（0=不限）",
-            makeNumInput(d.autoBuy.budget, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.budget = v; }), true),
-          ]),
-        ]),
-        makeCheckboxRow("買不到關鍵補給時停止掛機", d.autoBuy.stopOnShortage, (v) => updateDraft((cfg) => { cfg.autoBuy.stopOnShortage = v; })),
-      ]);
-
-      const listCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["清單搜尋編輯（T2）"]),
-        buildIdListEditor("autoSell", "回城自動賣出清單", () => d.autoSell, (cfg, v) => { cfg.autoSell = v; }, "sell"),
-        buildIdListEditor("autoStorageItems", "自動存倉清單", () => d.autoStorage.items, (cfg, v) => { cfg.autoStorage.items = v; }, "store"),
-        buildRestockEditor("townBuy", "回城商店補貨（箭矢／藥水／翅膀）", "townBuy"),
-        buildRestockEditor("restock", "倉庫自動補給（聖水／藍礦／箭筒）", "restock"),
-        buildIdListEditor("rarePickup", "必撿清單（無視負重直入背包）", () => d.rarePickup, (cfg, v) => { cfg.rarePickup = v; }, "rare"),
-      ]);
-
-      return [coreCard, quiverCard, listCard];
-    }
-
-    function buildSkillsAndMonstersTab() {
-      const d = qstate.draft;
-      // 1. Skills quick toggle & level/percent tweak
-      const skillCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, [
-          "掛機技能快速開關與微調",
-          el("span", { class: "qc-pill-tag" }, [`${d.skills.length} 筆`]),
-        ]),
-        el("p", { class: "qc-hint" }, ["修改開關、等級與門檻時會 100% 保留該招原本設定的進階條件積木。"]),
-      ]);
-      if (!d.skills.length) {
-        skillCard.append(el("span", { class: "qc-hint" }, ["此角色尚未設定任何掛機技能規則。"]));
-      } else {
-        d.skills.forEach((sk, idx) => {
-          const enabled = sk.enabled !== false;
-          const hasCond = Boolean(sk.cond && Object.keys(sk.cond).length);
-          const pctLabel = sk.use === "attack" ? "SP≥" : sk.use === "heal" || sk.use === "escape" ? "HP<" : "";
-          skillCard.append(el("div", { class: `qc-rule-row${enabled ? "" : " is-off"}` }, [
-            el("input", {
-              type: "checkbox",
-              checked: enabled,
-              title: "啟用／停用此技能規則",
-              onChange: (e) => updateDraft((cfg) => {
-                if (e.target.checked) delete cfg.skills[idx].enabled;
-                else cfg.skills[idx].enabled = false;
-              }, true),
-            }),
-            el("span", { class: "qc-rule-name", title: `${skillName(sk.skill)} (${sk.skill})` }, [skillName(sk.skill)]),
-            el("span", { class: "qc-pill-tag" }, [SKILL_USE_LABELS[sk.use] || sk.use]),
-            hasCond ? el("span", { class: "qc-pill-tag warn", title: "已保留進階條件積木" }, ["含條件"]) : null,
-            "Lv",
-            makeNumInput(sk.lv || 1, 1, 10, (v) => updateDraft((cfg) => { cfg.skills[idx].lv = v; })),
-            pctLabel ? el("span", { class: "qc-row-wrap" }, [
-              pctLabel,
-              makeNumInput(sk.percent ?? 0, 0, 100, (v) => updateDraft((cfg) => { cfg.skills[idx].percent = v; })),
-              "%",
-            ]) : null,
-          ]));
-        });
-      }
-
-      // 2. Equip rules quick toggle
-      const equipCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, [
-          "自動換裝規則開關",
-          el("span", { class: "qc-pill-tag" }, [`${d.equipRules.length} 筆`]),
-        ]),
-      ]);
-      if (!d.equipRules.length) {
-        equipCard.append(el("span", { class: "qc-hint" }, ["此角色尚未設定依怪物換裝規則。"]));
-      } else {
-        d.equipRules.forEach((eq, idx) => {
-          const enabled = eq.enabled !== false;
-          const descParts = [];
-          if (eq.whileSitting) descParts.push("坐下時");
-          if (eq.monsters?.length) descParts.push(eq.monsters.slice(0, 2).map(monsterName).join("、") + (eq.monsters.length > 2 ? "…" : ""));
-          if (eq.elements?.length) descParts.push(`屬性:${eq.elements.join("/")}`);
-          if (eq.races?.length) descParts.push(`種族:${eq.races.join("/")}`);
-          if (eq.sizes?.length) descParts.push(`體型:${eq.sizes.join("/")}`);
-          if (!descParts.length) descParts.push("預設裝備（全部怪物）");
-          equipCard.append(el("div", { class: `qc-rule-row${enabled ? "" : " is-off"}` }, [
-            el("input", {
-              type: "checkbox",
-              checked: enabled,
-              onChange: (e) => updateDraft((cfg) => {
-                if (e.target.checked) delete cfg.equipRules[idx].enabled;
-                else cfg.equipRules[idx].enabled = false;
-              }, true),
-            }),
-            el("span", { class: "qc-rule-name", title: descParts.join(" · ") }, [`#${idx + 1} ${descParts.join(" · ")}`]),
-          ]));
-        });
-      }
-
-      // 3. Monster control rules (T2)
+      // 3. Monster control rules (with advanced weight / minBaseLv / hpAbove / spAbove)
       const curMap = catalogs.mapById.get(d.lockMap);
       const monCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, [
-          "選怪與怪物控制表（T2）",
+          "怪物控制表（含進階門檻）",
           el("span", { class: "qc-pill-tag" }, [`${d.monsterRules.length} 筆`]),
         ]),
-        el("div", { class: "qc-row" }, [
-          makeCheckboxRow("略過主動怪", d.targets.avoidAggressive, (v) => updateDraft((cfg) => { cfg.targets.avoidAggressive = v; })),
-          makeSelect([["arrival", "先到先打"], ["exp", "高經驗優先"], ["loot", "掉落優先"]], d.targets.priority, (v) =>
-            updateDraft((cfg) => { cfg.targets.priority = v; })
-          ),
-        ]),
       ]);
-
-      if (curMap && Array.isArray(curMap.monsters) && curMap.monsters.length) {
+      if (curMap?.monsters?.length) {
         const curIds = new Set(d.monsterRules.map((r) => Number(r.monsterId)));
         monCard.append(
           el("p", { class: "qc-hint" }, [`點擊加入目前地圖「${curMap.name}」怪物：`]),
@@ -1302,65 +844,466 @@
         );
       }
 
-      if (d.monsterRules.length) {
-        d.monsterRules.forEach((r) => {
-          monCard.append(el("div", { class: "qc-rule-row" }, [
-            el("span", { class: "qc-rule-name", title: `${monsterName(r.monsterId)} (#${r.monsterId})` }, [monsterName(r.monsterId)]),
-            makeSelect(MONSTER_ACTIONS, r.action, (v) => updateDraft((cfg) => {
-              cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, action: v });
-            })),
-            makeSelect(MONSTER_ESCAPES, r.escape || "", (v) => updateDraft((cfg) => {
-              cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, escape: v || undefined });
-            })),
-            el("button", {
-              class: "qc-chip-x",
-              type: "button",
-              title: "移除",
-              onClick: () => updateDraft((cfg) => { cfg.monsterRules = M.removeMonsterRule(cfg.monsterRules, r.monsterId); }, true),
-            }, ["×"]),
-          ]));
-        });
-      }
+      d.monsterRules.forEach((r) => {
+        const advKey = `mon_adv_${r.monsterId}`;
+        const hasAdv = Boolean((r.weight !== undefined && r.weight !== 1) || r.minBaseLv || r.hpAbove || r.spAbove);
+        const advDet = el("details", { class: "qc-details", style: "width:100%", open: Boolean(qstate.openDetails[advKey]) }, [
+          el("summary", { onClick: () => { qstate.openDetails[advKey] = !advDet.open; } }, [
+            hasAdv ? "進階門檻（已設定）" : "進階門檻（圍攻權重／等級／HP／SP）",
+            el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"]),
+          ]),
+          el("div", { class: "qc-grid-2", style: "margin-top:5px" }, [
+            el("label", { class: "qc-field" }, [
+              "圍攻權重（預設 1）",
+              el("input", {
+                type: "number",
+                step: "0.5",
+                class: "qc-input-num",
+                min: 0,
+                max: 10,
+                value: r.weight ?? 1,
+                onInput: (e) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, weight: Number(e.target.value) }); }),
+              }),
+            ]),
+            el("label", { class: "qc-field" }, [
+              "最低 Base Lv 才打",
+              makeNumInput(r.minBaseLv || 0, 0, 99, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, minBaseLv: v }); })),
+            ]),
+            el("label", { class: "qc-field" }, [
+              "HP ≥ % 才主動打",
+              makeNumInput(r.hpAbove || 0, 0, 100, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, hpAbove: v }); })),
+            ]),
+            el("label", { class: "qc-field" }, [
+              "SP ≥ % 才主動打",
+              makeNumInput(r.spAbove || 0, 0, 100, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, spAbove: v }); })),
+            ]),
+          ]),
+        ]);
 
-      const monResBox = el("div", { class: "qc-picker-results", hidden: !qstate.monsterSearch.trim() });
-      const rebuildMonSearch = (q) => {
-        monResBox.replaceChildren();
-        const kw = String(q || "").trim().toLowerCase();
-        if (!kw) { monResBox.hidden = true; return; }
-        monResBox.hidden = false;
-        const matches = catalogs.monsters.filter((m) => m.name.toLowerCase().includes(kw) || String(m.id).includes(kw)).slice(0, 20);
-        if (!matches.length) { monResBox.append(el("span", { class: "qc-hint" }, ["找不到符合的怪物"])); return; }
-        const curIds = new Set(d.monsterRules.map((r) => Number(r.monsterId)));
-        matches.forEach((m) => {
-          const added = curIds.has(m.id);
-          monResBox.append(el("div", { class: "qc-picker-item" }, [
-            el("span", { class: "qc-picker-name" }, [`${m.name} `, el("small", { style: "color:var(--dim)" }, [`#${m.id}`])]),
-            el("button", {
-              class: `btn tiny ${added ? "" : "primary"}`,
-              type: "button",
-              onClick: () => updateDraft((cfg) => {
-                cfg.monsterRules = added
-                  ? M.removeMonsterRule(cfg.monsterRules, m.id)
-                  : M.upsertMonsterRule(cfg.monsterRules, { monsterId: m.id, action: "defend", escape: "sight" });
+        monCard.append(el("div", { class: "qc-rule-row" }, [
+          el("div", { class: "qc-rule-head" }, [
+            el("span", { class: "qc-rule-name", title: `${monsterName(r.monsterId)} (#${r.monsterId})` }, [monsterName(r.monsterId)]),
+            el("button", { class: "qc-chip-x", type: "button", onClick: () => updateDraft((cfg) => { cfg.monsterRules = M.removeMonsterRule(cfg.monsterRules, r.monsterId); }, true) }, ["×"]),
+          ]),
+          el("div", { class: "qc-row-wrap" }, [
+            makeSelect(MONSTER_ACTIONS, r.action, (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, action: v }); })),
+            makeSelect(MONSTER_ESCAPES, r.escape || "", (v) => updateDraft((cfg) => { cfg.monsterRules = M.upsertMonsterRule(cfg.monsterRules, { ...r, escape: v || undefined }); })),
+          ]),
+          advDet,
+        ]));
+      });
+
+      monCard.append(...buildMonsterListPicker(
+        [],
+        qstate.monsterSearch,
+        (v) => { qstate.monsterSearch = v; },
+        (id) => updateDraft((cfg) => {
+          const exists = cfg.monsterRules.some((r) => Number(r.monsterId) === id);
+          cfg.monsterRules = exists ? M.removeMonsterRule(cfg.monsterRules, id) : M.upsertMonsterRule(cfg.monsterRules, { monsterId: id, action: "defend", escape: "sight" });
+        }, true),
+        "搜尋全怪物名稱或 ID 加入控制表…"
+      ).slice(1));
+
+      // 4. Map Overrides (mapOverrides)
+      const moCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, [
+          "依地圖覆寫（mapOverrides）",
+          el("button", {
+            class: "btn tiny",
+            type: "button",
+            disabled: d.mapOverrides.length >= 12 || !d.lockMap,
+            onClick: () => updateDraft((cfg) => {
+              cfg.mapOverrides.push({ maps: [d.lockMap], lootPriority: { rare: true, items: [] } });
+            }, true),
+          }, ["+ 加入目前地圖"]),
+        ]),
+        el("p", { class: "qc-hint" }, ["指定地圖可單獨覆寫撿取清單／優先撿／必撿／怪物控制，不影響其他地圖。"]),
+      ]);
+      d.mapOverrides.forEach((mo, idx) => {
+        moCard.append(el("div", { class: "qc-rule-row" }, [
+          el("div", { class: "qc-rule-head" }, [
+            el("span", { class: "qc-rule-name" }, [mo.maps.map((id) => catalogs.mapById.get(id)?.name || id).join("、")]),
+            el("button", { class: "qc-chip-x", type: "button", onClick: () => updateDraft((cfg) => { cfg.mapOverrides.splice(idx, 1); }, true) }, ["×"]),
+          ]),
+          el("label", { class: "qc-field", style: "width:100%" }, [
+            "套用地圖代碼（逗號分隔）",
+            el("input", {
+              type: "text",
+              class: "qc-search",
+              value: (mo.maps || []).join(", "),
+              onChange: (e) => updateDraft((cfg) => {
+                cfg.mapOverrides[idx].maps = M.uniqueStrings(e.target.value.split(/[,，\s]+/));
               }, true),
-            }, [added ? "移除" : "+ 加入"]),
-          ]));
-        });
-      };
-      const monSearchInput = el("input", {
+            }),
+          ]),
+          el("div", { class: "qc-row-wrap" }, [
+            makeCheckboxRow("覆寫稀有優先撿", Boolean(mo.lootPriority?.rare), (v) => updateDraft((cfg) => {
+              const prev = cfg.mapOverrides[idx].lootPriority || { items: [] };
+              cfg.mapOverrides[idx].lootPriority = { ...prev, rare: v };
+            })),
+          ]),
+          el("label", { class: "qc-field", style: "width:100%" }, [
+            "該地圖專屬必撿道具 ID（逗號分隔）",
+            el("input", {
+              type: "text",
+              class: "qc-search",
+              placeholder: "留空=沿用全域必撿",
+              value: Array.isArray(mo.rarePickup) ? mo.rarePickup.join(", ") : "",
+              onChange: (e) => updateDraft((cfg) => {
+                const raw = e.target.value.trim();
+                if (!raw) delete cfg.mapOverrides[idx].rarePickup;
+                else cfg.mapOverrides[idx].rarePickup = M.uniqueIds(raw.split(/[,，\s]+/));
+              }),
+            }),
+          ]),
+        ]));
+      });
+
+      return [mapCard, targetsCard, monCard, moCard];
+    }
+
+    // ========================================================================
+    // TAB 2: Recovery (HP/SP/Buff/CureItems/Sit) + Escape
+    // ========================================================================
+    function buildQuickPotionChips(activeList, presetIds, onToggle) {
+      const set = new Set(activeList);
+      return el("div", { class: "qc-chips" }, presetIds.map((id) => {
+        const on = set.has(id);
+        return el("button", { type: "button", class: `qc-chip ${on ? "is-active" : ""}`, onClick: () => onToggle(id) }, [`${on ? "✓ " : "+ "}${itemName(id)}`]);
+      }));
+    }
+
+    function buildRecoveryAndEscapeTab() {
+      const d = qstate.draft;
+      const esc = d.escape;
+      const toggleHp = (id) => updateDraft((cfg) => { cfg.hpPotion.items = M.toggleIdInList(cfg.hpPotion.items, id); }, true);
+      const toggleSp = (id) => updateDraft((cfg) => { cfg.spPotion.items = M.toggleIdInList(cfg.spPotion.items, id); }, true);
+      const toggleBuff = (id) => updateDraft((cfg) => { cfg.buffPotion.items = M.toggleIdInList(cfg.buffPotion.items, id); }, true);
+
+      const potionCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["自動喝水與增益藥水"]),
+        el("div", { class: "qc-row" }, [
+          makeCheckboxRow("HP 藥水", d.hpPotion.enabled, (v) => updateDraft((cfg) => { cfg.hpPotion.enabled = v; })),
+          el("span", { class: "qc-num-unit" }, ["低於", makeNumInput(d.hpPotion.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.hpPotion.belowPercent = v; })), "%"]),
+        ]),
+        buildQuickPotionChips(d.hpPotion.items, [547, 504, 546, 522, 526], toggleHp),
+        ...buildItemChipsAndSearch(d.hpPotion.items, "hp", ["hp", "hpsp"], toggleHp, "搜尋其他 HP 藥水…"),
+        el("div", { class: "qc-row", style: "margin-top:4px;padding-top:5px;border-top:1px solid var(--line)" }, [
+          makeCheckboxRow("SP 藥水", d.spPotion.enabled, (v) => updateDraft((cfg) => { cfg.spPotion.enabled = v; })),
+          el("span", { class: "qc-num-unit" }, ["低於", makeNumInput(d.spPotion.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.spPotion.belowPercent = v; })), "%"]),
+        ]),
+        buildQuickPotionChips(d.spPotion.items, [505, 578, 518, 526], toggleSp),
+        ...buildItemChipsAndSearch(d.spPotion.items, "sp", ["sp", "hpsp"], toggleSp, "搜尋其他 SP 藥水…"),
+        el("div", { class: "qc-row", style: "margin-top:4px;padding-top:5px;border-top:1px solid var(--line)" }, [
+          makeCheckboxRow("增益／攻速藥水", d.buffPotion.enabled, (v) => updateDraft((cfg) => { cfg.buffPotion.enabled = v; })),
+        ]),
+        buildQuickPotionChips(d.buffPotion.items, [645, 656, 657, 678], toggleBuff),
+        ...buildItemChipsAndSearch(d.buffPotion.items, "buff", ["buff"], toggleBuff, "搜尋其他增益藥水…"),
+      ]);
+
+      // Cure items (undefined=auto, []=off, [...]=custom)
+      const cureMode = d.cureItems === undefined ? "auto" : d.cureItems.length === 0 ? "off" : "custom";
+      const cureCard = el("div", { class: "qc-card" }, [
+        el("div", { class: "qc-row" }, [
+          el("strong", { style: "font-size:12.5px" }, ["解除異常狀態道具（cureItems）"]),
+          makeSelect([["auto", "自動用背包解藥"], ["custom", "僅用指定清單"], ["off", "停用解異常道具"]], cureMode, (v) => updateDraft((cfg) => {
+            if (v === "auto") delete cfg.cureItems;
+            else if (v === "off") cfg.cureItems = [];
+            else cfg.cureItems = cfg.cureItems?.length ? cfg.cureItems : [506, 525];
+          }, true)),
+        ]),
+        ...(cureMode === "custom" ? [
+          buildQuickPotionChips(d.cureItems, [506, 525, 640, 526], (id) => updateDraft((cfg) => {
+            cfg.cureItems = M.toggleIdInList(cfg.cureItems, id);
+          }, true)),
+          ...buildItemChipsAndSearch(d.cureItems, "cure", ["consumable", "hpsp"], (id) => updateDraft((cfg) => {
+            cfg.cureItems = M.toggleIdInList(cfg.cureItems, id);
+          }, true), "搜尋解異常道具（綠藥水／萬能藥…）…"),
+        ] : []),
+      ]);
+
+      const sitCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["坐下回復與回復先後"]),
+        makeCheckboxRow("啟用坐下休息", d.sit.enabled, (v) => updateDraft((cfg) => { cfg.sit.enabled = v; })),
+        el("div", { class: "qc-grid-2" }, [
+          el("label", { class: "qc-field" }, ["HP 低於 % 坐下", makeNumInput(d.sit.hpBelow, 0, 99, (v) => updateDraft((cfg) => { cfg.sit.hpBelow = v; }))]),
+          el("label", { class: "qc-field" }, ["HP 回到 % 起身", makeNumInput(d.sit.hpUntil, 1, 100, (v) => updateDraft((cfg) => { cfg.sit.hpUntil = v; }))]),
+          el("label", { class: "qc-field" }, ["SP 低於 % 坐下", makeNumInput(d.sit.spBelow, 0, 99, (v) => updateDraft((cfg) => { cfg.sit.spBelow = v; }))]),
+          el("label", { class: "qc-field" }, ["SP 回到 % 起身", makeNumInput(d.sit.spUntil, 0, 100, (v) => updateDraft((cfg) => { cfg.sit.spUntil = v; }))]),
+        ]),
+        el("div", { class: "qc-row" }, [
+          "回復先後",
+          makeSelect([["itemFirst", "先喝藥水"], ["skillFirst", "先放回復技"]], d.recovery.order, (v) => updateDraft((cfg) => { cfg.recovery.order = v; })),
+          el("span", { class: "qc-num-unit" }, ["遲滯", makeNumInput(d.recovery.hysteresis, 0, 50, (v) => updateDraft((cfg) => { cfg.recovery.hysteresis = v; })), "%"]),
+        ]),
+      ]);
+
+      const escapeCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["逃生與安全防護"]),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["低 HP", makeNumInput(esc.lowHp.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowHp.belowPercent = v; })), "%"]),
+          makeSelect(ESCAPE_ACTIONS, esc.lowHp.action, (v) => updateDraft((cfg) => { cfg.escape.lowHp.action = v; })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["被圍攻", makeNumInput(d.siegeThreshold, 1, 20, (v) => updateDraft((cfg) => { cfg.siegeThreshold = v; })), "隻"]),
+          makeSelect(ESCAPE_ACTIONS, esc.siege, (v) => updateDraft((cfg) => { cfg.escape.siege = v; })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("span", {}, ["危險怪動作"]),
+          makeSelect(DANGER_ACTIONS, esc.danger, (v) => updateDraft((cfg) => { cfg.escape.danger = v; })),
+        ]),
+        el("div", { class: "qc-row-wrap" }, [
+          makeCheckboxRow("避開 MVP（當危險怪）", esc.avoidMvp, (v) => updateDraft((cfg) => { cfg.escape.avoidMvp = v; })),
+          makeCheckboxRow("蝴蝶回城自動回掛機圖", d.autoReturnAfterWing, (v) => updateDraft((cfg) => { cfg.autoReturnAfterWing = v; })),
+        ]),
+        el("div", { class: "qc-grid-2" }, [
+          el("label", { class: "qc-field" }, ["危險等級差（0=關）", makeNumInput(esc.dangerLvGap, 0, 99, (v) => updateDraft((cfg) => { cfg.escape.dangerLvGap = v; }))]),
+          el("label", { class: "qc-field" }, ["危險怪先撿秒數", makeNumInput(esc.lootFirstSec, 0, 60, (v) => updateDraft((cfg) => { cfg.escape.lootFirstSec = v; }))]),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["找不到怪", makeNumInput(esc.searchTimeoutSec, 1, 300, (v) => updateDraft((cfg) => { cfg.escape.searchTimeoutSec = v; })), "秒"]),
+          makeSelect(ESCAPE_ACTIONS, esc.noTarget, (v) => updateDraft((cfg) => { cfg.escape.noTarget = v; })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["交戰低 SP", makeNumInput(esc.lowSp?.belowPercent || 10, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowSp = { action: cfg.escape.lowSp?.action || "none", belowPercent: v }; })), "%"]),
+          makeSelect(ESCAPE_ACTIONS, esc.lowSp?.action || "none", (v) => updateDraft((cfg) => {
+            if (v === "none") delete cfg.escape.lowSp; else cfg.escape.lowSp = { action: v, belowPercent: cfg.escape.lowSp?.belowPercent || 10 };
+          })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["單次重擊 ≥", makeNumInput(esc.bigHit?.damage || 3000, 1, 999999, (v) => updateDraft((cfg) => { cfg.escape.bigHit = { action: cfg.escape.bigHit?.action || "none", damage: v }; }), true)]),
+          makeSelect(ESCAPE_ACTIONS, esc.bigHit?.action || "none", (v) => updateDraft((cfg) => {
+            if (v === "none") delete cfg.escape.bigHit; else cfg.escape.bigHit = { action: v, damage: cfg.escape.bigHit?.damage || 3000 };
+          })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-num-unit" }, ["連 Miss ≥", makeNumInput(esc.missStreak?.count || 5, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.missStreak = { action: cfg.escape.missStreak?.action || "none", count: v }; })), "次"]),
+          makeSelect(ESCAPE_ACTIONS, esc.missStreak?.action || "none", (v) => updateDraft((cfg) => {
+            if (v === "none") delete cfg.escape.missStreak; else cfg.escape.missStreak = { action: v, count: cfg.escape.missStreak?.count || 5 };
+          })),
+        ]),
+      ]);
+
+      return [potionCard, cureCard, sitCard, escapeCard];
+    }
+
+    // ========================================================================
+    // TAB 3: Items, LootFilter, LootPriority, Storage+Keep, TownBuy, Restock, Gems, BuyPotions
+    // ========================================================================
+    function buildRestockEditor(listKey, title, searchKey) {
+      const rules = qstate.draft[listKey] || [];
+      const body = el("div", { class: "qc-details-body" });
+      if (!rules.length) body.append(el("span", { class: "qc-hint" }, ["尚未設定項目，在下方搜尋加入"]));
+      else rules.forEach((r) => {
+        body.append(el("div", { class: "qc-rule-row" }, [
+          el("div", { class: "qc-rule-head" }, [
+            el("span", { class: "qc-rule-name", title: itemName(r.itemId) }, [itemName(r.itemId)]),
+            el("button", { class: "qc-chip-x", type: "button", title: "移除", onClick: () => updateDraft((cfg) => { cfg[listKey] = M.removeRestockRule(cfg[listKey], r.itemId); }, true) }, ["×"]),
+          ]),
+          el("div", { class: "qc-row-wrap" }, [
+            el("span", { class: "qc-num-unit" }, ["少於", makeNumInput(r.below, 1, 30000, (v) => updateDraft((cfg) => { cfg[listKey] = M.upsertRestockRule(cfg[listKey], r.itemId, v, Math.max(v, r.qty)); }))]),
+            el("span", { class: "qc-num-unit" }, ["補到", makeNumInput(r.qty, 1, 30000, (v) => updateDraft((cfg) => { cfg[listKey] = M.upsertRestockRule(cfg[listKey], r.itemId, r.below, v); }))]),
+          ]),
+        ]));
+      });
+      const resBox = el("div", { class: "qc-picker-results", hidden: !(qstate.itemSearch[searchKey] || "").trim() });
+      const onTog = (id) => updateDraft((cfg) => {
+        const exists = (cfg[listKey] || []).some((x) => Number(x.itemId) === id);
+        cfg[listKey] = exists ? M.removeRestockRule(cfg[listKey], id) : M.upsertRestockRule(cfg[listKey], id, 50, 300);
+      }, true);
+      const searchInput = el("input", {
         type: "search",
         class: "qc-search",
-        placeholder: "搜尋全怪物名稱或 ID 加入控制表…",
-        value: qstate.monsterSearch,
-        onInput: (e) => {
-          qstate.monsterSearch = e.target.value;
-          rebuildMonSearch(e.target.value);
-        },
+        placeholder: "輸入道具名或 ID 搜尋加入（銀箭矢、白水、蒼蠅翅膀）…",
+        value: qstate.itemSearch[searchKey] || "",
+        onInput: (e) => { qstate.itemSearch[searchKey] = e.target.value; rebuildPickerList(resBox, e.target.value, rules.map((r) => r.itemId), null, onTog); },
       });
-      rebuildMonSearch(qstate.monsterSearch);
-      monCard.append(monSearchInput, monResBox);
+      rebuildPickerList(resBox, qstate.itemSearch[searchKey] || "", rules.map((r) => r.itemId), null, onTog);
+      body.append(searchInput, resBox);
+      const det = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[listKey]) }, [
+        el("summary", { onClick: () => { qstate.openDetails[listKey] = !det.open; } }, [title, el("span", { class: "qc-pill-tag" }, [`${rules.length} 項`])]),
+        body,
+      ]);
+      return det;
+    }
 
-      return [skillCard, equipCard, monCard];
+    function buildIdListEditor(detailKey, title, getList, setList, searchKey) {
+      const list = getList();
+      const body = el("div", { class: "qc-details-body" }, buildItemChipsAndSearch(
+        list,
+        searchKey,
+        null,
+        (id) => updateDraft((cfg) => { setList(cfg, M.toggleIdInList(getList(), id)); }, true),
+        "輸入道具名稱或 ID 搜尋加入…"
+      ));
+      const det = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[detailKey]) }, [
+        el("summary", { onClick: () => { qstate.openDetails[detailKey] = !det.open; } }, [title, el("span", { class: "qc-pill-tag" }, [`${list.length} 項`])]),
+        body,
+      ]);
+      return det;
+    }
+
+    function buildItemsTab() {
+      const d = qstate.draft;
+      const coreCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["撿取・存倉・修裝・補給開關"]),
+        el("div", { class: "qc-row-wrap" }, [
+          makeCheckboxRow("自動撿取", d.autoLoot, (v) => updateDraft((cfg) => { cfg.autoLoot = v; })),
+          makeCheckboxRow("自動鑑定", d.autoIdentify, (v) => updateDraft((cfg) => { cfg.autoIdentify = v; })),
+          makeCheckboxRow("放大鏡即買", d.autoBuy.glass, (v) => updateDraft((cfg) => { cfg.autoBuy.glass = v; })),
+          makeCheckboxRow("翅膀即買", d.autoBuy.wings, (v) => updateDraft((cfg) => { cfg.autoBuy.wings = v; })),
+        ]),
+        el("div", { class: "qc-row" }, [
+          makeCheckboxRow("負重自動存倉", d.autoStorage.enabled, (v) => updateDraft((cfg) => { cfg.autoStorage.enabled = v; })),
+          el("span", { class: "qc-num-unit" }, ["≥", makeNumInput(d.autoStorage.abovePercent, 10, 89, (v) => updateDraft((cfg) => { cfg.autoStorage.abovePercent = v; })), "%"]),
+        ]),
+        el("div", { class: "qc-row" }, [
+          makeCheckboxRow("回城順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })),
+          el("span", { class: "qc-num-unit" }, ["回城賣負重", makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })), "%"]),
+        ]),
+        el("div", { class: "qc-row" }, [
+          "壞裝自動修理",
+          makeSelect(REPAIR_MODES, d.autoRepair || "", (v) => updateDraft((cfg) => { if (v) cfg.autoRepair = v; else delete cfg.autoRepair; })),
+        ]),
+      ]);
+
+      // Storage items + per-item keep quantity
+      const stoItems = d.autoStorage.items || [];
+      const stoKeep = d.autoStorage.keep || {};
+      const stoBody = el("div", { class: "qc-details-body" });
+      if (!stoItems.length) stoBody.append(el("span", { class: "qc-hint" }, ["尚未設定存倉項目"]));
+      else stoItems.forEach((id) => {
+        stoBody.append(el("div", { class: "qc-rule-row" }, [
+          el("span", { class: "qc-rule-name", title: itemName(id) }, [itemName(id)]),
+          el("span", { class: "qc-num-unit" }, [
+            "背包留",
+            makeNumInput(stoKeep[id] || 0, 0, 30000, (v) => updateDraft((cfg) => {
+              const nextKeep = M.setStorageKeep(cfg.autoStorage.keep, id, v);
+              if (nextKeep) cfg.autoStorage.keep = nextKeep; else delete cfg.autoStorage.keep;
+            })),
+          ]),
+          el("button", {
+            class: "qc-chip-x",
+            type: "button",
+            onClick: () => updateDraft((cfg) => {
+              cfg.autoStorage.items = cfg.autoStorage.items.filter((x) => x !== id);
+              const nextKeep = M.setStorageKeep(cfg.autoStorage.keep, id, 0);
+              if (nextKeep) cfg.autoStorage.keep = nextKeep; else delete cfg.autoStorage.keep;
+            }, true),
+          }, ["×"]),
+        ]));
+      });
+      const stoResBox = el("div", { class: "qc-picker-results", hidden: !(qstate.itemSearch.store || "").trim() });
+      const onStoTog = (id) => updateDraft((cfg) => { cfg.autoStorage.items = M.toggleIdInList(cfg.autoStorage.items, id); }, true);
+      stoBody.append(
+        el("input", {
+          type: "search",
+          class: "qc-search",
+          placeholder: "搜尋道具加入自動存倉…",
+          value: qstate.itemSearch.store || "",
+          onInput: (e) => { qstate.itemSearch.store = e.target.value; rebuildPickerList(stoResBox, e.target.value, stoItems, null, onStoTog); },
+        }),
+        stoResBox
+      );
+      rebuildPickerList(stoResBox, qstate.itemSearch.store || "", stoItems, null, onStoTog);
+      const stoDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.autoStorageItems) }, [
+        el("summary", { onClick: () => { qstate.openDetails.autoStorageItems = !stoDet.open; } }, ["自動存倉清單（含背包保留量 keep）", el("span", { class: "qc-pill-tag" }, [`${stoItems.length} 項`])]),
+        stoBody,
+      ]);
+
+      // Loot filter & Loot priority
+      const lf = d.lootFilter;
+      const lfMode = lf ? lf.mode : "";
+      const lfDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.lootFilter) }, [
+        el("summary", { onClick: () => { qstate.openDetails.lootFilter = !lfDet.open; } }, [
+          `撿取過濾（${lfMode === "only" ? "只撿清單" : lfMode === "except" ? "不撿清單" : "全撿"}）`,
+          el("span", { class: "qc-pill-tag" }, [`${lf?.items?.length || 0} 項`]),
+        ]),
+        el("div", { class: "qc-details-body" }, [
+          el("div", { class: "qc-row" }, [
+            "過濾模式",
+            makeSelect([["", "全部都撿（未啟用）"], ["except", "不撿清單裡的"], ["only", "只撿清單裡的"]], lfMode, (v) => updateDraft((cfg) => {
+              if (!v) delete cfg.lootFilter;
+              else cfg.lootFilter = { mode: v, items: cfg.lootFilter?.items || [], ...(cfg.lootFilter?.skipRare ? { skipRare: true } : {}) };
+            }, true)),
+          ]),
+          ...(lfMode ? [
+            makeCheckboxRow("連稀有掉落（卡片等）也套用過濾（skipRare）", Boolean(lf.skipRare), (v) => updateDraft((cfg) => {
+              if (v) cfg.lootFilter.skipRare = true; else delete cfg.lootFilter.skipRare;
+            })),
+            ...buildItemChipsAndSearch(lf.items || [], "lootFilter", null, (id) => updateDraft((cfg) => {
+              cfg.lootFilter.items = M.toggleIdInList(cfg.lootFilter.items, id);
+            }, true), "搜尋道具加入撿取過濾…"),
+          ] : []),
+        ]),
+      ]);
+
+      const lp = d.lootPriority || { rare: false, items: [] };
+      const lpDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.lootPriority) }, [
+        el("summary", { onClick: () => { qstate.openDetails.lootPriority = !lpDet.open; } }, [
+          `優先撿取（${lp.rare ? "稀有優先＋" : ""}${lp.items?.length || 0} 項）`,
+          el("span", { class: "qc-pill-tag" }, [lp.rare || lp.items?.length ? "已啟用" : "未設"]),
+        ]),
+        el("div", { class: "qc-details-body" }, [
+          makeCheckboxRow("優先撿取稀有掉落（卡片等，遇危險怪也先撿）", Boolean(lp.rare), (v) => updateDraft((cfg) => {
+            const items = cfg.lootPriority?.items || [];
+            if (!v && !items.length) delete cfg.lootPriority;
+            else cfg.lootPriority = { ...(v ? { rare: true } : {}), items };
+          }, true)),
+          ...buildItemChipsAndSearch(lp.items || [], "lootPriority", null, (id) => updateDraft((cfg) => {
+            const nextItems = M.toggleIdInList(cfg.lootPriority?.items || [], id);
+            const rare = Boolean(cfg.lootPriority?.rare);
+            if (!rare && !nextItems.length) delete cfg.lootPriority;
+            else cfg.lootPriority = { ...(rare ? { rare: true } : {}), items: nextItems };
+          }, true), "搜尋必搶優先撿道具…"),
+        ]),
+      ]);
+
+      // Quivers, Gemstones, Instant-buy Potions, Budget
+      const gems = d.autoBuy.gems || [];
+      const quiverGemCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["箭矢筒・魔力礦石・購買預算"]),
+        el("div", { class: "qc-row" }, [
+          "箭矢少於此數開筒（0=用完開）",
+          makeNumInput(d.autoBuy.quiverBelow, 0, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.quiverBelow = v; }), true),
+        ]),
+        el("div", { class: "qc-chips" }, M.QUIVER_ARROWS.map((a) => {
+          const on = d.autoBuy.quivers.includes(a.id);
+          return el("button", { type: "button", class: `qc-chip ${on ? "is-active" : ""}`, onClick: () => updateDraft((cfg) => { cfg.autoBuy.quivers = M.toggleIdInList(cfg.autoBuy.quivers, a.id); }, true) }, [`${on ? "✓ " : ""}${a.name}`]);
+        })),
+        el("strong", { style: "font-size:11.5px;margin-top:2px" }, ["魔力礦石自動補貨（gems）"]),
+        ...M.GEMSTONE_ITEMS.map((gDef) => {
+          const cur = gems.find((x) => x.itemId === gDef.id);
+          return el("div", { class: "qc-rule-row" }, [
+            makeCheckboxRow(gDef.name, Boolean(cur), (on) => updateDraft((cfg) => {
+              cfg.autoBuy.gems = on ? M.upsertGemRule(cfg.autoBuy.gems, gDef.id, 20, 100) : M.removeGemRule(cfg.autoBuy.gems, gDef.id);
+            }, true)),
+            ...(cur ? [
+              el("span", { class: "qc-num-unit" }, ["<", makeNumInput(cur.below, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, v, Math.max(v, cur.upTo)); }))]),
+              el("span", { class: "qc-num-unit" }, ["補至", makeNumInput(cur.upTo, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, cur.below, v); }))]),
+            ] : []),
+          ]);
+        }),
+        el("div", { class: "qc-grid-2" }, [
+          el("label", { class: "qc-field" }, ["保留 Zeny（不花）", makeNumInput(d.autoBuy.reserveZeny, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.reserveZeny = v; }), true)]),
+          el("label", { class: "qc-field" }, ["本次預算（0=不限）", makeNumInput(d.autoBuy.budget, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.budget = v; }), true)]),
+        ]),
+        makeCheckboxRow("買不到關鍵補給時停止掛機", d.autoBuy.stopOnShortage, (v) => updateDraft((cfg) => { cfg.autoBuy.stopOnShortage = v; })),
+      ]);
+
+      const listCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, ["道具與撿取清單（全部細項）"]),
+        buildIdListEditor("autoSell", "回城自動賣出清單", () => d.autoSell, (cfg, v) => { cfg.autoSell = v; }, "sell"),
+        stoDet,
+        buildRestockEditor("townBuy", "回城商店補貨（箭矢／藥水／翅膀）", "townBuy"),
+        buildRestockEditor("restock", "倉庫自動補給（聖水／藍礦／箭筒）", "restock"),
+        lfDet,
+        lpDet,
+        buildIdListEditor("rarePickup", "必撿清單（無視負重直入背包）", () => d.rarePickup, (cfg, v) => { cfg.rarePickup = v; }, "rare"),
+        buildIdListEditor("buyPotions", "藥水即買即用清單（autoBuy.potions）", () => d.autoBuy.potions, (cfg, v) => { cfg.autoBuy.potions = v; }, "buyPotions"),
+      ]);
+
+      return [coreCard, quiverGemCard, listCard];
     }
 
     function buildSaveBar() {
@@ -1380,39 +1323,25 @@
       if (profiles.length >= 1) {
         syncOptions.push(["all", `同步覆寫全部已存配置（共 ${profiles.length} 份）`]);
       }
-      if (!syncOptions.some(([v]) => v === qstate.syncMode)) {
-        qstate.syncMode = syncOptions[0][0];
-      }
-
-      const syncSelect = makeSelect(syncOptions, qstate.syncMode, (v) => { qstate.syncMode = v; }, "qc-sync-select");
+      if (!syncOptions.some(([v]) => v === qstate.syncMode)) qstate.syncMode = syncOptions[0][0];
 
       return el("footer", { class: "qc-savebar" }, [
         el("div", { class: "qc-savebar-top" }, [
           el("span", { class: "qc-dirty-badge" }, [`已改 ${diff.dirtyCount} 項`]),
-          syncSelect,
+          makeSelect(syncOptions, qstate.syncMode, (v) => { qstate.syncMode = v; }, "qc-sync-select"),
         ]),
         el("div", { class: "qc-savebar-actions" }, [
-          el("button", {
-            class: "btn tiny",
-            type: "button",
-            disabled: qstate.busy,
-            onClick: () => {
-              qstate.draft = M.clone(qstate.baseConfig);
-              render();
-            },
-          }, ["還原"]),
-          el("button", {
-            class: "btn tiny primary",
-            type: "button",
-            disabled: qstate.busy,
-            onClick: applyDraftChanges,
-          }, [qstate.busy ? "寫入中…" : `套用設定（${diff.dirtyCount}）`]),
+          el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: () => { qstate.draft = M.clone(qstate.baseConfig); render(); } }, ["還原"]),
+          el("button", { class: "btn tiny primary", type: "button", disabled: qstate.busy, onClick: applyDraftChanges }, [qstate.busy ? "寫入中…" : `套用設定（${diff.dirtyCount}）`]),
         ]),
       ]);
     }
 
     function render() {
       if (!container || !qstate.open) return;
+      const prevBody = container.querySelector(".qc-body");
+      const savedScroll = prevBody ? prevBody.scrollTop : 0;
+
       container.replaceChildren();
       container.append(buildTopBar());
 
@@ -1424,13 +1353,12 @@
       }, [qstate.status]);
 
       if (!qstate.draft) {
-        const body = el("div", { class: "qc-body" }, [
+        container.append(el("div", { class: "qc-body" }, [
           statusBox,
           !qstate.loadingChar ? el("div", { class: "qc-card" }, [
             el("p", { class: "qc-hint" }, ["請確認瀏覽器已開啟並登入 playpq.com，再點擊右上角 ↻ 重新同步。"]),
           ]) : null,
-        ]);
-        container.append(body);
+        ]));
         return;
       }
 
@@ -1440,13 +1368,24 @@
       const batch = buildBatchPanel();
       if (batch) bodyChildren.push(batch);
 
-      if (qstate.tab === "basic") bodyChildren.push(...buildBasicTab());
-      else if (qstate.tab === "recovery") bodyChildren.push(...buildRecoveryTab());
-      else if (qstate.tab === "escape") bodyChildren.push(...buildEscapeTab());
-      else if (qstate.tab === "items") bodyChildren.push(...buildItemsTab());
-      else if (qstate.tab === "skills") bodyChildren.push(...buildSkillsAndMonstersTab());
+      const panelCtx = {
+        el, qstate, catalogs, updateDraft, render,
+        runInstantCommand, loadCharacter, setStatus,
+        itemName, monsterName, skillName, mapLabel,
+        makeNumInput, makeSelect, makeCheckboxRow,
+      };
+      const Panels = root.QuickConfigPanels;
 
-      container.append(el("div", { class: "qc-body" }, bodyChildren));
+      if (qstate.tab === "map") bodyChildren.push(...buildMapTab());
+      else if (qstate.tab === "recovery") bodyChildren.push(...buildRecoveryAndEscapeTab());
+      else if (qstate.tab === "items") bodyChildren.push(...buildItemsTab());
+      else if (qstate.tab === "skills" && Panels) bodyChildren.push(...Panels.buildSkillsAndEquipTab(panelCtx));
+      else if (qstate.tab === "party" && Panels) bodyChildren.push(...Panels.buildPartyPetStatsTab(panelCtx));
+      else if (qstate.tab === "macros" && Panels) bodyChildren.push(...Panels.buildMacrosAndProfilesTab(panelCtx));
+
+      const bodyEl = el("div", { class: "qc-body" }, bodyChildren);
+      container.append(bodyEl);
+      if (savedScroll > 0) bodyEl.scrollTop = savedScroll;
 
       const saveSlot = el("div", { id: "qc-savebar-slot" });
       const bar = buildSaveBar();
@@ -1454,11 +1393,7 @@
       container.append(saveSlot);
     }
 
-    return {
-      openForCharacter,
-      close,
-      isOpen: () => qstate.open,
-    };
+    return { openForCharacter, close, isOpen: () => qstate.open };
   }
 
   root.QuickConfigUI = { createQuickConfigController };
