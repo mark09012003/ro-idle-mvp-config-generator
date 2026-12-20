@@ -572,6 +572,16 @@ input[type="search"],
 
 .char-enter:hover { background: #dce7f1; }
 
+.char-enter:hover .char-caption {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.char-row.in-use .char-enter:hover .char-caption {
+  color: var(--ink);
+}
+
 .idle-dot {
   grid-column: 1;
   justify-self: center;

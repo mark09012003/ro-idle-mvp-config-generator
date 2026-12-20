@@ -196,9 +196,28 @@ async function readPageSnapshot() {
       } catch {}
     }
   }
-  const caption = document.querySelector(".xp-title .caption");
-  const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
-  const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+  const readActiveChar = () => {
+    if (document.querySelector('ul[aria-label="角色列表"]')) return "";
+    const captions = document.querySelectorAll(".xp-title .caption");
+    for (const caption of captions) {
+      const text = caption && caption.textContent ? caption.textContent.trim() : "";
+      const match = text.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+      if (match && match[1]) return match[1].trim().slice(0, 24);
+    }
+    const avatar = document.querySelector(".ui2-avatar [aria-label]");
+    const avatarLabel = avatar ? String(avatar.getAttribute("aria-label") || "").trim() : "";
+    const avatarMatch = avatarLabel.match(/^(.+?)\s*的形象$/);
+    if (avatarMatch && avatarMatch[1]) return avatarMatch[1].trim().slice(0, 24);
+    const narrowName = document.querySelector('.ui2-mstatus button[aria-label="打開完整狀態"] b');
+    if (narrowName) {
+      let text = "";
+      for (const child of narrowName.childNodes) {
+        if (child.nodeType === 3) text += child.nodeValue || "";
+      }
+      if (text.trim()) return text.trim().slice(0, 24);
+    }
+    return "";
+  };
   return {
     localStorageData,
     sessionStorageData,
@@ -208,19 +227,134 @@ async function readPageSnapshot() {
     partyLeader,
     charactersKnown: Boolean(characters && Array.isArray(characters.characters)),
 
-    activeCharacterName: playing ? playing[1].trim().slice(0, 24) : "",
+    activeCharacterName: readActiveChar(),
     status,
     error: characterError,
   };
 }
 
-async function enterSavedCharacter() { return {ok:false}; }
-async function openCharacterSelect() { return {select:false}; }
+async function enterSavedCharacter(rawTargetName) {
+  const clean = (s) => String(s || "").trim();
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const directText = (node) => {
+    if (!node) return "";
+    let out = "";
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) out += child.nodeValue || "";
+    }
+    return out.trim();
+  };
+  const isVisible = (el) => {
+    if (!el) return false;
+    if (el.hidden || el.closest("[hidden]")) return false;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    return true;
+  };
+  const readCurrentPlayingName = () => {
+    if (document.querySelector('ul[aria-label="角色列表"]')) return "";
+    const captions = document.querySelectorAll(".xp-title .caption");
+    for (const caption of captions) {
+      const text = clean(caption && caption.textContent);
+      const match = text.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+      if (match && match[1]) return clean(match[1]);
+    }
+    const avatar = document.querySelector(".ui2-avatar [aria-label]");
+    const avatarLabel = clean(avatar && avatar.getAttribute("aria-label"));
+    const avatarMatch = avatarLabel.match(/^(.+?)\s*的形象$/);
+    if (avatarMatch && avatarMatch[1]) return clean(avatarMatch[1]);
+    const narrowName = document.querySelector('.ui2-mstatus button[aria-label="打開完整狀態"] b');
+    const narrowText = directText(narrowName);
+    if (narrowText) return narrowText;
+    return "";
+  };
+  const findCharItem = (target) => {
+    const list = document.querySelector('ul[aria-label="角色列表"]');
+    if (!list) return { onSelect: false };
+    const items = list.querySelectorAll(":scope > li");
+    for (const li of items) {
+      const primary = directText(li.querySelector(".font-bold"));
+      const moveBtn = li.querySelector('button[aria-label^="把「"]');
+      const moveLabel = clean(moveBtn && moveBtn.getAttribute("aria-label"));
+      const fallbackMatch = moveLabel.match(/^把「(.+)」往/);
+      const fallback = fallbackMatch && fallbackMatch[1] ? clean(fallbackMatch[1]) : "";
+      if ((primary || fallback) === target) {
+        const btn = li.querySelector("button.xp-btn.primary");
+        if (!btn) return { onSelect: true, found: true, disabled: true, reason: "找不到進入按鈕。" };
+        if (btn.disabled) return { onSelect: true, found: true, disabled: true, reason: "這個角色目前無法進入（可能資料異常或處理中）。" };
+        return { onSelect: true, found: true, disabled: false, button: btn };
+      }
+    }
+    return { onSelect: true, found: false, itemCount: items.length };
+  };
+  const findLeaveButton = () => {
+    const labels = ["換角色", "返回選角", "回到角色選擇", "返回角色選擇"];
+    const buttons = Array.from(document.querySelectorAll("button")).filter((btn) => !btn.disabled);
+    for (const label of labels) {
+      const exact = buttons.find((btn) => clean(btn.textContent) === label && isVisible(btn));
+      if (exact) return exact;
+    }
+    for (const label of labels) {
+      const any = buttons.find((btn) => clean(btn.textContent) === label);
+      if (any) return any;
+    }
+    return null;
+  };
 
+  const target = clean(rawTargetName);
+  if (!target) return { ok: false, reason: "缺少角色名稱。" };
 
-function waitForTabComplete(tabId) {
+  const deadline = Date.now() + 12000;
+  let clickedLeave = false;
+  let openedNarrowHelp = false;
+  let selectSeenAt = 0;
+
+  while (Date.now() < deadline) {
+    const sel = findCharItem(target);
+    if (sel.onSelect) {
+      if (sel.found) {
+        if (sel.disabled) return { ok: false, reason: sel.reason };
+        sel.button.click();
+        return { ok: true, switched: true, name: target };
+      }
+      if (!selectSeenAt) selectSeenAt = Date.now();
+      if (sel.itemCount > 0 && Date.now() - selectSeenAt >= 800) {
+        return { ok: false, reason: `選角畫面找不到「${target}」。` };
+      }
+      await sleep(120);
+      continue;
+    }
+    if (!clickedLeave) {
+      if (readCurrentPlayingName() === target) {
+        return { ok: true, alreadyPlaying: true, name: target };
+      }
+      const leaveBtn = findLeaveButton();
+      if (leaveBtn) {
+        leaveBtn.click();
+        clickedLeave = true;
+        await sleep(150);
+        continue;
+      }
+      if (!openedNarrowHelp && document.querySelector(".ui2-narrow")) {
+        const helpBtn = document.querySelector('button[aria-label="說明"]');
+        if (helpBtn && !helpBtn.disabled) {
+          if (helpBtn.getAttribute("aria-pressed") !== "true") helpBtn.click();
+          openedNarrowHelp = true;
+          await sleep(150);
+          continue;
+        }
+      }
+    }
+    await sleep(150);
+  }
+  return { ok: false, reason: "等待角色選擇畫面逾時，請在遊戲分頁確認目前狀態。" };
+}
+
+function waitForTabComplete(tabId, { checkImmediately = false } = {}) {
   return new Promise((resolve) => {
+    let done = false;
     const finish = (ok) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(onUpdated);
       resolve(ok);
@@ -230,6 +364,11 @@ function waitForTabComplete(tabId) {
     };
     const timer = setTimeout(() => finish(false), 20000);
     chrome.tabs.onUpdated.addListener(onUpdated);
+    if (checkImmediately && chrome.tabs.get) {
+      chrome.tabs.get(tabId).then((tab) => {
+        if (tab && tab.status === "complete") finish(true);
+      }).catch(() => {});
+    }
   });
 }
 
@@ -252,6 +391,7 @@ const previewScenes = {
     accountId: 900001,
     characters: [
       { id: 1, name: "範例騎士", baseLv: 60, jobLv: 50, job: "lord_knight", jobLabel: "騎士領主", running: true },
+      { id: 2, name: "範例神官", baseLv: 65, jobLv: 50, job: "high_priest", jobLabel: "神官", running: true },
     ],
     partyLeader: { leaderId: 1, leaderName: "範例騎士", partyId: 1, partyName: "主隊推王", expShare: "even", itemShare: "random" },
     cookies: [{ name: "session", value: "alpha-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
@@ -419,7 +559,9 @@ async function buildPreviewProfiles() {
       name: `範例帳號 ${number}`,
       account: `demo_user_${number}`,
       accountId,
-      characters: index === 4 ? [] : index === 2 ? [
+      characters: index === 0
+        ? previewScenes.alpha.characters.map((ch) => ({ ...ch }))
+        : index === 4 ? [] : index === 2 ? [
         { id: 201, name, baseLv: 42, jobLv: 18, job, jobLabel, running: true },
         { id: 202, name: "測試盜賊 A", baseLv: 30, jobLv: 24, job: "thief", jobLabel: "盜賊", running: true },
         { id: 203, name: "測試初心者 B", baseLv: 12, jobLv: 8, job: "novice", jobLabel: "初學者", running: false },
@@ -973,15 +1115,25 @@ actions.append(el("button", {
 }
 
 function renderCharacterList(profile) {
-  const playing = activeProfile() && activeProfile().id === profile.id ? playingCharacterName() : "";
+  const isLiveAcctProfile = Boolean(activeProfile() && activeProfile().id === profile.id);
+  const playing = isLiveAcctProfile ? playingCharacterName() : "";
+  const isGoogle = AccountVault.isGoogleAccount(profile);
   const list = el("div", { class: "char-list" });
   (profile.characters || []).forEach((character) => {
-    const inUse = Boolean(playing) && cleanLabel(character && character.name, 24) === playing;
+    const charName = cleanLabel(character && character.name, 24);
+    const inUse = Boolean(playing) && charName === playing;
+    const enterTitle = inUse
+      ? `目前已使用「${charName}」，點擊切回遊戲分頁`
+      : isLiveAcctProfile
+        ? `點擊快速切換到「${charName}」`
+        : isGoogle
+          ? "Google 帳號需先手動登入後再切角"
+          : `點擊切換到「${mentionName(profile)}」並進入「${charName}」`;
     const row = el("div", { class: inUse ? "char-row in-use" : "char-row" });
     const enter = el("button", {
       class: "char-enter",
       type: "button",
-      title: "請在遊戲中自行選角",
+      title: enterTitle,
       onClick: () => requestEnter(profile, character),
     }, character.running ? [
       el("span", { class: "idle-dot", title: "掛機中" }),
@@ -1003,7 +1155,6 @@ function renderCharacterList(profile) {
     }
     enter.append(name);
     row.append(enter);
-    const isLiveAcctProfile = Boolean(activeProfile() && activeProfile().id === profile.id);
     const rowBtns = [];
     if (isLiveAcctProfile && character.id != null && globalThis.QuickConfigUI) {
       rowBtns.push(el("button", {
@@ -1677,9 +1828,52 @@ function characterById(profile, id) {
 }
 
 function requestSwitch(profile) { switchTo(profile).catch(error=>setToast(error.message)); }
-function requestEnter() { setToast("請在遊戲頁面自行點擊換角色及選擇角色。"); }
-async function openSelectOnPage() { setToast("請在遊戲頁面自行選擇角色。"); }
-async function enterOnPage() { setToast("請在遊戲頁面自行選擇角色。"); }
+function requestEnter(profile, character) {
+  enterCharacter(profile, character).catch((error) => setToast(error.message || String(error)));
+}
+
+async function enterCharacterInTab(tabId, charName) {
+  if (tabId == null || !chrome.scripting) {
+    return { ok: false, reason: "無法在遊戲分頁執行切角。" };
+  }
+  const [injected] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: enterSavedCharacter,
+    args: [charName],
+  });
+  return injected && injected.result ? injected.result : { ok: false, reason: "無法在遊戲分頁執行切角。" };
+}
+
+async function findBestGameTab() {
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const allGames = (await chrome.tabs.query({ url: AccountVault.SITE + "*" }))
+    .filter((t) => !t.incognito && isGameUrl(t.url));
+  const lastTabId = state.current?.tabId;
+  const tab = tabs.find((t) => t.active && isGameUrl(t.url))
+    || tabs.find((t) => t.id === lastTabId && isGameUrl(t.url))
+    || tabs.find((t) => isGameUrl(t.url))
+    || allGames.find((t) => t.id === lastTabId)
+    || allGames[0];
+  return { tabs, tab };
+}
+
+async function enterCharacter(profile, character) {
+  const charName = cleanLabel(character && character.name, 24);
+  if (!profile || !charName) {
+    setToast("找不到角色資料。");
+    return;
+  }
+  if (state.routeBusy || sessionBusy) {
+    setToast("請等目前操作完成。");
+    return;
+  }
+  if (preview) {
+    await api.applyProfile(profile, character);
+    setToast(`已切換到「${charName}」。`);
+    return refresh();
+  }
+  return changeSession(profile, "", { targetCharacter: character });
+}
 
 
 async function removeProfile(profile) {
@@ -1733,10 +1927,12 @@ async function verifyAccountSession(tab) {
   return response.ok ? AccountVault.pickAccountId(await response.json()) : null;
 }
 
-async function changeSession(profile, team = "") {
+async function changeSession(profile, team = "", options = {}) {
+  const targetChar = options && options.targetCharacter ? options.targetCharacter : null;
+  const targetCharName = targetChar ? cleanLabel(targetChar.name, 24) : "";
   if (state.routeBusy || sessionBusy) return setToast("請等目前操作完成。");
   if (preview) {
-    if (profile) await api.applyProfile(profile);
+    if (profile) await api.applyProfile(profile, targetChar || undefined);
     else await api.openFreshLogin();
     return refresh();
   }
@@ -1744,15 +1940,7 @@ async function changeSession(profile, team = "") {
   try {
     await navigator.locks.request("playpq-session", async () => {
       await refresh();
-      const tabs = await chrome.tabs.query({ currentWindow: true });
-      const allGames = (await chrome.tabs.query({ url: AccountVault.SITE + "*" }))
-        .filter((t) => !t.incognito && isGameUrl(t.url));
-      const lastTabId = state.current?.tabId;
-      const tab = tabs.find((t) => t.active && isGameUrl(t.url))
-        || tabs.find((t) => t.id === lastTabId && isGameUrl(t.url))
-        || tabs.find((t) => isGameUrl(t.url))
-        || allGames.find((t) => t.id === lastTabId)
-        || allGames[0];
+      const { tabs, tab } = await findBestGameTab();
       const active = tab || tabs.find((t) => t.active);
       const store = (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(active?.id));
       if (!store || !active || active.incognito) throw new Error("請在一般視窗切換帳號。");
@@ -1764,13 +1952,30 @@ async function changeSession(profile, team = "") {
           live = null;
         }
         if (live?.loggedIn) {
+          const sameAccount = Boolean(profile && live.accountId != null && String(live.accountId) === String(profile.accountId));
+          if (sameAccount) {
+            await focusGameTab(tab);
+            if (targetCharName) {
+              setToast(`正在切換到「${targetCharName}」…`);
+              const result = await enterCharacterInTab(tab.id, targetCharName);
+              if (result?.alreadyPlaying) {
+                if (!cleanLabel(state.current?.activeCharacterName, 24)) holdPlaying(targetCharName);
+                return setToast(`已在「${targetCharName}」遊戲畫面。`);
+              }
+              if (result?.ok) {
+                holdPlaying(targetCharName);
+                notifyToolsRefresh();
+                setToast(`已切換到「${targetCharName}」。`);
+                setTimeout(() => refresh().catch(() => {}), 800);
+                return;
+              }
+              return setToast(result?.reason || "沒能自動切換角色，請在遊戲頁面確認。");
+            }
+            return setToast("目前已登入這個帳號，已切回遊戲分頁。");
+          }
           if (!AccountVault.findLoginProfile(state.profiles, live)) {
             await focusGameTab(tab);
             throw new Error("請先按「記住目前登入」保存現在的帳號。");
-          }
-          if (profile && live.accountId != null && String(live.accountId) === String(profile.accountId)) {
-            await focusGameTab(tab);
-            return setToast("目前已登入這個帳號，已切回遊戲分頁。");
           }
           if (live !== state.current) {
             state.current = live;
@@ -1778,7 +1983,13 @@ async function changeSession(profile, team = "") {
           }
         }
       }
+      if (profile && AccountVault.isGoogleAccount(profile)) {
+        if (tab) await focusGameTab(tab);
+        throw new Error(`Google 帳號無法自動切換，請先手動登入「${mentionName(profile)}」再點角色名稱。`);
+      }
       if (tab) await focusGameTab(tab);
+      let pendingEnterTab = null;
+      let pendingEnterLoaded = null;
       await AccountVault.setSwitchLock(true);
       try {
         if (profile) {
@@ -1791,8 +2002,12 @@ async function changeSession(profile, team = "") {
         clearPlayingHold();
         const games = (await chrome.tabs.query({ url: AccountVault.SITE + "*" }))
           .filter((t) => store.tabIds.includes(t.id) && isGameUrl(t.url));
-        for (const game of games) await chrome.tabs.reload(game.id);
         const targetTab = tab || games[0];
+        if (targetCharName && targetTab?.id != null) {
+          pendingEnterLoaded = waitForTabComplete(targetTab.id);
+          pendingEnterTab = targetTab;
+        }
+        for (const game of games) await chrome.tabs.reload(game.id);
         if (targetTab) {
           await focusGameTab(targetTab);
         } else {
@@ -1800,11 +2015,31 @@ async function changeSession(profile, team = "") {
           if (created?.windowId != null && chrome.windows) {
             await chrome.windows.update(created.windowId, { focused: true }).catch(() => {});
           }
+          if (targetCharName && created?.id != null) {
+            pendingEnterLoaded = waitForTabComplete(created.id, { checkImmediately: true });
+            pendingEnterTab = created;
+          }
         }
-        setToast(profile ? "已切換到「" + mentionName(profile) + "」。" : "請在遊戲用 Discord 登入，完成後會自動加入清單。");
+        setToast(
+          targetCharName
+            ? `正在切換帳號並進入「${targetCharName}」…`
+            : (profile ? "已切換到「" + mentionName(profile) + "」。" : "請在遊戲用 Discord 登入，完成後會自動加入清單。")
+        );
         notifyToolsRefresh();
       } finally {
         await AccountVault.setSwitchLock(false);
+      }
+      if (targetCharName && pendingEnterTab?.id != null) {
+        if (pendingEnterLoaded) await pendingEnterLoaded;
+        await focusGameTab(pendingEnterTab);
+        const result = await enterCharacterInTab(pendingEnterTab.id, targetCharName);
+        if (result?.ok) {
+          holdPlaying(targetCharName);
+          notifyToolsRefresh();
+          setToast(`已切換到「${mentionName(profile)}」並進入「${targetCharName}」。`);
+        } else {
+          setToast(`已切換到「${mentionName(profile)}」，但沒能自動進角：${result?.reason || "請在遊戲頁面點進入"}`);
+        }
       }
       if (!profile) watchAwaitingAccount();
       setTimeout(() => refresh().catch(() => {}), 1200);
