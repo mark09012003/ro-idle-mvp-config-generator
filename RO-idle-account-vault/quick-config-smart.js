@@ -52,11 +52,12 @@
     "MO_CALLSPIRITS", "MO_EXPLOSIONSPIRITS", "MO_STEELBODY", "CH_SOULCOLLECT",
     "AM_CP_WEAPON", "AM_CP_SHIELD", "AM_CP_ARMOR", "AM_CP_HELM", "CR_FULLPROTECTION",
     "AM_CALLHOMUN", "ST_PRESERVE", "ST_REJECTSWORD",
-    "BA_WHISTLE", "BA_ASSASSINCROSS", "BA_POEMBRAGI", "BA_APPLEIDUN",
-    "DC_HUMMING", "DC_DONTFORGETME", "DC_FORTUNEKISS", "DC_SERVICEFORYOU",
+    "BA_WHISTLE", "BA_ASSASSINCROSS", "BA_POEMBRAGI", "BA_APPLEIDUN", "BA_DISSONANCE",
+    "DC_HUMMING", "DC_DONTFORGETME", "DC_FORTUNEKISS", "DC_SERVICEFORYOU", "DC_UGLYDANCE",
     "BD_DRUMBATTLEFIELD", "BD_RINGNIBELUNGEN", "BD_SIEGFRIED", "BD_INTOABYSS",
     "BD_RICHMANKIM", "BD_ROKISWEIL", "BD_LULLABY", "BD_ETERNALCHAOS",
-    "CG_MOONLIT", "CG_MARIONETTE",
+    "BD_ADAPTATION", "BD_ENCORE",
+    "CG_MOONLIT", "CG_MARIONETTE", "CG_HERMODE",
     "HLIF_AVOID", "HAMI_DEFENCE", "HFLI_FLEET", "HFLI_SPEED",
   ]);
 
@@ -87,7 +88,7 @@
     const id = Number(itemId);
     if (cat === "ammo" || (id >= 1750 && id <= 1799)) return "ammo";
     if (id >= 2100 && id <= 2199) return "shield";
-    if (id >= 1100 && id <= 2099) return "weapon";
+    if ((id >= 1100 && id <= 2099) || (id >= 13000 && id <= 13499) || (id >= 16000 && id <= 16099) || (id >= 18100 && id <= 18199)) return "weapon";
     if (cat === "equipment" || (id >= 2200 && id <= 2999) || (id >= 5000 && id <= 5999)) return "armor";
     return "other";
   }
@@ -296,9 +297,15 @@
     return options;
   }
 
-  function buildEquipOptions({ slot, inventory = [], catalogs, job = "" }) {
+  function buildEquipOptions({ slot, inventory = [], catalogs, job = "", equipment = null, excludeUids = null }) {
     const itemById = catalogs?.itemById || new Map();
     const isDualWield = ASSASSIN_JOBS.test(String(job || ""));
+    const wornSet = new Set(
+      equipment && typeof equipment === "object"
+        ? Object.values(equipment).map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)
+        : []
+    );
+    const excludeSet = excludeUids instanceof Set ? excludeUids : null;
 
     const options = [
       {
@@ -316,6 +323,7 @@
 
     for (const it of inventory) {
       if (!it || it.uid == null || it.itemId == null) continue;
+      if (excludeSet && excludeSet.has(Number(it.uid))) continue;
       const meta = itemById.get(Number(it.itemId));
       const name = meta ? meta.name : `#${it.itemId}`;
       const cat = meta ? meta.cat : "";
@@ -323,8 +331,10 @@
 
       const isDirectMatch =
         (slot === "all_equip" && (itemSlot === "weapon" || itemSlot === "shield" || itemSlot === "armor" || itemSlot === "ammo"))
+        || (slot === "gear" && itemSlot === "armor")
         || itemSlot === slot;
       const isOffhandDagger = slot === "shield" && isDualWield && Number(it.itemId) >= 1200 && Number(it.itemId) <= 1249;
+      const isWorn = wornSet.has(Number(it.uid));
 
       const refine = Number(it.refine) || 0;
       const cardCount = Array.isArray(it.cards) ? it.cards.length : 0;
@@ -335,13 +345,14 @@
       let score = 0;
       let reason = "";
       if (isDirectMatch) {
-        score = 100 + refine * 3 + cardCount * 8 + (slot === "ammo" ? Math.min(20, Math.floor((it.qty || 1) / 50)) : 0);
-        reason = slot === "ammo" ? `箭矢 ×${it.qty || 1}` : (refine > 0 || cardCount > 0 ? "精煉／插卡" : "符合部位");
+        score = 100 + (isWorn ? 25 : 0) + refine * 3 + cardCount * 8 + (slot === "ammo" ? Math.min(20, Math.floor((it.qty || 1) / 50)) : 0);
+        reason = isWorn ? "穿戴中" : (slot === "ammo" ? `箭矢 ×${it.qty || 1}` : (refine > 0 || cardCount > 0 ? "精煉／插卡" : "符合部位"));
       } else if (isOffhandDagger) {
-        score = 85 + refine * 3 + cardCount * 8;
-        reason = "左手短劍";
+        score = 85 + (isWorn ? 25 : 0) + refine * 3 + cardCount * 8;
+        reason = isWorn ? "穿戴中" : "左手短劍";
       } else if (itemSlot === "weapon" || itemSlot === "shield" || itemSlot === "armor" || itemSlot === "ammo") {
-        score = 10;
+        score = isWorn ? 35 : 10;
+        reason = isWorn ? "穿戴中" : "";
       }
 
       const refPrefix = refine > 0 ? `+${refine} ` : "";

@@ -383,12 +383,35 @@
       activeSet: new Set(d.skills.map((x) => x.skill)),
     });
 
+    const hasBardContext = Boolean(
+      learned.BD_ADAPTATION
+      || /bard|clown|dancer|gypsy/i.test(String(qstate.snapshot?.job || ""))
+      || d.skills.some((s) => M.isSongOrDanceSkill?.(s.skill) || s.skill === "BD_ADAPTATION")
+    );
+    const interruptQuickBtn = hasBardContext ? el("button", {
+      type: "button",
+      class: "qc-mc-batch-btn is-accent",
+      title: "一鍵新增或更新「臨機應變・演奏已超過 3 秒」中斷規則（置頂）",
+      disabled: d.skills.length >= 30 && !d.skills.some((s) => s.skill === "BD_ADAPTATION"),
+      onClick: () => {
+        let info = { index: 0, created: false };
+        updateDraft((cfg) => { info = M.upsertSongInterruptRule(cfg, 3); }, true);
+        qstate.openDetails[`skill_edit_${info.index}`] = true;
+        if (ctx.setStatus) ctx.setStatus(info.created ? "✓ 已新增「臨機應變（演奏超過 3 秒中斷）」並置頂" : "✓ 已更新「臨機應變」為演奏超過 3 秒中斷", "ok");
+        ctx.render();
+      },
+    }, ["⚡ 臨機應變(3秒中斷)"]) : null;
+
     const skillCard = el("div", { class: "qc-card" }, [
       el("div", { class: "qc-card-title" }, [
         el("span", {}, ["掛機技能 ", el("span", { class: "qc-pill-tag" }, [`${d.skills.length}/30`])]),
         presetCombo ? el("div", { style: "width:128px;flex:0 0 auto" }, [presetCombo]) : null,
       ]),
       addSkillCombo,
+      interruptQuickBtn ? el("div", { class: "qc-song-quick" }, [
+        el("span", { class: "qc-song-lbl" }, ["歌舞快設"]),
+        interruptQuickBtn,
+      ]) : null,
     ]);
 
     if (!d.skills.length) {
@@ -409,6 +432,9 @@
         if (sk.target === "self") summaryParts.push("僅自己");
         else if (sk.target === "allies") summaryParts.push("僅隊友");
         if (sk.repeat === "once") summaryParts.push("一次");
+        if (Array.isArray(sk.cond?.allyLacks) && sk.cond.allyLacks.includes(sk.skill)) summaryParts.push("隊友無此歌");
+        else if (Array.isArray(sk.cond?.allyAnyLacks) && sk.cond.allyAnyLacks.includes(sk.skill)) summaryParts.push("有隊友無此歌");
+        if (sk.cond?.performingSec) summaryParts.push(`演奏>${sk.cond.performingSec}s`);
         if (learned[sk.skill] === 0 || (Object.keys(learned).length && !learned[sk.skill])) summaryParts.push("未學");
 
         const rowBar = el("div", { class: `qc-sk-bar${enabled ? "" : " is-off"}${isOpen ? " is-open" : ""}` }, [
@@ -446,7 +472,51 @@
             && sk.target !== "self"
             && !(sk.skill === "AS_ENCHANTPOISON" && sk.target !== "allies");
 
+          const isSong = Boolean(M.isSongOrDanceSkill?.(sk.skill));
+          const isAdaptation = sk.skill === "BD_ADAPTATION";
+          const hasAllyLacksSelf = Array.isArray(sk.cond?.allyLacks) && sk.cond.allyLacks.includes(sk.skill);
+          const hasAllyAnyLacksSelf = Array.isArray(sk.cond?.allyAnyLacks) && sk.cond.allyAnyLacks.includes(sk.skill);
+          const curPerfSec = Number(sk.cond?.performingSec) || 0;
+
+          const songQuickBar = isSong ? el("div", { class: "qc-song-quick" }, [
+            el("span", { class: "qc-song-lbl" }, ["歌舞快設"]),
+            el("button", {
+              type: "button",
+              class: `qc-mc-batch-btn${hasAllyLacksSelf ? " is-accent" : ""}`,
+              title: `設定「隊友身上沒有『${skillName(sk.skill)}』」才演奏（輪唱標準用法）`,
+              onClick: () => updateDraft((cfg) => { M.toggleSongAllyLackCond(cfg.skills[idx], "allyLacks"); }, true),
+            }, [`隊友身上沒有「${skillName(sk.skill)}」`]),
+            el("button", {
+              type: "button",
+              class: `qc-mc-batch-btn${hasAllyAnyLacksSelf ? " is-accent" : ""}`,
+              title: `只要任一位隊友沒有「${skillName(sk.skill)}」就補唱`,
+              onClick: () => updateDraft((cfg) => { M.toggleSongAllyLackCond(cfg.skills[idx], "allyAnyLacks"); }, true),
+            }, ["有隊友沒有"]),
+          ]) : null;
+
+          const interruptBar = isAdaptation ? el("div", { class: "qc-song-quick" }, [
+            el("span", { class: "qc-song-lbl" }, ["中斷唱歌"]),
+            el("span", { class: "qc-seg" }, [3, 5, 10, 25].map((sec) => el("button", {
+              type: "button",
+              class: `qc-seg-btn${curPerfSec === sec ? " is-active" : ""}`,
+              onClick: () => updateDraft((cfg) => {
+                const next = { ...(cfg.skills[idx].cond || {}), performingSec: sec };
+                cfg.skills[idx].cond = M.cleanCondObject(next);
+              }, true),
+            }, [`${sec}秒`]))),
+            el("span", { class: "qc-num-unit" }, [
+              "自訂",
+              makeNumInput(curPerfSec || 3, 1, 300, (v) => updateDraft((cfg) => {
+                const next = { ...(cfg.skills[idx].cond || {}), performingSec: v };
+                cfg.skills[idx].cond = M.cleanCondObject(next);
+              })),
+              "s",
+            ]),
+          ]) : null;
+
           const editor = el("div", { class: "qc-sk-editor" }, [
+            songQuickBar,
+            interruptBar,
             el("div", { class: "qc-grid-2" }, [
               el("label", { class: "qc-field" }, [
                 "用途",
@@ -578,22 +648,36 @@
     ]);
     skillCard.append(duelDet);
 
-    // Compact Equip Rules Card (1-line rows + slot-filtered SmartCombobox)
+    // Compact Equip Rules Card (1-line rows + worn import + gear + cond + slot-filtered SmartCombobox)
     const inv = Array.isArray(qstate.snapshot?.inventory) ? qstate.snapshot.inventory : [];
+    const invByUid = new Map(inv.filter((it) => it && it.uid != null).map((it) => [Number(it.uid), it]));
+    const worn = qstate.snapshot?.equipment && typeof qstate.snapshot.equipment === "object" ? qstate.snapshot.equipment : {};
     const job = qstate.snapshot?.job || "";
-    const buildSlotEquipPicker = (slot, currentUid, onPick) => {
+    const hasWornInBag = Object.values(worn).some((u) => invByUid.has(Number(u)));
+
+    const formatUidLabel = (uid) => {
+      const it = invByUid.get(Number(uid));
+      if (!it) return `不在背包 (#${uid})`;
+      const ref = Number(it.refine) > 0 ? `+${it.refine} ` : "";
+      const cards = Array.isArray(it.cards) && it.cards.length ? ` [${it.cards.length}卡]` : "";
+      return `${ref}${itemName(it.itemId)}${cards}`;
+    };
+
+    const buildSlotEquipPicker = (slot, currentUid, onPick, extraOpts = {}) => {
       const opts = S
-        ? S.buildEquipOptions({ slot, inventory: inv, catalogs, job })
+        ? S.buildEquipOptions({ slot, inventory: inv, catalogs, job, equipment: worn, excludeUids: extraOpts.excludeUids || null })
         : [["", "（不更換）"], ...inv.map((it) => [String(it.uid), `${itemName(it.itemId)} (#${it.uid})`])].map(([v, l]) => ({ value: v, label: l, tags: ["slot", "all"] }));
       return S
         ? S.createSmartCombobox(el, {
             options: opts,
             value: currentUid ? String(currentUid) : "",
             placeholder: "搜尋裝備名稱、卡片、精煉或 UID…",
-            emptyLabel: "（不更換此部位）",
+            emptyLabel: extraOpts.emptyLabel || "（不更換此部位）",
+            actionLabel: extraOpts.actionLabel || "",
             filters: [{ id: "slot", label: "★ 符合部位" }, { id: "all", label: "全部背包" }],
             defaultFilter: "slot",
             maxShown: 45,
+            compact: true,
             onSelect: (val) => onPick(val ? Number(val) : 0),
           })
         : makeSelect(opts.map((o) => [o.value, o.label]), currentUid ? String(currentUid) : "", (v) => onPick(v ? Number(v) : 0));
@@ -601,18 +685,38 @@
 
     const equipCard = el("div", { class: "qc-card" }, [
       el("h3", { class: "qc-card-title" }, [
-        "依怪物換裝規則",
-        el("button", {
-          class: "btn tiny primary",
-          type: "button",
-          disabled: d.equipRules.length >= 20,
-          onClick: () => updateDraft((cfg) => { cfg.equipRules.push({}); }, true),
-        }, ["+ 新增規則"]),
+        "自動換裝規則",
+        el("span", { style: "display:inline-flex;gap:4px;align-items:center" }, [
+          hasWornInBag ? el("button", {
+            class: "btn tiny",
+            type: "button",
+            title: "建立一條包含目前穿戴裝備的預設規則（可放最下面當平常裝備）",
+            disabled: d.equipRules.length >= 20,
+            onClick: () => {
+              const rule = M.buildEquipRuleFromWorn(worn, inv);
+              if (!Object.keys(rule).length) return;
+              updateDraft((cfg) => { cfg.equipRules.push(rule); }, true);
+              if (ctx.setStatus) ctx.setStatus("✓ 已帶入目前穿戴裝備為新規則（未設條件＝平常裝備）", "ok");
+            },
+          }, ["+ 帶入目前穿戴"]) : null,
+          el("button", {
+            class: "btn tiny primary",
+            type: "button",
+            disabled: d.equipRules.length >= 20,
+            onClick: () => {
+              const nextIdx = d.equipRules.length;
+              updateDraft((cfg) => { cfg.equipRules.push({}); }, true);
+              qstate.openDetails[`equip_detail_${nextIdx}`] = true;
+              ctx.render();
+            },
+          }, ["+ 新增規則"]),
+        ]),
       ]),
+      el("p", { class: "qc-hint" }, ["一次只套用一條符合的規則：要同時換弓與箭請寫在同一條；無條件規則放在最下面當平常裝備。"]),
     ]);
 
     if (!d.equipRules.length) {
-      equipCard.append(el("span", { class: "qc-hint" }, ["尚無換裝規則，點右上「+ 新增規則」。"]));
+      equipCard.append(el("span", { class: "qc-hint" }, ["尚無換裝規則，點右上「+ 帶入目前穿戴」或「+ 新增規則」。"]));
     } else {
       const eqList = el("div", { class: "qc-sk-list" });
       d.equipRules.forEach((eq, idx) => {
@@ -620,12 +724,29 @@
         const detKey = `equip_detail_${idx}`;
         const isOpen = Boolean(qstate.openDetails[detKey]);
         const descParts = [];
-        if (eq.whileSitting) descParts.push("坐下");
+        if (eq.whileSitting) descParts.push("坐下時");
         if (eq.monsters?.length) descParts.push(eq.monsters.slice(0, 2).map(monsterName).join("、") + (eq.monsters.length > 2 ? "…" : ""));
-        if (eq.elements?.length) descParts.push(`屬:${buildEnumSummary(eq.elements, M.ELEMENTS)}`);
+        if (eq.elements?.length) {
+          const lvTxt = eq.elementLevels?.length ? `Lv${eq.elementLevels.join(",")}` : "";
+          descParts.push(`屬:${buildEnumSummary(eq.elements, M.ELEMENTS)}${lvTxt}`);
+        }
         if (eq.races?.length) descParts.push(`族:${buildEnumSummary(eq.races, M.RACES)}`);
         if (eq.sizes?.length) descParts.push(`體:${buildEnumSummary(eq.sizes, M.SIZES)}`);
-        if (!descParts.length) descParts.push("預設裝備");
+        if (!descParts.length) descParts.push("平常預設裝");
+
+        const gearParts = [];
+        let hasMissing = false;
+        for (const [k, label] of [["weapon", "武"], ["shield", "盾"], ["ammo", "箭"]]) {
+          if (!eq[k]) continue;
+          if (!invByUid.has(Number(eq[k]))) hasMissing = true;
+          else gearParts.push(formatUidLabel(eq[k]));
+        }
+        if (Array.isArray(eq.gear) && eq.gear.length) {
+          const missingGear = eq.gear.filter((u) => !invByUid.has(Number(u))).length;
+          if (missingGear > 0) hasMissing = true;
+          gearParts.push(`+${eq.gear.length}其他`);
+        }
+        const condCount = eq.cond ? Object.keys(eq.cond).filter((k) => eq.cond[k] !== undefined && (!Array.isArray(eq.cond[k]) || eq.cond[k].length)).length : 0;
 
         eqList.append(el("div", { class: `qc-sk-bar${enabled ? "" : " is-off"}${isOpen ? " is-open" : ""}` }, [
           el("input", {
@@ -639,7 +760,12 @@
             type: "button",
             class: "qc-sk-main",
             onClick: () => { qstate.openDetails[detKey] = !isOpen; ctx.render(); },
-          }, [el("span", { class: "qc-sk-name" }, [`#${idx + 1} ${descParts.join(" · ")}`])]),
+          }, [
+            el("span", { class: "qc-sk-name" }, [`#${idx + 1} ${descParts.join(" · ")}`]),
+            gearParts.length ? el("span", { class: "qc-eq-gear-meta" }, [`→ ${gearParts.slice(0, 2).join(" · ")}${gearParts.length > 2 ? "…" : ""}`]) : null,
+            hasMissing ? el("span", { class: "qc-mc-tag is-mvp" }, ["缺裝"]) : null,
+            condCount ? el("span", { class: "qc-pill-tag warn" }, [`${condCount}條`]) : null,
+          ]),
           el("span", { class: "qc-sk-acts" }, [
             el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, onClick: () => updateDraft((cfg) => { cfg.equipRules = M.moveItem(cfg.equipRules, idx, idx - 1); }, true) }, ["↑"]),
             el("button", { class: "qc-ico-btn", type: "button", disabled: idx === d.equipRules.length - 1, onClick: () => updateDraft((cfg) => { cfg.equipRules = M.moveItem(cfg.equipRules, idx, idx + 1); }, true) }, ["↓"]),
@@ -649,6 +775,8 @@
 
         if (isOpen) {
           const monList = Array.isArray(eq.monsters) ? eq.monsters : [];
+          const elemLevels = Array.isArray(eq.elementLevels) ? eq.elementLevels : [];
+          const gearList = Array.isArray(eq.gear) ? eq.gear : [];
           const monOpts = S ? S.buildMonsterOptions({ catalogs, draft: d, recentIds: S.loadRecent("monster") }) : [];
           const enumToggle = (field, pairs) => {
             const cur = Array.isArray(eq[field]) ? eq[field] : [];
@@ -680,11 +808,45 @@
             ]);
           };
 
+          const slotRow = (slotKey, label) => {
+            const uid = eq[slotKey];
+            const missing = Boolean(uid && !invByUid.has(Number(uid)));
+            return el("div", { class: "qc-field" }, [
+              el("span", {}, [label]),
+              buildSlotEquipPicker(slotKey, uid, (val) => updateDraft((cfg) => {
+                if (val) cfg.equipRules[idx][slotKey] = val; else delete cfg.equipRules[idx][slotKey];
+              }, true)),
+              missing ? el("div", { class: "qc-eq-warn" }, [
+                `⚠ 不在背包（UID #${uid}），此部位會略過`,
+                el("button", {
+                  type: "button",
+                  class: "qc-ico-btn",
+                  title: "清除此格",
+                  onClick: () => updateDraft((cfg) => { delete cfg.equipRules[idx][slotKey]; }, true),
+                }, ["×"]),
+              ]) : null,
+            ]);
+          };
+
+          const condDetKey = `equip_cond_${idx}`;
+          const condDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails[condDetKey]) }, [
+            el("summary", { onClick: () => { qstate.openDetails[condDetKey] = !condDet.open; } }, [
+              "進階換裝條件（全部成立才換）",
+              el("span", { class: "qc-pill-tag" }, [`${condCount} 條`]),
+            ]),
+            el("div", { class: "qc-details-body" }, [
+              buildCondEditor(ctx, eq.cond, (nextCond) => updateDraft((cfg) => {
+                if (nextCond && Object.keys(nextCond).length) cfg.equipRules[idx].cond = nextCond;
+                else delete cfg.equipRules[idx].cond;
+              }), { kind: "rule" }),
+            ]),
+          ]);
+
           eqList.append(el("div", { class: "qc-sk-editor" }, [
-            makeCheckboxRow("坐下休息時套用（whileSitting）", Boolean(eq.whileSitting), (v) => updateDraft((cfg) => {
+            makeCheckboxRow("坐下休息時套用（whileSitting，不看怪物）", Boolean(eq.whileSitting), (v) => updateDraft((cfg) => {
               if (v) cfg.equipRules[idx].whileSitting = true; else delete cfg.equipRules[idx].whileSitting;
             }, true)),
-            el("div", { class: "qc-field" }, [
+            !eq.whileSitting ? el("div", { class: "qc-field" }, [
               "指定怪物（空白＝不限）",
               monList.length ? el("div", { class: "qc-sel-pills" }, monList.map((mid) => el("span", { class: "qc-sel-pill" }, [
                 monsterName(mid),
@@ -709,21 +871,57 @@
                   if (next.length) cfg.equipRules[idx].monsters = next; else delete cfg.equipRules[idx].monsters;
                 }, true),
               }) : null,
-            ]),
-            el("div", { class: "qc-grid-2" }, [
+            ]) : null,
+            !eq.whileSitting ? el("div", { class: "qc-grid-2" }, [
               el("div", { class: "qc-field" }, ["屬性", enumToggle("elements", M.ELEMENTS)]),
               el("div", { class: "qc-field" }, ["種族", enumToggle("races", M.RACES)]),
+            ]) : null,
+            !eq.whileSitting ? el("div", { class: "qc-grid-2" }, [
+              el("div", { class: "qc-field" }, ["體型", enumToggle("sizes", M.SIZES)]),
+              el("div", { class: "qc-field" }, [
+                "屬性等級（都不選＝不限）",
+                el("span", { class: "qc-seg" }, [1, 2, 3, 4].map((lv) => el("button", {
+                  type: "button",
+                  class: `qc-seg-btn${elemLevels.includes(lv) ? " is-active" : ""}`,
+                  onClick: () => updateDraft((cfg) => {
+                    const cur = Array.isArray(cfg.equipRules[idx].elementLevels) ? cfg.equipRules[idx].elementLevels.slice() : [];
+                    const next = cur.includes(lv) ? cur.filter((x) => x !== lv) : [...cur, lv].sort((a, b) => a - b);
+                    if (next.length) cfg.equipRules[idx].elementLevels = next; else delete cfg.equipRules[idx].elementLevels;
+                  }, true),
+                }, [`Lv${lv}`]))),
+              ]),
+            ]) : null,
+            slotRow("weapon", "武器（背包 UID）"),
+            slotRow("shield", "盾牌／左手（背包 UID）"),
+            slotRow("ammo", "箭矢（背包 UID）"),
+            el("div", { class: "qc-field" }, [
+              `其他部位（頭飾／鎧甲／披肩／鞋子／飾品，${gearList.length}/8）`,
+              gearList.length ? el("div", { class: "qc-sel-pills" }, gearList.map((uid) => {
+                const miss = !invByUid.has(Number(uid));
+                return el("span", { class: `qc-sel-pill${miss ? " is-missing" : ""}` }, [
+                  formatUidLabel(uid),
+                  el("button", {
+                    class: "qc-chip-x", type: "button",
+                    onClick: () => updateDraft((cfg) => {
+                      const next = (cfg.equipRules[idx].gear || []).filter((x) => Number(x) !== Number(uid));
+                      if (next.length) cfg.equipRules[idx].gear = next; else delete cfg.equipRules[idx].gear;
+                    }, true),
+                  }, ["×"]),
+                ]);
+              })) : null,
+              gearList.length < 8 ? buildSlotEquipPicker("gear", 0, (val) => {
+                if (!val) return;
+                updateDraft((cfg) => {
+                  const cur = Array.isArray(cfg.equipRules[idx].gear) ? cfg.equipRules[idx].gear.slice() : [];
+                  if (!cur.includes(val) && cur.length < 8) cfg.equipRules[idx].gear = [...cur, val];
+                }, true);
+              }, {
+                excludeUids: new Set(gearList.map(Number)),
+                emptyLabel: "+ 加入頭飾、鎧甲、披肩、鞋子、飾品…",
+                actionLabel: "+ 加",
+              }) : null,
             ]),
-            el("div", { class: "qc-field" }, ["體型", enumToggle("sizes", M.SIZES)]),
-            el("div", { class: "qc-field" }, ["武器（背包 UID）", buildSlotEquipPicker("weapon", eq.weapon, (uid) => updateDraft((cfg) => {
-              if (uid) cfg.equipRules[idx].weapon = uid; else delete cfg.equipRules[idx].weapon;
-            }))]),
-            el("div", { class: "qc-field" }, ["盾牌／左手（背包 UID）", buildSlotEquipPicker("shield", eq.shield, (uid) => updateDraft((cfg) => {
-              if (uid) cfg.equipRules[idx].shield = uid; else delete cfg.equipRules[idx].shield;
-            }))]),
-            el("div", { class: "qc-field" }, ["箭矢（背包 UID）", buildSlotEquipPicker("ammo", eq.ammo, (uid) => updateDraft((cfg) => {
-              if (uid) cfg.equipRules[idx].ammo = uid; else delete cfg.equipRules[idx].ammo;
-            }))]),
+            condDet,
           ]));
         }
       });

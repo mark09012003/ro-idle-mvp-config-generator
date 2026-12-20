@@ -1229,12 +1229,15 @@ async function updatePartyShare({ expShare, itemShare } = {}) {
               const r = await fetch(`/api/characters/${encodeURIComponent(id)}/party/settings`, {
                 method: "POST",
                 credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
+                headers: { "content-type": "application/json", "x-ro-client": "1" },
                 body: JSON.stringify(payload),
                 signal: AbortSignal.timeout(10000),
               });
               const data = await r.json().catch(() => null);
-              if (!r.ok) return { ok: false, error: data?.error || data?.message || `HTTP ${r.status}` };
+              if (!r.ok) {
+                const errMsg = data?.error?.message || data?.message || (typeof data?.error === "string" ? data.error : `HTTP ${r.status}`);
+                return { ok: false, error: errMsg };
+              }
               return { ok: true, party: data?.party || null };
             },
           });
@@ -1247,17 +1250,21 @@ async function updatePartyShare({ expShare, itemShare } = {}) {
         const r = await fetch(`${AccountVault.SITE}api/characters/${encodeURIComponent(leaderId)}/party/settings`, {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: { "content-type": "application/json", "x-ro-client": "1" },
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(10000),
         });
         const data = await r.json().catch(() => null);
-        if (!r.ok) resData = { ok: false, error: data?.error || data?.message || `HTTP ${r.status}` };
-        else resData = { ok: true, party: data?.party || null };
+        if (!r.ok) {
+          const errMsg = data?.error?.message || data?.message || (typeof data?.error === "string" ? data.error : `HTTP ${r.status}`);
+          resData = { ok: false, error: errMsg };
+        } else {
+          resData = { ok: true, party: data?.party || null };
+        }
       }
     }
     if (!resData?.ok) {
-      const msg = resData?.error || "更新隊伍分配失敗。";
+      const msg = typeof resData?.error === "string" ? resData.error : (resData?.error?.message || "更新隊伍分配失敗。");
       setToast(msg);
       return { ok: false, error: msg };
     }
@@ -2118,6 +2125,7 @@ async function readGameCharacterConfigInTab(charId, expectedName) {
       currentMap: snapshot.character.mapId || snapshot.mapId || "",
       running: Boolean(payload.running ?? snapshot.running ?? snapshot.character?.running),
       learnedSkills,
+      equipment: snapshot.equipment && typeof snapshot.equipment === "object" ? snapshot.equipment : {},
       inventory: inv,
       config: snapshot.config && typeof snapshot.config === "object" ? snapshot.config : {},
       profiles: Array.isArray(snapshot.profiles) ? snapshot.profiles : [],
@@ -2681,11 +2689,13 @@ function buildPreviewSnapshot(charId, charName) {
       currentMap: "gl_knt02",
       running: true,
       activeProfile: "01",
-      learnedSkills: { AC_DOUBLE: 10, SN_SIGHT: 10, SN_SHARPSHOOTING: 5, SN_WINDWALK: 10, AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10, AC_OWL: 10 },
+      learnedSkills: { AC_DOUBLE: 10, SN_SIGHT: 10, SN_SHARPSHOOTING: 5, SN_WINDWALK: 10, AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10, AC_OWL: 10, BD_RICHMANKIM: 5, BA_POEMBRAGI: 10, BD_ADAPTATION: 1 },
+      equipment: { weapon: 1001, ammo: 1002, shield: 1003 },
       inventory: [
         { uid: 1001, itemId: 1722, refine: 7, cards: [4069, 4069], qty: 1 },
         { uid: 1002, itemId: 1751, refine: 0, cards: [], qty: 1000 },
         { uid: 1003, itemId: 2104, refine: 4, cards: [4058], qty: 1 },
+        { uid: 1010, itemId: 2317, refine: 6, cards: [], qty: 1 },
         { uid: 1004, itemId: 547, refine: 0, cards: [], qty: 85 },
         { uid: 1005, itemId: 505, refine: 0, cards: [], qty: 40 },
         { uid: 1006, itemId: 656, refine: 0, cards: [], qty: 12 },

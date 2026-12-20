@@ -1491,6 +1491,91 @@
     return added;
   }
 
+  const SONG_DANCE_SKILLS = new Set([
+    "BA_WHISTLE", "BA_ASSASSINCROSS", "BA_POEMBRAGI", "BA_APPLEIDUN", "BA_DISSONANCE",
+    "DC_HUMMING", "DC_DONTFORGETME", "DC_FORTUNEKISS", "DC_SERVICEFORYOU", "DC_UGLYDANCE",
+    "BD_LULLABY", "BD_RICHMANKIM", "BD_ETERNALCHAOS", "BD_DRUMBATTLEFIELD",
+    "BD_RINGNIBELUNGEN", "BD_ROKISWEIL", "BD_INTOABYSS", "BD_SIEGFRIED",
+    "CG_MOONLIT", "CG_HERMODE",
+  ]);
+
+  function isSongOrDanceSkill(skillId) {
+    return SONG_DANCE_SKILLS.has(String(skillId || ""));
+  }
+
+  function toggleSongAllyLackCond(skillRule, mode = "allyLacks") {
+    if (!skillRule || !skillRule.skill) return skillRule;
+    const key = mode === "allyAnyLacks" ? "allyAnyLacks" : "allyLacks";
+    const otherKey = key === "allyLacks" ? "allyAnyLacks" : "allyLacks";
+    const sid = String(skillRule.skill);
+    const cur = isPlainObject(skillRule.cond) ? clone(skillRule.cond) : {};
+    const list = Array.isArray(cur[key]) ? cur[key].map(String) : [];
+    const hasIt = list.includes(sid);
+    if (hasIt) {
+      const nextList = list.filter((x) => x !== sid);
+      if (nextList.length) cur[key] = nextList; else delete cur[key];
+    } else {
+      cur[key] = [...list, sid];
+      if (Array.isArray(cur[otherKey])) {
+        const nextOther = cur[otherKey].map(String).filter((x) => x !== sid);
+        if (nextOther.length) cur[otherKey] = nextOther; else delete cur[otherKey];
+      }
+    }
+    const cleaned = cleanCondObject(cur);
+    if (cleaned) skillRule.cond = cleaned; else delete skillRule.cond;
+    return skillRule;
+  }
+
+  function upsertSongInterruptRule(cfg, sec = 3) {
+    if (!cfg || typeof cfg !== "object") return { index: -1, created: false };
+    if (!Array.isArray(cfg.skills)) cfg.skills = [];
+    const targetSec = clampInt(sec, 1, 300, 3);
+    const existingIdx = cfg.skills.findIndex((s) => s && s.skill === "BD_ADAPTATION");
+    if (existingIdx >= 0) {
+      const cur = cfg.skills[existingIdx];
+      cur.lv = 1;
+      cur.use = "buff";
+      cur.percent = 0;
+      delete cur.enabled;
+      cur.cond = { ...(isPlainObject(cur.cond) ? cur.cond : {}), performingSec: targetSec };
+      return { index: existingIdx, created: false };
+    }
+    const rule = {
+      skill: "BD_ADAPTATION",
+      lv: 1,
+      use: "buff",
+      percent: 0,
+      cond: { performingSec: targetSec },
+    };
+    cfg.skills.unshift(rule);
+    return { index: 0, created: true };
+  }
+
+  function buildEquipRuleFromWorn(equipment, inventory) {
+    const eq = isPlainObject(equipment) ? equipment : {};
+    const invUids = new Set(
+      (Array.isArray(inventory) ? inventory : [])
+        .filter((it) => it && it.uid != null)
+        .map((it) => Number(it.uid))
+    );
+    const hasUid = (u) => {
+      const n = Number(u);
+      return Number.isFinite(n) && n > 0 && invUids.has(n);
+    };
+    const rule = {};
+    if (hasUid(eq.weapon)) rule.weapon = Number(eq.weapon);
+    if (hasUid(eq.shield)) rule.shield = Number(eq.shield);
+    if (hasUid(eq.ammo)) rule.ammo = Number(eq.ammo);
+    const gearKeys = ["headTop", "headMid", "headLow", "armor", "garment", "shoes", "accessory1", "accessory2"];
+    const gear = [];
+    for (const k of gearKeys) {
+      const u = Number(eq[k]);
+      if (hasUid(u) && !gear.includes(u) && gear.length < 8) gear.push(u);
+    }
+    if (gear.length) rule.gear = gear;
+    return rule;
+  }
+
   function exportAutoConfigJson(config, meta = {}) {
     return {
       format: "ro-idle-autoconfig",
@@ -1540,6 +1625,11 @@
     JOB_FAMILY_OPTIONS,
     COND_BLOCK_DEFS,
     SKILL_PRESETS,
+    SONG_DANCE_SKILLS,
+    isSongOrDanceSkill,
+    toggleSongAllyLackCond,
+    upsertSongInterruptRule,
+    buildEquipRuleFromWorn,
     clone,
     deepEqual,
     clampInt,

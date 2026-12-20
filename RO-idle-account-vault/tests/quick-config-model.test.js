@@ -377,3 +377,43 @@ test("unified supply manager merges townBuy/restock, auto-links quivers, and imp
   assert.equal(cfg.autoBuy.quivers.includes(1751), true);
   assert.ok(cfg.autoBuy.quiverBelow > 0);
 });
+
+test("bard/dancer quick conditions, 3s adaptation interrupt, and buildEquipRuleFromWorn", () => {
+  assert.equal(M.isSongOrDanceSkill("BD_RICHMANKIM"), true);
+  assert.equal(M.isSongOrDanceSkill("AC_DOUBLE"), false);
+
+  const songRule = { skill: "BD_RICHMANKIM", lv: 5, use: "buff", percent: 0 };
+  M.toggleSongAllyLackCond(songRule, "allyLacks");
+  assert.deepEqual(songRule.cond, { allyLacks: ["BD_RICHMANKIM"] });
+
+  // Switching to allyAnyLacks removes BD_RICHMANKIM from allyLacks (mutually exclusive)
+  M.toggleSongAllyLackCond(songRule, "allyAnyLacks");
+  assert.deepEqual(songRule.cond, { allyAnyLacks: ["BD_RICHMANKIM"] });
+
+  // Toggling again removes condition cleanly
+  M.toggleSongAllyLackCond(songRule, "allyAnyLacks");
+  assert.equal(songRule.cond, undefined);
+
+  // upsertSongInterruptRule inserts BD_ADAPTATION at index 0 with performingSec: 3
+  const cfg = M.ensureDraftShape({ skills: [songRule] });
+  const r1 = M.upsertSongInterruptRule(cfg, 3);
+  assert.equal(r1.created, true);
+  assert.equal(r1.index, 0);
+  assert.deepEqual(cfg.skills[0], {
+    skill: "BD_ADAPTATION",
+    lv: 1,
+    use: "buff",
+    percent: 0,
+    cond: { performingSec: 3 },
+  });
+  const r2 = M.upsertSongInterruptRule(cfg, 5);
+  assert.equal(r2.created, false);
+  assert.equal(cfg.skills[0].cond.performingSec, 5);
+
+  // buildEquipRuleFromWorn keeps only valid UIDs present in inventory
+  const wornRule = M.buildEquipRuleFromWorn(
+    { weapon: 1001, shield: 9999, ammo: 1002, armor: 1010, headTop: 8888 },
+    [{ uid: 1001 }, { uid: 1002 }, { uid: 1010 }]
+  );
+  assert.deepEqual(wornRule, { weapon: 1001, ammo: 1002, gear: [1010] });
+});

@@ -561,17 +561,19 @@
       const options = extraOpts.allowEmpty
         ? [{ value: "", label: extraOpts.emptyLabel || "無", subtitle: "不設定", recommended: false, recScore: 999, tags: ["learned", "rec", "all"], searchFields: ["none", "無"] }, ...baseOpts]
         : baseOpts;
+      const hasLearnedActive = baseOpts.some((o) => o.tags?.includes("learned"));
+      const resolvedDefault = extraOpts.defaultFilter || (hasLearnedActive ? "learned" : "all");
       return S.createSmartCombobox(el, {
         options,
         value: currentSkillId || "",
         placeholder: "輸入技能中文名或代碼（如 治癒、二連、HEAL）…",
         emptyLabel: extraOpts.emptyLabel || "選擇技能…",
         filters: [
-          { id: "all", label: "全部" },
           { id: "learned", label: "已學主動" },
           { id: "rec", label: "★ 推薦" },
+          { id: "all", label: "全部" },
         ],
-        defaultFilter: extraOpts.defaultFilter || "all",
+        defaultFilter: resolvedDefault,
         maxShown: 45,
         compact: true,
         ...extraOpts,

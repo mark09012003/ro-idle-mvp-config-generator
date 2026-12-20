@@ -2796,6 +2796,51 @@ body {
   height: 22px;
 }
 
+/* ==========================================================================
+   v1.20.2 Bard/Dancer Quick Conditions & Enhanced Equip Rules
+   ========================================================================== */
+.qc-song-quick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 5px;
+  border: 1px dashed #c7d6e6;
+  border-radius: 6px;
+  background: #f4f8fd;
+}
+.qc-song-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--title);
+  white-space: nowrap;
+}
+.qc-eq-gear-meta {
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-eq-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #fdf1f1;
+  border: 1px solid #ecc0c0;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+}
+.qc-sel-pill.is-missing {
+  border-color: #ecc0c0;
+  background: #fdf1f1;
+  color: var(--danger);
+}
+
 
 
 
