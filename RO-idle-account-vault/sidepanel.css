@@ -1998,6 +1998,35 @@ body {
   flex: 0 0 auto;
   max-width: 112px;
 }
+.qc-monster-presets {
+  display: grid;
+  gap: 5px;
+  container-type: inline-size;
+}
+.qc-monster-preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.qc-monster-preset-row:last-child {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(116px, 2fr);
+}
+.qc-monster-preset-row .qc-mc-batch-btn {
+  min-width: 0;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  text-wrap: balance;
+  border-radius: 8px;
+}
+@container (max-width: 287px) {
+  .qc-monster-preset-row:last-child {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr);
+  }
+}
 .qc-mc-batch {
   display: flex;
   flex-wrap: wrap;

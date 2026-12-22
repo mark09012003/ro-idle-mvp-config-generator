@@ -809,3 +809,27 @@ test("quick stat allocation parses /str 99 commands, calculates official costs, 
   assert.equal(sumBatch(huge.commands[0]), 300);
   assert.equal(sumBatch(huge.commands[1]), 92);
 });
+
+test("monster shortcuts keep boss and normal escape rules independent", () => {
+  const monsters = [{id:1}, {id:2,boss:"mvp"}, {id:3,kind:"boss"}, {id:4}];
+  const base = [
+    {monsterId:1, action:"priority", weight:2, hpAbove:60, escape:"sight"},
+    {monsterId:2, action:"lure", escape:"attacked"},
+    {monsterId:3, action:"priority", escape:"sight"},
+    {monsterId:5, action:"attack", escape:"sight"},
+  ];
+  const after = M.applyBatchMonsterPreset(base, monsters, "normal_after_target");
+  assert.deepEqual(after[0], {...base[0], escape:"afterTarget"});
+  assert.deepEqual(after.slice(1,4), base.slice(1));
+  assert.equal(after[4].escape, "afterTarget");
+  const noEscape = M.applyBatchMonsterPreset(base, monsters, "no_escape");
+  assert.equal(noEscape.length, 4);
+  assert.deepEqual(noEscape[0], {monsterId:1, action:"priority", weight:2, hpAbove:60});
+  assert.deepEqual(noEscape[3], base[3]);
+  const bosses = M.applyBatchMonsterPreset(base, monsters, "mvp_skip");
+  assert.deepEqual(bosses[0], base[0]);
+  assert.ok(bosses.slice(1,3).every(r => r.action === "defend" && !r.escape));
+  const skip = M.applyBatchMonsterPreset(base, monsters, "skip_all");
+  assert.ok(skip.filter(r => r.monsterId !== 5).every(r => r.action === "defend" && !r.escape));
+  assert.equal(base[0].escape, "sight");
+});

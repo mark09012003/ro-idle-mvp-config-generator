@@ -1424,6 +1424,13 @@
   function applyBatchMonsterPreset(list, monsters, preset) {
     let next = Array.isArray(list) ? clone(list) : [];
     const items = Array.isArray(monsters) ? monsters : [];
+    if (preset === "no_escape") {
+      const ids = new Set(items.map(m => Number(m.id)));
+      for (const rule of next) {
+        if (ids.has(Number(rule.monsterId))) delete rule.escape;
+      }
+      return next;
+    }
     if (preset === "clear") {
       const idSet = new Set(items.map((m) => Number(m.id)));
       return next.filter((r) => !idSet.has(Number(r.monsterId)));
@@ -1432,7 +1439,11 @@
       const id = Number(m?.id);
       if (!id) continue;
       const isBoss = m.boss === "mvp" || m.boss === "boss" || m.kind === "mvp" || m.kind === "boss";
-      if (preset === "mvp_escape") {
+      if (preset === "skip_all") {
+        next = applyMonsterControlPatch(next, id, { action: "defend", escape: "" });
+      } else if (preset === "normal_after_target") {
+        if (!isBoss) next = applyMonsterControlPatch(next, id, { escape: "afterTarget" });
+      } else if (preset === "mvp_escape") {
         if (isBoss) next = applyMonsterControlPatch(next, id, { action: "defend", escape: "sight" });
       } else if (preset === "mvp_skip") {
         if (isBoss) next = applyMonsterControlPatch(next, id, { action: "defend", escape: "" });
