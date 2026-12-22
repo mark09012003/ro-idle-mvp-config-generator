@@ -14,7 +14,8 @@
     { id: "items.sell", label: "回城賣出清單", keys: ["autoSell"] },
     { id: "items.storage", label: "自動存倉與保留量", keys: ["autoStorage"] },
     { id: "items.supply", label: "補貨／即買／箭筒", keys: ["townBuy", "restock", "autoBuy"] },
-    { id: "items.loot", label: "撿取／過濾／必撿", keys: ["autoLoot", "lootFilter", "lootPriority", "rarePickup"] },
+    { id: "items.loot", label: "撿取／過濾／必撿", keys: ["autoLoot", "lootFilter", "lootRule", "lootPriority", "rarePickup"] },
+    { id: "items.discard", label: "丟棄清單", keys: ["autoDiscard"] },
     { id: "items.misc", label: "負重／修裝／鑑定", keys: ["supplyWeightPercent", "autoRepair", "autoIdentify"] },
     { id: "skills", label: "掛機與切磋技能", keys: ["skills", "duel"] },
     { id: "equip", label: "依怪物換裝規則", keys: ["equipRules"] },
@@ -29,7 +30,7 @@
     map: ["map.lock", "map.rotation"],
     monsters: ["map.monsters"],
     recovery: ["recovery.potions", "recovery.sit"],
-    items: ["items.sell", "items.storage", "items.supply", "items.loot", "items.misc"],
+    items: ["items.sell", "items.storage", "items.supply", "items.loot", "items.discard", "items.misc"],
   };
 
   const KEY_TO_SECTION = Object.fromEntries(
@@ -543,6 +544,9 @@
     };
     src.autoSell = uniqueIds(src.autoSell);
     src.rarePickup = uniqueIds(src.rarePickup);
+    const cleanDiscard = uniqueIds(src.autoDiscard).slice(0, GLOBAL_LOOT_MAX);
+    if (cleanDiscard.length) src.autoDiscard = cleanDiscard;
+    else delete src.autoDiscard;
     src.townBuy = Array.isArray(src.townBuy) ? src.townBuy : [];
     src.restock = Array.isArray(src.restock) ? src.restock : [];
     src.skills = Array.isArray(src.skills) ? src.skills : [];
@@ -1127,6 +1131,7 @@
     const prioSet = new Set(Array.isArray(entry.lootPriority?.items) ? entry.lootPriority.items.map(Number) : []);
     const storageSet = new Set(Array.isArray(safeCfg.autoStorage?.items) ? safeCfg.autoStorage.items.map(Number) : []);
     const sellSet = new Set(Array.isArray(safeCfg.autoSell) ? safeCfg.autoSell.map(Number) : []);
+    const discardSet = new Set(Array.isArray(safeCfg.autoDiscard) ? safeCfg.autoDiscard.map(Number) : []);
     const lf = entry.lootFilter && typeof entry.lootFilter === "object" ? entry.lootFilter : null;
     const filterItems = new Set(Array.isArray(lf?.items) ? lf.items.map(Number) : []);
     const isSkipped = (id) => {
@@ -1135,7 +1140,31 @@
       if (lf.mode === "only") return !filterItems.has(nid);
       return filterItems.has(nid);
     };
-    return { rareSet, prioSet, storageSet, sellSet, isSkipped, hasOverride: Boolean(scopeMapId && getMapOverrideEntry(safeCfg, scopeMapId)) };
+    return { rareSet, prioSet, storageSet, sellSet, discardSet, isSkipped, hasOverride: Boolean(scopeMapId && getMapOverrideEntry(safeCfg, scopeMapId)) };
+  }
+
+  function removeIdsFromDiscard(cfg, idSet) {
+    if (!Array.isArray(cfg?.autoDiscard)) return;
+    const next = cfg.autoDiscard.filter((id) => !idSet.has(Number(id)));
+    if (next.length) cfg.autoDiscard = next;
+    else delete cfg.autoDiscard;
+  }
+
+  function findDiscardWarnings(itemIds, dropCatalog = null) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of (Array.isArray(itemIds) ? itemIds : [])) {
+      const id = Number(raw);
+      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      const info = dropCatalog?.items?.[String(id)];
+      const cat = info ? String(info[1] || "") : "";
+      const cardSlots = info ? Number(info[4]) || 0 : 0;
+      const isCard = cat === "card" || (id >= 4001 && id <= 4600);
+      const isSlottedEquip = cat === "equipment" && cardSlots > 0;
+      if (isCard || isSlottedEquip) out.push(id);
+    }
+    return out;
   }
 
   function applyBulkLootAction(cfg, itemIds, action, scopeMapId = "", dropIds = null) {
@@ -1152,7 +1181,8 @@
       cfg.autoStorage.enabled = true;
       cfg.autoStorage.items = uniqueIds([...(cfg.autoStorage.items || []), ...ids]);
       cfg.autoSell = uniqueIds((cfg.autoSell || []).filter((id) => !idSet.has(id)));
-      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項存倉（已自賣出移出）` };
+      removeIdsFromDiscard(cfg, idSet);
+      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項存倉（已自賣出／丟棄移出）` };
     }
 
     if (action === "sell") {
@@ -1160,7 +1190,45 @@
       if (cfg.autoStorage && Array.isArray(cfg.autoStorage.items)) {
         cfg.autoStorage.items = uniqueIds(cfg.autoStorage.items.filter((id) => !idSet.has(id)));
       }
-      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項賣出（已自存倉移出）` };
+      removeIdsFromDiscard(cfg, idSet);
+      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項賣出（已自存倉／丟棄移出）` };
+    }
+
+    if (action === "discard") {
+      const merged = uniqueIds([...(cfg.autoDiscard || []), ...ids]).slice(0, GLOBAL_LOOT_MAX);
+      if (merged.length) cfg.autoDiscard = merged;
+      else delete cfg.autoDiscard;
+      const mergedSet = new Set(merged);
+      const appliedSet = new Set(ids.filter((id) => mergedSet.has(id)));
+      if (cfg.autoStorage && Array.isArray(cfg.autoStorage.items)) {
+        cfg.autoStorage.items = uniqueIds(cfg.autoStorage.items.filter((id) => !appliedSet.has(id)));
+      }
+      if (Array.isArray(cfg.autoSell)) {
+        cfg.autoSell = uniqueIds(cfg.autoSell.filter((id) => !appliedSet.has(id)));
+      }
+      const clearExemptions = (target, isOverride) => {
+        if (Array.isArray(target.rarePickup)) {
+          target.rarePickup = target.rarePickup.filter((id) => !appliedSet.has(Number(id)));
+          if (!target.rarePickup.length && isOverride) delete target.rarePickup;
+        }
+        if (target.lootPriority && Array.isArray(target.lootPriority.items)) {
+          target.lootPriority.items = target.lootPriority.items.filter((id) => !appliedSet.has(Number(id)));
+          if (!target.lootPriority.items.length && !target.lootPriority.rare) delete target.lootPriority;
+        }
+      };
+      if (scopeMapId && getMapOverrideEntry(cfg, scopeMapId)) {
+        patchMapOverrideLoot(cfg, scopeMapId, (entry) => clearExemptions(entry, true));
+      } else {
+        clearExemptions(cfg, false);
+      }
+      const truncated = ids.some((id) => !mergedSet.has(id));
+      return {
+        ok: true,
+        changed: appliedSet.size,
+        note: truncated
+          ? `已達丟棄清單上限 ${GLOBAL_LOOT_MAX} 項，保留前 ${GLOBAL_LOOT_MAX} 項`
+          : `全圖共用；掛機中偷到／撿到直接丟掉`,
+      };
     }
 
     const pickMax = scopeMapId ? OVERRIDE_PICK_MAX : GLOBAL_PICK_MAX;
@@ -1173,6 +1241,7 @@
       if (Array.isArray(cfg.autoSell)) {
         cfg.autoSell = cfg.autoSell.filter((id) => !idSet.has(id));
       }
+      removeIdsFromDiscard(cfg, idSet);
       const clearTarget = (target) => {
         if (Array.isArray(target.rarePickup)) target.rarePickup = target.rarePickup.filter((id) => !idSet.has(id));
         if (target.lootPriority && Array.isArray(target.lootPriority.items)) {
@@ -1207,10 +1276,14 @@
           target.lootFilter.items = uniqueIds(target.lootFilter.items.filter((id) => inScope(id) && !idSet.has(id))).slice(0, lootMax);
           if (!target.lootFilter.items.length && !target.lootFilter.skipRare) delete target.lootFilter;
         }
+        if (!scopeMapId) removeIdsFromDiscard(cfg, new Set(merged));
         const truncated = ids.some((id) => !merged.includes(id));
+        const hasGlobalDiscard = scopeMapId && Array.isArray(cfg.autoDiscard) && merged.some((id) => cfg.autoDiscard.includes(id));
         return {
           changed: merged.length,
-          note: truncated ? `已達${scopeMapId ? "單圖" : "全域"}必撿上限 ${pickMax} 項，保留前 ${pickMax} 項` : "",
+          note: truncated
+            ? `已達${scopeMapId ? "單圖" : "全域"}必撿上限 ${pickMax} 項，保留前 ${pickMax} 項`
+            : (hasGlobalDiscard ? "本圖必撿會覆蓋全域丟棄清單" : ""),
         };
       }
       if (action === "priority") {
@@ -1221,10 +1294,14 @@
           target.lootFilter.items = uniqueIds(target.lootFilter.items.filter((id) => inScope(id) && !idSet.has(id))).slice(0, lootMax);
           if (!target.lootFilter.items.length && !target.lootFilter.skipRare) delete target.lootFilter;
         }
+        if (!scopeMapId) removeIdsFromDiscard(cfg, new Set(merged));
         const truncated = ids.some((id) => !merged.includes(id));
+        const hasGlobalDiscard = scopeMapId && Array.isArray(cfg.autoDiscard) && merged.some((id) => cfg.autoDiscard.includes(id));
         return {
           changed: merged.length,
-          note: truncated ? `已達優先撿上限 ${pickMax} 項，保留前 ${pickMax} 項` : "",
+          note: truncated
+            ? `已達優先撿上限 ${pickMax} 項，保留前 ${pickMax} 項`
+            : (hasGlobalDiscard ? "本圖優先撿會覆蓋全域丟棄清單" : ""),
         };
       }
       if (action === "skip") {
@@ -1278,6 +1355,13 @@
         return { ok: true, changed: 1, active: false, note: "" };
       }
       return { ...applyBulkLootAction(cfg, [id], "sell", scopeMapId, dropIds), active: true };
+    }
+    if (kind === "discard") {
+      if (flags.discardSet.has(id)) {
+        removeIdsFromDiscard(cfg, new Set([id]));
+        return { ok: true, changed: 1, active: false, note: "" };
+      }
+      return { ...applyBulkLootAction(cfg, [id], "discard", scopeMapId, dropIds), active: true };
     }
     if (kind === "rarePickup") {
       if (flags.rareSet.has(id)) {
@@ -1352,6 +1436,7 @@
               cat: isCard ? "card" : String(info[1] || "etc"),
               sell: Number(info[2]) || 0,
               weight: Number(info[3]) || 0,
+              cardSlots: Number(info[4]) || 0,
               isCard,
               maxRate: rate,
               sources: [monName],
@@ -1610,6 +1695,7 @@
     QUIVER_TO_ARROW,
     OVERRIDE_PICK_MAX,
     OVERRIDE_LOOT_MAX,
+    GLOBAL_LOOT_MAX,
     ITEM_CAT_LABELS,
     GEMSTONE_ITEMS,
     STAT_KEYS,
@@ -1654,6 +1740,7 @@
     setStorageKeep,
     isMapLootAction,
     getLootFlags,
+    findDiscardWarnings,
     applyBulkLootAction,
     toggleSingleLootAction,
     buildDropItemsForMaps,

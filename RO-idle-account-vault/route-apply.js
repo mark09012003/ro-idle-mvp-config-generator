@@ -29,8 +29,10 @@
     items: [
       "autoLoot",
       "lootFilter",
+      "lootRule",
       "lootPriority",
       "rarePickup",
+      "autoDiscard",
       "autoStorage",
       "restock",
       "townBuy",

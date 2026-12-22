@@ -71,14 +71,14 @@ globalThis.CombatLogs = {
     const body = row.data?.body || {};
     const type = body.type || "";
     if (/^(exp|baseLevelUp|jobLevelUp)$/.test(type)) return "exp";
-    if (/^(estimate|unpicked|worldMvpNote|worldMvp|mvp|drop|pickup)$/.test(type)) return "loot";
+    if (/^(estimate|unpicked|steal|worldMvpNote|worldMvp|mvp|drop|pickup)$/.test(type)) return "loot";
     if (/^(pickupFail|death|weight|noPotion|searchSlow)$/.test(type)) return "warn";
     if (/skill|spell|buff|support|heal/i.test(type)) return "skill";
     if (/attack|found|ambush|kill|target|searching|luring|devot/i.test(type)) return "combat";
     const text = row.text || "";
     if (/死亡|負重|背包已滿|無法撿取|沒有可用的回復|警告/.test(text)) return "warn";
     if (/EXP|Level 提升|經驗值|技能點|屬性點/.test(text) && !/MVP/.test(text)) return "exp";
-    if (/MVP|掉落|撿取|撿到|獲得物品|隊伍分配|稀有|卡片/.test(text)) return "loot";
+    if (/MVP|掉落|撿取|撿到|獲得物品|隊伍分配|稀有|卡片|丟棄清單|偷竊/.test(text)) return "loot";
     if (/技能|施放|詠唱|念咒|效果開始|效果結束|使用.+Lv|治癒|SP 消耗/.test(text)) return "skill";
     if (/攻擊|傷害|擊敗|鎖定目標|發現|搜尋|引怪|Miss|迴避|暴擊|衝過來/.test(text)) return "combat";
     return "system";
@@ -325,6 +325,13 @@ globalThis.CombatLogs = {
       case "worldMvp": return `${monster} · ${body.won ? "隊伍獲勝" : "其他隊伍獲勝"}。`;
       case "drop": return `${monster} 掉落 ${item} × ${body.qty ?? 1}。`;
       case "pickup": return `撿到 ${item} × ${body.qty ?? 1}。`;
+      case "unpicked": return body.discard
+        ? `丟棄清單：丟掉了 ${item} × ${body.qty ?? 1}。`
+        : `未撿起 ${item} × ${body.qty ?? 1}。`;
+      case "steal": return body.itemId != null
+        ? `偷竊成功！從 ${monster} 身上偷到 ${item}。${body.discard ? `丟棄清單：丟掉了 ${item} ×1。` : ""}`
+        : `嘗試偷竊 ${monster} 未成功。`;
+      case "discard": return `丟棄 ${item} × ${body.qty ?? 1}。`;
       case "exp": return `獲得 Base EXP ${number(body.baseExp ?? body.exp) || 0} / Job EXP ${number(body.jobExp) || 0}。`;
       case "baseLevelUp": return `Base Level 提升至 ${body.level ?? body.lv ?? "未知"}。`;
       case "jobLevelUp": return `Job Level 提升至 ${body.level ?? body.lv ?? "未知"}。`;

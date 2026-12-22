@@ -417,3 +417,108 @@ test("bard/dancer quick conditions, 3s adaptation interrupt, and buildEquipRuleF
   );
   assert.deepEqual(wornRule, { weapon: 1001, ammo: 1002, gear: [1010] });
 });
+
+test("autoDiscard loot management: global discard, mutual exclusions, warnings, cap, diff clearing, and batch sync", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+
+  // 1. ensureDraftShape omits empty autoDiscard and deduplicates non-empty list
+  const emptyCfg = M.ensureDraftShape({ autoDiscard: [] });
+  assert.equal("autoDiscard" in emptyCfg, false);
+
+  const base = M.ensureDraftShape({
+    autoStorage: { enabled: true, abovePercent: 70, items: [909, 984] },
+    autoSell: [914],
+    rarePickup: [4147, 909],
+    lootPriority: { items: [914] },
+    autoDiscard: [935, 935],
+  });
+  assert.deepEqual(base.autoDiscard, [935]);
+
+  // 2. Setting discard removes item from storage, sell, rarePickup, and lootPriority
+  const draft = M.clone(base);
+  const d1 = M.toggleSingleLootAction(draft, 909, "discard");
+  assert.equal(d1.ok, true);
+  assert.equal(d1.active, true);
+  assert.equal(M.getLootFlags(draft).discardSet.has(909), true);
+  assert.equal(M.getLootFlags(draft).storageSet.has(909), false);
+  assert.equal(M.getLootFlags(draft).rareSet.has(909), false);
+
+  const d2 = M.toggleSingleLootAction(draft, 914, "discard");
+  assert.equal(d2.ok, true);
+  assert.equal(M.getLootFlags(draft).discardSet.has(914), true);
+  assert.equal(M.getLootFlags(draft).sellSet.has(914), false);
+  assert.equal(M.getLootFlags(draft).prioSet.has(914), false);
+
+  // 3. Setting storage, sell, or global rarePickup removes item from autoDiscard
+  assert.equal(M.toggleSingleLootAction(draft, 909, "storage").ok, true);
+  assert.equal(M.getLootFlags(draft).discardSet.has(909), false);
+  assert.equal(M.getLootFlags(draft).storageSet.has(909), true);
+
+  assert.equal(M.toggleSingleLootAction(draft, 914, "sell").ok, true);
+  assert.equal(M.getLootFlags(draft).discardSet.has(914), false);
+  assert.equal(M.getLootFlags(draft).sellSet.has(914), true);
+
+  assert.equal(M.toggleSingleLootAction(draft, 935, "rarePickup").ok, true);
+  assert.equal(M.getLootFlags(draft).discardSet.has(935), false);
+  assert.equal("autoDiscard" in draft, false);
+
+  // 4. Clearing autoDiscard produces a diff that deletes autoDiscard on mergeConfigChanges
+  const diff = M.diffConfigPaths(base, draft);
+  assert.ok(diff.changedKeys.includes("autoDiscard"));
+  assert.ok(diff.changedSections.includes("items.discard"));
+  const mergedLive = M.mergeConfigChanges(base, draft, base);
+  assert.equal("autoDiscard" in mergedLive, false);
+
+  // 5. Map-scoped rarePickup preserves global autoDiscard (official atMap exemption behavior)
+  const mapCfg = M.ensureDraftShape({ autoDiscard: [909] });
+  const mapRes = M.toggleSingleLootAction(mapCfg, 909, "rarePickup", "prt_fild08", new Set([909]));
+  assert.equal(mapRes.ok, true);
+  assert.deepEqual(mapCfg.autoDiscard, [909]);
+  assert.equal(M.getLootFlags(mapCfg, "prt_fild08").rareSet.has(909), true);
+  assert.match(mapRes.note, /覆蓋全域丟棄/);
+
+  // 6. Bulk discard caps at GLOBAL_LOOT_MAX (500) and bulk clear removes autoDiscard cleanly
+  const capCfg = M.ensureDraftShape({});
+  const manyIds = Array.from({ length: 520 }, (_, i) => 10000 + i);
+  const capRes = M.applyBulkLootAction(capCfg, manyIds, "discard");
+  assert.equal(capRes.ok, true);
+  assert.equal(capCfg.autoDiscard.length, M.GLOBAL_LOOT_MAX);
+  assert.match(capRes.note, /500/);
+
+  assert.equal(M.applyBulkLootAction(capCfg, capCfg.autoDiscard, "clear").ok, true);
+  assert.equal("autoDiscard" in capCfg, false);
+
+  // 7. findDiscardWarnings flags cards and slotted equipment, ignores plain materials/unslotted items
+  const dropCatalog = {
+    items: {
+      909: ["傑勒比結晶", "material", 3, 1],
+      1101: ["長劍", "equipment", 50, 50, 3],
+      2301: ["棉襯衫", "equipment", 5, 10],
+      4001: ["波利卡片", "card", 10, 1],
+    },
+  };
+  assert.deepEqual(M.findDiscardWarnings([909, 1101, 2301, 4001], dropCatalog), [1101, 4001]);
+
+  // 8. Fine-grained batch sync isolates items.discard without overwriting autoSell or rarePickup
+  const plan = M.buildBatchSyncPlan(
+    { autoDiscard: [909, 914], autoSell: [999], rarePickup: [4001] },
+    [{
+      charId: "c1",
+      charName: "隊友",
+      snapshot: {
+        config: { autoSell: [501], rarePickup: [4147] },
+        profiles: [],
+      },
+    }],
+    ["items.discard"],
+    "live"
+  );
+  assert.deepEqual(plan[0].commands[0].config.autoDiscard, [909, 914]);
+  assert.deepEqual(plan[0].commands[0].config.autoSell, [501]);
+  assert.deepEqual(plan[0].commands[0].config.rarePickup, [4147]);
+
+  // 9. sidepanel.js sends X-RO-Config-Level: 11 so server accepts/clears autoDiscard
+  const sidepanelSrc = fs.readFileSync(path.join(__dirname, "..", "sidepanel.js"), "utf8");
+  assert.match(sidepanelSrc, /"x-ro-config-level":\s*"11"/);
+});

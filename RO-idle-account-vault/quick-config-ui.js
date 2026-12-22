@@ -92,7 +92,7 @@
         query: "",
         source: "map", // map | rotation | all | configured
         cat: "all", // all | card | equipment | material | consumable | ammo | etc
-        stateFilter: "all", // all | unset | rarePickup | priority | storage | sell | skip
+        stateFilter: "all", // all | unset | rarePickup | priority | storage | sell | skip | discard
         sort: "rate", // rate | sell | name
         msg: "",
         msgTone: "",
@@ -1549,6 +1549,7 @@
               name: String(info[0] || id),
               cat: String(info[1] || "etc"),
               sell: Number(info[2]) || 0,
+              cardSlots: Number(info[4]) || 0,
               isCard: info[1] === "card" || (id >= 4001 && id <= 4600),
               maxRate: 0,
               sources: [],
@@ -1563,6 +1564,7 @@
           ...flags.prioSet,
           ...flags.storageSet,
           ...flags.sellSet,
+          ...flags.discardSet,
           ...((d.lootFilter?.items || []).map(Number)),
           ...((scopeMapId ? M.getMapOverrideEntry(d, scopeMapId)?.lootFilter?.items || [] : []).map(Number)),
         ]);
@@ -1577,6 +1579,7 @@
             name: String(info?.[0] || meta?.name || `道具 #${id}`),
             cat: String(info?.[1] || meta?.dropCat || meta?.cat || "etc"),
             sell: Number(info?.[2] ?? meta?.sell ?? 0),
+            cardSlots: Number(info?.[4]) || 0,
             isCard: (id >= 4001 && id <= 4600) || info?.[1] === "card",
             maxRate: 0,
             sources: [],
@@ -1587,6 +1590,7 @@
 
       const dropListContainer = el("div", { class: "qc-mc-table" });
       const dropStatsEl = el("div", { class: "qc-drop-stats" });
+      const discardWarnEl = el("p", { class: "qc-discard-warn", hidden: true });
       const dropShownEl = el("span", { style: "font-size:10.5px;color:var(--dim);font-weight:700;white-space:nowrap" });
       const lootMsgEl = el("p", { class: "qc-mc-inline-msg", "data-tone": lt.msgTone || "", hidden: !lt.msg }, [lt.msg]);
       const setLootMsg = (text, tone = "ok") => {
@@ -1620,13 +1624,15 @@
           const isPrio = flags.prioSet.has(row.id);
           const isStore = flags.storageSet.has(row.id);
           const isSell = flags.sellSet.has(row.id);
+          const isDiscard = flags.discardSet.has(row.id);
           const isSkip = flags.isSkipped(row.id);
-          const isAny = isRare || isPrio || isStore || isSell || isSkip;
+          const isAny = isRare || isPrio || isStore || isSell || isDiscard || isSkip;
           if (lt.stateFilter === "unset" && isAny) return false;
           if (lt.stateFilter === "rarePickup" && !isRare) return false;
           if (lt.stateFilter === "priority" && !isPrio) return false;
           if (lt.stateFilter === "storage" && !isStore) return false;
           if (lt.stateFilter === "sell" && !isSell) return false;
+          if (lt.stateFilter === "discard" && !isDiscard) return false;
           if (lt.stateFilter === "skip" && !isSkip) return false;
           if (kw) {
             const sc = S
@@ -1646,9 +1652,19 @@
         lastFilteredIds = filtered.map((x) => x.id);
 
         if (isMapScope) {
-          dropStatsEl.textContent = `必撿 ${flags.rareSet.size}/${M.OVERRIDE_PICK_MAX} · 優先 ${flags.prioSet.size}/${M.OVERRIDE_PICK_MAX} · 存倉 ${flags.storageSet.size} · 賣出 ${flags.sellSet.size}`;
+          dropStatsEl.textContent = `必撿 ${flags.rareSet.size}/${M.OVERRIDE_PICK_MAX} · 優先 ${flags.prioSet.size}/${M.OVERRIDE_PICK_MAX} · 存倉 ${flags.storageSet.size} · 賣出 ${flags.sellSet.size} · 丟棄 ${flags.discardSet.size}`;
         } else {
-          dropStatsEl.textContent = `存倉 ${flags.storageSet.size} · 賣出 ${flags.sellSet.size} · 必撿進包 ${flags.rareSet.size} · 優先 ${flags.prioSet.size}`;
+          dropStatsEl.textContent = `存倉 ${flags.storageSet.size} · 賣出 ${flags.sellSet.size} · 丟棄 ${flags.discardSet.size} · 必撿進包 ${flags.rareSet.size} · 優先 ${flags.prioSet.size}`;
+        }
+
+        const warnedDiscardIds = M.findDiscardWarnings([...flags.discardSet], dropCatalog);
+        if (warnedDiscardIds.length) {
+          const names = warnedDiscardIds.slice(0, 6).map((id) => itemName(id)).join("、");
+          discardWarnEl.textContent = `⚠ 丟棄清單含卡片或有洞裝備，偷到／撿到也會直接丟掉：${names}${warnedDiscardIds.length > 6 ? ` 等 ${warnedDiscardIds.length} 項` : ""}`;
+          discardWarnEl.hidden = false;
+        } else {
+          discardWarnEl.textContent = "";
+          discardWarnEl.hidden = true;
         }
 
         const shown = filtered.slice(0, 80);
@@ -1662,7 +1678,8 @@
         const ACTION_BTNS = [
           ["rarePickup", "必撿", "is-must", "必撿進包（直進背包）"],
           ["priority", "優先", "is-prio", "優先撿"],
-          ["skip", "不撿", "is-danger", "不撿"],
+          ["skip", "不撿", "is-danger", "不撿（僅不撿地上掉落，偷竊仍會進包）"],
+          ["discard", "丟棄", "is-discard", "丟棄清單（全圖共用；掛機中偷到、撿到直接丟掉）"],
           ["storage", "存倉", "is-store", "自動存倉（全圖共用）"],
           ["sell", "賣出", "is-sell", "回城自動賣出（全圖共用）"],
         ];
@@ -1674,17 +1691,18 @@
           const isRare = flags.rareSet.has(row.id);
           const isPrio = flags.prioSet.has(row.id);
           const isSkip = flags.isSkipped(row.id);
+          const isDiscard = flags.discardSet.has(row.id);
           const isStore = flags.storageSet.has(row.id);
           const isSell = flags.sellSet.has(row.id);
-          const activeMap = { rarePickup: isRare, priority: isPrio, skip: isSkip, storage: isStore, sell: isSell };
-          const anySet = isRare || isPrio || isSkip || isStore || isSell;
+          const activeMap = { rarePickup: isRare, priority: isPrio, skip: isSkip, discard: isDiscard, storage: isStore, sell: isSell };
+          const anySet = isRare || isPrio || isSkip || isDiscard || isStore || isSell;
 
           dropListContainer.append(el("div", { class: `qc-drop-card-tr${anySet ? " is-configured" : ""}` }, [
             el("div", { class: "qc-mc-r1" }, [
               el("div", { class: "qc-mc-title" }, [
                 el("span", { class: "qc-mc-name", title: `${row.name} (#${row.id})` }, [row.name]),
                 row.isCard ? el("span", { class: "qc-mc-tag is-mvp" }, ["卡"]) : null,
-                el("span", { class: "qc-mc-lv" }, [`#${row.id}·${catLbl}`]),
+                el("span", { class: "qc-mc-lv" }, [`#${row.id}·${catLbl}${row.cardSlots ? ` [${row.cardSlots}]` : ""}`]),
               ]),
               el("div", { class: "qc-drop-meta-right" }, [
                 el("span", {}, [rateText]),
@@ -1694,7 +1712,7 @@
             row.sources?.length ? el("div", { class: "qc-drop-src", title: `來源：${row.sources.join("、")}` }, [
               `來源：${row.sources.slice(0, 4).join("、")}${row.sources.length > 4 ? "…" : ""}`,
             ]) : null,
-            el("div", { class: "qc-seg is-full-5" }, ACTION_BTNS.map(([kind, lbl, activeCls, tip]) => {
+            el("div", { class: "qc-seg is-full-6" }, ACTION_BTNS.map(([kind, lbl, activeCls, tip]) => {
               const disabled = isMapScope && M.isMapLootAction(kind) && !activeDropIds.has(row.id);
               return el("button", {
                 type: "button",
@@ -1724,6 +1742,14 @@
           setLootMsg("目前篩選沒有可套用的道具", "warn");
           return;
         }
+        if (action === "discard") {
+          const risky = M.findDiscardWarnings(lastFilteredIds, dropCatalog);
+          if (risky.length) {
+            const sample = risky.slice(0, 5).map((id) => itemName(id)).join("、");
+            const ok = window.confirm(`目前篩選結果包含 ${risky.length} 項卡片或有洞裝備（${sample}${risky.length > 5 ? " 等" : ""}）。\n加入丟棄清單後，掛機偷到或撿到會直接消失拿不回來，確定仍要全部加入？`);
+            if (!ok) return;
+          }
+        }
         let res = { ok: true };
         updateDraft((cfg) => { res = M.applyBulkLootAction(cfg, lastFilteredIds, action, scopeMapId, activeDropIds); }, false);
         if (!res?.ok) {
@@ -1751,6 +1777,7 @@
         ]),
         buildSmartMapPicker(activeMapId, (mid) => { lt.mapId = mid; lt.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
         dropStatsEl,
+        discardWarnEl,
         lootCapBox,
         el("div", { class: "qc-mc-filter-row" }, [
           el("input", { type: "search", class: "qc-search", placeholder: "搜尋道具名稱、ID 或怪物…", value: lt.query, onInput: (e) => { lt.query = e.target.value; rebuildDropList(); } }),
@@ -1758,7 +1785,7 @@
         ]),
         el("div", { class: "qc-drop-filter-3" }, [
           makeSelect(catOpts, lt.cat, (v) => { lt.cat = v; rebuildDropList(); }),
-          makeSelect([["all", "全部狀態"], ["unset", "未設定"], ["rarePickup", "必撿進包"], ["priority", "優先撿"], ["storage", "存倉"], ["sell", "賣出"], ["skip", "不撿"]], lt.stateFilter, (v) => { lt.stateFilter = v; rebuildDropList(); }),
+          makeSelect([["all", "全部狀態"], ["unset", "未設定"], ["rarePickup", "必撿進包"], ["priority", "優先撿"], ["storage", "存倉"], ["sell", "賣出"], ["skip", "不撿"], ["discard", "丟棄清單"]], lt.stateFilter, (v) => { lt.stateFilter = v; rebuildDropList(); }),
           makeSelect([["rate", "掉落率優先"], ["sell", "賣價高→低"], ["name", "依名稱"]], lt.sort, (v) => { lt.sort = v; rebuildDropList(); }),
         ]),
         el("div", { class: "qc-mc-batch" }, [
@@ -1784,6 +1811,7 @@
           el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("storage", "全部存倉") }, ["全存倉"]),
           el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("sell", "全部賣出") }, ["全賣出"]),
           el("button", { type: "button", class: "qc-mc-batch-btn is-danger", onClick: () => runBulk("skip", "全部不撿") }, ["全不撿"]),
+          el("button", { type: "button", class: "qc-mc-batch-btn is-discard", onClick: () => runBulk("discard", "全部加入丟棄清單") }, ["全丟棄"]),
           el("button", { type: "button", class: "qc-mc-batch-btn", onClick: () => runBulk("clear", "清除篩選設定") }, ["清除"]),
         ]),
         lootMsgEl,
@@ -1992,7 +2020,53 @@
         ]),
       ]);
 
-      return [arrowCard, generalCard, gemDet, stoDet];
+      const discardItems = Array.isArray(d.autoDiscard) ? d.autoDiscard : [];
+      const discardWarned = M.findDiscardWarnings(discardItems, catalogs.dropCatalog);
+      const discardDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.autoDiscardItems) }, [
+        el("summary", { onClick: () => { qstate.openDetails.autoDiscardItems = !discardDet.open; } }, [
+          "🗑 丟棄清單（偷到／撿到直接丟掉）",
+          el("span", { class: "qc-pill-tag" }, [`丟棄 ${discardItems.length}/${M.GLOBAL_LOOT_MAX || 500}`]),
+        ]),
+        el("div", { class: "qc-details-body" }, [
+          el("p", { class: "qc-hint" }, ["掛機中偷到、撿到清單裡的道具會直接丟掉（拿不回來），不進背包；背包裡原本有的不動。必撿、優先撿清單裡的道具不會丟（全圖共用）。"]),
+          discardWarned.length
+            ? el("p", { class: "qc-discard-warn" }, [
+                `⚠ 注意：清單含卡片或有洞裝備，拿到也會丟掉：${discardWarned.slice(0, 6).map((id) => itemName(id)).join("、")}${discardWarned.length > 6 ? ` 等 ${discardWarned.length} 項` : ""}`,
+              ])
+            : null,
+          ...discardItems.map((id) => el("div", { class: "qc-sk-bar" }, [
+            el("span", { class: "qc-sk-name", title: `${itemName(id)} (#${id})` }, [itemName(id)]),
+            el("span", { class: "qc-mc-lv" }, [`#${id}`]),
+            el("button", {
+              class: "qc-ico-btn",
+              type: "button",
+              title: `從丟棄清單移除 ${itemName(id)}`,
+              onClick: () => updateDraft((cfg) => { M.toggleSingleLootAction(cfg, id, "discard"); }, true),
+            }, ["×"]),
+          ])),
+          discardItems.length
+            ? el("div", { class: "qc-row" }, [
+                el("button", {
+                  type: "button",
+                  class: "qc-mc-batch-btn is-danger",
+                  onClick: () => {
+                    if (!window.confirm(`確定清空全部 ${discardItems.length} 項丟棄清單？`)) return;
+                    updateDraft((cfg) => { delete cfg.autoDiscard; }, true);
+                  },
+                }, [`清空丟棄清單（${discardItems.length}）`]),
+              ])
+            : null,
+          buildSmartItemSinglePicker(0, "sell", (id) => updateDraft((cfg) => {
+            M.applyBulkLootAction(cfg, [id], "discard");
+          }, true), {
+            actionLabel: "+ 丟棄",
+            emptyLabel: "+ 搜尋新增丟棄道具…",
+            activeSet: new Set(discardItems.map(String)),
+          }),
+        ]),
+      ]);
+
+      return [arrowCard, generalCard, gemDet, stoDet, discardDet];
     }
 
     function buildSaveBar() {

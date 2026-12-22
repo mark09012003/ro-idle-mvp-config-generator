@@ -424,3 +424,21 @@ test("mergeAutoconfigOntoBase preserves per-character autoStorage settings and s
   const mergedNew = RouteApply.mergeAutoconfigOntoBase({ lockMap: "prt_fild08" }, incomingEnabled);
   assert.deepEqual(mergedNew.autoStorage, incomingEnabled.config.autoStorage);
 });
+
+test("mergeAutoconfigOntoBase supports autoDiscard and lootRule under items section", () => {
+  const baseConfig = {
+    lockMap: "prt_fild08",
+    autoSell: [909],
+  };
+  const incoming = makeProfile("01", "prt_fild08", {
+    sections: ["items"],
+    extraConfig: {
+      autoDiscard: [909, 914],
+      lootRule: { minZenyPerWeight: 50, skipTypes: ["weapon"] },
+    },
+  });
+  const merged = RouteApply.mergeAutoconfigOntoBase(baseConfig, incoming);
+  assert.deepEqual(merged.autoDiscard, [909, 914]);
+  assert.deepEqual(merged.lootRule, { minZenyPerWeight: 50, skipTypes: ["weapon"] });
+  assert.deepEqual(merged.autoSell, [909]);
+});

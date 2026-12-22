@@ -245,4 +245,17 @@ assert.equal(CombatLogs.translateMonsterIds("怪物 #9999 離開戰鬥。", new 
   assert.equal(includeMinionsSummary.otherDamageDealt, 0);
 }
 
+// AutoDiscard log events: unpicked(discard), steal(discard), and manual discard
+{
+  const labels = {items: {909: "傑勒比結晶"}};
+  const names = new Map([[1002, "波利"]]);
+  const describe = body => CombatLogs.describeArchivedEvent({data: {body}}, names, labels);
+  assert.equal(describe({type: "unpicked", itemId: 909, qty: 2, discard: true}), "丟棄清單：丟掉了 傑勒比結晶 × 2。");
+  assert.equal(describe({type: "unpicked", itemId: 909, qty: 1}), "未撿起 傑勒比結晶 × 1。");
+  assert.equal(describe({type: "steal", monsterId: 1002, itemId: 909, discard: true}), "偷竊成功！從 波利 身上偷到 傑勒比結晶。丟棄清單：丟掉了 傑勒比結晶 ×1。");
+  assert.equal(describe({type: "discard", itemId: 909, qty: 3}), "丟棄 傑勒比結晶 × 3。");
+  assert.equal(CombatLogs.category({data: {body: {type: "steal"}}}), "loot");
+  assert.equal(CombatLogs.category({text: "丟棄清單：丟掉了 傑勒比結晶 ×1。"}), "loot");
+}
+
 console.log("logs-model dedupe tests passed");

@@ -2384,6 +2384,7 @@ async function sendGameCharacterCommandInTab(charId, command) {
         headers: {
           "content-type": "application/json",
           "x-ro-client": "1",
+          "x-ro-config-level": "11",
         },
         body: JSON.stringify({ commandId, command }),
         signal: AbortSignal.timeout(20000),

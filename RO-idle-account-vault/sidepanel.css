@@ -2717,6 +2717,16 @@ body {
   padding: 0 2px;
   font-size: 10.5px;
 }
+.qc-seg.is-full-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  width: 100%;
+}
+.qc-seg.is-full-6 .qc-seg-btn {
+  height: 20px;
+  padding: 0 1px;
+  font-size: 10px;
+}
 .qc-seg-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -2729,6 +2739,10 @@ body {
   background: #0f766e;
   color: #fff;
 }
+.qc-seg-btn.is-active.is-discard {
+  background: #9f1239;
+  color: #fff;
+}
 .qc-seg-btn.is-active.is-store {
   background: #4338ca;
   color: #fff;
@@ -2736,6 +2750,25 @@ body {
 .qc-seg-btn.is-active.is-sell {
   background: #b45309;
   color: #fff;
+}
+.qc-mc-batch-btn.is-discard {
+  border-color: #fda4af;
+  color: #9f1239;
+  background: #fff1f2;
+}
+.qc-mc-batch-btn.is-discard:hover {
+  background: #ffe4e6;
+}
+.qc-discard-warn {
+  margin: 0;
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px solid #fda4af;
+  background: #fff1f2;
+  color: #9f1239;
+  font-size: 10.5px;
+  line-height: 1.35;
+  font-weight: 600;
 }
 .qc-drop-stats {
   font-size: 10.5px;
