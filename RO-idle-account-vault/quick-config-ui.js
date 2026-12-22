@@ -1746,12 +1746,45 @@
           });
       const activeDropIds = new Set(activeMapDrops.map((r) => r.id));
 
-      const collectSourceItems = () => {
-        if (lt.source === "map") return activeMapDrops;
-        if (lt.source === "rotation" && dropCatalog) {
-          return M.buildDropItemsForMaps(dropCatalog, getRotMapIds());
-        }
+      const makeItemRowById = (id, byIdMap = null) => {
+        if (byIdMap && byIdMap.has(id)) return byIdMap.get(id);
+        const meta = catalogs.itemById.get(id);
+        const info = dropCatalog?.items?.[String(id)];
+        return {
+          id,
+          name: String(info?.[0] || meta?.name || `道具 #${id}`),
+          cat: String(info?.[1] || meta?.dropCat || meta?.cat || "etc"),
+          sell: Number(info?.[2] ?? meta?.sell ?? 0),
+          cardSlots: Number(info?.[4]) || 0,
+          isCard: (id >= 4001 && id <= 4600) || info?.[1] === "card",
+          maxRate: 0,
+          sources: [],
+        };
+      };
+
+      const collectSourceItems = (includeAllConfigured = false) => {
         const byId = new Map(activeMapDrops.map((x) => [x.id, x]));
+        if (lt.source === "map") {
+          const base = [...activeMapDrops];
+          if (includeAllConfigured) {
+            for (const id of M.collectAllConfiguredLootIds(d)) {
+              if (!id || byId.has(id)) continue;
+              base.push({ ...makeItemRowById(id), fromOtherConfigured: true });
+            }
+          }
+          return base;
+        }
+        if (lt.source === "rotation" && dropCatalog) {
+          const rotDrops = M.buildDropItemsForMaps(dropCatalog, getRotMapIds());
+          if (includeAllConfigured) {
+            const rotIds = new Set(rotDrops.map((x) => x.id));
+            for (const id of M.collectAllConfiguredLootIds(d)) {
+              if (!id || rotIds.has(id)) continue;
+              rotDrops.push({ ...makeItemRowById(id, byId), fromOtherConfigured: true });
+            }
+          }
+          return rotDrops;
+        }
         if (lt.source === "all" && dropCatalog?.items) {
           for (const [idStr, info] of Object.entries(dropCatalog.items)) {
             const id = Number(idStr);
@@ -1767,37 +1800,15 @@
               sources: [],
             });
           }
+          for (const id of M.collectAllConfiguredLootIds(d)) {
+            if (!id || byId.has(id)) continue;
+            byId.set(id, makeItemRowById(id));
+          }
           return [...byId.values()];
         }
-        // "configured" or fallback
-        const flags = M.getLootFlags(d, scopeMapId);
-        const cfgIds = new Set([
-          ...flags.rareSet,
-          ...flags.prioSet,
-          ...flags.storageSet,
-          ...flags.sellSet,
-          ...flags.discardSet,
-          ...((d.lootFilter?.items || []).map(Number)),
-          ...((scopeMapId ? M.getMapOverrideEntry(d, scopeMapId)?.lootFilter?.items || [] : []).map(Number)),
-        ]);
-        const list = [];
-        for (const id of cfgIds) {
-          if (!id) continue;
-          if (byId.has(id)) { list.push(byId.get(id)); continue; }
-          const meta = catalogs.itemById.get(id);
-          const info = dropCatalog?.items?.[String(id)];
-          list.push({
-            id,
-            name: String(info?.[0] || meta?.name || `道具 #${id}`),
-            cat: String(info?.[1] || meta?.dropCat || meta?.cat || "etc"),
-            sell: Number(info?.[2] ?? meta?.sell ?? 0),
-            cardSlots: Number(info?.[4]) || 0,
-            isCard: (id >= 4001 && id <= 4600) || info?.[1] === "card",
-            maxRate: 0,
-            sources: [],
-          });
-        }
-        return list;
+        // "configured" or fallback: ALL items configured in global OR ANY mapOverrides!
+        const cfgIds = M.collectAllConfiguredLootIds(d);
+        return cfgIds.filter(Boolean).map((id) => makeItemRowById(id, byId));
       };
 
       const dropListContainer = el("div", { class: "qc-mc-table" });
@@ -1826,8 +1837,16 @@
 
       function rebuildDropList() {
         const flags = M.getLootFlags(d, scopeMapId);
-        const sourceItems = collectSourceItems();
         const kw = String(lt.query || "").trim();
+        const sourceItems = collectSourceItems(Boolean(kw));
+        const mapNameOnly = (mid) => catalogs.mapById.get(mid)?.name || mid;
+        const summaryCache = new Map();
+        const getSummary = (id) => {
+          if (!summaryCache.has(id)) {
+            summaryCache.set(id, M.summarizeItemLootRules(d, id, { mapLabel: mapNameOnly, dropCatalog }));
+          }
+          return summaryCache.get(id);
+        };
 
         const filtered = sourceItems.filter((row) => {
           const cat = normalizeCat(row);
@@ -1839,16 +1858,30 @@
           const isDiscard = flags.discardSet.has(row.id);
           const isSkip = flags.isSkipped(row.id);
           const isAny = isRare || isPrio || isStore || isSell || isDiscard || isSkip;
-          if (lt.stateFilter === "unset" && isAny) return false;
-          if (lt.stateFilter === "rarePickup" && !isRare) return false;
-          if (lt.stateFilter === "priority" && !isPrio) return false;
+          if (lt.stateFilter === "unset") {
+            const sum = getSummary(row.id);
+            if (isAny || sum.hasAny) return false;
+          }
+          if (lt.stateFilter === "rarePickup") {
+            const sum = getSummary(row.id);
+            if (!isRare && !(lt.source === "configured" && (sum.global.rarePickup || sum.mapOverrides.some((o) => o.rarePickup)))) return false;
+          }
+          if (lt.stateFilter === "priority") {
+            const sum = getSummary(row.id);
+            if (!isPrio && !(lt.source === "configured" && (sum.global.priority || sum.mapOverrides.some((o) => o.priority)))) return false;
+          }
           if (lt.stateFilter === "storage" && !isStore) return false;
           if (lt.stateFilter === "sell" && !isSell) return false;
           if (lt.stateFilter === "discard" && !isDiscard) return false;
-          if (lt.stateFilter === "skip" && !isSkip) return false;
+          if (lt.stateFilter === "skip") {
+            const sum = getSummary(row.id);
+            if (!isSkip && !(lt.source === "configured" && (sum.global.skip || sum.mapOverrides.some((o) => o.skip)))) return false;
+          }
           if (kw) {
+            const sum = getSummary(row.id);
+            const mapNames = sum.mapOverrides.map((o) => o.mapName);
             const sc = S
-              ? S.scoreTextMatch(kw, row.name, [String(row.id), ...(row.sources || [])])
+              ? S.scoreTextMatch(kw, row.name, [String(row.id), ...(row.sources || []), ...mapNames])
               : (row.name.includes(kw) || String(row.id).includes(kw) ? 60 : 0);
             if (sc <= 0) return false;
           }
@@ -1856,6 +1889,12 @@
         });
 
         filtered.sort((a, b) => {
+          if (kw) {
+            // When searching, show configured items first so rules are immediately visible!
+            const ca = getSummary(a.id).hasAny ? 1 : 0;
+            const cb = getSummary(b.id).hasAny ? 1 : 0;
+            if (cb !== ca) return cb - ca;
+          }
           if (lt.sort === "sell") return (b.sell - a.sell) || (b.maxRate - a.maxRate) || (a.id - b.id);
           if (lt.sort === "name") return a.name.localeCompare(b.name, "zh-Hant") || (a.id - b.id);
           return (b.maxRate - a.maxRate) || (b.sell - a.sell) || (a.id - b.id);
@@ -1883,7 +1922,16 @@
         dropShownEl.textContent = `${shown.length}/${filtered.length} 項`;
         dropListContainer.replaceChildren();
         if (!shown.length) {
-          dropListContainer.append(el("div", { class: "qc-mc-empty" }, ["沒有符合篩選條件的掉落物"]));
+          dropListContainer.append(el("div", { class: "qc-mc-empty", style: "display:flex;flex-direction:column;align-items:center;gap:6px" }, [
+            el("span", {}, [kw ? `目前範圍找不到符合「${kw}」的掉落物或已設定項目` : "沒有符合篩選條件的掉落物"]),
+            kw && lt.source !== "all"
+              ? el("button", {
+                  type: "button",
+                  class: "btn tiny primary",
+                  onClick: () => { lt.source = "all"; render(); },
+                }, [`在「全部道具」搜尋「${kw}」`])
+              : null,
+          ]));
           return;
         }
 
@@ -1907,13 +1955,54 @@
           const isStore = flags.storageSet.has(row.id);
           const isSell = flags.sellSet.has(row.id);
           const activeMap = { rarePickup: isRare, priority: isPrio, skip: isSkip, discard: isDiscard, storage: isStore, sell: isSell };
-          const anySet = isRare || isPrio || isSkip || isDiscard || isStore || isSell;
+          const summary = getSummary(row.id);
+          const anySet = isRare || isPrio || isSkip || isDiscard || isStore || isSell || summary.hasAny;
+
+          const hasOtherScopeRule = summary.mapOverrides.some((o) => !isMapScope || o.mapId !== activeMapId)
+            || (isMapScope && (summary.global.rarePickup || summary.global.priority || summary.global.skip || summary.global.onlyPick));
+          const showRuleStrip = Boolean(kw || lt.source === "configured" || hasOtherScopeRule);
+
+          let rulesStrip = null;
+          if (showRuleStrip) {
+            const ruleChips = [];
+            if (summary.global.labels.length) {
+              ruleChips.push(el("button", {
+                type: "button",
+                class: `qc-rule-chip${!isMapScope ? " is-current" : ""}`,
+                title: "點擊切到全域設定編輯此道具",
+                onClick: () => {
+                  lt.scope = "global";
+                  render();
+                },
+              }, [`全域：${summary.global.labels.join("・")}`]));
+            }
+            for (const ov of summary.mapOverrides) {
+              const isCurMap = isMapScope && ov.mapId === activeMapId;
+              ruleChips.push(el("button", {
+                type: "button",
+                class: `qc-rule-chip is-map${isCurMap ? " is-current" : ""}`,
+                title: `點擊切到單圖覆寫「${ov.mapName}」編輯此道具`,
+                onClick: () => {
+                  lt.scope = "mapOverride";
+                  lt.mapId = ov.mapId;
+                  render();
+                },
+              }, [`${ov.mapName}：${ov.labels.join("・")}`]));
+            }
+            if (!ruleChips.length && kw) {
+              ruleChips.push(el("span", { class: "qc-rule-empty" }, ["尚未設定任何處理方式"]));
+            }
+            if (ruleChips.length) {
+              rulesStrip = el("div", { class: "qc-drop-rules" }, ruleChips);
+            }
+          }
 
           dropListContainer.append(el("div", { class: `qc-drop-card-tr${anySet ? " is-configured" : ""}` }, [
             el("div", { class: "qc-mc-r1" }, [
               el("div", { class: "qc-mc-title" }, [
                 el("span", { class: "qc-mc-name", title: `${row.name} (#${row.id})` }, [row.name]),
                 row.isCard ? el("span", { class: "qc-mc-tag is-mvp" }, ["卡"]) : null,
+                row.fromOtherConfigured ? el("span", { class: "qc-mc-tag is-other-cfg", title: "此道具非目前選擇地圖的掉落物，但在全域或其他單圖有設定" }, ["已設"]) : null,
                 el("span", { class: "qc-mc-lv" }, [`#${row.id}·${catLbl}${row.cardSlots ? ` [${row.cardSlots}]` : ""}`]),
               ]),
               el("div", { class: "qc-drop-meta-right" }, [
@@ -1924,6 +2013,7 @@
             row.sources?.length ? el("div", { class: "qc-drop-src", title: `來源：${row.sources.join("、")}` }, [
               `來源：${row.sources.slice(0, 4).join("、")}${row.sources.length > 4 ? "…" : ""}`,
             ]) : null,
+            rulesStrip,
             el("div", { class: "qc-seg is-full-6" }, ACTION_BTNS.map(([kind, lbl, activeCls, tip]) => {
               const disabled = isMapScope && M.isMapLootAction(kind) && !activeDropIds.has(row.id);
               return el("button", {

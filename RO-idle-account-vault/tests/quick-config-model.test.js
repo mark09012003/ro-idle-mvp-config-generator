@@ -619,3 +619,77 @@ test("smart delta sync merges only exact additions/removals across characters, p
   assert.equal(sharedAll.includes("equip"), false);
   assert.equal(sharedAll.includes("stats"), false);
 });
+
+test("collectAllConfiguredLootIds and summarizeItemLootRules list global and all per-map override rules", () => {
+  const cfg = M.ensureDraftShape({
+    rarePickup: [4147],
+    autoDiscard: [909],
+    autoStorage: { enabled: true, abovePercent: 70, items: [984], keep: { 984: 2 } },
+    autoSell: [914],
+    lootFilter: { mode: "except", items: [915] },
+    mapOverrides: [
+      { maps: ["gl_knt02"], rarePickup: [984], lootPriority: { items: [909] } },
+      { maps: ["pay_dun04", "gef_dun02"], lootFilter: { mode: "except", items: [984] } },
+      { maps: ["prt_fild08"], lootFilter: { mode: "only", items: [4001] } },
+    ],
+  });
+
+  // collectAllConfiguredLootIds gathers global AND all mapOverrides items
+  const allIds = M.collectAllConfiguredLootIds(cfg);
+  for (const id of [4147, 909, 984, 914, 915, 4001]) {
+    assert.ok(allIds.includes(id), `expected ${id} in configured loot IDs`);
+  }
+
+  const dropCatalog = {
+    maps: [
+      ["prt_fild08", "普隆德拉南門", [1002]],
+    ],
+    monsters: {
+      1002: ["波利", 1, 0, 0, "water", "plant", "medium", [[909, 7000, 0], [4001, 1, 1]]],
+    },
+    items: {
+      909: ["傑勒比結晶", "material", 3, 1],
+      4001: ["波利卡片", "card", 10, 1],
+    },
+  };
+  const mapLabel = (id) => ({ gl_knt02: "古城騎士團 2樓", pay_dun04: "斐揚洞穴 4樓", gef_dun02: "吉芬地下城 2樓", prt_fild08: "普隆德拉南門" }[id] || id);
+
+  // Item 984: global 存倉(留2) + gl_knt02 必撿 + pay_dun04/gef_dun02 不撿 (NOT spammed by prt_fild08 only-mode since prt_fild08 doesn't drop 984)
+  const s984 = M.summarizeItemLootRules(cfg, 984, { mapLabel, dropCatalog });
+  assert.equal(s984.hasAny, true);
+  assert.deepEqual(s984.global.labels, ["存倉(留2)"]);
+  assert.equal(s984.mapOverrides.length, 3);
+  assert.deepEqual(s984.mapOverrides[0], {
+    mapId: "gl_knt02",
+    mapName: "古城騎士團 2樓",
+    rarePickup: true,
+    priority: false,
+    onlyPick: false,
+    skip: false,
+    labels: ["必撿"],
+  });
+  assert.equal(s984.mapOverrides[1].mapName, "斐揚洞穴 4樓");
+  assert.deepEqual(s984.mapOverrides[1].labels, ["不撿"]);
+  assert.equal(s984.mapOverrides[2].mapName, "吉芬地下城 2樓");
+  assert.deepEqual(s984.mapOverrides[2].labels, ["不撿"]);
+
+  // Item 909: global 丟棄 + gl_knt02 優先 + prt_fild08 不撿(只撿模式) because prt_fild08 drops 909
+  const s909 = M.summarizeItemLootRules(cfg, 909, { mapLabel, dropCatalog });
+  assert.deepEqual(s909.global.labels, ["丟棄"]);
+  assert.equal(s909.mapOverrides.length, 2);
+  assert.deepEqual(s909.mapOverrides[0].labels, ["優先"]);
+  assert.equal(s909.mapOverrides[1].mapId, "prt_fild08");
+  assert.deepEqual(s909.mapOverrides[1].labels, ["不撿(只撿模式)"]);
+
+  // Item 4001: prt_fild08 只撿
+  const s4001 = M.summarizeItemLootRules(cfg, 4001, { mapLabel, dropCatalog });
+  assert.equal(s4001.global.labels.length, 0);
+  assert.equal(s4001.mapOverrides.length, 1);
+  assert.deepEqual(s4001.mapOverrides[0].labels, ["只撿"]);
+
+  // Unconfigured item returns hasAny: false
+  const sNone = M.summarizeItemLootRules(cfg, 99999, { mapLabel, dropCatalog });
+  assert.equal(sNone.hasAny, false);
+  assert.deepEqual(sNone.global.labels, []);
+  assert.deepEqual(sNone.mapOverrides, []);
+});

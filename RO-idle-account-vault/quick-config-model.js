@@ -1578,6 +1578,134 @@
     return out;
   }
 
+  function collectAllConfiguredLootIds(cfg) {
+    const safeCfg = cfg && typeof cfg === "object" ? cfg : {};
+    const ids = new Set();
+    const addArr = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const raw of arr) {
+        const n = Number(raw);
+        if (Number.isInteger(n) && n > 0) ids.add(n);
+      }
+    };
+    addArr(safeCfg.rarePickup);
+    addArr(safeCfg.lootPriority?.items);
+    addArr(safeCfg.lootFilter?.items);
+    addArr(safeCfg.autoDiscard);
+    addArr(safeCfg.autoStorage?.items);
+    addArr(safeCfg.autoSell);
+    for (const entry of (Array.isArray(safeCfg.mapOverrides) ? safeCfg.mapOverrides : [])) {
+      if (!entry || typeof entry !== "object") continue;
+      addArr(entry.rarePickup);
+      addArr(entry.lootPriority?.items);
+      addArr(entry.lootFilter?.items);
+    }
+    return [...ids];
+  }
+
+  function mapDropsItem(dropCatalog, mapId, itemId) {
+    if (!dropCatalog || !Array.isArray(dropCatalog.maps) || !dropCatalog.monsters) return false;
+    const mapRow = dropCatalog.maps.find((m) => m && m[0] === mapId);
+    if (!mapRow || !Array.isArray(mapRow[2])) return false;
+    const nid = Number(itemId);
+    for (const monId of mapRow[2]) {
+      const mon = dropCatalog.monsters[String(monId)];
+      if (!mon || !Array.isArray(mon[7])) continue;
+      if (mon[7].some((d) => Number(d[0]) === nid)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Summarizes ALL configured loot handling rules for a single item across
+   * global settings (rarePickup, lootPriority, lootFilter, autoDiscard, autoStorage, autoSell)
+   * AND every per-map override in mapOverrides.
+   */
+  function summarizeItemLootRules(cfg, itemId, options = {}) {
+    const safeCfg = cfg && typeof cfg === "object" ? cfg : {};
+    const id = Number(itemId);
+    const mapLabelFn = typeof options.mapLabel === "function" ? options.mapLabel : (mid) => mid;
+    const dropCatalog = options.dropCatalog || null;
+    if (!Number.isInteger(id) || id <= 0) {
+      return {
+        itemId: id,
+        global: { rarePickup: false, priority: false, skip: false, onlyPick: false, discard: false, storage: false, storageKeep: 0, sell: false, labels: [] },
+        mapOverrides: [],
+        hasAny: false,
+      };
+    }
+
+    const hasId = (arr) => Array.isArray(arr) && arr.some((x) => Number(x) === id);
+    const gRare = hasId(safeCfg.rarePickup);
+    const gPrio = hasId(safeCfg.lootPriority?.items);
+    const gLf = safeCfg.lootFilter && typeof safeCfg.lootFilter === "object" ? safeCfg.lootFilter : null;
+    const gOnlyPick = Boolean(gLf && gLf.mode === "only" && hasId(gLf.items));
+    const gSkip = Boolean(gLf && ((gLf.mode === "except" && hasId(gLf.items)) || (gLf.mode === "only" && !hasId(gLf.items))));
+    const gDiscard = hasId(safeCfg.autoDiscard);
+    const gStorage = hasId(safeCfg.autoStorage?.items);
+    const gKeep = gStorage ? (Number(safeCfg.autoStorage?.keep?.[id] ?? safeCfg.autoStorage?.keep?.[String(id)]) || 0) : 0;
+    const gSell = hasId(safeCfg.autoSell);
+
+    const gLabels = [];
+    if (gRare) gLabels.push("必撿");
+    if (gPrio) gLabels.push("優先");
+    if (gOnlyPick) gLabels.push("只撿");
+    else if (gSkip) gLabels.push(gLf.mode === "only" ? "不撿(只撿模式)" : "不撿");
+    if (gDiscard) gLabels.push("丟棄");
+    if (gStorage) gLabels.push(gKeep > 0 ? `存倉(留${gKeep})` : "存倉");
+    if (gSell) gLabels.push("賣出");
+
+    const mapOverrides = [];
+    for (const entry of (Array.isArray(safeCfg.mapOverrides) ? safeCfg.mapOverrides : [])) {
+      if (!entry || !Array.isArray(entry.maps) || !entry.maps.length) continue;
+      const mRare = hasId(entry.rarePickup);
+      const mPrio = hasId(entry.lootPriority?.items);
+      const mLf = entry.lootFilter && typeof entry.lootFilter === "object" ? entry.lootFilter : null;
+      const mOnlyPick = Boolean(mLf && mLf.mode === "only" && hasId(mLf.items));
+      const mExceptSkip = Boolean(mLf && mLf.mode === "except" && hasId(mLf.items));
+      const mOnlyImplicitSkip = Boolean(mLf && mLf.mode === "only" && !hasId(mLf.items));
+
+      for (const mid of entry.maps) {
+        const labels = [];
+        if (mRare) labels.push("必撿");
+        if (mPrio) labels.push("優先");
+        if (mOnlyPick) labels.push("只撿");
+        else if (mExceptSkip) labels.push("不撿");
+        else if (mOnlyImplicitSkip && (!dropCatalog || mapDropsItem(dropCatalog, mid, id))) {
+          labels.push("不撿(只撿模式)");
+        }
+        if (!labels.length) continue;
+        mapOverrides.push({
+          mapId: mid,
+          mapName: mapLabelFn(mid),
+          rarePickup: mRare,
+          priority: mPrio,
+          onlyPick: mOnlyPick,
+          skip: mExceptSkip || (mOnlyImplicitSkip && labels.includes("不撿(只撿模式)")),
+          labels,
+        });
+      }
+    }
+
+    const hasAny = gLabels.length > 0 || mapOverrides.length > 0;
+    return {
+      itemId: id,
+      global: {
+        rarePickup: gRare,
+        priority: gPrio,
+        skip: gSkip,
+        onlyPick: gOnlyPick,
+        discard: gDiscard,
+        storage: gStorage,
+        storageKeep: gKeep,
+        sell: gSell,
+        labels: gLabels,
+      },
+      mapOverrides,
+      hasAny,
+    };
+  }
+
   function applyBulkLootAction(cfg, itemIds, action, scopeMapId = "", dropIds = null) {
     const restrictToMap = Boolean(scopeMapId && isMapLootAction(action));
     const inScope = (id) => !restrictToMap || !dropIds || Boolean(dropIds.has(Number(id)));
@@ -2157,6 +2285,8 @@
     setStorageKeep,
     isMapLootAction,
     getLootFlags,
+    collectAllConfiguredLootIds,
+    summarizeItemLootRules,
     findDiscardWarnings,
     applyBulkLootAction,
     toggleSingleLootAction,
