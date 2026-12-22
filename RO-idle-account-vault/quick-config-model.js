@@ -2021,18 +2021,58 @@
   }
 
   // ==========================================================================
-  // Unified Supply Manager (v1.20.0: arrows/quivers + potions/wings/gems)
+  // Unified Supply Manager (v1.21.2: smart shop detection, quick-add & bug-free editing)
   // ==========================================================================
+  // Official GENERAL_SHOP_ITEMS + common town arrow shops (src/game/data/shop.ts)
+  const GENERAL_SHOP_IDS = new Set([
+    501, 502, 503, 504, 645, 656, 657, 601, 602, 713, 715, 716, 717,
+    1750, 1751, 1752, 1770,
+  ]);
+
+  const QUICK_SUPPLY_ITEMS = [
+    { id: 601, label: "蒼蠅翅膀", source: "townBuy", below: 20, qty: 100 },
+    { id: 602, label: "蝴蝶翅膀", source: "townBuy", below: 5, qty: 20 },
+    { id: 504, label: "白水", source: "townBuy", below: 30, qty: 120 },
+    { id: 547, label: "纖細白水", source: "restock", below: 30, qty: 150 },
+    { id: 505, label: "藍水", source: "restock", below: 15, qty: 60 },
+    { id: 656, label: "覺醒藥水", source: "townBuy", below: 3, qty: 15 },
+    { id: 657, label: "菠色克", source: "townBuy", below: 3, qty: 15 },
+    { id: 717, label: "藍礦", source: "townBuy", below: 20, qty: 100 },
+    { id: 506, label: "綠水", source: "restock", below: 10, qty: 30 },
+  ];
+
+  const QUICK_ARROW_ITEMS = [
+    { id: 1751, label: "銀箭矢", source: "townBuy", below: 200, qty: 1000 },
+    { id: 1752, label: "火箭矢", source: "townBuy", below: 200, qty: 1000 },
+    { id: 1753, label: "鋼鐵箭矢", source: "restock", below: 200, qty: 1000 },
+    { id: 12009, label: "銀箭筒", source: "restock", below: 2, qty: 10 },
+    { id: 12008, label: "火箭筒", source: "restock", below: 2, qty: 10 },
+    { id: 12006, label: "鋼鐵箭筒", source: "restock", below: 2, qty: 10 },
+  ];
+
+  function isShopBuyableItem(itemId) {
+    return GENERAL_SHOP_IDS.has(Number(itemId));
+  }
+
   function defaultSupplyQtyForItem(itemId, cat = "") {
     const id = Number(itemId);
+    const preset = QUICK_SUPPLY_ITEMS.find((x) => x.id === id) || QUICK_ARROW_ITEMS.find((x) => x.id === id);
+    if (preset) return { below: preset.below, qty: preset.qty, source: preset.source };
     if (QUIVER_TO_ARROW[id]) return { below: 2, qty: 10, source: "restock" };
-    if (cat === "ammo" || (id >= 1750 && id <= 1772)) return { below: 200, qty: 1000, source: "townBuy" };
-    if (id === 601 || id === 602) return { below: 20, qty: 100, source: "townBuy" };
+    if (cat === "ammo" || (id >= 1750 && id <= 1772)) {
+      return { below: 200, qty: 1000, source: isShopBuyableItem(id) ? "townBuy" : "restock" };
+    }
+    if (id === 601) return { below: 20, qty: 100, source: "townBuy" };
+    if (id === 602) return { below: 5, qty: 20, source: "townBuy" };
     if (id === 715 || id === 716 || id === 717) return { below: 20, qty: 100, source: "townBuy" };
     if (cat === "sp" || id === 505) return { below: 15, qty: 60, source: "restock" };
-    if (cat === "buff" || id === 645 || id === 656 || id === 657) return { below: 5, qty: 20, source: "townBuy" };
-    if (cat === "hp" || cat === "hpsp" || (id >= 501 && id <= 504) || id === 547) return { below: 30, qty: 120, source: "townBuy" };
-    return { below: 20, qty: 100, source: "restock" };
+    if (cat === "buff" || id === 645 || id === 656 || id === 657) {
+      return { below: 3, qty: 15, source: isShopBuyableItem(id) ? "townBuy" : "restock" };
+    }
+    if (cat === "hp" || cat === "hpsp" || (id >= 501 && id <= 504) || id === 547) {
+      return { below: 30, qty: 120, source: isShopBuyableItem(id) ? "townBuy" : "restock" };
+    }
+    return { below: 20, qty: 100, source: isShopBuyableItem(id) ? "townBuy" : "restock" };
   }
 
   function listMergedSupplyRules(cfg) {
@@ -2062,16 +2102,17 @@
 
   function setSupplyRule(cfg, itemId, opts = {}) {
     const id = Number(itemId);
-    if (!Number.isFinite(id) || id <= 0) return { autoLinkedArrow: null };
-    const source = opts.source || "townBuy";
+    if (!Number.isFinite(id) || id <= 0) return { autoLinkedArrow: null, below: 0, qty: 0 };
+    const existing = listMergedSupplyRules(cfg).find((r) => r.itemId === id);
+    const source = opts.source ?? existing?.source ?? defaultSupplyQtyForItem(id).source;
     if (source === "remove") {
       cfg.townBuy = removeRestockRule(cfg.townBuy, id);
       cfg.restock = removeRestockRule(cfg.restock, id);
-      return { autoLinkedArrow: null };
+      return { autoLinkedArrow: null, below: 0, qty: 0 };
     }
-    const existing = listMergedSupplyRules(cfg).find((r) => r.itemId === id);
     const below = clampInt(opts.below ?? existing?.below ?? 20, 1, 30000, 20);
-    const qty = clampInt(opts.qty ?? existing?.qty ?? Math.max(below, 100), 1, 30000, Math.max(below, 100));
+    const rawQty = clampInt(opts.qty ?? existing?.qty ?? Math.max(below, 100), 1, 30000, Math.max(below, 100));
+    const qty = Math.max(below, rawQty);
     if (source === "townBuy") {
       cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty);
       cfg.restock = removeRestockRule(cfg.restock, id);
@@ -2093,7 +2134,7 @@
       }
       if (!cfg.autoBuy.quiverBelow) cfg.autoBuy.quiverBelow = 50;
     }
-    return { autoLinkedArrow };
+    return { autoLinkedArrow, below, qty };
   }
 
   function importPotionsToSupply(cfg, itemCatMap = null) {
@@ -2107,6 +2148,24 @@
     for (const [id, fallbackCat] of candidates) {
       if (!Number.isFinite(id) || id <= 0 || existing.has(id)) continue;
       const cat = (itemCatMap && itemCatMap.get(id)) || fallbackCat;
+      const def = defaultSupplyQtyForItem(id, cat);
+      setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty });
+      existing.add(id);
+      added += 1;
+    }
+    return added;
+  }
+
+  function importInventorySupplies(cfg, inventory = [], itemCatMap = null) {
+    const existing = new Set(listMergedSupplyRules(cfg).map((r) => r.itemId));
+    const supplyCats = new Set(["hp", "sp", "hpsp", "buff", "ammo"]);
+    const quickIds = new Set([...QUICK_SUPPLY_ITEMS.map((x) => x.id), ...QUICK_ARROW_ITEMS.map((x) => x.id), 715, 716, 717, 678, 525]);
+    let added = 0;
+    for (const it of (Array.isArray(inventory) ? inventory : [])) {
+      const id = Number(it?.itemId ?? it?.id);
+      if (!Number.isFinite(id) || id <= 0 || existing.has(id)) continue;
+      const cat = (itemCatMap && itemCatMap.get(id)) || "";
+      if (!quickIds.has(id) && !QUIVER_TO_ARROW[id] && !supplyCats.has(cat)) continue;
       const def = defaultSupplyQtyForItem(id, cat);
       setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty });
       existing.add(id);
@@ -2292,10 +2351,14 @@
     toggleSingleLootAction,
     buildDropItemsForMaps,
     applyRotationRarePickupByMap,
+    QUICK_SUPPLY_ITEMS,
+    QUICK_ARROW_ITEMS,
+    isShopBuyableItem,
     defaultSupplyQtyForItem,
     listMergedSupplyRules,
     setSupplyRule,
     importPotionsToSupply,
+    importInventorySupplies,
     upsertMonsterRule,
     removeMonsterRule,
     applyMonsterControlPatch,

@@ -357,14 +357,26 @@ test("unified supply manager merges townBuy/restock, auto-links quivers, and imp
     restock: [],
   });
 
-  // Import potions from Tab 2 recovery settings
+  // Import potions from Tab 2 recovery settings (smart shop detection: 547/505 -> restock, 504/656 -> townBuy)
   const added = M.importPotionsToSupply(cfg);
   assert.equal(added, 4);
   const merged = M.listMergedSupplyRules(cfg);
   assert.equal(merged.length, 4);
-  assert.equal(merged.find((r) => r.itemId === 547).source, "townBuy");
+  assert.equal(merged.find((r) => r.itemId === 547).source, "restock");
+  assert.equal(merged.find((r) => r.itemId === 504).source, "townBuy");
   assert.equal(merged.find((r) => r.itemId === 505).source, "restock");
-  assert.equal(merged.find((r) => r.itemId === 656).qty, 20);
+  assert.equal(merged.find((r) => r.itemId === 656).qty, 15);
+  assert.equal(M.isShopBuyableItem(504), true);
+  assert.equal(M.isShopBuyableItem(547), false);
+
+  // Partial update preserves existing source & paired number cleanly
+  M.setSupplyRule(cfg, 505, { below: 25 });
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 505).source, "restock");
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 505).below, 25);
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 505).qty, 60);
+  M.setSupplyRule(cfg, 505, { qty: 90 });
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 505).below, 25);
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 505).qty, 90);
 
   // Switch 547 to "both" and verify present in both arrays
   M.setSupplyRule(cfg, 547, { source: "both", below: 40, qty: 150 });
@@ -376,6 +388,17 @@ test("unified supply manager merges townBuy/restock, auto-links quivers, and imp
   assert.equal(qRes.autoLinkedArrow, 1751);
   assert.equal(cfg.autoBuy.quivers.includes(1751), true);
   assert.ok(cfg.autoBuy.quiverBelow > 0);
+
+  // importInventorySupplies imports common consumables/wings/gems/quivers without duplicating existing rules
+  const invAdded = M.importInventorySupplies(cfg, [
+    { itemId: 601, qty: 50 }, // Fly Wing -> added
+    { itemId: 717, qty: 30 }, // Blue Gem -> added
+    { itemId: 504, qty: 80 }, // already configured -> skipped
+    { itemId: 909, qty: 99 }, // Jellopy -> ignored
+  ]);
+  assert.equal(invAdded, 2);
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 601).source, "townBuy");
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 717).source, "townBuy");
 });
 
 test("bard/dancer quick conditions, 3s adaptation interrupt, and buildEquipRuleFromWorn", () => {

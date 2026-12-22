@@ -2139,20 +2139,58 @@
         const meta = catalogs.itemById.get(nid);
         return meta?.cat === "ammo" || meta?.dropCat === "ammo" || (nid >= 1750 && nid <= 1772);
       };
-      const isPotionItem = (id) => {
-        const nid = Number(id);
-        const meta = catalogs.itemById.get(nid);
-        const cat = meta?.cat || "";
-        return ["hp", "sp", "hpsp", "buff"].includes(cat) || (nid >= 501 && nid <= 506) || nid === 547 || nid === 645 || nid === 656 || nid === 657;
-      };
 
       const mergedAll = M.listMergedSupplyRules(d);
+      const configuredIds = new Set(mergedAll.map((r) => r.itemId));
       const arrowRules = mergedAll.filter((r) => isArrowOrQuiver(r.itemId));
       const generalRules = mergedAll.filter((r) => !isArrowOrQuiver(r.itemId));
       const SOURCE_BTNS = [["townBuy", "商店"], ["restock", "倉庫"], ["both", "雙補"]];
+      const jobCode = String(qstate.snapshot?.job || "").toLowerCase();
+      const isArcherJob = /archer|hunter|sniper|bard|clown|dancer|gypsy|rogue|stalker/.test(jobCode);
 
-      const renderSupplyRow = (rule, showBuyNow = false) => {
-        const inPotions = (d.autoBuy.potions || []).includes(rule.itemId);
+      const renderSupplyRow = (rule) => {
+        const notSoldInShop = (rule.source === "townBuy" || rule.source === "both") && !M.isShopBuyableItem(rule.itemId);
+        const belowInput = el("input", {
+          type: "number",
+          class: "qc-input-num",
+          min: 1,
+          max: 30000,
+          value: rule.below,
+          "aria-label": `${itemName(rule.itemId)} 少於數量`,
+        });
+        const qtyInput = el("input", {
+          type: "number",
+          class: "qc-input-num wide",
+          min: 1,
+          max: 30000,
+          value: rule.qty,
+          "aria-label": `${itemName(rule.itemId)} 補到數量`,
+        });
+        const commitNumbers = (normalizeInputs = false) => {
+          const rawB = belowInput.value.trim();
+          const rawQ = qtyInput.value.trim();
+          if (rawB === "" || rawQ === "") return;
+          const b = Number(rawB);
+          const q = Number(rawQ);
+          if (!Number.isFinite(b) || !Number.isFinite(q) || b < 1 || q < 1) return;
+          const cleanB = M.clampInt(b, 1, 30000, rule.below);
+          const cleanQ = M.clampInt(q, 1, 30000, rule.qty);
+          let finalRes = null;
+          // Only enforce qty >= below on blur/change so user can freely type digits like "5" -> "500"
+          const appliedQ = normalizeInputs ? Math.max(cleanB, cleanQ) : cleanQ;
+          updateDraft((cfg) => {
+            finalRes = M.setSupplyRule(cfg, rule.itemId, { below: cleanB, qty: appliedQ });
+          }, false);
+          if (normalizeInputs && finalRes) {
+            belowInput.value = String(finalRes.below);
+            qtyInput.value = String(finalRes.qty);
+          }
+        };
+        belowInput.addEventListener("input", () => commitNumbers(false));
+        belowInput.addEventListener("change", () => commitNumbers(true));
+        qtyInput.addEventListener("input", () => commitNumbers(false));
+        qtyInput.addEventListener("change", () => commitNumbers(true));
+
         return el("div", { class: "qc-supply-tr" }, [
           el("div", { class: "qc-supply-r1" }, [
             el("span", { class: "qc-mc-name", title: `${itemName(rule.itemId)} (#${rule.itemId})` }, [
@@ -2163,17 +2201,12 @@
               el("span", { class: "qc-seg" }, SOURCE_BTNS.map(([sv, sl]) => el("button", {
                 type: "button",
                 class: `qc-seg-btn${rule.source === sv ? " is-active" : ""}`,
+                title: sv === "townBuy" ? "回城向商店買" : sv === "restock" ? "回城從倉庫領" : "商店＋倉庫兩邊都補",
                 onClick: () => {
                   updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: sv }); }, true);
                   setSupMsg(`✓ ${itemName(rule.itemId)} 改為「${sl}」補給`, "ok");
                 },
               }, [sl]))),
-              showBuyNow && isPotionItem(rule.itemId) ? el("button", {
-                type: "button",
-                class: `qc-buy-pill${inPotions ? " is-active" : ""}`,
-                title: "用完時是否直接商店即買（autoBuy.potions）",
-                onClick: () => updateDraft((cfg) => { cfg.autoBuy.potions = M.toggleIdInList(cfg.autoBuy.potions, rule.itemId); }, true),
-              }, ["即買"]) : null,
               el("button", {
                 class: "qc-ico-btn",
                 type: "button",
@@ -2183,38 +2216,112 @@
             ]),
           ]),
           el("div", { class: "qc-supply-r2" }, [
-            el("span", { class: "qc-num-unit" }, [
-              "少於",
-              makeNumInput(rule.below, 1, 30000, (v) => updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: rule.source, below: v, qty: Math.max(v, rule.qty) }); })),
-            ]),
-            el("span", { class: "qc-num-unit" }, [
-              "補到",
-              makeNumInput(rule.qty, 1, 30000, (v) => updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: rule.source, below: rule.below, qty: v }); })),
-            ]),
+            el("span", { class: "qc-num-unit" }, ["少於", belowInput]),
+            el("span", { class: "qc-num-unit" }, ["補到", qtyInput]),
+            notSoldInShop
+              ? el("button", {
+                  type: "button",
+                  class: "qc-supply-warn-btn",
+                  title: "一般道具商店沒有販售此道具，建議改為「倉庫」補給",
+                  onClick: () => {
+                    updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { source: "restock" }); }, true);
+                    setSupMsg(`✓ 已將 ${itemName(rule.itemId)} 改為「倉庫」補給`, "ok");
+                  },
+                }, ["⚠ 改倉庫"])
+              : null,
           ]),
         ]);
       };
 
-      // Card 1: Arrows & Quivers
-      const arrowCard = el("div", { class: "qc-card" }, [
-        el("h3", { class: "qc-card-title" }, ["🎯 箭矢與箭筒補給", el("span", { class: "qc-pill-tag" }, [`${arrowRules.length} 項`])]),
-        el("div", { class: "qc-arrow-toggle-bar" }, [
-          makeCheckboxRow("箭矢用完自動買基礎箭", Boolean(d.autoBuy.arrows?.enabled), (v) => updateDraft((cfg) => { cfg.autoBuy.arrows = { enabled: v, qty: cfg.autoBuy.arrows?.qty || 500 }; }, true)),
-          el("span", { class: "qc-num-unit" }, ["買", makeNumInput(d.autoBuy.arrows?.qty || 500, 100, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.arrows = { enabled: Boolean(cfg.autoBuy.arrows?.enabled), qty: v }; }), true)]),
+      const renderQuickChips = (presets) => el("div", { class: "qc-sel-pills" }, presets.map((p) => {
+        const active = configuredIds.has(p.id);
+        const srcLbl = p.source === "townBuy" ? "商店" : "倉庫";
+        return el("button", {
+          type: "button",
+          class: `qc-mc-pill${active ? " is-active" : ""}`,
+          title: active ? `點擊移除「${p.label}」補給` : `一鍵加入：${srcLbl} 少於 ${p.below} 補到 ${p.qty}`,
+          onClick: () => {
+            if (active) {
+              updateDraft((cfg) => { M.setSupplyRule(cfg, p.id, { source: "remove" }); }, true);
+              setSupMsg(`已移除 ${p.label} 補給`, "ok");
+            } else {
+              let linked = null;
+              updateDraft((cfg) => { linked = M.setSupplyRule(cfg, p.id, { source: p.source, below: p.below, qty: p.qty }).autoLinkedArrow; }, true);
+              setSupMsg(`✓ 已加入 ${p.label}（${srcLbl} <${p.below}→${p.qty}）${linked ? `，並自動勾選開「${itemName(linked)}」筒` : ""}`, "ok");
+            }
+          },
+        }, [active ? `✓ ${p.label}` : `+ ${p.label}`]);
+      }));
+
+      // Card 1: Unified Potions / Wings / Gems / Consumables Supply (Always First!)
+      const itemCatMap = new Map([...catalogs.itemById.entries()].map(([id, m]) => [id, m.cat]));
+      const generalCard = el("div", { class: "qc-card" }, [
+        el("div", { class: "qc-card-title" }, [
+          "🧪 藥水・翅膀・道具補給",
+          el("div", { class: "qc-row-wrap" }, [
+            el("button", {
+              type: "button",
+              class: "qc-mc-batch-btn is-accent",
+              title: "從「喝水與逃生」分頁自動帶入已設定的 HP / SP / 輔助藥水",
+              onClick: () => {
+                let added = 0;
+                updateDraft((cfg) => { added = M.importPotionsToSupply(cfg, itemCatMap); }, true);
+                setSupMsg(added > 0 ? `✓ 已從喝水設定帶入 ${added} 項藥水補給` : "喝水設定的藥水皆已在補給表中", added > 0 ? "ok" : "warn");
+              },
+            }, ["+ 帶入喝水"]),
+            el("button", {
+              type: "button",
+              class: "qc-mc-batch-btn",
+              title: "掃描目前角色背包裡的常用藥水、翅膀、礦石與箭矢筒一鍵加入補給",
+              onClick: () => {
+                const inv = qstate.snapshot?.inventory || [];
+                let added = 0;
+                updateDraft((cfg) => { added = M.importInventorySupplies(cfg, inv, itemCatMap); }, true);
+                setSupMsg(added > 0 ? `✓ 已從背包帶入 ${added} 項補給道具` : "背包內的常用補給皆已在清單中", added > 0 ? "ok" : "warn");
+              },
+            }, ["+ 帶入背包"]),
+          ]),
+        ]),
+        msgEl,
+        el("div", { class: "qc-supply-quick-wrap" }, [
+          el("span", { class: "qc-supply-quick-lbl" }, ["常用一鍵加入（點一下開／關）："]),
+          renderQuickChips(M.QUICK_SUPPLY_ITEMS || []),
+        ]),
+        generalRules.length
+          ? el("div", { class: "qc-mc-table" }, generalRules.map((r) => renderSupplyRow(r)))
+          : el("p", { class: "qc-hint" }, ["尚無藥水或道具補給，直接點上方常用標籤，或搜尋任意道具新增。"]),
+        buildSmartItemSinglePicker(0, "hp", (id) => {
+          const meta = catalogs.itemById.get(id);
+          const def = M.defaultSupplyQtyForItem(id, meta?.cat || "");
+          updateDraft((cfg) => { M.setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty }); }, true);
+          setSupMsg(`✓ 已加入 ${itemName(id)}（${def.source === "townBuy" ? "商店" : "倉庫"} <${def.below}→${def.qty}）`, "ok");
+        }, {
+          predicate: (id) => !isArrowOrQuiver(id),
+          filters: [{ id: "all", label: "全部" }, { id: "potion", label: "藥水" }, { id: "winggem", label: "翅膀礦石" }, { id: "bag", label: "背包持有" }],
+          emptyLabel: "+ 搜尋新增其他補給道具…",
+          actionLabel: "+ 加",
+        }),
+      ]);
+
+      // Card 2: Arrows & Quivers (expanded for archers/existing rules, collapsible for melee/casters)
+      const arrowInner = [
+        el("div", { class: "qc-supply-quick-wrap" }, [
+          el("span", { class: "qc-supply-quick-lbl" }, ["常用箭矢／箭筒（選箭筒會自動勾選開筒）："]),
+          renderQuickChips(M.QUICK_ARROW_ITEMS || []),
         ]),
         arrowRules.length
-          ? el("div", { class: "qc-mc-table" }, arrowRules.map((r) => renderSupplyRow(r, false)))
-          : el("p", { class: "qc-hint" }, ["尚未設定箭矢或箭筒補給（選箭筒會自動勾選開筒）。"]),
+          ? el("div", { class: "qc-mc-table" }, arrowRules.map((r) => renderSupplyRow(r)))
+          : el("p", { class: "qc-hint" }, ["尚未設定箭矢或箭筒補給。"]),
         buildSmartItemSinglePicker(0, "townBuy", (id) => {
           const meta = catalogs.itemById.get(id);
           const def = M.defaultSupplyQtyForItem(id, meta?.cat || "");
           let linked = null;
           updateDraft((cfg) => { linked = M.setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty }).autoLinkedArrow; }, true);
-          setSupMsg(`✓ 已加入 ${itemName(id)}（<${def.below} → ${def.qty}）${linked ? `，並自動勾選開啟「${itemName(linked)}」` : ""}`, "ok");
+          setSupMsg(`✓ 已加入 ${itemName(id)}（${def.source === "townBuy" ? "商店" : "倉庫"} <${def.below}→${def.qty}）${linked ? `，並自動勾選開啟「${itemName(linked)}」` : ""}`, "ok");
         }, {
           predicate: (id) => isArrowOrQuiver(id),
           filters: [{ id: "all", label: "全部" }, { id: "quiver", label: "箭矢筒" }, { id: "ammo", label: "箭矢" }],
-          emptyLabel: "+ 搜尋新增箭矢／箭筒補給…",
+          emptyLabel: "+ 搜尋新增其他箭矢／箭筒…",
           actionLabel: "+ 加",
         }),
         el("div", { class: "qc-row" }, [
@@ -2232,80 +2339,33 @@
             })),
           ]),
         ]),
-      ]);
+      ];
 
-      // Card 2: Unified Potions / Wings / Consumables Supply
-      const itemCatMap = new Map([...catalogs.itemById.entries()].map(([id, m]) => [id, m.cat]));
-      const generalCard = el("div", { class: "qc-card" }, [
-        el("div", { class: "qc-card-title" }, [
-          "🧪 藥水・翅膀・道具補給",
-          el("button", {
-            type: "button",
-            class: "qc-mc-batch-btn is-accent",
-            title: "從「喝水與逃生」分頁自動帶入已設定的 HP / SP / 輔助藥水",
-            onClick: () => {
-              let added = 0;
-              updateDraft((cfg) => { added = M.importPotionsToSupply(cfg, itemCatMap); }, true);
-              setSupMsg(added > 0 ? `✓ 已從喝水設定帶入 ${added} 項藥水補給` : "喝水設定的藥水皆已在補給表中", added > 0 ? "ok" : "warn");
-            },
-          }, ["+ 帶入喝水設定"]),
-        ]),
-        msgEl,
-        el("div", { class: "qc-row-wrap" }, [
-          makeCheckboxRow("翅膀即買", d.autoBuy.wings, (v) => updateDraft((cfg) => { cfg.autoBuy.wings = v; })),
-          makeCheckboxRow("放大鏡即買", d.autoBuy.glass, (v) => updateDraft((cfg) => { cfg.autoBuy.glass = v; })),
-          makeCheckboxRow("缺貨即停", d.autoBuy.stopOnShortage, (v) => updateDraft((cfg) => { cfg.autoBuy.stopOnShortage = v; })),
-        ]),
-        el("div", { class: "qc-row" }, [
-          "壞裝修理",
-          makeSelect(REPAIR_MODES, d.autoRepair || "", (v) => updateDraft((cfg) => { if (v) cfg.autoRepair = v; else delete cfg.autoRepair; })),
-        ]),
-        generalRules.length
-          ? el("div", { class: "qc-mc-table" }, generalRules.map((r) => renderSupplyRow(r, true)))
-          : el("p", { class: "qc-hint" }, ["尚無藥水或道具補給，可點右上「+ 帶入喝水設定」或下方搜尋新增。"]),
-        buildSmartItemSinglePicker(0, "hp", (id) => {
-          const meta = catalogs.itemById.get(id);
-          const def = M.defaultSupplyQtyForItem(id, meta?.cat || "");
-          updateDraft((cfg) => { M.setSupplyRule(cfg, id, { source: def.source, below: def.below, qty: def.qty }); }, true);
-          setSupMsg(`✓ 已加入 ${itemName(id)}（<${def.below} → ${def.qty}）`, "ok");
-        }, {
-          predicate: (id) => !isArrowOrQuiver(id),
-          filters: [{ id: "all", label: "全部" }, { id: "potion", label: "藥水" }, { id: "winggem", label: "翅膀礦石" }, { id: "bag", label: "背包持有" }],
-          emptyLabel: "+ 搜尋新增藥水／翅膀／道具補給…",
-          actionLabel: "+ 加",
-        }),
-      ]);
+      const showArrowsExpanded = isArcherJob || arrowRules.length > 0 || Boolean(d.autoBuy.quivers?.length);
+      const arrowSection = showArrowsExpanded
+        ? el("div", { class: "qc-card" }, [
+            el("h3", { class: "qc-card-title" }, ["🎯 箭矢與箭筒補給", el("span", { class: "qc-pill-tag" }, [`${arrowRules.length} 項`])]),
+            ...arrowInner,
+          ])
+        : el("details", { class: "qc-details", open: Boolean(qstate.openDetails.arrowSupply) }, [
+            el("summary", { onClick: (e) => { qstate.openDetails.arrowSupply = !e.currentTarget.parentElement.open; } }, [
+              "🎯 箭矢與箭筒補給",
+              el("span", { class: "qc-pill-tag" }, [`${arrowRules.length} 項`]),
+            ]),
+            el("div", { class: "qc-details-body" }, arrowInner),
+          ]);
 
-      // Collapsible Gemstones & Budget
-      const gemDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.itemCore) }, [
-        el("summary", { onClick: () => { qstate.openDetails.itemCore = !gemDet.open; } }, ["魔力礦石與購買預算", el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
-        el("div", { class: "qc-details-body" }, [
-          ...M.GEMSTONE_ITEMS.map((gDef) => {
-            const cur = (d.autoBuy.gems || []).find((x) => x.itemId === gDef.id);
-            return el("div", { class: "qc-sk-bar" }, [
-              makeCheckboxRow(gDef.name, Boolean(cur), (on) => updateDraft((cfg) => { cfg.autoBuy.gems = on ? M.upsertGemRule(cfg.autoBuy.gems, gDef.id, 20, 100) : M.removeGemRule(cfg.autoBuy.gems, gDef.id); }, true)),
-              ...(cur ? [el("span", { class: "qc-num-unit" }, ["<", makeNumInput(cur.below, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, v, Math.max(v, cur.upTo)); }))]), el("span", { class: "qc-num-unit" }, ["→", makeNumInput(cur.upTo, 1, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.gems = M.upsertGemRule(cfg.autoBuy.gems, gDef.id, cur.below, v); }))])] : []),
-            ]);
-          }),
-          el("div", { class: "qc-grid-2" }, [
-            el("label", { class: "qc-field" }, ["保留 Zeny", makeNumInput(d.autoBuy.reserveZeny, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.reserveZeny = v; }), true)]),
-            el("label", { class: "qc-field" }, ["本次預算", makeNumInput(d.autoBuy.budget, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.budget = v; }), true)]),
-          ]),
-        ]),
-      ]);
-
-      // Collapsible Storage / Sell / Pickup globals
+      // Card 3: Storage & Return Weight Settings
       const stoItems = d.autoStorage.items || [];
       const stoKeep = d.autoStorage.keep || {};
       const stoDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.autoStorageItems) }, [
-        el("summary", { onClick: () => { qstate.openDetails.autoStorageItems = !stoDet.open; } }, ["自動撿取・負重存倉與保留量", el("span", { class: "qc-pill-tag" }, [`存倉 ${stoItems.length}`])]),
+        el("summary", { onClick: () => { qstate.openDetails.autoStorageItems = !stoDet.open; } }, ["📦 自動存倉・負重門檻與保留量", el("span", { class: "qc-pill-tag" }, [`存倉 ${stoItems.length}`])]),
         el("div", { class: "qc-details-body" }, [
           el("div", { class: "qc-row-wrap" }, [
             makeCheckboxRow("自動撿取", d.autoLoot, (v) => updateDraft((cfg) => { cfg.autoLoot = v; })),
-            makeCheckboxRow("自動鑑定", d.autoIdentify, (v) => updateDraft((cfg) => { cfg.autoIdentify = v; })),
           ]),
           el("div", { class: "qc-row" }, [makeCheckboxRow("負重自動存倉", d.autoStorage.enabled, (v) => updateDraft((cfg) => { cfg.autoStorage.enabled = v; })), el("span", { class: "qc-num-unit" }, ["≥", makeNumInput(d.autoStorage.abovePercent, 10, 89, (v) => updateDraft((cfg) => { cfg.autoStorage.abovePercent = v; })), "%"])]),
-          el("div", { class: "qc-row" }, [makeCheckboxRow("回城順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })), el("span", { class: "qc-num-unit" }, ["回城賣≥", makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })), "%"])]),
+          el("div", { class: "qc-row" }, [makeCheckboxRow("回城順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })), el("span", { class: "qc-num-unit" }, ["回城賣／買≥", makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })), "%"])]),
           ...stoItems.map((id) => el("div", { class: "qc-sk-bar" }, [
             el("span", { class: "qc-sk-name", title: itemName(id) }, [itemName(id)]),
             el("span", { class: "qc-num-unit" }, ["留", makeNumInput(stoKeep[id] || 0, 0, 30000, (v) => updateDraft((cfg) => {
@@ -2322,6 +2382,7 @@
         ]),
       ]);
 
+      // Card 4: AutoDiscard List
       const discardItems = Array.isArray(d.autoDiscard) ? d.autoDiscard : [];
       const discardWarned = M.findDiscardWarnings(discardItems, catalogs.dropCatalog);
       const discardDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.autoDiscardItems) }, [
@@ -2368,7 +2429,30 @@
         ]),
       ]);
 
-      return [arrowCard, generalCard, gemDet, stoDet, discardDet];
+      // Card 5: Advanced Repair, Budget & Legacy Options
+      const advDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.itemCore) }, [
+        el("summary", { onClick: () => { qstate.openDetails.itemCore = !advDet.open; } }, ["⚙ 壞裝修理・購買預算與進階選項", el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
+        el("div", { class: "qc-details-body" }, [
+          el("div", { class: "qc-row" }, [
+            "壞裝修理",
+            makeSelect(REPAIR_MODES, d.autoRepair || "", (v) => updateDraft((cfg) => { if (v) cfg.autoRepair = v; else delete cfg.autoRepair; })),
+          ]),
+          el("div", { class: "qc-row-wrap" }, [
+            makeCheckboxRow("缺貨停止掛機", d.autoBuy.stopOnShortage, (v) => updateDraft((cfg) => { cfg.autoBuy.stopOnShortage = v; })),
+            makeCheckboxRow("翅膀自動買", d.autoBuy.wings, (v) => updateDraft((cfg) => { cfg.autoBuy.wings = v; })),
+          ]),
+          el("div", { class: "qc-grid-2" }, [
+            el("label", { class: "qc-field" }, ["保留 Zeny", makeNumInput(d.autoBuy.reserveZeny, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.reserveZeny = v; }), true)]),
+            el("label", { class: "qc-field" }, ["本次預算", makeNumInput(d.autoBuy.budget, 0, 2000000000, (v) => updateDraft((cfg) => { cfg.autoBuy.budget = v; }), true)]),
+          ]),
+          el("div", { class: "qc-arrow-toggle-bar" }, [
+            makeCheckboxRow("箭矢用完自動買基礎箭", Boolean(d.autoBuy.arrows?.enabled), (v) => updateDraft((cfg) => { cfg.autoBuy.arrows = { enabled: v, qty: cfg.autoBuy.arrows?.qty || 500 }; }, true)),
+            el("span", { class: "qc-num-unit" }, ["買", makeNumInput(d.autoBuy.arrows?.qty || 500, 100, 30000, (v) => updateDraft((cfg) => { cfg.autoBuy.arrows = { enabled: Boolean(cfg.autoBuy.arrows?.enabled), qty: v }; }), true)]),
+          ]),
+        ]),
+      ]);
+
+      return [generalCard, arrowSection, stoDet, discardDet, advDet];
     }
 
     function buildSaveBar() {
