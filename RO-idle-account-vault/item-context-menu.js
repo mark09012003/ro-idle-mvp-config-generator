@@ -17,6 +17,166 @@
     forged: "鍛造",
     egg: "寵物蛋",
   };
+  const EQUIP_SLOT_ORDER = [
+    "weapon", "shield", "headTop", "headMid", "headLow",
+    "armor", "garment", "shoes", "accessory1", "accessory2", "ammo",
+  ];
+  const EQUIP_SLOT_LABELS = {
+    headTop: "頭上",
+    headMid: "頭中",
+    headLow: "頭下",
+    weapon: "武器",
+    shield: "盾牌/副手",
+    armor: "鎧甲",
+    garment: "披肩",
+    shoes: "鞋子",
+    accessory1: "飾品1",
+    accessory2: "飾品2",
+    ammo: "彈藥",
+  };
+  const DUAL_WIELD_WEAPON_TYPES = new Set(["dagger", "1hSword", "1hAxe"]);
+
+  function isEquippableItem(item) {
+    return Boolean(item && (item.cat === "equipment" || item.cat === "ammo"));
+  }
+
+  function canCharacterEquip(character, item, equipReq = null) {
+    if (!isEquippableItem(item)) return { canEquip: false, dualWield: false, reason: "not_equipment" };
+    if (item.cat === "ammo") return { canEquip: true, dualWield: false, reason: "" };
+    const req = equipReq?.items?.[String(item.id)];
+    if (!Array.isArray(req) || !character || typeof character !== "object") {
+      return { canEquip: true, dualWield: false, reason: "" };
+    }
+    const [equipLevel, jobSetIdx, weaponType] = req;
+    const baseLv = Number(character.baseLv || 0);
+    if (equipLevel && baseLv > 0 && baseLv < equipLevel) {
+      return { canEquip: false, dualWield: false, reason: "level" };
+    }
+    const job = String(character.job || "");
+    if (jobSetIdx >= 0 && job) {
+      const allowed = equipReq?.jobSets?.[jobSetIdx];
+      if (Array.isArray(allowed) && !allowed.includes(job)) {
+        return { canEquip: false, dualWield: false, reason: "job" };
+      }
+    }
+    const isDualWielder = job === "assassin" || job === "assassin_cross" || Number(character.skills?.AS_LEFT || 0) > 0;
+    const dualWield = Boolean(isDualWielder && weaponType && DUAL_WIELD_WEAPON_TYPES.has(weaponType));
+    return { canEquip: true, dualWield, reason: "" };
+  }
+
+  function planEquipActions(snapshot, item, { equipReq = null, contextHint = null } = {}) {
+    if (!snapshot || typeof snapshot !== "object" || !isEquippableItem(item)) return [];
+    const id = Number(item.id);
+    const inv = Array.isArray(snapshot.inventory) ? snapshot.inventory : [];
+    const byUid = new Map();
+    for (const st of inv) {
+      if (st && st.uid != null) byUid.set(st.uid, st);
+    }
+    const equipMap = snapshot.equipment && typeof snapshot.equipment === "object" ? snapshot.equipment : {};
+    const equippedUids = new Set();
+    const wornMatches = [];
+    for (const slot of EQUIP_SLOT_ORDER) {
+      const uid = equipMap[slot];
+      if (uid == null) continue;
+      equippedUids.add(uid);
+      const st = byUid.get(uid);
+      if (st && Number(st.itemId) === id) {
+        wornMatches.push({
+          slot,
+          slotLabel: EQUIP_SLOT_LABELS[slot] || slot,
+          uid,
+          stack: st,
+        });
+      }
+    }
+
+    const unwornMatches = inv.filter((st) => (
+      st
+      && Number(st.itemId) === id
+      && st.uid != null
+      && !equippedUids.has(st.uid)
+      && !st.unidentified
+      && !st.broken
+      && (Number(st.qty) || 0) > 0
+    ));
+
+    const hint = contextHint && typeof contextHint === "object" ? contextHint : {};
+    const pickBestWorn = () => {
+      if (!wornMatches.length) return null;
+      if (hint.slotHint) {
+        const bySlot = wornMatches.find((w) => w.slot === hint.slotHint);
+        if (bySlot) return bySlot;
+      }
+      if (hint.refine != null) {
+        const byRef = wornMatches.find((w) => (Number(w.stack.refine) || 0) === hint.refine);
+        if (byRef) return byRef;
+      }
+      return wornMatches[0];
+    };
+    const pickBestUnworn = () => {
+      if (!unwornMatches.length) return null;
+      if (hint.refine != null) {
+        const byRef = unwornMatches.find((st) => (Number(st.refine) || 0) === hint.refine);
+        if (byRef) return byRef;
+      }
+      return [...unwornMatches].sort((a, b) => (Number(b.refine) || 0) - (Number(a.refine) || 0))[0];
+    };
+
+    const bestWorn = pickBestWorn();
+    const bestUnworn = pickBestUnworn();
+    const isAmmo = item.cat === "ammo";
+    const actions = [];
+
+    if (hint.isEquippedRow && bestWorn) {
+      actions.push({
+        kind: "unequip",
+        icon: "📤",
+        label: isAmmo
+          ? "卸下箭矢"
+          : wornMatches.length > 1
+            ? `卸下裝備（${bestWorn.slotLabel}）`
+            : "卸下裝備",
+        command: { type: "unequip", slot: bestWorn.slot },
+      });
+      return actions;
+    }
+
+    if (bestUnworn) {
+      const check = canCharacterEquip(snapshot.character, item, equipReq);
+      if (check.canEquip) {
+        const refTag = (Number(bestUnworn.refine) || 0) > 0 ? `（+${bestUnworn.refine}）` : "";
+        actions.push({
+          kind: "equip",
+          icon: isAmmo ? "🏹" : "⚔",
+          label: isAmmo ? "裝進箭矢欄" : `穿上裝備${refTag}`,
+          command: { type: "equip", uid: bestUnworn.uid },
+        });
+        if (check.dualWield) {
+          actions.push({
+            kind: "equipLeft",
+            icon: "🗡",
+            label: `裝備到左手${refTag}`,
+            command: { type: "equip", uid: bestUnworn.uid, hand: "left" },
+          });
+        }
+      }
+    }
+
+    if (bestWorn) {
+      actions.push({
+        kind: "unequip",
+        icon: "📤",
+        label: isAmmo
+          ? "卸下箭矢"
+          : wornMatches.length > 1
+            ? `卸下裝備（${bestWorn.slotLabel}）`
+            : "卸下裝備",
+        command: { type: "unequip", slot: bestWorn.slot },
+      });
+    }
+
+    return actions;
+  }
 
   function isTownMap(mapId) {
     return TOWN_MAP_IDS.has(String(mapId || "").trim().toLowerCase());
@@ -48,6 +208,27 @@
       if (hitWord) return `關鍵字「${hitWord}」`;
     }
     return null;
+  }
+
+  function extractRowContextHint(target) {
+    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
+    if (!el) return {};
+    const row = el.closest("tr, li, .border-b, [role='row']") || el.closest("button") || el;
+    const text = (row.textContent || "").trim();
+    const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
+    const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
+    const isEquippedRow = /\[E\]/i.test(text) || Boolean(unequipBtn) || hasUnequipText;
+    const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
+    const refine = refMatch ? Number(refMatch[1]) : null;
+    let slotHint = null;
+    const aria = unequipBtn?.getAttribute("aria-label") || text;
+    for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
+      if (aria.includes(label)) {
+        slotHint = slot;
+        break;
+      }
+    }
+    return { isEquippedRow, refine, slotHint };
   }
 
   function planInventoryBulkAction(snapshot, itemId, kind, { guard = null, itemMeta = {} } = {}) {
@@ -205,6 +386,27 @@
     return null;
   }
 
+  function extractRowContextHint(target) {
+    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
+    if (!el) return {};
+    const row = el.closest("tr, li, .border-b, [role='row']") || el.closest("button") || el;
+    const text = (row.textContent || "").trim();
+    const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
+    const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
+    const isEquippedRow = /\[E\]/i.test(text) || Boolean(unequipBtn) || hasUnequipText;
+    const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
+    const refine = refMatch ? Number(refMatch[1]) : null;
+    let slotHint = null;
+    const aria = unequipBtn?.getAttribute("aria-label") || text;
+    for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
+      if (aria.includes(label)) {
+        slotHint = slot;
+        break;
+      }
+    }
+    return { isEquippedRow, refine, slotHint };
+  }
+
   function applyItemMenuActionToSnapshot(model, snapshot, itemId, action, mode = "add") {
     if (!model || !snapshot || typeof snapshot !== "object" || !snapshot.config) {
       return { ok: false, commands: [], changed: false, active: false, note: "缺少角色設定" };
@@ -245,6 +447,9 @@
   const exported = {
     TOWN_MAP_IDS,
     isTownMap,
+    isEquippableItem,
+    canCharacterEquip,
+    planEquipActions,
     checkItemGuard,
     planInventoryBulkAction,
     extractItemIdFromImgSrc,
@@ -278,6 +483,7 @@
 
   let lookupIndex = null;
   let dropCatalogCache = null;
+  let equipReqCache = null;
   let catalogLoading = null;
   let menuEl = null;
   let toastEl = null;
@@ -298,11 +504,13 @@
           return fallback;
         }
       };
-      const [labels, dc] = await Promise.all([
+      const [labels, dc, eqReq] = await Promise.all([
         fetchExtJson("item-labels.json", []),
         fetchExtJson("data/ro-drop-catalog.json", null),
+        fetchExtJson("data/ro-equip-req.json", null),
       ]);
       dropCatalogCache = dc;
+      equipReqCache = eqReq;
       lookupIndex = buildItemLookupIndex(labels, dc);
       return lookupIndex;
     })();
@@ -367,6 +575,27 @@
       if (hit) return hit;
     }
     return null;
+  }
+
+  function extractRowContextHint(target) {
+    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
+    if (!el) return {};
+    const row = el.closest("tr, li, .border-b, [role='row']") || el.closest("button") || el;
+    const text = (row.textContent || "").trim();
+    const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
+    const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
+    const isEquippedRow = /\[E\]/i.test(text) || Boolean(unequipBtn) || hasUnequipText;
+    const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
+    const refine = refMatch ? Number(refMatch[1]) : null;
+    let slotHint = null;
+    const aria = unequipBtn?.getAttribute("aria-label") || text;
+    for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
+      if (aria.includes(label)) {
+        slotHint = slot;
+        break;
+      }
+    }
+    return { isEquippedRow, refine, slotHint };
   }
 
   function showToast(text, tone = "ok") {
@@ -651,7 +880,24 @@
     }
   }
 
-  function openMenu(item, x, y) {
+  async function runEquipAction({ item, charId, action }) {
+    if (busy || !charId || !action?.command) return;
+    busy = true;
+    closeMenu();
+    showToast(`正在${action.label}「${item.name}」…`, "busy");
+    try {
+      const r = await sendCharacterCommand(charId, action.command);
+      if (!r.ok) throw new Error(r.error || `${action.label}失敗`);
+      const doneVerb = action.kind === "unequip" ? "已卸下" : "已裝備";
+      showToast(`✓ ${doneVerb} ${item.name}`, "ok");
+    } catch (err) {
+      showToast(`${action.label}失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openMenu(item, x, y, contextHint = null) {
     closeMenu();
     const curName = detectCurrentCharName();
     const isRisky = item.isCard || item.cardSlots > 0;
@@ -684,6 +930,7 @@
 
     const selfButtons = new Map();
     const selfFlags = { discard: false, sell: false, storage: false, rarePickup: false, skip: false };
+    let equipOpsWrap = null;
     let bagOpsWrap = null;
 
     const addSectionTitle = (text) => {
@@ -714,8 +961,9 @@
 
     if (curName) {
       addSectionTitle(`本角（${curName}）`);
+      equipOpsWrap = document.createElement("div");
+      menu.append(equipOpsWrap);
       selfButtons.set("discard", addBtn({ icon: "🗑", label: "加入「丟棄清單」", action: "discard", scope: "self", danger: true }));
-      selfButtons.set("rarePickup", addBtn({ icon: "⭐", label: "加入「必撿進包」", action: "rarePickup", scope: "self" }));
       bagOpsWrap = document.createElement("div");
       menu.append(bagOpsWrap);
     }
@@ -724,7 +972,6 @@
     addBtn({ icon: "🗑", label: "加入「丟棄清單」→ 全角色", action: "discard", scope: "all", danger: true });
     addBtn({ icon: "💰", label: "加入「回城賣出」→ 全角色", action: "sell", scope: "all" });
     addBtn({ icon: "📦", label: "加入「自動存倉」→ 全角色", action: "storage", scope: "all" });
-    addBtn({ icon: "⭐", label: "加入「必撿進包」→ 全角色", action: "rarePickup", scope: "all" });
     addBtn({ icon: "🚫", label: "加入「不撿」→ 全角色", action: "skip", scope: "all" });
     addBtn({ icon: "🧹", label: "從全角色清除此道具設定", action: "clear", scope: "all" });
 
@@ -787,6 +1034,19 @@
             ? `本角目前：${activeLabels.join("・")}`
             : "本角目前：尚未設定";
 
+          if (equipOpsWrap) {
+            const equipActs = planEquipActions(snap, item, { equipReq: equipReqCache, contextHint });
+            equipOpsWrap.replaceChildren();
+            for (const act of equipActs) {
+              addBtn({
+                icon: act.icon,
+                label: act.label,
+                parent: equipOpsWrap,
+                onClick: () => void runEquipAction({ item, charId: hit.id, action: act }),
+              });
+            }
+          }
+
           if (bagOpsWrap) {
             const discardPlan = planInventoryBulkAction(snap, item.id, "discardAll", { guard, itemMeta: item });
             const sellPlan = planInventoryBulkAction(snap, item.id, "sellAll", { guard, itemMeta: item });
@@ -808,8 +1068,8 @@
                 onClick: () => void runInventoryBulk({ item, kind: "sellAll" }),
               });
             }
-            clampMenu();
           }
+          clampMenu();
         } catch {
           if (menuEl === menu) statusLine.textContent = "PQ小助手快捷選單";
         }
@@ -825,9 +1085,10 @@
     }
     const item = detectItemAtTarget(e.target, lookupIndex);
     if (!item) return;
+    const contextHint = extractRowContextHint(e.target);
     e.preventDefault();
     e.stopPropagation();
-    openMenu(item, e.clientX, e.clientY);
+    openMenu(item, e.clientX, e.clientY, contextHint);
   }, true);
 
   document.addEventListener("mousedown", (e) => {

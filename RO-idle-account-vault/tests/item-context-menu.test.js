@@ -126,3 +126,59 @@ test("isTownMap & planInventoryBulkAction support discardAll anywhere and sellAl
   assert.equal(guarded.ok, false);
   assert.equal(guarded.reason, "all_protected");
 });
+
+test("canCharacterEquip & planEquipActions handle equip, unequip, dual-wield, job/level checks, and ammo", () => {
+  const equipReq = {
+    jobSets: [["knight", "assassin", "assassin_cross"], ["wizard"]],
+    items: {
+      1101: [2, 0, "1hSword"],
+      1601: [50, 1, "1hStaff"],
+    },
+  };
+  const sword = { id: 1101, name: "長劍", cat: "equipment", cardSlots: 3 };
+  const staff = { id: 1601, name: "魔杖", cat: "equipment", cardSlots: 2 };
+  const arrow = { id: 1750, name: "箭矢", cat: "ammo", cardSlots: 0 };
+  const mat = { id: 909, name: "傑勒比結晶", cat: "material", cardSlots: 0 };
+
+  // Non-equipment produces no actions
+  assert.deepEqual(Ctx.planEquipActions({ character: { job: "knight", baseLv: 80 }, equipment: {}, inventory: [{ uid: 1, itemId: 909, qty: 5 }] }, mat, { equipReq }), []);
+
+  // Knight can equip sword (no dual wield), cannot equip wizard staff
+  assert.deepEqual(Ctx.canCharacterEquip({ job: "knight", baseLv: 80 }, sword, equipReq), { canEquip: true, dualWield: false, reason: "" });
+  assert.equal(Ctx.canCharacterEquip({ job: "knight", baseLv: 80 }, staff, equipReq).canEquip, false);
+  assert.equal(Ctx.canCharacterEquip({ job: "wizard", baseLv: 30 }, staff, equipReq).reason, "level");
+
+  // Assassin Cross gets main-hand + left-hand equip options for 1hSword
+  const sinSnap = {
+    character: { job: "assassin_cross", baseLv: 99, skills: { AS_LEFT: 5 } },
+    equipment: { weapon: 10 },
+    inventory: [
+      { uid: 10, itemId: 1101, qty: 1, refine: 7 },
+      { uid: 11, itemId: 1101, qty: 1, refine: 4 },
+      { uid: 12, itemId: 1101, qty: 1, broken: true },
+      { uid: 20, itemId: 1750, qty: 500 },
+    ],
+  };
+
+  // Right-clicking unworn row (+4) offers equip + equipLeft + unequip (since another copy is worn)
+  const unwornActs = Ctx.planEquipActions(sinSnap, sword, {
+    equipReq,
+    contextHint: { isEquippedRow: false, refine: 4 },
+  });
+  assert.deepEqual(unwornActs.map((a) => a.command), [
+    { type: "equip", uid: 11 },
+    { type: "equip", uid: 11, hand: "left" },
+    { type: "unequip", slot: "weapon" },
+  ]);
+
+  // Right-clicking equipped row ([E]) offers ONLY unequip
+  const wornActs = Ctx.planEquipActions(sinSnap, sword, {
+    equipReq,
+    contextHint: { isEquippedRow: true, refine: 7 },
+  });
+  assert.deepEqual(wornActs.map((a) => a.command), [{ type: "unequip", slot: "weapon" }]);
+
+  // Ammo offers equip into ammo slot
+  const ammoActs = Ctx.planEquipActions(sinSnap, arrow, { equipReq });
+  assert.deepEqual(ammoActs.map((a) => a.command), [{ type: "equip", uid: 20 }]);
+});
