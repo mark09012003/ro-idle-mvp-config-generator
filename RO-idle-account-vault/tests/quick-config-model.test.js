@@ -716,3 +716,31 @@ test("collectAllConfiguredLootIds and summarizeItemLootRules list global and all
   assert.deepEqual(sNone.global.labels, []);
   assert.deepEqual(sNone.mapOverrides, []);
 });
+
+test("live world stage detection and open-map filtering match playpq contentSwitches", () => {
+  const sampleBundle = `function p(){let e=typeof process<"u"?process.env:void 0;return e?.VITEST?e.RO_CONTENT_STAGE?Number(e.RO_CONTENT_STAGE):null:7}var m={stage:p(),jobs22:!0,rebirth:!0,transJobs:!0,watchMode:!0,mapRegions:{依斯魯得島:!0,公會地下密穴:!0,天津町:!0,崑崙:!1,無名島:!0}}`;
+  const sw = M.parseWorldSwitchesFromBundle(sampleBundle);
+  assert.equal(sw.stage, 7);
+  assert.equal(sw.mapRegions["天津町"], true);
+  assert.equal(sw.mapRegions["崑崙"], false);
+
+  // Stage 1~7 open (except 崑崙 disabled in mapRegions)
+  assert.equal(M.isMapOpenInWorld("gl_knt02", sw), true);
+  assert.equal(M.isMapOpenInWorld("gld_dun01", sw), true);
+  assert.equal(M.isMapOpenInWorld("mag_dun02", sw), true);
+  assert.equal(M.isMapOpenInWorld("ama_dun03", sw), true);
+  assert.equal(M.isMapOpenInWorld("gon_dun01", sw), false); // disabled via mapRegions
+
+  // Stage 8+ closed at stage 7
+  assert.equal(M.isMapOpenInWorld("um_fild01", sw), false); // stage 8
+  assert.equal(M.isMapOpenInWorld("lou_dun01", sw), false); // stage 9
+  assert.equal(M.isMapOpenInWorld("lhz_dun02", sw), false); // stage 11
+  assert.equal(M.isMapOpenInWorld("abyss_03", sw), false); // stage 12
+  assert.equal(M.isMapOpenInWorld("abbey01", sw), false); // stage 16
+
+  // Stage 8 opens Umbala/Niflheim, stage null opens everything
+  assert.equal(M.isMapOpenInWorld("um_fild01", { stage: 8, mapRegions: {} }), true);
+  assert.equal(M.isMapOpenInWorld("abbey01", { stage: null, mapRegions: {} }), true);
+  assert.match(M.getStageLabel(7), /天津町/);
+  assert.equal(M.getStageLabel(null), "全階段開放");
+});

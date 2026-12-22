@@ -142,6 +142,131 @@
     12183: 1772,
   };
 
+  // Official playpq.com content stage definitions (src/game/data/contentStages.ts & mapRegions.ts)
+  const DEFAULT_WORLD_STAGE = 7;
+
+  const CONTENT_STAGES = [
+    { stage: 1, ep: "EP 1.0", title: "基礎大陸", maps: /^(prontera|prt_|izlude|iz_|geffen|gef_|orcsdun|payon|pay_|morocc|moc_(fild|pryd)|in_sphinx|anthell|alberta|treasure|mjolnir_|mjo_dun)/ },
+    { stage: 2, ep: "EP 1.5", title: "艾爾帕蘭、古城", maps: /^(aldebaran|alde_|c_tower|glast_|gl_)/ },
+    { stage: 3, ep: "EP 2.0", title: "薑餅城", maps: /^xmas/ },
+    { stage: 4, ep: "EP 3.0", title: "克魔島", maps: /^(comodo|cmd_|beach_dun)/ },
+    { stage: 5, ep: "EP 4.0", title: "烏龜島、公會密穴", maps: /^(tur_dun|gld_dun)/ },
+    { stage: 6, ep: "EP 5.0", title: "朱諾、2-2 二轉", maps: /^(yuno$|yuno_fild0[1-4]$|mag_dun)/ },
+    { stage: 7, ep: "EP 6.0", title: "天津町、崑崙", maps: /^(amatsu|ama_|gonryun|gon_)/ },
+    { stage: 8, ep: "EP 8.0", title: "汶巴拉、尼芙菲姆", maps: /^(umbala|um_|yggdrasil|niflheim|nif_)/ },
+    { stage: 9, ep: "EP 8.5", title: "龍之城", maps: /^(louyang|lou_)/ },
+    { stage: 10, ep: "EP 10.1", title: "哎喲泰雅、艾音布羅克", maps: /^(ayothaya|ayo_|einbroch|einbech|ein_|yuno_fild(0[5679]|1[0-2])$)/ },
+    { stage: 11, ep: "EP 10.2", title: "里希塔樂鎮、優配擂斯", maps: /^(lighthalzen|lhz_|juperos|jupe_)/ },
+    { stage: 12, ep: "EP 10.3", title: "機械娃娃工廠、深淵湖水", maps: /^(kh_dun|yuno_fild08$|abyss_|hu_fild05$)/ },
+    { stage: 13, ep: "EP 10.4", title: "毀葛、奧丁神殿", maps: /^(hugel|hu_fild0[234678]$|odin_)/ },
+    { stage: 14, ep: "EP 11.1", title: "拉赫、冰洞", maps: /^(rachel|ra_|ice_dun)/ },
+    { stage: 15, ep: "EP 11.2", title: "菲音斯、托爾火山", maps: /^(veins|ve_|thor_)/ },
+    { stage: 16, ep: "EP 11.3", title: "無名島", maps: /^(nameless|abbey)/ },
+    { stage: 17, ep: "EP 12", title: "金字塔營地、莫斯科維亞", maps: /^(moc_ruins|moscovia|mosk_)/ },
+    { stage: 18, ep: "EP 13.2", title: "魔怒克", maps: /^(manuk|man_)/ },
+  ];
+
+  const LAST_CONTENT_STAGE = CONTENT_STAGES[CONTENT_STAGES.length - 1].stage;
+
+  const MAP_REGION_RULES = [
+    ["普隆德拉", /^(prontera|prt_)/],
+    ["依斯魯得島", /^(izlude|iz_)/],
+    ["公會地下密穴", /^gld_dun/],
+    ["吉芬", /^(geffen|gef_|orcsdun)/],
+    ["斐揚", /^(payon|pay_(?!fild04$))/],
+    ["夢羅克", /^(morocc|moc_|in_sphinx|anthell|pay_fild04$)/],
+    ["艾爾貝塔", /^(alberta|treasure|tur_dun)/],
+    ["艾爾帕蘭", /^(aldebaran|alde_|c_tower)/],
+    ["妙勒尼山脈", /^(mjolnir_|mjo_dun)/],
+    ["克雷斯特漢姆古城", /^(glast_|gl_)/],
+    ["克魔島", /^(comodo|cmd_|beach_dun)/],
+    ["朱諾", /^(yuno|mag_dun|kh_dun)/],
+    ["汶巴拉", /^(umbala|um_|yggdrasil)/],
+    ["尼芙菲姆", /^(niflheim|nif_)/],
+    ["天津町", /^(amatsu|ama_)/],
+    ["崑崙", /^(gonryun|gon_)/],
+    ["薑餅城", /^xmas/],
+    ["龍之城", /^(louyang|lou_)/],
+    ["艾音布羅克", /^(einbroch|einbech|ein_)/],
+    ["哎喲泰雅", /^(ayothaya|ayo_)/],
+    ["里希塔樂鎮", /^(lighthalzen|lhz_)/],
+    ["優配擂斯", /^(juperos|jupe_)/],
+    ["毀葛", /^(hugel|hu_|abyss_|odin_)/],
+    ["拉赫", /^(rachel|ra_|ice_dun)/],
+    ["菲音斯", /^(veins|ve_|thor_)/],
+    ["無名島", /^(nameless|abbey)/],
+    ["莫斯科維亞", /^(moscovia|mosk_)/],
+    ["魔怒克", /^(manuk|man_)/],
+  ];
+
+  function getMapStage(mapId) {
+    const id = String(mapId || "");
+    const hit = CONTENT_STAGES.find((s) => s.maps.test(id));
+    return hit ? hit.stage : LAST_CONTENT_STAGE;
+  }
+
+  function getMapRegion(mapId) {
+    const id = String(mapId || "");
+    const hit = MAP_REGION_RULES.find(([, re]) => re.test(id));
+    return hit ? hit[0] : "其他";
+  }
+
+  function getStageLabel(stage) {
+    if (stage === null) return "全階段開放";
+    const def = CONTENT_STAGES.find((s) => s.stage === Number(stage));
+    return def ? `階段 ${def.stage}（${def.title}）` : `階段 ${stage}`;
+  }
+
+  function isMapOpenInWorld(mapId, worldSwitches = null) {
+    if (!mapId) return true;
+    const sw = worldSwitches && typeof worldSwitches === "object"
+      ? worldSwitches
+      : { stage: DEFAULT_WORLD_STAGE, mapRegions: {} };
+    if (sw.mapRegions && typeof sw.mapRegions === "object") {
+      const reg = getMapRegion(mapId);
+      if (sw.mapRegions[reg] === false) return false;
+    }
+    if (sw.stage !== null && sw.stage !== undefined) {
+      const stageNum = Number(sw.stage);
+      if (Number.isInteger(stageNum) && stageNum >= 1) {
+        if (getMapStage(mapId) > stageNum) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Parses live playpq.com frontend gameplay bundle JS to automatically detect
+   * current WORLD_STAGE and mapRegions switches with zero manual updates.
+   */
+  function parseWorldSwitchesFromBundle(jsText) {
+    const src = String(jsText || "");
+    if (!src) return null;
+    let stage = undefined;
+    const mStage = src.match(/RO_CONTENT_STAGE\s*\?\s*Number\([^)]+\)\s*:\s*null\s*:\s*(\d+|null)\s*\}/)
+      || src.match(/WORLD_STAGE\s*=\s*(\d+|null)\b/);
+    if (mStage) {
+      stage = mStage[1] === "null" ? null : Number(mStage[1]);
+    }
+    let mapRegions = null;
+    const mReg = src.match(/mapRegions\s*:\s*\{([^}]+)\}/);
+    if (mReg) {
+      mapRegions = {};
+      const entryRe = /(?:"([^"]+)"|'([^']+)'|([^\s:,{}]+))\s*:\s*(!0|!1|true|false)/g;
+      let match;
+      while ((match = entryRe.exec(mReg[1])) !== null) {
+        const name = match[1] || match[2] || match[3];
+        const val = match[4] === "!0" || match[4] === "true";
+        if (name) mapRegions[name] = val;
+      }
+    }
+    if (stage === undefined && !mapRegions) return null;
+    return {
+      stage: stage === undefined ? DEFAULT_WORLD_STAGE : stage,
+      mapRegions: mapRegions || {},
+    };
+  }
+
   const OVERRIDE_PICK_MAX = 50;
   const OVERRIDE_LOOT_MAX = 200;
   const GLOBAL_PICK_MAX = 200;
@@ -2294,6 +2419,13 @@
     getSyncPresetSections,
     QUIVER_ARROWS,
     QUIVER_TO_ARROW,
+    DEFAULT_WORLD_STAGE,
+    CONTENT_STAGES,
+    getMapStage,
+    getMapRegion,
+    getStageLabel,
+    isMapOpenInWorld,
+    parseWorldSwitchesFromBundle,
     OVERRIDE_PICK_MAX,
     OVERRIDE_LOOT_MAX,
     GLOBAL_LOOT_MAX,

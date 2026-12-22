@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 function loadSmart() {
+  const modelCode = fs.readFileSync(path.join(__dirname, "..", "quick-config-model.js"), "utf8");
   const code = fs.readFileSync(path.join(__dirname, "..", "quick-config-smart.js"), "utf8");
   const storage = new Map();
   const sandbox = {
@@ -14,6 +15,7 @@ function loadSmart() {
     },
   };
   sandbox.globalThis = sandbox;
+  vm.runInNewContext(modelCode, sandbox);
   vm.runInNewContext(code, sandbox);
   return sandbox.QuickConfigSmart;
 }
@@ -181,4 +183,30 @@ test("recordRecent and loadRecent persist MRU ordering", () => {
   S.recordRecent("map", "gl_cas02");
   S.recordRecent("map", "gl_knt02");
   assert.deepEqual([...S.loadRecent("map")], ["gl_knt02", "gl_cas02"]);
+});
+
+test("buildMapOptions filters closed maps by worldSwitches unless includeClosed or referenced", () => {
+  const maps = [
+    { id: "gl_knt02", name: "古城騎士團 2樓", region: "克雷斯特漢姆古城", monsters: [{ id: 1219, name: "深淵騎士", kind: "normal" }] },
+    { id: "ama_dun01", name: "天津町 榻榻米迷宮", region: "天津町", monsters: [] },
+    { id: "lhz_dun02", name: "活體實驗研究所 2樓", region: "里希塔樂鎮", monsters: [{ id: 1658, name: "伊格尼西姆", kind: "mvp" }] },
+    { id: "abbey01", name: "無名島修道院 1樓", region: "無名島", monsters: [] },
+  ];
+  const catalogs = { maps, mapById: new Map(maps.map((m) => [m.id, m])) };
+  const sw7 = { stage: 7, mapRegions: {} };
+
+  const openOnly = S.buildMapOptions({ catalogs, snapshot: {}, draft: { lockMap: "gl_knt02" }, worldSwitches: sw7, includeClosed: false });
+  assert.deepEqual([...openOnly.map((o) => o.value)].sort(), ["ama_dun01", "gl_knt02"]);
+
+  // If lockMap happens to be a closed map, keep it visible with "未開放" badge so user notices
+  const withClosedLock = S.buildMapOptions({ catalogs, snapshot: {}, draft: { lockMap: "lhz_dun02" }, worldSwitches: sw7, includeClosed: false });
+  const lhz = withClosedLock.find((o) => o.value === "lhz_dun02");
+  assert.ok(lhz);
+  assert.equal(lhz.badge, "未開放");
+  assert.equal(withClosedLock.some((o) => o.value === "abbey01"), false);
+
+  // includeClosed: true shows all maps and marks closed ones
+  const allMaps = S.buildMapOptions({ catalogs, snapshot: {}, draft: { lockMap: "gl_knt02" }, worldSwitches: sw7, includeClosed: true });
+  assert.equal(allMaps.length, 4);
+  assert.equal(allMaps.find((o) => o.value === "abbey01").badge, "未開放");
 });

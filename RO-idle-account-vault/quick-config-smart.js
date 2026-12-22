@@ -168,12 +168,15 @@
     return Array.isArray(mp?.monsters) && mp.monsters.some((m) => m && m.kind === kind);
   }
 
-  function buildMapOptions({ catalogs, snapshot, draft, recentIds = [] }) {
+  function buildMapOptions({ catalogs, snapshot, draft, recentIds = [], worldSwitches = null, includeClosed = false }) {
     const maps = Array.isArray(catalogs?.maps) ? catalogs.maps : [];
     const curMapId = snapshot?.currentMap || "";
     const lockMapId = draft?.lockMap || "";
     const lockMapObj = catalogs?.mapById?.get(lockMapId);
     const lockRegion = lockMapObj?.region || "";
+    const model = root.QuickConfigModel || null;
+    const activeSwitches = worldSwitches || catalogs?.worldSwitches || null;
+    const checkOpen = (mapId) => (!activeSwitches || !model?.isMapOpenInWorld ? true : model.isMapOpenInWorld(mapId, activeSwitches));
 
     const rotSet = new Set((draft?.mapRotation?.maps || []).map((s) => s.mapId).filter(Boolean));
     const profSet = new Set();
@@ -185,7 +188,12 @@
     }
     const recentOrder = new Map(recentIds.map((id, i) => [String(id), MAX_RECENT - i]));
 
-    const options = maps.map((m) => {
+    const options = [];
+    for (const m of maps) {
+      const isOpen = checkOpen(m.id);
+      const isReferenced = m.id === curMapId || m.id === lockMapId || rotSet.has(m.id);
+      if (!isOpen && !includeClosed && !isReferenced) continue;
+
       const hasMvp = mapHasKind(m, "mvp");
       const hasBoss = mapHasKind(m, "boss");
       const mvpNames = (m.monsters || []).filter((x) => x.kind === "mvp" || x.kind === "boss").map((x) => x.name);
@@ -196,39 +204,46 @@
       if (m.id === curMapId) { score += 120; reason = "目前所在"; }
       if (m.id === lockMapId) { score += 110; reason = reason || "目前掛機"; }
       if (rotSet.has(m.id)) { score += 95; reason = reason || "輪替站點"; }
-      if (profSet.has(m.id)) { score += 80; reason = reason || "配置檔"; }
-      if (recentOrder.has(m.id)) { score += 60 + recentOrder.get(m.id); reason = reason || "最近常用"; }
-      if (lockRegion && m.region === lockRegion && m.id !== lockMapId) {
+      if (profSet.has(m.id) && isOpen) { score += 80; reason = reason || "配置檔"; }
+      if (recentOrder.has(m.id) && isOpen) { score += 60 + recentOrder.get(m.id); reason = reason || "最近常用"; }
+      if (lockRegion && m.region === lockRegion && m.id !== lockMapId && isOpen) {
         score += hasMvp ? 55 : hasBoss ? 45 : 35;
         reason = reason || "同區鄰圖";
       }
       if (hasMvp) score += 12;
       else if (hasBoss) score += 6;
+      if (!isOpen) {
+        score -= 500;
+        reason = "目前未開放";
+      }
 
-      const badge = hasMvp ? "MVP" : hasBoss ? "Boss" : "";
+      const stageNum = model?.getMapStage ? model.getMapStage(m.id) : null;
+      const badge = !isOpen ? "未開放" : hasMvp ? "MVP" : hasBoss ? "Boss" : "";
       const subParts = [m.id];
+      if (!isOpen && stageNum) subParts.push(`階段${stageNum}未開放`);
       if (m.region) subParts.push(m.region);
       if (mvpNames.length) subParts.push(mvpNames.slice(0, 2).join("、"));
 
-      return {
+      options.push({
         value: m.id,
         label: m.name,
         subtitle: subParts.join(" · "),
         badge,
         reason,
-        recommended: score >= 35,
+        isOpen,
+        recommended: isOpen && score >= 35,
         recScore: score,
-        tags: [hasMvp ? "mvp" : "", hasBoss ? "boss" : "", score >= 35 ? "rec" : ""].filter(Boolean),
+        tags: [hasMvp ? "mvp" : "", hasBoss ? "boss" : "", isOpen && score >= 35 ? "rec" : "", isOpen ? "open" : "closed"].filter(Boolean),
         searchFields: [m.id, m.region || "", ...allMonNames],
-      };
-    });
+      });
+    }
 
-    // Guarantee at least top MVP maps appear in recommended even for brand-new accounts
+    // Guarantee at least top open MVP maps appear in recommended even for brand-new accounts
     const recCount = options.filter((o) => o.recommended).length;
     if (recCount < 6) {
-      const popularIds = ["gl_knt02", "gl_cas02", "lhz_dun02", "prt_maze03", "gef_dun02", "pay_dun04", "moc_pryd06", "in_sphinx5"];
+      const popularIds = ["gl_knt02", "gl_cas02", "mag_dun02", "tur_dun04", "prt_maze03", "gef_dun02", "pay_dun04", "moc_pryd06", "in_sphinx5"];
       for (const pid of popularIds) {
-        const hit = options.find((o) => o.value === pid);
+        const hit = options.find((o) => o.value === pid && o.isOpen !== false);
         if (hit && !hit.recommended) {
           hit.recommended = true;
           hit.recScore = 25;

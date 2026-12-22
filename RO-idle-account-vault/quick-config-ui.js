@@ -59,6 +59,13 @@
       monsterById: new Map(),
       monsterMetaById: new Map(),
       skills: {},
+      worldSwitches: {
+        stage: M.DEFAULT_WORLD_STAGE ?? 7,
+        mapRegions: {},
+        source: "default", // default | cache | live
+        bundleUrl: "",
+        checkedAt: 0,
+      },
     };
 
     const qstate = {
@@ -119,7 +126,73 @@
       batchBusy: false,
       batchLog: "",
       lastSavedChange: null,
+      showClosedMaps: false,
+      detectingStage: false,
     };
+
+    const WORLD_STAGE_STORAGE_KEY = "pq_live_world_switches_v1";
+
+    async function detectLiveWorldSwitches(force = false) {
+      if (qstate.detectingStage) return catalogs.worldSwitches;
+      qstate.detectingStage = true;
+      try {
+        let cached = null;
+        if (root.chrome?.storage?.local?.get) {
+          try {
+            const got = await root.chrome.storage.local.get(WORLD_STAGE_STORAGE_KEY);
+            cached = got?.[WORLD_STAGE_STORAGE_KEY] || null;
+          } catch {}
+        }
+        if (cached && typeof cached === "object" && (cached.stage === null || Number.isInteger(cached.stage))) {
+          catalogs.worldSwitches = {
+            stage: cached.stage,
+            mapRegions: cached.mapRegions || {},
+            source: cached.source || "cache",
+            bundleUrl: cached.bundleUrl || "",
+            checkedAt: cached.checkedAt || 0,
+          };
+        }
+        // Skip network check if checked within last 10 minutes unless forced
+        const stale = !cached?.checkedAt || (Date.now() - cached.checkedAt > 10 * 60 * 1000);
+        if (!force && !stale) return catalogs.worldSwitches;
+
+        const siteBase = (root.AccountVault && root.AccountVault.SITE) || "https://playpq.com/";
+        const htmlRes = await fetch(siteBase, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+        if (!htmlRes.ok) return catalogs.worldSwitches;
+        const html = await htmlRes.text();
+        const bundleMatch = html.match(/["']\/?(assets\/gameplay-[A-Za-z0-9_-]+\.js)["']/);
+        if (!bundleMatch) return catalogs.worldSwitches;
+        const bundleUrl = bundleMatch[1];
+
+        let parsed = null;
+        if (!force && cached && cached.bundleUrl === bundleUrl && (cached.stage === null || Number.isInteger(cached.stage))) {
+          parsed = { stage: cached.stage, mapRegions: cached.mapRegions || {} };
+        } else {
+          const jsRes = await fetch(`${siteBase}${bundleUrl}`, { cache: "default", signal: AbortSignal.timeout(8000) });
+          if (!jsRes.ok) return catalogs.worldSwitches;
+          const jsText = await jsRes.text();
+          parsed = M.parseWorldSwitchesFromBundle(jsText);
+        }
+        if (parsed) {
+          catalogs.worldSwitches = {
+            stage: parsed.stage,
+            mapRegions: parsed.mapRegions || {},
+            source: "live",
+            bundleUrl,
+            checkedAt: Date.now(),
+          };
+          if (root.chrome?.storage?.local?.set) {
+            try { await root.chrome.storage.local.set({ [WORLD_STAGE_STORAGE_KEY]: catalogs.worldSwitches }); } catch {}
+          }
+          if (qstate.open) render();
+        }
+      } catch {
+        // Offline or preview mode: keep cached/default stage silently
+      } finally {
+        qstate.detectingStage = false;
+      }
+      return catalogs.worldSwitches;
+    }
 
     async function ensureCatalogs() {
       if (catalogs.loaded) return;
@@ -206,6 +279,8 @@
         catalogs.monsters = mons;
         catalogs.skills = skills && typeof skills === "object" ? skills : {};
         catalogs.loaded = true;
+        // Fire-and-forget live world stage detection (updates from cache immediately, refreshes from playpq.com if bundle changed)
+        void detectLiveWorldSwitches(false);
       })();
       return catalogs.loading;
     }
@@ -651,14 +726,21 @@
     // 1-line Smart Combobox builders (zero chip clouds outside the popup!)
     function buildSmartMapPicker(currentMapId, onPick, extraOpts = {}) {
       if (!S) return el("span", { class: "qc-hint" }, [mapLabel(currentMapId)]);
-      const options = S.buildMapOptions({ catalogs, snapshot: qstate.snapshot, draft: qstate.draft, recentIds: S.loadRecent("map") });
+      const options = S.buildMapOptions({
+        catalogs,
+        snapshot: qstate.snapshot,
+        draft: qstate.draft,
+        recentIds: S.loadRecent("map"),
+        worldSwitches: catalogs.worldSwitches,
+        includeClosed: Boolean(qstate.showClosedMaps),
+      });
       return S.createSmartCombobox(el, {
         options,
         value: currentMapId || "",
-        placeholder: "輸入地圖名、代碼或怪物名（如 深淵、gl_knt02）…",
+        placeholder: "輸入地圖名、代碼或怪物名（如 古城、gl_knt02）…",
         emptyLabel: extraOpts.emptyLabel || "選擇地圖…",
         filters: [
-          { id: "all", label: "全部" },
+          { id: "all", label: qstate.showClosedMaps ? "全部" : "已開放" },
           { id: "rec", label: "★ 推薦" },
           { id: "mvp", label: "MVP" },
           { id: "boss", label: "Boss" },
@@ -1340,6 +1422,17 @@
         ]),
       ]);
 
+      const sw = catalogs.worldSwitches;
+      const openMapCount = catalogs.maps.filter((m) => M.isMapOpenInWorld(m.id, sw)).length;
+      const closedSelected = [];
+      if (d.lockMap && !M.isMapOpenInWorld(d.lockMap, sw)) closedSelected.push(catalogs.mapById.get(d.lockMap)?.name || d.lockMap);
+      for (const st of rotStops) {
+        if (st?.mapId && !M.isMapOpenInWorld(st.mapId, sw)) {
+          const nm = catalogs.mapById.get(st.mapId)?.name || st.mapId;
+          if (!closedSelected.includes(nm)) closedSelected.push(nm);
+        }
+      }
+
       const mapCard = el("div", { class: "qc-card" }, [
         el("div", { class: "qc-row" }, [
           buildSmartMapPicker(d.lockMap, (mapId) => updateDraft((cfg) => {
@@ -1349,6 +1442,29 @@
           }, true), { emptyLabel: "選擇掛機地圖…" }),
           el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || qstate.busy, onClick: () => runInstantCommand({ type: "selectMap", mapId: d.lockMap }, `切換地圖至 ${mapLabel(d.lockMap)}`) }, ["切圖"]),
         ]),
+        el("div", { class: "qc-stage-bar" }, [
+          el("span", {
+            class: "qc-stage-info",
+            title: sw.source === "live" ? "已從 playpq.com 即時偵測目前開放階段" : "使用本機快取／預設開放階段（點右側 ↻ 可立即重抓）",
+          }, [`🌐 ${M.getStageLabel(sw.stage)} · ${openMapCount}/${catalogs.maps.length} 張`]),
+          el("div", { class: "qc-row-wrap" }, [
+            makeCheckboxRow("顯示未開放", qstate.showClosedMaps, (v) => { qstate.showClosedMaps = v; render(); }),
+            el("button", {
+              type: "button",
+              class: "qc-ico-btn",
+              title: "立即從 playpq.com 重新偵測目前開放地圖",
+              disabled: qstate.detectingStage,
+              onClick: async () => {
+                await detectLiveWorldSwitches(true);
+                setStatus(`✓ 已更新開放地圖狀態：${M.getStageLabel(catalogs.worldSwitches.stage)}`, "ok");
+                render();
+              },
+            }, ["↻"]),
+          ]),
+        ]),
+        closedSelected.length
+          ? el("p", { class: "qc-discard-warn" }, [`⚠ 設定包含目前尚未開放的地圖：${closedSelected.join("、")}（伺服器可能拒絕存檔）`])
+          : null,
         rotDet,
         targetsDet,
       ]);
