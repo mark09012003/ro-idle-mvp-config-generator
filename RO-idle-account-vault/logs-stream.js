@@ -3,9 +3,22 @@
   if (window.__roVaultLogStreamActive) return;
   window.__roVaultLogStreamActive = true;
   let characterId = "";
+  let latestSnapshotMsg = null;
+  let latestGuardMsg = null;
+  let latestCharsMsg = null;
   function forward(message) {
+    if (message.type === "snapshot") latestSnapshotMsg = message;
+    else if (message.type === "guard") latestGuardMsg = message;
+    else if (message.type === "characters") latestCharsMsg = message;
     window.postMessage({source: "ro-vault-log-stream", ...message}, location.origin);
   }
+  window.addEventListener("message", event => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    if (event.data?.source !== "ro-vault-ctx-req" || event.data?.type !== "sync") return;
+    if (latestCharsMsg) window.postMessage({source: "ro-vault-log-stream", ...latestCharsMsg}, location.origin);
+    if (latestGuardMsg) window.postMessage({source: "ro-vault-log-stream", ...latestGuardMsg}, location.origin);
+    if (latestSnapshotMsg) window.postMessage({source: "ro-vault-log-stream", ...latestSnapshotMsg}, location.origin);
+  });
   function eventReply(id, data, transport, lastEventId = "") {
     if (typeof data !== "string" || data.length > 2000000) return;
     characterId = id;
@@ -21,6 +34,17 @@
         if (url.origin === location.origin && match) {
           characterId = match[1];
           stream.addEventListener("events", event => eventReply(match[1], event.data || "", "SSE", event.lastEventId || ""));
+          stream.addEventListener("snapshot", event => {
+            try {
+              if (typeof event.data === "string" && event.data.length <= 2000000) {
+                const parsed = JSON.parse(event.data);
+                const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
+                if (snap && typeof snap === "object") {
+                  forward({type: "snapshot", characterId: match[1], snapshot: snap});
+                }
+              }
+            } catch (error) {}
+          });
         }
       } catch (error) {}
       return stream;
@@ -43,6 +67,37 @@
               if (Array.isArray(events)) eventReply(match[1], JSON.stringify(events), "fetch");
             });
           }).catch(() => {});
+        } else if (url.origin === location.origin) {
+          const snapMatch = url.pathname.match(/^\/api\/characters\/([^/]+)(?:\/commands)?$/);
+          if (snapMatch) {
+            characterId = snapMatch[1];
+            result.then(response => {
+              if (!response.ok) return;
+              return response.clone().json().then(payload => {
+                if (payload?.snapshot && typeof payload.snapshot === "object") {
+                  forward({type: "snapshot", characterId: snapMatch[1], snapshot: payload.snapshot});
+                }
+              });
+            }).catch(() => {});
+          } else if (url.pathname === "/api/account/item-guard") {
+            result.then(response => {
+              if (!response.ok) return;
+              return response.clone().json().then(payload => {
+                if (payload?.guard && typeof payload.guard === "object") {
+                  forward({type: "guard", guard: payload.guard});
+                }
+              });
+            }).catch(() => {});
+          } else if (url.pathname === "/api/characters") {
+            result.then(response => {
+              if (!response.ok) return;
+              return response.clone().json().then(payload => {
+                if (Array.isArray(payload?.characters)) {
+                  forward({type: "characters", characters: payload.characters});
+                }
+              });
+            }).catch(() => {});
+          }
         }
       } catch (error) {}
       return result;

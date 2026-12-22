@@ -476,8 +476,6 @@
     discard: "丟棄清單",
     sell: "回城賣出",
     storage: "自動存倉",
-    rarePickup: "必撿進包",
-    skip: "不撿",
     clear: "全部處理規則",
   };
 
@@ -489,6 +487,47 @@
   let toastEl = null;
   let toastTimer = null;
   let busy = false;
+
+  // Fast in-memory caches populated from live game SSE/fetch traffic + API calls
+  const CACHE_CHARS_TTL_MS = 60000;
+  const CACHE_GUARD_TTL_MS = 60000;
+  const CACHE_SNAP_FRESH_MS = 5000;
+  const CACHE_SNAP_STALE_MS = 15000;
+  let charsCache = null; // { list, withParty, at }
+  let guardCache = null; // { guard, at }
+  const snapCacheById = new Map(); // charId -> { snap, at }
+  const charIdByName = new Map(); // name -> charId
+  const inflightSnap = new Map(); // charId -> Promise
+
+  function recordLiveSnapshot(charId, snap) {
+    if (!snap || typeof snap !== "object") return;
+    const cid = String(charId || snap.character?.id || "");
+    if (!cid) return;
+    snapCacheById.set(cid, { snap, at: Date.now() });
+    const nm = String(snap.character?.name || "").trim();
+    if (nm) charIdByName.set(nm, cid);
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (!msg || msg.source !== "ro-vault-log-stream") return;
+    if (msg.type === "snapshot" && msg.snapshot) {
+      recordLiveSnapshot(msg.characterId, msg.snapshot);
+    } else if (msg.type === "guard" && msg.guard && typeof msg.guard === "object") {
+      guardCache = { guard: msg.guard, at: Date.now() };
+    } else if (msg.type === "characters" && Array.isArray(msg.characters)) {
+      const list = [];
+      for (const ch of msg.characters) {
+        if (ch && ch.id != null) {
+          const item = { id: String(ch.id), name: String(ch.name || ch.id) };
+          list.push(item);
+          charIdByName.set(item.name, item.id);
+        }
+      }
+      if (list.length) charsCache = { list, withParty: false, at: Date.now() };
+    }
+  });
 
   async function ensureIndex() {
     if (lookupIndex) return lookupIndex;
@@ -517,8 +556,11 @@
     return catalogLoading;
   }
 
-  // Preload catalog immediately at document_idle so first right-click is instant
+  // Preload catalog immediately at document_idle and request cached live snapshot from logs-stream.js
   void ensureIndex();
+  try {
+    window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
+  } catch {}
 
   function detectCurrentCharName() {
     const classicName = [...document.querySelectorAll(".xp-title .caption")]
@@ -628,7 +670,16 @@
     }
   }
 
-  async function fetchAccountCharacters() {
+  async function fetchAccountCharacters({ includeParty = false, force = false } = {}) {
+    const now = Date.now();
+    if (
+      !force
+      && charsCache
+      && now - charsCache.at < CACHE_CHARS_TTL_MS
+      && (!includeParty || charsCache.withParty)
+    ) {
+      return charsCache.list;
+    }
     const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`無法讀取角色清單（HTTP ${res.status}）`);
     const data = await res.json();
@@ -636,50 +687,87 @@
     const byId = new Map();
     const addChar = (ch) => {
       if (ch && ch.id != null && !byId.has(String(ch.id))) {
-        byId.set(String(ch.id), { id: String(ch.id), name: String(ch.name || ch.id) });
+        const rec = { id: String(ch.id), name: String(ch.name || ch.id) };
+        byId.set(rec.id, rec);
+        charIdByName.set(rec.name, rec.id);
       }
     };
     primary.forEach(addChar);
-    const seed = primary.find((ch) => ch && ch.id != null);
-    if (seed) {
-      try {
-        const partyRes = await fetch(`/api/characters/${encodeURIComponent(seed.id)}/party`, {
-          credentials: "same-origin",
-          signal: AbortSignal.timeout(8000),
-        });
-        if (partyRes.ok) {
-          const partyData = await partyRes.json();
-          if (Array.isArray(partyData?.own)) partyData.own.forEach(addChar);
-        }
-      } catch {}
+    if (includeParty) {
+      const seed = primary.find((ch) => ch && ch.id != null);
+      if (seed) {
+        try {
+          const partyRes = await fetch(`/api/characters/${encodeURIComponent(seed.id)}/party`, {
+            credentials: "same-origin",
+            signal: AbortSignal.timeout(6000),
+          });
+          if (partyRes.ok) {
+            const partyData = await partyRes.json();
+            if (Array.isArray(partyData?.own)) partyData.own.forEach(addChar);
+          }
+        } catch {}
+      }
     }
-    return [...byId.values()];
+    const list = [...byId.values()];
+    charsCache = { list, withParty: includeParty, at: Date.now() };
+    return list;
   }
 
-  async function fetchCharacterSnapshot(charId) {
-    const res = await fetch(`/api/characters/${encodeURIComponent(charId)}?deferCatchup=1`, {
-      credentials: "same-origin",
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!res.ok) throw new Error(`讀取角色設定失敗（HTTP ${res.status}）`);
-    const data = await res.json();
-    if (!data?.snapshot || typeof data.snapshot !== "object") {
-      throw new Error("伺服器未回傳角色快照");
+  async function resolveCurrentChar(curName) {
+    if (curName && charIdByName.has(curName)) {
+      return { id: charIdByName.get(curName), name: curName };
     }
-    return data.snapshot;
+    const allChars = await fetchAccountCharacters({ includeParty: false });
+    if (!allChars.length) throw new Error("找不到角色，請確認已登入遊戲");
+    const hit = curName ? allChars.find((c) => c.name === curName) : allChars[0];
+    if (!hit) throw new Error(`找不到目前角色「${curName}」`);
+    return hit;
   }
 
-  async function fetchItemGuard() {
+  async function fetchCharacterSnapshot(charId, { maxAgeMs = 0 } = {}) {
+    const cid = String(charId);
+    const cached = snapCacheById.get(cid);
+    if (maxAgeMs > 0 && cached && Date.now() - cached.at <= maxAgeMs) {
+      return cached.snap;
+    }
+    if (inflightSnap.has(cid)) return inflightSnap.get(cid);
+    const promise = (async () => {
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) throw new Error(`讀取角色設定失敗（HTTP ${res.status}）`);
+      const data = await res.json();
+      if (!data?.snapshot || typeof data.snapshot !== "object") {
+        throw new Error("伺服器未回傳角色快照");
+      }
+      recordLiveSnapshot(cid, data.snapshot);
+      return data.snapshot;
+    })();
+    inflightSnap.set(cid, promise);
+    try {
+      return await promise;
+    } finally {
+      inflightSnap.delete(cid);
+    }
+  }
+
+  async function fetchItemGuard({ force = false } = {}) {
+    if (!force && guardCache && Date.now() - guardCache.at < CACHE_GUARD_TTL_MS) {
+      return guardCache.guard;
+    }
     try {
       const res = await fetch("/api/account/item-guard", {
         credentials: "same-origin",
         signal: AbortSignal.timeout(8000),
       });
-      if (!res.ok) return {};
+      if (!res.ok) return guardCache?.guard || {};
       const data = await res.json();
-      return data?.guard && typeof data.guard === "object" ? data.guard : {};
+      const g = data?.guard && typeof data.guard === "object" ? data.guard : {};
+      guardCache = { guard: g, at: Date.now() };
+      return g;
     } catch {
-      return {};
+      return guardCache?.guard || {};
     }
   }
 
@@ -703,7 +791,14 @@
         const text = await res.text();
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
-        if (res.ok) return { ok: true };
+        if (res.ok) {
+          if (body?.snapshot && typeof body.snapshot === "object") {
+            recordLiveSnapshot(charId, body.snapshot);
+          } else {
+            snapCacheById.delete(String(charId));
+          }
+          return { ok: true, snapshot: body?.snapshot || null };
+        }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;
         if (attempt < 3 && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
@@ -722,7 +817,7 @@
     return { ok: false, error: "伺服器忙碌，重試後仍未成功" };
   }
 
-  async function runAction({ item, action, scope, currentlyActive }) {
+  async function runAction({ item, action, scope, currentlyActive, prefetchedChar = null, prefetchedSnap = null }) {
     if (busy || !M) return;
     const isRiskyDiscard = action === "discard"
       && !(scope === "self" && currentlyActive)
@@ -740,15 +835,15 @@
     showToast(`正在更新「${item.name}」→ ${actionLbl}…`, "busy");
 
     try {
-      const allChars = await fetchAccountCharacters();
-      if (!allChars.length) throw new Error("找不到角色，請確認已登入遊戲");
-
-      let targets = allChars;
+      let targets;
       if (scope === "self") {
         const curName = detectCurrentCharName();
-        const hit = curName ? allChars.find((c) => c.name === curName) : allChars[0];
-        if (!hit) throw new Error(`找不到目前角色「${curName}」`);
+        const hit = prefetchedChar || await resolveCurrentChar(curName);
         targets = [hit];
+      } else {
+        const allChars = await fetchAccountCharacters({ includeParty: true });
+        if (!allChars.length) throw new Error("找不到角色，請確認已登入遊戲");
+        targets = allChars;
       }
 
       const mode = action === "clear" ? "clear" : scope === "self" ? "toggle" : "add";
@@ -756,37 +851,47 @@
       let lastActive = true;
       const errs = [];
 
-      for (let i = 0; i < targets.length; i += 1) {
-        const ch = targets[i];
+      // Fetch snapshots in parallel when syncing multiple characters
+      const snapPairs = await Promise.all(targets.map(async (ch) => {
+        try {
+          if (scope === "self" && prefetchedSnap) return { ch, snap: prefetchedSnap, err: null };
+          const snap = await fetchCharacterSnapshot(ch.id, { maxAgeMs: scope === "self" ? CACHE_SNAP_FRESH_MS : 0 });
+          return { ch, snap, err: null };
+        } catch (err) {
+          return { ch, snap: null, err: err?.message || String(err) };
+        }
+      }));
+
+      for (let i = 0; i < snapPairs.length; i += 1) {
+        const { ch, snap, err } = snapPairs[i];
+        if (err || !snap) {
+          errs.push(`${ch.name}(${err || "無法讀取"})`);
+          continue;
+        }
         if (targets.length > 1) {
           showToast(`同步中 (${i + 1}/${targets.length})：${ch.name}…`, "busy");
         }
-        try {
-          const snap = await fetchCharacterSnapshot(ch.id);
-          const plan = applyItemMenuActionToSnapshot(M, snap, item.id, action, mode);
-          if (!plan.ok) {
-            errs.push(`${ch.name}(${plan.note})`);
-            continue;
-          }
-          lastActive = plan.active;
-          if (!plan.changed) {
-            okCount += 1;
-            continue;
-          }
-          let charOk = true;
-          for (let j = 0; j < plan.commands.length; j += 1) {
-            const r = await sendCharacterCommand(ch.id, plan.commands[j]);
-            if (!r.ok) {
-              charOk = false;
-              errs.push(`${ch.name}(${r.error})`);
-              break;
-            }
-            if (j < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 100));
-          }
-          if (charOk) okCount += 1;
-        } catch (err) {
-          errs.push(`${ch.name}(${err?.message || String(err)})`);
+        const plan = applyItemMenuActionToSnapshot(M, snap, item.id, action, mode);
+        if (!plan.ok) {
+          errs.push(`${ch.name}(${plan.note})`);
+          continue;
         }
+        lastActive = plan.active;
+        if (!plan.changed) {
+          okCount += 1;
+          continue;
+        }
+        let charOk = true;
+        for (let j = 0; j < plan.commands.length; j += 1) {
+          const r = await sendCharacterCommand(ch.id, plan.commands[j]);
+          if (!r.ok) {
+            charOk = false;
+            errs.push(`${ch.name}(${r.error})`);
+            break;
+          }
+          if (j < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 80));
+        }
+        if (charOk) okCount += 1;
       }
 
       if (errs.length === 0) {
@@ -807,22 +912,18 @@
     }
   }
 
-  async function runInventoryBulk({ item, kind }) {
+  async function runInventoryBulk({ item, kind, prefetchedChar = null, prefetchedSnap = null, prefetchedGuard = null }) {
     if (busy) return;
     const isDiscard = kind === "discardAll";
     const verb = isDiscard ? "丟棄" : "賣出";
     busy = true;
     closeMenu();
-    showToast(`正在檢查背包「${item.name}」…`, "busy");
 
     try {
-      const allChars = await fetchAccountCharacters();
-      if (!allChars.length) throw new Error("找不到角色，請確認已登入遊戲");
       const curName = detectCurrentCharName();
-      const hit = curName ? allChars.find((c) => c.name === curName) : allChars[0];
-      if (!hit) throw new Error(`找不到目前角色「${curName}」`);
-
-      const [snap, guard] = await Promise.all([fetchCharacterSnapshot(hit.id), fetchItemGuard()]);
+      const hit = prefetchedChar || await resolveCurrentChar(curName);
+      const snap = prefetchedSnap || await fetchCharacterSnapshot(hit.id, { maxAgeMs: CACHE_SNAP_FRESH_MS });
+      const guard = prefetchedGuard || await fetchItemGuard();
       const plan = planInventoryBulkAction(snap, item.id, kind, { guard, itemMeta: item });
       if (!plan.ok) {
         if (plan.reason === "need_town") {
@@ -868,7 +969,7 @@
         if (!r.ok) {
           throw new Error(r.error || `${verb}失敗`);
         }
-        if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 90));
+        if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 70));
       }
 
       const skippedMsg = plan.skipped.length ? `（已略過 ${plan.skipped.length} 件受保護）` : "";
@@ -929,9 +1030,12 @@
     menu.append(statusLine);
 
     const selfButtons = new Map();
-    const selfFlags = { discard: false, sell: false, storage: false, rarePickup: false, skip: false };
+    const selfFlags = { discard: false, sell: false, storage: false };
     let equipOpsWrap = null;
     let bagOpsWrap = null;
+    let hydratedChar = null;
+    let hydratedSnap = null;
+    let hydratedGuard = null;
 
     const addSectionTitle = (text) => {
       const sec = document.createElement("div");
@@ -952,7 +1056,14 @@
         if (onClick) {
           onClick();
         } else {
-          void runAction({ item, action, scope, currentlyActive: Boolean(selfFlags[action]) });
+          void runAction({
+            item,
+            action,
+            scope,
+            currentlyActive: Boolean(selfFlags[action]),
+            prefetchedChar: scope === "self" ? hydratedChar : null,
+            prefetchedSnap: scope === "self" ? hydratedSnap : null,
+          });
         }
       });
       parent.append(btn);
@@ -972,7 +1083,6 @@
     addBtn({ icon: "🗑", label: "加入「丟棄清單」→ 全角色", action: "discard", scope: "all", danger: true });
     addBtn({ icon: "💰", label: "加入「回城賣出」→ 全角色", action: "sell", scope: "all" });
     addBtn({ icon: "📦", label: "加入「自動存倉」→ 全角色", action: "storage", scope: "all" });
-    addBtn({ icon: "🚫", label: "加入「不撿」→ 全角色", action: "skip", scope: "all" });
     addBtn({ icon: "🧹", label: "從全角色清除此道具設定", action: "clear", scope: "all" });
 
     const foot = document.createElement("div");
@@ -991,87 +1101,116 @@
       menu.style.top = `${Math.min(curTop, maxY)}px`;
     };
 
+    const renderHydrated = (charObj, snap, guard) => {
+      if (menuEl !== menu || !snap || !M) return;
+      hydratedChar = charObj;
+      hydratedSnap = snap;
+      hydratedGuard = guard || {};
+      const flags = M.getLootFlags(snap.config || {});
+      selfFlags.discard = flags.discardSet.has(item.id);
+      selfFlags.sell = flags.sellSet.has(item.id);
+      selfFlags.storage = flags.storageSet.has(item.id);
+
+      const activeLabels = [];
+      const updateBtn = (key, icon, name) => {
+        if (selfFlags[key]) activeLabels.push(name);
+        const b = selfButtons.get(key);
+        if (!b) return;
+        if (selfFlags[key]) {
+          b.classList.add("is-active");
+          b.textContent = `✓ 移出「${name}」`;
+        } else {
+          b.classList.remove("is-active");
+          b.textContent = `${icon} 加入「${name}」`;
+        }
+      };
+      updateBtn("discard", "🗑", "丟棄清單");
+      updateBtn("sell", "💰", "回城賣出");
+      updateBtn("storage", "📦", "自動存倉");
+      statusLine.textContent = activeLabels.length
+        ? `本角目前：${activeLabels.join("・")}`
+        : "本角目前：尚未設定";
+
+      if (equipOpsWrap) {
+        const equipActs = planEquipActions(snap, item, { equipReq: equipReqCache, contextHint });
+        equipOpsWrap.replaceChildren();
+        for (const act of equipActs) {
+          addBtn({
+            icon: act.icon,
+            label: act.label,
+            parent: equipOpsWrap,
+            onClick: () => void runEquipAction({ item, charId: charObj.id, action: act }),
+          });
+        }
+      }
+
+      if (bagOpsWrap) {
+        const discardPlan = planInventoryBulkAction(snap, item.id, "discardAll", { guard: hydratedGuard, itemMeta: item });
+        const sellPlan = planInventoryBulkAction(snap, item.id, "sellAll", { guard: hydratedGuard, itemMeta: item });
+        bagOpsWrap.replaceChildren();
+        if (discardPlan.ok) {
+          addBtn({
+            icon: "💥",
+            label: `全部丟棄（背包 ×${discardPlan.totalQty}）`,
+            danger: true,
+            parent: bagOpsWrap,
+            onClick: () => void runInventoryBulk({
+              item,
+              kind: "discardAll",
+              prefetchedChar: hydratedChar,
+              prefetchedSnap: hydratedSnap,
+              prefetchedGuard: hydratedGuard,
+            }),
+          });
+        }
+        if (sellPlan.ok && sellPlan.inTown) {
+          addBtn({
+            icon: "💵",
+            label: `全部賣出（背包 ×${sellPlan.totalQty}）`,
+            parent: bagOpsWrap,
+            onClick: () => void runInventoryBulk({
+              item,
+              kind: "sellAll",
+              prefetchedChar: hydratedChar,
+              prefetchedSnap: hydratedSnap,
+              prefetchedGuard: hydratedGuard,
+            }),
+          });
+        }
+      }
+      clampMenu();
+    };
+
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
     document.body.append(menu);
     menuEl = menu;
+
+    // Instant render from live SSE / cached snapshot when available (0ms lag!)
+    let cachedAge = Infinity;
+    if (curName && M && charIdByName.has(curName)) {
+      const cid = charIdByName.get(curName);
+      const cached = snapCacheById.get(cid);
+      if (cached && Date.now() - cached.at < CACHE_SNAP_STALE_MS) {
+        cachedAge = Date.now() - cached.at;
+        renderHydrated({ id: cid, name: curName }, cached.snap, guardCache?.guard || {});
+      }
+    }
     clampMenu();
 
-    // Async hydrate live flags & backpack instant actions for current character
-    if (curName && M) {
+    // Refresh silently only if cache is missing or older than CACHE_SNAP_FRESH_MS
+    if (curName && M && (cachedAge > CACHE_SNAP_FRESH_MS || !guardCache)) {
       void (async () => {
         try {
-          const allChars = await fetchAccountCharacters();
-          const hit = allChars.find((c) => c.name === curName);
-          if (!hit || menuEl !== menu) return;
-          const [snap, guard] = await Promise.all([fetchCharacterSnapshot(hit.id), fetchItemGuard()]);
+          const hit = await resolveCurrentChar(curName);
           if (menuEl !== menu) return;
-          const flags = M.getLootFlags(snap.config || {});
-          selfFlags.discard = flags.discardSet.has(item.id);
-          selfFlags.sell = flags.sellSet.has(item.id);
-          selfFlags.storage = flags.storageSet.has(item.id);
-          selfFlags.rarePickup = flags.rareSet.has(item.id);
-          selfFlags.skip = flags.isSkipped(item.id);
-
-          const activeLabels = [];
-          const updateBtn = (key, icon, name) => {
-            if (selfFlags[key]) activeLabels.push(name);
-            const b = selfButtons.get(key);
-            if (!b) return;
-            if (selfFlags[key]) {
-              b.classList.add("is-active");
-              b.textContent = `✓ 移出「${name}」`;
-            } else {
-              b.textContent = `${icon} 加入「${name}」`;
-            }
-          };
-          updateBtn("discard", "🗑", "丟棄清單");
-          updateBtn("sell", "💰", "回城賣出");
-          updateBtn("storage", "📦", "自動存倉");
-          updateBtn("rarePickup", "⭐", "必撿進包");
-          updateBtn("skip", "🚫", "不撿");
-          statusLine.textContent = activeLabels.length
-            ? `本角目前：${activeLabels.join("・")}`
-            : "本角目前：尚未設定";
-
-          if (equipOpsWrap) {
-            const equipActs = planEquipActions(snap, item, { equipReq: equipReqCache, contextHint });
-            equipOpsWrap.replaceChildren();
-            for (const act of equipActs) {
-              addBtn({
-                icon: act.icon,
-                label: act.label,
-                parent: equipOpsWrap,
-                onClick: () => void runEquipAction({ item, charId: hit.id, action: act }),
-              });
-            }
-          }
-
-          if (bagOpsWrap) {
-            const discardPlan = planInventoryBulkAction(snap, item.id, "discardAll", { guard, itemMeta: item });
-            const sellPlan = planInventoryBulkAction(snap, item.id, "sellAll", { guard, itemMeta: item });
-            bagOpsWrap.replaceChildren();
-            if (discardPlan.ok) {
-              addBtn({
-                icon: "💥",
-                label: `全部丟棄（背包 ×${discardPlan.totalQty}）`,
-                danger: true,
-                parent: bagOpsWrap,
-                onClick: () => void runInventoryBulk({ item, kind: "discardAll" }),
-              });
-            }
-            if (sellPlan.ok && sellPlan.inTown) {
-              addBtn({
-                icon: "💵",
-                label: `全部賣出（背包 ×${sellPlan.totalQty}）`,
-                parent: bagOpsWrap,
-                onClick: () => void runInventoryBulk({ item, kind: "sellAll" }),
-              });
-            }
-          }
-          clampMenu();
+          const [snap, guard] = await Promise.all([
+            fetchCharacterSnapshot(hit.id, { maxAgeMs: CACHE_SNAP_FRESH_MS }),
+            fetchItemGuard(),
+          ]);
+          renderHydrated(hit, snap, guard);
         } catch {
-          if (menuEl === menu) statusLine.textContent = "PQ小助手快捷選單";
+          if (menuEl === menu && !hydratedSnap) statusLine.textContent = "PQ小助手快捷選單";
         }
       })();
     }
