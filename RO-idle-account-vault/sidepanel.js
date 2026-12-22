@@ -2353,10 +2353,23 @@ async function readGameCharacterConfigInTab(charId, expectedName) {
     const learnedSkills = snapshot.character.skills && typeof snapshot.character.skills === "object"
       ? snapshot.character.skills
       : {};
+    const rawStats = snapshot.character.stats && typeof snapshot.character.stats === "object"
+      ? snapshot.character.stats
+      : {};
     return {
       ok: true,
       name: liveName || expectedName || "",
       job: snapshot.character.job || "",
+      baseLv: Number(snapshot.character.baseLv) || 1,
+      statPoints: Number(snapshot.character.statPoints) || 0,
+      stats: {
+        str: Number(rawStats.str) || 1,
+        agi: Number(rawStats.agi) || 1,
+        vit: Number(rawStats.vit) || 1,
+        int: Number(rawStats.int) || 1,
+        dex: Number(rawStats.dex) || 1,
+        luk: Number(rawStats.luk) || 1,
+      },
       currentMap: snapshot.character.mapId || snapshot.mapId || "",
       running: Boolean(payload.running ?? snapshot.running ?? snapshot.character?.running),
       learnedSkills,
@@ -2922,6 +2935,9 @@ function buildPreviewSnapshot(charId, charName) {
       ok: true,
       name: charName || "P大神官Q",
       job: "sniper",
+      baseLv: 99,
+      statPoints: 250,
+      stats: { str: 1, agi: 90, vit: 20, int: 10, dex: 99, luk: 1 },
       currentMap: "gl_knt02",
       running: true,
       activeProfile: "01",

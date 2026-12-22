@@ -762,3 +762,48 @@ test("live world stage detection and open-map filtering match playpq contentSwit
   assert.match(M.getStageLabel(7), /天津町/);
   assert.equal(M.getStageLabel(null), "全階段開放");
 });
+
+test("quick stat allocation parses /str 99 commands, calculates official costs, handles shortfall & batch chunking", () => {
+  // Official Pre-Renewal cost: 1->10 costs 2, 11->20 costs 3, ..., 91->98 costs 11
+  assert.equal(M.statRaiseCost(1), 2);
+  assert.equal(M.statRaiseCost(10), 2);
+  assert.equal(M.statRaiseCost(11), 3);
+  assert.equal(M.statRaiseCost(98), 11);
+
+  // Command parsing: single, multi, with/without slash, uppercase, invalid
+  assert.deepEqual(M.parseStatCommandText("/str 99"), { ok: true, targets: { str: 99 }, error: "" });
+  assert.deepEqual(M.parseStatCommandText("STR 80 /agi 90 dex 50"), { ok: true, targets: { str: 80, agi: 90, dex: 50 }, error: "" });
+  assert.equal(M.parseStatCommandText("/str 120").targets.str, 99); // capped at 99
+  assert.equal(M.parseStatCommandText("/foo 99").ok, false);
+  assert.equal(M.parseStatCommandText("/str").ok, false);
+  assert.equal(M.parseStatCommandText("/str 1").ok, false);
+
+  // Full allocation: STR 1 -> 99 costs 10*2 + 10*3 + ... + 10*10 + 8*11 = 628? Let's verify exact sum:
+  // 1..10 (10 times * 2 = 20), 11..20 (30), 21..30 (40), 31..40 (50), 41..50 (60), 51..60 (70), 61..70 (80), 71..80 (90), 81..90 (100), 91..98 (8 * 11 = 88) => total = 628
+  const baseStats = { str: 1, agi: 1, vit: 1, int: 1, dex: 1, luk: 1 };
+  const full = M.planStatAllocation(baseStats, 1000, { str: 99 });
+  assert.equal(full.ok, true);
+  assert.equal(full.spent, 628);
+  assert.equal(full.remaining, 372);
+  assert.equal(full.shortfall, 0);
+  assert.deepEqual(full.commands, [{ type: "allocateStats", stats: { str: 98 } }]);
+
+  // Partial allocation when points insufficient: raises as far as possible and reports shortfall
+  const partial = M.planStatAllocation(baseStats, 25, { str: 99 });
+  assert.equal(partial.ok, true);
+  // 1->11 takes 20 pts, 11->12 takes 3 pts (total 23 pts, 2 pts left, next costs 3)
+  assert.equal(partial.plan.str, 11);
+  assert.equal(partial.spent, 23);
+  assert.equal(partial.remaining, 2);
+  assert.equal(partial.shortfall, 628 - 23);
+  assert.match(partial.summary, /STR 1→12/);
+
+  // Batch chunking when total added > 300 (e.g. 4 stats to 99 = 392 points -> 2 commands <= 300 each)
+  const huge = M.planStatAllocation(baseStats, 5000, { str: 99, agi: 99, vit: 99, dex: 99 });
+  assert.equal(huge.ok, true);
+  assert.equal(huge.totalAdded, 392);
+  assert.equal(huge.commands.length, 2);
+  const sumBatch = (cmd) => Object.values(cmd.stats).reduce((a, b) => a + b, 0);
+  assert.equal(sumBatch(huge.commands[0]), 300);
+  assert.equal(sumBatch(huge.commands[1]), 92);
+});

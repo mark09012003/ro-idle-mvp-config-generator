@@ -1081,6 +1081,182 @@
       ]),
     ]);
 
+    // Quick Instant Stat Allocation (/str 99 command + 6-stat target inputs)
+    const snapStats = qstate.snapshot?.stats || { str: 1, agi: 1, vit: 1, int: 1, dex: 1, luk: 1 };
+    const snapPoints = Number(qstate.snapshot?.statPoints) || 0;
+    if (!qstate.quickStat) {
+      qstate.quickStat = { cmd: "", targets: {}, busy: false, msg: "", msgTone: "" };
+    }
+    const qs = qstate.quickStat;
+
+    const executeStatTargets = async (targetsObj, sourceLabel = "") => {
+      if (qs.busy || qstate.busy || !qstate.charId) return;
+      const res = M.planStatAllocation(snapStats, snapPoints, targetsObj);
+      if (!res.ok) {
+        qs.msg = res.error;
+        qs.msgTone = "error";
+        render();
+        return;
+      }
+      const confirmMsg = `確定要為「${qstate.charName}」分配屬性點？\n${res.summary}\n（屬性點送出後無法自行退回）`;
+      if (!window.confirm(confirmMsg)) return;
+      qs.busy = true;
+      qs.msg = "正在分配屬性點…";
+      qs.msgTone = "";
+      render();
+      try {
+        for (let i = 0; i < res.commands.length; i += 1) {
+          const cmd = res.commands[i];
+          const r = await ctx.sendCommand(qstate.charId, cmd);
+          if (!r || !r.ok) throw new Error(r?.error || "伺服器拒絕分配屬性點");
+          if (i < res.commands.length - 1) await new Promise((resolve) => setTimeout(resolve, 110));
+        }
+        qs.cmd = "";
+        qs.targets = {};
+        qs.msg = `✓ ${sourceLabel ? `${sourceLabel}：` : ""}${res.summary}`;
+        qs.msgTone = "ok";
+        await loadCharacter(qstate.charId, qstate.charName);
+        setStatus(`✓ 已分配屬性：${res.summary}`, "ok");
+      } catch (err) {
+        qs.msg = `分配失敗：${err?.message || String(err)}`;
+        qs.msgTone = "error";
+        render();
+      } finally {
+        qs.busy = false;
+      }
+    };
+
+    const cmdPreviewEl = el("p", { class: "qc-hint", style: "margin:0" });
+    const updateCmdPreview = (text) => {
+      const trimmed = String(text || "").trim();
+      if (!trimmed) {
+        cmdPreviewEl.textContent = "支援 /str 99、/agi 80（是點到該數值，不是加多少）；也可一次打多項如 /str 99 /dex 50。";
+        cmdPreviewEl.style.color = "";
+        return;
+      }
+      const parsed = M.parseStatCommandText(trimmed);
+      if (!parsed.ok) {
+        cmdPreviewEl.textContent = parsed.error;
+        cmdPreviewEl.style.color = "#b91c1c";
+        return;
+      }
+      const plan = M.planStatAllocation(snapStats, snapPoints, parsed.targets);
+      cmdPreviewEl.textContent = plan.ok ? `預覽：${plan.summary}` : plan.error;
+      cmdPreviewEl.style.color = plan.ok ? "var(--accent)" : "#b91c1c";
+    };
+
+    const cmdInput = el("input", {
+      type: "text",
+      class: "qc-search",
+      placeholder: "輸入指令如 /str 99 或 /str 99 /agi 80…",
+      value: qs.cmd,
+      disabled: qs.busy || qstate.busy,
+      onInput: (e) => {
+        qs.cmd = e.target.value;
+        updateCmdPreview(qs.cmd);
+      },
+      onKeyDown: (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const parsed = M.parseStatCommandText(qs.cmd);
+          if (!parsed.ok) {
+            qs.msg = parsed.error;
+            qs.msgTone = "error";
+            render();
+            return;
+          }
+          void executeStatTargets(parsed.targets);
+        }
+      },
+    });
+    updateCmdPreview(qs.cmd);
+
+    const gridPreviewEl = el("p", { class: "qc-hint", style: "margin:0", hidden: true });
+    const gridApplyBtn = el("button", {
+      type: "button",
+      class: "btn tiny primary",
+      disabled: true,
+      onClick: () => void executeStatTargets(qs.targets),
+    }, ["套用六圍目標"]);
+    const refreshGridPreview = () => {
+      const hasAny = Object.values(qs.targets || {}).some((v) => Number(v) > 0);
+      if (!hasAny) {
+        gridPreviewEl.hidden = true;
+        gridApplyBtn.disabled = true;
+        return;
+      }
+      const plan = M.planStatAllocation(snapStats, snapPoints, qs.targets);
+      gridPreviewEl.hidden = false;
+      gridPreviewEl.textContent = plan.ok ? `預覽：${plan.summary}` : plan.error;
+      gridPreviewEl.style.color = plan.ok ? "var(--accent)" : "#b91c1c";
+      gridApplyBtn.disabled = !plan.ok || qs.busy || qstate.busy;
+    };
+
+    const statGrid = el("div", { class: "qc-stat-quick-grid" }, M.STAT_KEYS.map((s) => {
+      const cur = Number(snapStats[s.id]) || 1;
+      const inp = el("input", {
+        type: "number",
+        class: "qc-input-num",
+        min: cur,
+        max: 99,
+        placeholder: String(cur),
+        value: qs.targets?.[s.id] ?? "",
+        disabled: qs.busy || qstate.busy || cur >= 99,
+        "aria-label": `${s.label} 目標值`,
+        onInput: (e) => {
+          const raw = e.target.value.trim();
+          if (!raw) delete qs.targets[s.id];
+          else qs.targets[s.id] = Number(raw);
+          refreshGridPreview();
+        },
+      });
+      return el("div", { class: "qc-stat-cell" }, [
+        el("span", { class: "qc-stat-lbl" }, [s.label]),
+        el("span", { class: "qc-stat-cur" }, [`${cur}→`]),
+        inp,
+      ]);
+    }));
+    refreshGridPreview();
+
+    const quickStatCard = el("div", { class: "qc-card" }, [
+      el("h3", { class: "qc-card-title" }, [
+        "⚡ 快速設定屬性值（即時配點）",
+        el("span", { class: "qc-pill-tag" }, [`剩餘 ${snapPoints} 點`]),
+      ]),
+      el("div", { class: "qc-row" }, [
+        cmdInput,
+        el("button", {
+          type: "button",
+          class: "btn tiny primary",
+          disabled: qs.busy || qstate.busy,
+          onClick: () => {
+            const parsed = M.parseStatCommandText(qs.cmd);
+            if (!parsed.ok) {
+              qs.msg = parsed.error;
+              qs.msgTone = "error";
+              render();
+              return;
+            }
+            void executeStatTargets(parsed.targets);
+          },
+        }, [qs.busy ? "配點中…" : "執行"]),
+      ]),
+      cmdPreviewEl,
+      statGrid,
+      gridPreviewEl,
+      el("div", { class: "qc-row" }, [
+        el("span", { class: "qc-hint", style: "margin:0" }, ["填入想要點到的數字（非增量），上限 99"]),
+        gridApplyBtn,
+      ]),
+      qs.msg ? el("p", {
+        class: "qc-mc-inline-msg",
+        "data-tone": qs.msgTone || "",
+        style: "cursor:pointer",
+        title: "點擊關閉",
+        onClick: () => { qs.msg = ""; render(); },
+      }, [qs.msg]) : null,
+    ]);
+
     // Auto Stats (collapsible)
     const addStatSel = makeSelect(M.STAT_KEYS.map((s) => [s.id, s.label]), "str", () => {});
     let addStatTarget = 50;
@@ -1107,7 +1283,7 @@
       ]),
     ]);
 
-    return [combatPartyCard, homunDet, petDet, statsDet];
+    return [quickStatCard, combatPartyCard, homunDet, petDet, statsDet];
   }
 
   // ==========================================================================

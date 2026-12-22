@@ -2413,6 +2413,179 @@
     return rule;
   }
 
+  // ==========================================================================
+  // Quick Stat Allocation (/str 99 & 6-stat target planner, official p7.44+)
+  // ==========================================================================
+  const MAX_STAT_VALUE = 99;
+  const ALLOCATE_BATCH_MAX = 300;
+  const VALID_STAT_KEYS = STAT_KEYS.map((s) => s.id);
+
+  function statRaiseCost(current) {
+    const c = Math.max(1, Math.floor(Number(current) || 1));
+    return Math.floor((c - 1) / 10) + 2;
+  }
+
+  /**
+   * Parses stat command input such as "/str 99", "str 99", or "/str 99 /agi 80 dex 50".
+   * Returns { ok, targets, error }.
+   */
+  function parseStatCommandText(input) {
+    const raw = String(input || "").trim();
+    if (!raw) return { ok: false, targets: {}, error: "請輸入指令，例如：/str 99" };
+    const tokens = raw.split(/[\s,，;；]+/).filter(Boolean);
+    const targets = {};
+    let i = 0;
+    while (i < tokens.length) {
+      const key = tokens[i].replace(/^\//, "").toLowerCase();
+      if (!VALID_STAT_KEYS.includes(key)) {
+        return {
+          ok: false,
+          targets: {},
+          error: `不認得的屬性「${tokens[i]}」；可用：str、agi、vit、int、dex、luk（例如 /str 99）`,
+        };
+      }
+      const valStr = tokens[i + 1];
+      if (valStr === undefined || !/^\d+$/.test(valStr)) {
+        return {
+          ok: false,
+          targets: {},
+          error: `用法：/${key} 數字（例如 /${key} 99，把 ${key.toUpperCase()} 點到指定數值，上限 ${MAX_STAT_VALUE}）`,
+        };
+      }
+      const val = Number(valStr);
+      if (val < 2) {
+        return {
+          ok: false,
+          targets: {},
+          error: `${key.toUpperCase()} 目標數值需為 2～${MAX_STAT_VALUE}（是點到這個數字，不是加這麼多）`,
+        };
+      }
+      targets[key] = Math.min(val, MAX_STAT_VALUE);
+      i += 2;
+    }
+    if (!Object.keys(targets).length) {
+      return { ok: false, targets: {}, error: "請輸入指令，例如：/str 99" };
+    }
+    return { ok: true, targets, error: "" };
+  }
+
+  /**
+   * Computes exact official allocateStats plan(s) for raising currentStats toward targets
+   * within availablePoints. Automatically chunks commands if total added points > 300.
+   */
+  function planStatAllocation(currentStats, availablePoints, targets) {
+    const curStats = isPlainObject(currentStats) ? currentStats : {};
+    let left = Math.max(0, Math.floor(Number(availablePoints) || 0));
+    const plan = {};
+    const changes = [];
+    let totalAdded = 0;
+    let totalSpent = 0;
+    let totalShortfall = 0;
+
+    for (const key of VALID_STAT_KEYS) {
+      if (!isPlainObject(targets) || targets[key] === undefined || targets[key] === null || targets[key] === "") continue;
+      const cur = clampInt(curStats[key], 1, MAX_STAT_VALUE, 1);
+      const goal = clampInt(targets[key], 1, MAX_STAT_VALUE, cur);
+      if (goal <= cur) continue;
+
+      let n = 0;
+      let spent = 0;
+      while (cur + n < goal && left >= statRaiseCost(cur + n)) {
+        const cost = statRaiseCost(cur + n);
+        left -= cost;
+        spent += cost;
+        n += 1;
+      }
+      let shortfall = 0;
+      for (let v = cur + n; v < goal; v += 1) shortfall += statRaiseCost(v);
+
+      if (n > 0) plan[key] = n;
+      totalAdded += n;
+      totalSpent += spent;
+      totalShortfall += shortfall;
+      changes.push({
+        stat: key,
+        label: key.toUpperCase(),
+        from: cur,
+        to: cur + n,
+        target: goal,
+        added: n,
+        spent,
+        shortfall,
+      });
+    }
+
+    if (!changes.length) {
+      return {
+        ok: false,
+        plan: {},
+        commands: [],
+        changes: [],
+        totalAdded: 0,
+        spent: 0,
+        remaining: left,
+        shortfall: 0,
+        error: "指定屬性皆已達目標數值，無需分配。",
+      };
+    }
+    if (totalAdded === 0) {
+      const first = changes[0];
+      const nextCost = statRaiseCost(first.from);
+      return {
+        ok: false,
+        plan: {},
+        commands: [],
+        changes,
+        totalAdded: 0,
+        spent: 0,
+        remaining: left,
+        shortfall: totalShortfall,
+        error: `屬性點不足：${first.label} ${first.from} → ${first.from + 1} 需要 ${nextCost} 點，目前剩 ${left} 點。`,
+      };
+    }
+
+    // Chunk into official GROWTH_BATCH_MAX (300) commands
+    const commands = [];
+    let batch = {};
+    let batchCount = 0;
+    for (const key of VALID_STAT_KEYS) {
+      let rem = plan[key] || 0;
+      while (rem > 0) {
+        const room = ALLOCATE_BATCH_MAX - batchCount;
+        const take = Math.min(rem, room);
+        batch[key] = (batch[key] || 0) + take;
+        batchCount += take;
+        rem -= take;
+        if (batchCount >= ALLOCATE_BATCH_MAX) {
+          commands.push({ type: "allocateStats", stats: batch });
+          batch = {};
+          batchCount = 0;
+        }
+      }
+    }
+    if (batchCount > 0) commands.push({ type: "allocateStats", stats: batch });
+
+    const parts = changes
+      .filter((c) => c.added > 0)
+      .map((c) => `${c.label} ${c.from}→${c.to}${c.to < c.target ? `(目標${c.target}差${c.shortfall}點)` : ""}`);
+    const summary = totalShortfall > 0
+      ? `點數不夠全滿，將先點：${parts.join("、")}（花費 ${totalSpent} 點，剩 ${left} 點）`
+      : `${parts.join("、")}（花費 ${totalSpent} 點，剩 ${left} 點）`;
+
+    return {
+      ok: true,
+      plan,
+      commands,
+      changes,
+      totalAdded,
+      spent: totalSpent,
+      remaining: left,
+      shortfall: totalShortfall,
+      summary,
+      error: "",
+    };
+  }
+
   function exportAutoConfigJson(config, meta = {}) {
     return {
       format: "ro-idle-autoconfig",
@@ -2535,6 +2708,9 @@
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,
+    statRaiseCost,
+    parseStatCommandText,
+    planStatAllocation,
     exportAutoConfigJson,
     parseImportedAutoConfigJson,
   };

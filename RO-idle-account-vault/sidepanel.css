@@ -2963,6 +2963,35 @@ body {
   border-top: 1px dashed #e2e8f0;
   font-size: 11px;
 }
+.qc-stat-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.qc-stat-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid #dbe4ee;
+  background: var(--head);
+}
+.qc-stat-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--title);
+  min-width: 26px;
+}
+.qc-stat-cur {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.qc-stat-cell .qc-input-num {
+  margin-left: auto;
+  width: 48px;
+}
 .qc-supply-r2 {
   display: flex;
   align-items: center;

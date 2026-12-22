@@ -370,6 +370,7 @@
         if (qstate.lastSavedChange && String(qstate.lastSavedChange.charId) !== String(qstate.charId)) {
           qstate.lastSavedChange = null;
         }
+        qstate.quickStat = { cmd: "", targets: {}, busy: false, msg: "", msgTone: "" };
         qstate.batchOpen = false;
         qstate.batchLog = "";
         qstate.status = "";
@@ -2740,6 +2741,7 @@
       const panelCtx = {
         el, qstate, catalogs, updateDraft, render,
         runInstantCommand, loadCharacter, setStatus,
+        sendCommand: bridge.sendCommand,
         itemName, monsterName, skillName, mapLabel,
         makeNumInput, makeSelect, makeCheckboxRow,
         buildSmartMapPicker, buildSmartSkillPicker, buildSmartItemSinglePicker,
