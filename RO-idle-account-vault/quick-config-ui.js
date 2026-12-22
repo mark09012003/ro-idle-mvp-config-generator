@@ -1679,7 +1679,7 @@
           return;
         }
         const existing = new Set(getActiveRules(d).map(r => Number(r.monsterId)));
-        if (preset !== "no_escape" && existing.size + targets.filter(m => !existing.has(m.id)).length > 200) {
+        if (preset !== "clear" && preset !== "no_escape" && existing.size + targets.filter(m => !existing.has(m.id)).length > 200) {
           setMcMsg("套用後會超過 200 筆怪物規則，請縮小篩選範圍。", "warn");
           return;
         }
@@ -1703,7 +1703,10 @@
           skip_all: "跳過（不主動、不逃）", mvp_skip: "跳過王（不主動、不逃）",
           no_escape: "不逃", normal_after_target: "打完目標就逃",
         };
-        setMcMsg(`✓ 已對${scopeLabel}篩選結果中的 ${targets.length} 隻怪物套用「${labels[preset]}」`, "ok");
+        if (preset === "clear") {
+          const removed = targets.filter(m => existing.has(m.id)).length;
+          setMcMsg(`✓ 已清空${scopeLabel}篩選結果中的 ${removed} 筆怪物規則`, "ok");
+        } else setMcMsg(`✓ 已對${scopeLabel}篩選結果中的 ${targets.length} 隻怪物套用「${labels[preset]}」`, "ok");
         rebuildMcList();
       };
 
@@ -1731,11 +1734,11 @@
           shownCountEl,
         ]),
         el("div", { class: "qc-monster-presets" }, [
-          [["all_priority", "全優先"], ["lure_mode", "一鍵引怪"], ["assist_only", "一鍵只協助"]],
+          [["all_priority", "全優先"], ["lure_mode", "一鍵引怪"], ["assist_only", "一鍵只協助"], ["clear", "清空"]],
           [["skip_all", "跳過全部"], ["mvp_skip", "只跳過王"], ["no_escape", "全部不逃"], ["normal_after_target", "一般怪打完目標就逃"]],
         ].map((row, i) => el("div", { class: "qc-monster-preset-row" }, row.map(([preset, label]) =>
           el("button", {
-            type: "button", class: "qc-mc-batch-btn" + (i === 0 ? " is-accent" : ""),
+            type: "button", class: "qc-mc-batch-btn" + (preset === "clear" ? " is-danger" : i === 0 ? " is-accent" : ""),
             onClick: () => runMcBatch(preset),
           }, [label])
         )))),

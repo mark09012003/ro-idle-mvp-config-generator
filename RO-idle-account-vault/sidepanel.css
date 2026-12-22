@@ -2005,8 +2005,12 @@ body {
 }
 .qc-monster-preset-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr 1.2fr .8fr;
   gap: 4px;
+}
+.qc-monster-preset-row .is-danger {
+  color: var(--danger, #b42318);
+  border-color: #e6aaa5;
 }
 .qc-monster-preset-row:last-child {
   grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(116px, 2fr);
