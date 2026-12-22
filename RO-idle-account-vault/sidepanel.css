@@ -1699,6 +1699,14 @@ body {
   flex: 1 1 0;
   width: auto;
 }
+.qc-row:has(> .qc-combo.is-open) {
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.qc-combo.is-open {
+  flex: 1 0 100%;
+  width: 100%;
+}
 .qc-combo-trigger {
   width: 100%;
   min-width: 0;

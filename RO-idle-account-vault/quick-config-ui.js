@@ -1434,14 +1434,15 @@
       }
 
       const mapCard = el("div", { class: "qc-card" }, [
-        el("div", { class: "qc-row" }, [
-          buildSmartMapPicker(d.lockMap, (mapId) => updateDraft((cfg) => {
-            cfg.lockMap = mapId;
-            qstate.mc.mapId = mapId;
-            qstate.loot.mapId = mapId;
-          }, true), { emptyLabel: "選擇掛機地圖…" }),
-          el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || qstate.busy, onClick: () => runInstantCommand({ type: "selectMap", mapId: d.lockMap }, `切換地圖至 ${mapLabel(d.lockMap)}`) }, ["切圖"]),
+        el("div", { class: "qc-card-title" }, [
+          "掛機地圖",
+          el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || qstate.busy, onClick: () => runInstantCommand({ type: "selectMap", mapId: d.lockMap }, `切換地圖至 ${mapLabel(d.lockMap)}`) }, ["立即切圖"]),
         ]),
+        buildSmartMapPicker(d.lockMap, (mapId) => updateDraft((cfg) => {
+          cfg.lockMap = mapId;
+          qstate.mc.mapId = mapId;
+          qstate.loot.mapId = mapId;
+        }, true), { emptyLabel: "選擇掛機地圖…", compact: false }),
         el("div", { class: "qc-stage-bar" }, [
           el("span", {
             class: "qc-stage-info",
