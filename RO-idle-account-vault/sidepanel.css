@@ -1703,7 +1703,7 @@ body {
   flex-wrap: wrap;
   align-items: stretch;
 }
-.qc-combo.is-open {
+.qc-row > .qc-combo.is-open {
   flex: 1 0 100%;
   width: 100%;
 }
