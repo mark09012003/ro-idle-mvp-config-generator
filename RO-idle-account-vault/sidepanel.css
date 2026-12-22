@@ -2000,12 +2000,8 @@ body {
 }
 .qc-monster-presets {
   display: grid;
-  gap: 5px;
-  container-type: inline-size;
-}
-.qc-monster-preset-row {
-  display: grid;
   grid-template-columns: 1.35fr 1.15fr 1fr .9fr .8fr;
+  gap: 4px;
 }
 .qc-lure-options:not([hidden]) {
   display: flex;
@@ -2021,14 +2017,11 @@ body {
   font-size: 12px;
   gap: 4px;
 }
-.qc-monster-preset-row .is-danger {
+.qc-monster-presets .is-danger {
   color: var(--danger, #b42318);
   border-color: #e6aaa5;
 }
-.qc-monster-preset-row:last-child {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(116px, 2fr);
-}
-.qc-monster-preset-row .qc-mc-batch-btn {
+.qc-monster-presets .qc-mc-batch-btn {
   min-width: 0;
   height: auto;
   min-height: 28px;
@@ -2038,11 +2031,6 @@ body {
   white-space: normal;
   text-wrap: balance;
   border-radius: 8px;
-}
-@container (max-width: 287px) {
-  .qc-monster-preset-row:last-child {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr);
-  }
 }
 .qc-mc-batch {
   display: flex;
