@@ -2308,11 +2308,54 @@
         qtyInput.addEventListener("input", () => commitNumbers(false));
         qtyInput.addEventListener("change", () => commitNumbers(true));
 
+        const canPackQuiver = (rule.source === "townBuy" || rule.source === "both") && M.hasArrowQuiver?.(rule.itemId);
+        const packEnabled = canPackQuiver && rule.pack !== undefined;
+        let packRow = null;
+        if (canPackQuiver) {
+          const packInput = packEnabled ? el("input", {
+            type: "number",
+            class: "qc-input-num",
+            min: 0,
+            max: 30000,
+            value: rule.pack,
+            title: "買回來的箭矢散裝只留這麼多支，其餘每 500 支做成箭矢筒（0 = 盡量全部做成筒）",
+            "aria-label": `${itemName(rule.itemId)} 散裝保留數量`,
+          }) : null;
+          if (packInput) {
+            const commitPack = (normalize = false) => {
+              const rawP = packInput.value.trim();
+              if (rawP === "") return;
+              const p = Number(rawP);
+              if (!Number.isFinite(p) || p < 0) return;
+              const cleanP = M.clampInt(p, 0, 30000, rule.pack);
+              updateDraft((cfg) => { M.setSupplyRule(cfg, rule.itemId, { pack: cleanP }); }, false);
+              if (normalize) packInput.value = String(cleanP);
+            };
+            packInput.addEventListener("input", () => commitPack(false));
+            packInput.addEventListener("change", () => commitPack(true));
+          }
+          packRow = el("div", { class: "qc-supply-pack-row" }, [
+            makeCheckboxRow("買完自動做成筒", packEnabled, (on) => {
+              let res = null;
+              updateDraft((cfg) => {
+                res = M.setSupplyRule(cfg, rule.itemId, { pack: on ? 500 : null });
+              }, true);
+              if (on) {
+                setSupMsg(`✓ ${itemName(rule.itemId)} 已開啟自動做成筒（散裝留 500 支，其餘每 500 支成筒）${res?.autoLinkedArrow ? "，並自動勾選開筒" : ""}`, "ok");
+              } else {
+                setSupMsg(`已關閉 ${itemName(rule.itemId)} 自動做成筒`, "ok");
+              }
+            }),
+            packInput ? el("span", { class: "qc-num-unit" }, ["散裝留", packInput, "支"]) : null,
+          ]);
+        }
+
         return el("div", { class: "qc-supply-tr" }, [
           el("div", { class: "qc-supply-r1" }, [
             el("span", { class: "qc-mc-name", title: `${itemName(rule.itemId)} (#${rule.itemId})` }, [
               itemName(rule.itemId),
               M.QUIVER_TO_ARROW?.[rule.itemId] ? el("span", { class: "qc-mc-lv", style: "margin-left:3px" }, ["(箭筒)"]) : null,
+              packEnabled ? el("span", { class: "qc-mc-tag is-other-cfg", style: "margin-left:4px", title: `回城買完散裝留 ${rule.pack} 支，其餘每 500 支做成箭矢筒（下限與補到含筒計算）` }, ["自動成筒"]) : null,
             ]),
             el("div", { class: "qc-mc-r1-right" }, [
               el("span", { class: "qc-seg" }, SOURCE_BTNS.map(([sv, sl]) => el("button", {
@@ -2347,6 +2390,7 @@
                 }, ["⚠ 改倉庫"])
               : null,
           ]),
+          packRow,
         ]);
       };
 

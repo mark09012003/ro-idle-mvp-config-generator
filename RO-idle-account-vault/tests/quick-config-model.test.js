@@ -399,6 +399,24 @@ test("unified supply manager merges townBuy/restock, auto-links quivers, and imp
   assert.equal(invAdded, 2);
   assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 601).source, "townBuy");
   assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 717).source, "townBuy");
+
+  // Arrow auto-pack into quiver (townBuy.pack): enables pack, auto-links quiver opening, preserves pack on qty edits, clears on disable
+  assert.equal(M.hasArrowQuiver(1752), true);
+  assert.equal(M.hasArrowQuiver(504), false);
+  const pOn = M.setSupplyRule(cfg, 1752, { source: "townBuy", below: 500, qty: 3000, pack: 500 });
+  assert.equal(pOn.pack, 500);
+  assert.equal(pOn.autoLinkedArrow, 1752);
+  assert.equal(cfg.autoBuy.quivers.includes(1752), true);
+  assert.equal(cfg.townBuy.find((x) => x.itemId === 1752).pack, 500);
+  assert.equal(M.listMergedSupplyRules(cfg).find((r) => r.itemId === 1752).pack, 500);
+
+  // Editing qty preserves pack; setting pack: 0 works; pack: null disables cleanly
+  M.setSupplyRule(cfg, 1752, { qty: 5000 });
+  assert.equal(cfg.townBuy.find((x) => x.itemId === 1752).pack, 500);
+  M.setSupplyRule(cfg, 1752, { pack: 0 });
+  assert.equal(cfg.townBuy.find((x) => x.itemId === 1752).pack, 0);
+  M.setSupplyRule(cfg, 1752, { pack: null });
+  assert.equal("pack" in cfg.townBuy.find((x) => x.itemId === 1752), false);
 });
 
 test("bard/dancer quick conditions, 3s adaptation interrupt, and buildEquipRuleFromWorn", () => {

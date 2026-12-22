@@ -142,6 +142,14 @@
     12183: 1772,
   };
 
+  const ARROW_TO_QUIVER = Object.fromEntries(
+    Object.entries(QUIVER_TO_ARROW).map(([q, a]) => [Number(a), Number(q)])
+  );
+
+  function hasArrowQuiver(itemId) {
+    return Boolean(ARROW_TO_QUIVER[Number(itemId)]);
+  }
+
   // Official playpq.com content stage definitions (src/game/data/contentStages.ts & mapRegions.ts)
   const DEFAULT_WORLD_STAGE = 7;
 
@@ -1277,15 +1285,25 @@
     return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
   }
 
-  function upsertRestockRule(list, itemId, below, qty) {
+  function upsertRestockRule(list, itemId, below, qty, extra = null) {
     const id = Number(itemId);
     if (!Number.isInteger(id) || id <= 0) return Array.isArray(list) ? clone(list) : [];
     const cleanBelow = clampInt(below, 1, 30000, 10);
     const cleanQty = clampInt(qty, cleanBelow, 30000, Math.max(cleanBelow, 100));
     const cur = Array.isArray(list) ? clone(list) : [];
     const idx = cur.findIndex((r) => r && Number(r.itemId) === id);
-    if (idx >= 0) cur[idx] = { ...cur[idx], itemId: id, below: cleanBelow, qty: cleanQty };
-    else cur.push({ itemId: id, below: cleanBelow, qty: cleanQty });
+    const nextRow = idx >= 0
+      ? { ...cur[idx], itemId: id, below: cleanBelow, qty: cleanQty }
+      : { itemId: id, below: cleanBelow, qty: cleanQty };
+    if (extra && Object.prototype.hasOwnProperty.call(extra, "pack")) {
+      if (extra.pack === null || extra.pack === undefined) {
+        delete nextRow.pack;
+      } else if (hasArrowQuiver(id)) {
+        nextRow.pack = clampInt(extra.pack, 0, 30000, 0);
+      }
+    }
+    if (idx >= 0) cur[idx] = nextRow;
+    else cur.push(nextRow);
     return cur;
   }
 
@@ -2205,7 +2223,8 @@
     for (const r of (cfg?.townBuy || [])) {
       const id = Number(r.itemId);
       if (!Number.isFinite(id) || id <= 0) continue;
-      map.set(id, { itemId: id, below: Number(r.below) || 1, qty: Number(r.qty) || 1, inShop: true, inStorage: false });
+      const pack = r.pack !== undefined && hasArrowQuiver(id) ? clampInt(r.pack, 0, 30000, 0) : undefined;
+      map.set(id, { itemId: id, below: Number(r.below) || 1, qty: Number(r.qty) || 1, inShop: true, inStorage: false, pack });
     }
     for (const r of (cfg?.restock || [])) {
       const id = Number(r.itemId);
@@ -2214,7 +2233,7 @@
       if (cur) {
         cur.inStorage = true;
       } else {
-        map.set(id, { itemId: id, below: Number(r.below) || 1, qty: Number(r.qty) || 1, inShop: false, inStorage: true });
+        map.set(id, { itemId: id, below: Number(r.below) || 1, qty: Number(r.qty) || 1, inShop: false, inStorage: true, pack: undefined });
       }
     }
     return [...map.values()].map((row) => ({
@@ -2222,44 +2241,54 @@
       below: row.below,
       qty: row.qty,
       source: row.inShop && row.inStorage ? "both" : row.inShop ? "townBuy" : "restock",
+      ...(row.pack !== undefined ? { pack: row.pack } : {}),
     }));
   }
 
   function setSupplyRule(cfg, itemId, opts = {}) {
     const id = Number(itemId);
-    if (!Number.isFinite(id) || id <= 0) return { autoLinkedArrow: null, below: 0, qty: 0 };
+    if (!Number.isFinite(id) || id <= 0) return { autoLinkedArrow: null, below: 0, qty: 0, pack: undefined };
     const existing = listMergedSupplyRules(cfg).find((r) => r.itemId === id);
     const source = opts.source ?? existing?.source ?? defaultSupplyQtyForItem(id).source;
     if (source === "remove") {
       cfg.townBuy = removeRestockRule(cfg.townBuy, id);
       cfg.restock = removeRestockRule(cfg.restock, id);
-      return { autoLinkedArrow: null, below: 0, qty: 0 };
+      return { autoLinkedArrow: null, below: 0, qty: 0, pack: undefined };
     }
     const below = clampInt(opts.below ?? existing?.below ?? 20, 1, 30000, 20);
     const rawQty = clampInt(opts.qty ?? existing?.qty ?? Math.max(below, 100), 1, 30000, Math.max(below, 100));
     const qty = Math.max(below, rawQty);
+    const hasPackOpt = Object.prototype.hasOwnProperty.call(opts, "pack");
+    const nextPack = hasPackOpt
+      ? (opts.pack === null || opts.pack === undefined ? null : clampInt(opts.pack, 0, 30000, 0))
+      : undefined;
+    const townBuyExtra = hasPackOpt ? { pack: nextPack } : null;
+
     if (source === "townBuy") {
-      cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty);
+      cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty, townBuyExtra);
       cfg.restock = removeRestockRule(cfg.restock, id);
     } else if (source === "restock") {
-      cfg.restock = upsertRestockRule(cfg.restock, id, below, qty);
+      cfg.restock = upsertRestockRule(cfg.restock, id, below, qty, { pack: null });
       cfg.townBuy = removeRestockRule(cfg.townBuy, id);
     } else if (source === "both") {
-      cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty);
-      cfg.restock = upsertRestockRule(cfg.restock, id, below, qty);
+      cfg.townBuy = upsertRestockRule(cfg.townBuy, id, below, qty, townBuyExtra);
+      cfg.restock = upsertRestockRule(cfg.restock, id, below, qty, { pack: null });
     }
     let autoLinkedArrow = null;
-    const arrowId = QUIVER_TO_ARROW[id];
-    if (arrowId) {
+    const linkedArrowId = QUIVER_TO_ARROW[id] || (typeof nextPack === "number" && hasArrowQuiver(id) ? id : null);
+    if (linkedArrowId) {
       if (!cfg.autoBuy || typeof cfg.autoBuy !== "object") cfg.autoBuy = {};
       const quivers = uniqueIds(cfg.autoBuy.quivers || []);
-      if (!quivers.includes(arrowId)) {
-        cfg.autoBuy.quivers = [...quivers, arrowId];
-        autoLinkedArrow = arrowId;
+      if (!quivers.includes(linkedArrowId)) {
+        cfg.autoBuy.quivers = [...quivers, linkedArrowId];
+        autoLinkedArrow = linkedArrowId;
       }
       if (!cfg.autoBuy.quiverBelow) cfg.autoBuy.quiverBelow = 50;
     }
-    return { autoLinkedArrow, below, qty };
+    const finalPack = (source === "townBuy" || source === "both") && hasArrowQuiver(id)
+      ? (hasPackOpt ? (nextPack === null ? undefined : nextPack) : existing?.pack)
+      : undefined;
+    return { autoLinkedArrow, below, qty, pack: finalPack };
   }
 
   function importPotionsToSupply(cfg, itemCatMap = null) {
@@ -2419,6 +2448,8 @@
     getSyncPresetSections,
     QUIVER_ARROWS,
     QUIVER_TO_ARROW,
+    ARROW_TO_QUIVER,
+    hasArrowQuiver,
     DEFAULT_WORLD_STAGE,
     CONTENT_STAGES,
     getMapStage,
