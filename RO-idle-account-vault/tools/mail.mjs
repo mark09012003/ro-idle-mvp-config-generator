@@ -51,14 +51,14 @@ export function resolveMailItemWeight(itemId, weights = null, storage = null) {
 export function listMailableItems(snapshot, noTradeIds = []) {
   const noTradeSet = noTradeIds instanceof Set ? noTradeIds : new Set(noTradeIds);
   const wornUids = new Set(
-    Object.values(snapshot?.equipment ?? {}).filter(uid => typeof uid === "number"),
+    Object.values(snapshot?.equipment ?? {}).filter(uid => uid != null).map(String),
   );
   const items = [];
   const skipped = {worn: 0, locked: 0, bound: 0, noTrade: 0};
 
   for (const item of snapshot?.inventory ?? []) {
-    if (!(item?.qty > 0)) continue;
-    if (wornUids.has(item.uid)) {
+    if (item?.uid == null || !(item.qty > 0)) continue;
+    if (wornUids.has(String(item.uid))) {
       skipped.worn++;
       continue;
     }
@@ -85,7 +85,7 @@ export function listMailableStorageItems(storage, noTradeIds = []) {
   const skipped = {locked: 0, bound: 0, noTrade: 0};
 
   for (const item of storage?.items ?? []) {
-    if (!(item?.qty > 0)) continue;
+    if (item?.sid == null || !(item.qty > 0)) continue;
     if (item.locked) {
       skipped.locked++;
       continue;

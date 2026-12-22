@@ -36,8 +36,8 @@ export function marketPlan(response, slots, buyer, criteria, weights = null, exc
         !Number.isSafeInteger(shop.vendorId)) return [];
     return shop.items.filter(item => {
       const def = definitions.get(item.itemId);
-      const isEquipment = def ? def.category === "equipment" : Object.hasOwn(slots ?? {}, item.itemId);
-      const cardSlots = isEquipment ? (def ? def.cardSlots ?? 0 : slots[item.itemId]) : null;
+      const isEquipment = def?.category != null ? def.category === "equipment" : Object.hasOwn(slots ?? {}, item.itemId);
+      const cardSlots = isEquipment ? (def?.cardSlots ?? slots?.[item.itemId] ?? 0) : null;
       const matchesTarget = exactItemId != null
         ? item.itemId === exactItemId
         : item.name.toLowerCase().includes(term) && (
@@ -52,8 +52,8 @@ export function marketPlan(response, slots, buyer, criteria, weights = null, exc
         Number.isSafeInteger(item.qty) && item.qty > 0 && Number.isSafeInteger(item.cartUid);
     }).map(item => {
       const def = definitions.get(item.itemId);
-      const isEquipment = def ? def.category === "equipment" : Object.hasOwn(slots ?? {}, item.itemId);
-      const cardSlots = isEquipment ? (def ? def.cardSlots ?? 0 : slots[item.itemId]) : null;
+      const isEquipment = def?.category != null ? def.category === "equipment" : Object.hasOwn(slots ?? {}, item.itemId);
+      const cardSlots = isEquipment ? (def?.cardSlots ?? slots?.[item.itemId] ?? 0) : null;
       const rawWeight = Number.isFinite(def?.weight) ? def.weight : weights?.[item.itemId];
       const unitWeight = Number.isFinite(rawWeight) && rawWeight >= 0 ? rawWeight : null;
       return {

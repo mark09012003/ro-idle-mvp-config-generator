@@ -80,14 +80,21 @@
               });
             }).catch(() => {});
           } else if (url.pathname === "/api/account/item-guard") {
-            result.then(response => {
-              if (!response.ok) return;
-              return response.clone().json().then(payload => {
-                if (payload?.guard && typeof payload.guard === "object") {
-                  forward({type: "guard", guard: payload.guard});
-                }
-              });
-            }).catch(() => {});
+            let favorite = null;
+            if (args[1]?.method?.toUpperCase() === "POST" && typeof args[1].body === "string") {
+              const body = JSON.parse(args[1].body);
+              if (body?.op === "fav" && body.ids?.length === 1 && typeof body.on === "boolean") {
+                favorite = { op: "fav", itemId: Number(body.ids[0]), on: body.on };
+              }
+            }
+            result.then(async response => {
+              const payload = response.ok ? await response.clone().json() : null;
+              const guard = payload?.guard && typeof payload.guard === "object" ? payload.guard : null;
+              if (guard) forward({type: "guard", guard});
+              if (favorite) forward({type: "guard-write", ...favorite, guard});
+            }).catch(() => {
+              if (favorite) forward({type: "guard-write", ...favorite, guard: null});
+            });
           } else if (url.pathname === "/api/characters") {
             result.then(response => {
               if (!response.ok) return;

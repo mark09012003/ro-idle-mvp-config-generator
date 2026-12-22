@@ -115,3 +115,46 @@ input, select, button {
 .footer-status {
   font-size: 11.5px;
 }
+
+/* Shared layout for embedded and floating tools */
+html { padding: 0; }
+body, body.floating { min-width: 0 !important; padding: 8px; }
+.app-shell { max-width: 720px; margin-inline: auto; gap: 8px; }
+body, button, input, select, textarea {
+  font-family: "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
+}
+.role-card, .card { padding: 10px; border-radius: 10px; }
+#character, .card-head h2 { font-size: 14px; font-weight: 700; }
+.role-meta { display: grid; grid-template-columns: auto auto; gap: 4px; }
+.meta-chip { font-size: 12px; padding: 3px 6px; text-align: center; justify-content: center; white-space: normal; overflow-wrap: anywhere; }
+#role-town { grid-column: 1; grid-row: 1; justify-self: start; background: none; border: 0; padding-left: 0; }
+#role-zeny { grid-column: 2; grid-row: 1; justify-self: end; }
+
+.tool-tabs.tool-tabs-3 { border-radius: 10px; background: var(--surface-3); padding: 4px; }
+.tool-tabs.tool-tabs-3 [role="tab"] { font-size: 13px; padding: 7px 2px; }
+.tool-tabs.tool-tabs-3 [aria-selected="true"] { background: var(--accent); color: var(--surface); }
+.tool-panel, .app-main { min-width: 0; }
+.field-label, .helper-text, .count-pill, .check-inline, .check-row, .footer-status, .accordion summary, .callout { font-size: 12.5px; line-height: 1.55; }
+.field input, .field select, .market-limits select, .market-limits input, .mail-filters select, .mail-filters input, .equipment-filters input, .equipment-filters select { font-size: 13px; padding: 6px 7px; min-height: 34px; }
+.helper-text { margin-block: 6px; }
+.gear-toolbar { flex-wrap: wrap; gap: 5px; }
+#mail-count { flex-basis: 100%; }
+#mail-clear { margin-left: auto; min-height: 26px; }
+.gear-list { max-height: clamp(170px, 34vh, 390px); }
+.gear-list:empty, .footer-status:empty, .callout:empty { display: none; }
+.empty-state { margin: 4px 0; padding: 10px; background: var(--surface-2); border-radius: 6px; color: var(--muted); line-height: 1.6; font-size: 13px; }
+.gear-list label, .mail-row-name { font-size: 13px; overflow-wrap: anywhere; white-space: normal; }
+.mail-row:has(input:checked), #equipment label:has(input:checked) { background: var(--accent-soft); }
+.mail-qty-wrap { flex-shrink: 0; }
+.actions button { min-height: 36px; font-size: 13px; }
+@media(max-width: 440px) {
+  .market-limits, .mail-filters { grid-template-columns: 1fr 1fr !important; gap: 7px; }
+  .market-limits > :first-child, .mail-filters > :first-child { grid-column: 1 / -1; }
+}
+@media(max-width: 330px) {
+  .field-grid-2 { grid-template-columns: minmax(0,1fr); }
+  .tool-tabs.tool-tabs-3 [role="tab"] { font-size: 12px; }
+  .meta-chip { font-size: 11.5px; }
+}
+
+.mail-qty-input[aria-invalid="true"] { border-color: var(--danger); background: var(--danger-soft); }

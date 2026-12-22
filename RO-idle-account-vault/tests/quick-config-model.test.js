@@ -476,29 +476,31 @@ test("autoDiscard loot management: global discard, mutual exclusions, warnings, 
   });
   assert.deepEqual(base.autoDiscard, [935]);
 
-  // 2. Setting discard removes item from storage, sell, rarePickup, and lootPriority
+  // 2. Setting discard removes item from rarePickup, and lootPriority
   const draft = M.clone(base);
   const d1 = M.toggleSingleLootAction(draft, 909, "discard");
   assert.equal(d1.ok, true);
   assert.equal(d1.active, true);
   assert.equal(M.getLootFlags(draft).discardSet.has(909), true);
-  assert.equal(M.getLootFlags(draft).storageSet.has(909), false);
+  assert.equal(M.getLootFlags(draft).storageSet.has(909), true);
   assert.equal(M.getLootFlags(draft).rareSet.has(909), false);
 
   const d2 = M.toggleSingleLootAction(draft, 914, "discard");
   assert.equal(d2.ok, true);
   assert.equal(M.getLootFlags(draft).discardSet.has(914), true);
-  assert.equal(M.getLootFlags(draft).sellSet.has(914), false);
+  assert.equal(M.getLootFlags(draft).sellSet.has(914), true);
   assert.equal(M.getLootFlags(draft).prioSet.has(914), false);
 
-  // 3. Setting storage, sell, or global rarePickup removes item from autoDiscard
-  assert.equal(M.toggleSingleLootAction(draft, 909, "storage").ok, true);
-  assert.equal(M.getLootFlags(draft).discardSet.has(909), false);
-  assert.equal(M.getLootFlags(draft).storageSet.has(909), true);
-
-  assert.equal(M.toggleSingleLootAction(draft, 914, "sell").ok, true);
-  assert.equal(M.getLootFlags(draft).discardSet.has(914), false);
-  assert.equal(M.getLootFlags(draft).sellSet.has(914), true);
+  // 3. Storage and sell remain exclusive, independent of discard.
+  for (const [id, action] of [[909, "sell"], [914, "storage"]]) {
+    assert.equal(M.toggleSingleLootAction(draft, id, action).active, true);
+    const flags = M.getLootFlags(M.ensureDraftShape(M.clone(draft)));
+    assert.equal(flags.discardSet.has(id), true);
+    assert.equal(flags.storageSet.has(id), action === "storage");
+    assert.equal(flags.sellSet.has(id), action === "sell");
+    assert.equal(M.toggleSingleLootAction(draft, id, "discard").active, false);
+    assert.equal(M.getLootFlags(draft)[action + "Set"].has(id), true);
+  }
 
   assert.equal(M.toggleSingleLootAction(draft, 935, "rarePickup").ok, true);
   assert.equal(M.getLootFlags(draft).discardSet.has(935), false);

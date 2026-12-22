@@ -14,7 +14,7 @@ export function equipmentPlan(view, catalog, item, targetLevel, source, mode, au
       item.locked || item.unidentified || item.broken) return null;
   if (!usesSkill && !catalog.refineTowns.includes(snapshot.mapId)) return null;
 
-  const worn = source === "bag" && Object.values(snapshot.equipment).includes(item.uid);
+  const worn = source === "bag" && Object.values(snapshot.equipment).some(uid => uid != null && String(uid) === String(item.uid));
   if (worn && usesSkill) return null;
   const [name, level, equipLevel = 1, jobs = "all"] = definition;
   const from = item.refine ?? 0;

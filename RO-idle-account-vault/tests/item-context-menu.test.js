@@ -47,13 +47,13 @@ test("applyItemMenuActionToSnapshot supports toggle (self), add (all chars), cle
     ],
   };
 
-  // Add 909 to autoDiscard -> removes from autoSell, syncs live + numeric profiles 01 & 02!
+  // Add 909 to autoDiscard -> keeps autoSell, syncs live + numeric profiles 01 & 02!
   const addPlan = Ctx.applyItemMenuActionToSnapshot(M, snapshot, 909, "discard", "add");
   assert.equal(addPlan.ok, true);
   assert.equal(addPlan.changed, true);
   assert.equal(addPlan.commands.length, 3); // updateConfig + profileSave 01 + profileSave 02
   assert.deepEqual(addPlan.commands[0].config.autoDiscard, [909]);
-  assert.deepEqual(addPlan.commands[0].config.autoSell, []);
+  for (const cmd of addPlan.commands) assert.deepEqual(cmd.config.autoSell, [909]);
   assert.deepEqual(addPlan.commands[1].config.autoDiscard, [909]);
   assert.equal(addPlan.commands[2].config.lockMap, "gl_knt02"); // preserves profile 02 lockMap!
 
@@ -181,4 +181,110 @@ test("canCharacterEquip & planEquipActions handle equip, unequip, dual-wield, jo
   // Ammo offers equip into ammo slot
   const ammoActs = Ctx.planEquipActions(sinSnap, arrow, { equipReq });
   assert.deepEqual(ammoActs.map((a) => a.command), [{ type: "equip", uid: 20 }]);
+});
+
+test("ignore missing, empty and other-character configs", () => {
+  for (const config of [undefined, null, {}, [], "invalid"]) {
+    assert.equal(Ctx.hasItemConfig({ config }, 7), false);
+  }
+  const snap = { character: { id: 7 }, config: { autoSell: [] } };
+  assert.equal(Ctx.hasItemConfig(snap, "7"), true);
+  assert.equal(Ctx.hasItemConfig(snap, 8), false);
+  assert.match(Ctx.itemRuleStatus(M, snap, 909), /尚未設定/);
+});
+
+test("context status includes pickup, map overrides and concurrent discard rules", () => {
+  const snap = { mapId: "lab", config: {
+    autoDiscard: [909], autoSell: ["909"], rarePickup: [910],
+    mapOverrides: [{ maps: ["lab"], lootPriority: { items: [911] } }],
+  }};
+  assert.match(Ctx.itemRuleStatus(M, snap, 909), /丟棄・賣出/);
+  assert.match(Ctx.itemRuleStatus(M, snap, 910), /必撿/);
+  assert.match(Ctx.itemRuleStatus(M, snap, 911), /本圖：優先/);
+  assert.match(Ctx.itemRuleStatus(M, { ...snap, mapId: "else" }, 911), /1 張地圖設定/);
+});
+
+test("use one consumable by uid, discard exactly one across all item categories", () => {
+  const snap = { inventory: [{ uid: 12, itemId: 501, qty: 8 }] };
+  for (const cat of ["hp","sp","hpsp","buff","consumable","equipment","material","etc","ammo"]) {
+    const cmds = Ctx.singleBagActions(snap, { id: 501, cat }, {}).map(a => a.command);
+    assert.deepEqual(cmds.pop(), { type: "discard", uid: 12, qty: 1 });
+    assert.deepEqual(cmds, ["equipment","material","etc","ammo"].includes(cat) ? [] : [{ type: "useItem", uid: 12 }]);
+  }
+  snap.inventory[0].bound = true;
+  assert.deepEqual(Ctx.singleBagActions(snap, { id: 501, cat: "hp" }, {}).map(a => a.command.type), ["useItem"]);
+  assert.deepEqual(Ctx.singleBagActions(snap, { id: 501, cat: "hp" }, { lock: [501] }), []);
+});
+
+test("single discard identifies individual copies and excludes protected equipment", () => {
+  const item = { id: 1101, cat: "equipment" };
+  const snap = { inventory: [1,2,3,4].map(uid => ({ uid, itemId: 1101, qty: 1, locked: uid === 3 })), equipment: { weapon: "2" } };
+  const actions = Ctx.singleBagActions(snap, item, {});
+  assert.deepEqual(actions.map(a => a.command.uid), [1,4]);
+  assert.match(actions[1].label, /#4/);
+  assert.deepEqual(Ctx.singleBagActions(snap, item, { fav: [1101] }), []);
+});
+
+test("resolve every same-name catalog variant by slot count without guessing an ID", () => {
+  const idx = Ctx.buildItemLookupIndex(require("../item-labels.json"), require("../data/ro-drop-catalog.json"));
+  for (const [name, ids] of idx.exactByName) {
+    if (ids.size < 2) continue;
+    assert.equal(Ctx.matchItemNameFromText(name, idx).id, undefined, name);
+    for (const id of ids) {
+      const { cardSlots } = idx.byId.get(id);
+      const hit = Ctx.matchItemNameFromText("[E] +7 " + name + " [" + cardSlots + "] ×1", idx);
+      const same = [...ids].filter(n => idx.byId.get(n).cardSlots === cardSlots);
+      if (same.length === 1) assert.equal(hit.id, id, name);
+      else assert.deepEqual(hit.variants.map(v => v.id), same);
+    }
+  }
+  assert.equal(Ctx.matchItemNameFromText("圓月刀【4洞】", idx).id, 1105);
+  assert.equal(Ctx.matchItemNameFromText("破甲短錐 無洞", idx).id, 1230);
+  assert.equal(Ctx.matchItemNameFromText("圓月刀[2]", idx).id, undefined);
+  const id = Ctx.matchItemNameFromText("圓月刀[4]", idx).id;
+  const draft = M.ensureDraftShape({ autoSell: [1104] });
+  M.toggleSingleLootAction(draft, id, "storage");
+  assert.deepEqual(draft.autoSell, [1104]);
+  assert.deepEqual(draft.autoStorage.items, [1105]);
+});
+
+test("favorite and type lock independently follow the exact ID", () => {
+  const item = { id: 909, cat: "material" };
+  const guard = { fav: ["909"], lock: [910] };
+  const actions = Ctx.protectionActions(item, guard);
+  assert.deepEqual(actions.map(a => a.body), [
+    { op: "fav", ids: [909], on: false }, { op: "lock", ids: [909], on: true },
+  ]);
+  const snap = { mapId: "prontera", inventory: [{ uid: 22, qty: 2, itemId: 909 }] };
+  for (const key of ["fav", "lock"]) {
+    for (const type of ["sellAll", "discardAll"]) {
+      assert.equal(Ctx.planInventoryBulkAction(snap, 909, type, { guard: { [key]: ["909"] } }).reason, "all_protected");
+    }
+  }
+});
+
+test("equipment and cards use individual locks without changing another variant", () => {
+  const snap = { inventory: [
+    { uid: 15, itemId: 1104, qty: 1 },
+    { uid: 16, itemId: 1105, qty: 1, locked: true },
+    { uid: 17, itemId: 1105, qty: 1, refine: 7 },
+    { uid: 18, itemId: 4001, qty: 1 },
+  ] };
+  const acts = Ctx.protectionActions({ id: 1105, cat: "equipment" }, { fav: [1104] }, snap);
+  assert.deepEqual(acts[0].body, { op: "fav", ids: [1105], on: true });
+  assert.deepEqual(acts.slice(1).map(a => a.command), [
+    { type: "lockItem", uid: 16, locked: false }, { type: "lockItem", uid: 17, locked: true },
+  ]);
+  assert.equal(Ctx.protectionActions({ id: 4001, cat: "card" }, {}, snap)[1].command.uid, 18);
+});
+
+test("storage 海東劍 favorites use only the chosen slot variant", () => {
+  const idx = Ctx.buildItemLookupIndex(require("../item-labels.json"), require("../data/ro-drop-catalog.json"));
+  for (const [text, id] of [["海東劍 [1]", 1123], ["+7 海東劍 [2]", 1128], ["海東劍 ［２］", 1128], ["海東劍 之力量 [2]", 1128]]) {
+    const hit = Ctx.matchItemNameFromText(text, idx);
+    assert.deepEqual(Ctx.protectionActions(hit, {})[0].body, { op: "fav", ids: [id], on: true });
+  }
+  const ambiguous = Ctx.matchItemNameFromText("海東劍", idx);
+  assert.deepEqual(ambiguous.variants.map(v => v.id), [1123, 1128]);
+  assert.deepEqual(Ctx.protectionActions(ambiguous, {}), []);
 });

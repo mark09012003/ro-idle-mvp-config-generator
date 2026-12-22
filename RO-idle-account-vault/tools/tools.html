@@ -14,7 +14,7 @@
     <header class="tool-header">
       <div class="brand">
         <h1>PQ小助手 工具</h1>
-        <span class="version-pill">v1.23.3</span>
+        <span class="version-pill">v1.23.12</span>
       </div>
       <div class="header-actions">
         <button id="keep-awake" class="btn-pill" type="button" hidden title="懸浮視窗開啟時定時模擬滑鼠滑動，避免頁面進入休息">● 防休息</button>
@@ -49,9 +49,9 @@
             <label class="field">
               <span class="field-label">精練方式</span>
               <select id="mode" disabled>
-                <option value="weapon">武器（神工匠技能）</option>
-                <option value="weapon-npc">武器（城鎮精練師）</option>
-                <option value="armor">防具（城鎮精練師）</option>
+                <option value="weapon">武器 · 神工匠</option>
+                <option value="weapon-npc">武器 · 精練師</option>
+                <option value="armor">防具 · 精練師</option>
               </select>
             </label>
             <label class="field">
@@ -94,6 +94,7 @@
             <label class="check-inline"><input id="select-all" type="checkbox"><span>全選篩選結果</span></label>
             <span id="equipment-count" class="count-pill" aria-live="polite"></span>
           </div>
+          <p id="equipment-empty" class="empty-state" hidden></p>
           <div id="equipment" class="gear-list"></div>
         </fieldset>
 
@@ -128,7 +129,7 @@
               <label class="field">
                 <span class="field-label">類型／洞數</span>
                 <select id="market-holes">
-                  <option value="any">不限（含非裝備）</option>
+                  <option value="any">全部類型</option>
                   <option value="non-equip">僅非裝備</option>
                   <option value="0">0 洞裝備</option>
                   <option value="1">1 洞裝備</option>
@@ -166,9 +167,9 @@
         <div class="card">
           <div class="card-head">
             <h2>快速批次寄信</h2>
-            <span class="badge-soft">每封最多 5 件</span>
+            <span id="mail-cap" class="badge-soft">每封最多 5 項</span>
           </div>
-          <p class="helper-text">自動將背包或倉庫中可交易、未上鎖、未穿戴的物品分批寄出；從倉庫領出材料類時會依剩餘負重領到上限後一次寄出。僅能寄給互為好友且不同帳號的角色，須在有卡普拉倉庫的城鎮。</p>
+          <p class="helper-text">須在有卡普拉倉庫的城鎮，寄給不同帳號的雙向好友。倉庫物品會依負重分批領出。</p>
           <div class="field-grid-2">
             <label class="field">
               <span class="field-label">收件人（角色名稱）</span>
@@ -203,8 +204,10 @@
           </div>
           <div class="gear-toolbar">
             <label class="check-inline"><input id="mail-select-all" type="checkbox"><span>全選篩選結果</span></label>
+            <button type="button" id="mail-clear" class="btn-ghost btn-sm" disabled>取消全選</button>
             <span id="mail-count" class="count-pill" aria-live="polite"></span>
           </div>
+          <p id="mail-empty" class="empty-state" hidden>沒有符合篩選的物品。</p>
           <div id="mail-items" class="gear-list"></div>
         </fieldset>
 
@@ -212,7 +215,7 @@
         <p id="mail-results" class="callout callout-result" aria-live="polite" hidden></p>
 
         <div class="actions actions-split">
-          <button id="mail-start" class="btn-primary" type="button" disabled>開始全部寄出</button>
+          <button id="mail-start" class="btn-primary" type="button" disabled>寄出已選物品</button>
           <button id="mail-stop" class="btn-danger" type="button" disabled>停止寄信</button>
         </div>
       </section>

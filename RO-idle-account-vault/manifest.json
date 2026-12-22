@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PQ小助手",
   "short_name": "PQ小助手",
-  "version": "1.23.3",
+  "version": "1.23.12",
   "description": "playpq.com 側邊欄小助手：快速切換帳號、掛機與掉落補給設定、全隊批次操作，並內建裝備精練、攤位購買與快速寄信工具。",
   "permissions": [
     "cookies",

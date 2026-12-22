@@ -66,7 +66,12 @@ const mailStart = $("mail-start");
 const mailStop = $("mail-stop");
 const mailResults = $("mail-results");
 const results = $("results");
-const status = message => { $("status").textContent = message; };
+function status(message, scope = "global") {
+  const line = $("status");
+  line.dataset.scope = scope;
+  line.textContent = message;
+  line.hidden = scope !== "global" && $("panel-" + scope).hidden;
+}
 let catalog, marketSlots, marketTowns, marketWeights, mailItems, tabId, view, storage, activeRole;
 let marketPreview;
 let marketPresets = [];
@@ -84,7 +89,11 @@ let plans = [];
 let busy = false;
 let cancelled = false;
 let needsRefresh = false;
-let focusCheckInFlight = false;
+let loadingGear = false;
+let checkingTools = false;
+let syncTimer;
+let deferredSync = false;
+let lastChecked = 0;
 
 function isDarkThemeActive(theme) {
   return theme === "dark" || (!theme && Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
@@ -285,7 +294,7 @@ const previewToolsState = {
     weight: 1200,
     weightPercent: 40,
     derived: { weightMax: 3000 },
-    character: { id: 1, name: "範例鐵匠", job: "whitesmith", baseLv: 88, jobLv: 60, zeny: 2450000, sp: 450, skills: { WS_WEAPONREFINE: 1 } },
+    character: { id: 1, name: "範例鐵匠", job: "whitesmith", baseLv: 88, jobLv: 60, zeny: 2450000, sp: 450, skills: { WS_WEAPONREFINE: 10 } },
     equipment: { weapon: 5001 },
     inventory: [
       { uid: 5001, itemId: 1301, refine: 4, cards: [], qty: 1 },
@@ -298,11 +307,11 @@ const previewToolsState = {
     ],
   },
   storage: {
-    fees: { mail: 1000, zeny: 1000 },
+    fees: { prontera: 1000 },
     items: [
-      { uid: 9001, itemId: 984, refine: 0, cards: [], qty: 50 },
-      { uid: 9002, itemId: 985, refine: 0, cards: [], qty: 50 },
-      { uid: 9003, itemId: 926, refine: 0, cards: [], qty: 200 },
+      { sid: 9001, itemId: 984, refine: 0, cards: [], qty: 50 },
+      { sid: 9002, itemId: 985, refine: 0, cards: [], qty: 50 },
+      { sid: 9003, itemId: 926, refine: 0, cards: [], qty: 200 },
     ],
   },
 };
@@ -311,6 +320,8 @@ function previewGameRequest(path, payload) {
   if (path === "/api/characters") {
     return { characters: previewToolsState.characters, activeName: previewToolsState.activeName };
   }
+  if (path.endsWith("/mail")) return { friends: [], fee: 1000, maxItems: 5, maxNote: 200 };
+  if (path.startsWith("/api/vending?")) return { shops: [] };
   if (path.startsWith("/api/characters/1")) {
     return JSON.parse(JSON.stringify({ characterId: 1, running: previewToolsState.running, snapshot: previewToolsState.snapshot }));
   }
@@ -319,9 +330,6 @@ function previewGameRequest(path, payload) {
   }
   if (path.includes("/market")) {
     return { town: "prontera", vendors: [], listings: [], otherTowns: [] };
-  }
-  if (path.includes("/mail")) {
-    return { friends: [{ id: 2, name: "範例小號" }], fee: 1000, maxItems: 5, ok: true };
   }
   return { ok: true, payload };
 }
@@ -528,6 +536,8 @@ function updatePlan() {
   const visible = [...selection.children].filter(row => !row.hidden);
   const visibleSelected = visible.filter(row => row.firstElementChild.checked).length;
   const hiddenSelected = chosen.length - visibleSelected;
+  $("equipment-empty").hidden = !view || visible.length > 0;
+  $("equipment-empty").textContent = plans.length ? "篩選後沒有裝備，請調整名稱或來源。" : "沒有符合目標的裝備，請檢查精練方式與等級。";
   all.disabled = visible.length === 0;
   all.checked = visible.length > 0 && visibleSelected === visible.length;
   all.indeterminate = visibleSelected > 0 && !all.checked;
@@ -545,8 +555,13 @@ function updatePlan() {
   }
 }
 
+function slotLabel(item) {
+  const slots = marketSlots?.[item.itemId];
+  return Number.isInteger(slots) ? `［${slots} 洞］` : "";
+}
+
 function planKey(plan) {
-  return plan.source === "bag" ? `bag:${plan.item.uid}` : `storage:${plan.item.sid}`;
+  return [plan.source, plan.source === "bag" ? plan.item.uid : plan.item.sid, plan.item.itemId, plan.from].join(":");
 }
 
 function renderEquipment(preserve = false) {
@@ -565,7 +580,7 @@ function renderEquipment(preserve = false) {
     const source = {storage: "倉庫", worn: "已穿戴", bag: "背包"}[equipmentLocation(plan)];
     const lowest = Math.min(...plan.rates);
     const auto = plan.needsEquip ? "，自動穿戴" : "";
-    label.append(input, `[${source}] ${plan.name} +${plan.from} → +${plan.target}（#${plan.item.uid ?? plan.item.sid}${lowest < 100 ? `，最低單步 ${lowest}%` : ""}${auto}）`);
+    label.append(input, `[${source}] ${plan.name}${slotLabel(plan.item)} +${plan.from} → +${plan.target}（#${plan.item.uid ?? plan.item.sid}${lowest < 100 ? `，最低單步 ${lowest}%` : ""}${auto}）`);
     return label;
   }));
   gear.disabled = busy || needsRefresh || !plans.length;
@@ -585,37 +600,71 @@ async function getStorage() {
   return current;
 }
 
-async function loadGear(preserve = false) {
+function clearToolPreview() {
+  if (marketPreview) $("market-status").textContent = "角色資料已更新，請重新搜尋攤位。";
+  clearMarketPreview();
+}
+
+async function loadGear(preserve = false, quiet = false) {
   if (busy) return;
   const version = ++loadVersion;
-  $("market-fields").disabled = true;
-  clearMarketPreview();
-  mailGear.disabled = mailStart.disabled = true;
+  loadingGear = true;
+  if (!quiet) {
+    $("market-fields").disabled = true;
+    clearToolPreview();
+    mailGear.disabled = mailStart.disabled = true;
+    needsRefresh = true;
+    mode.disabled = target.disabled = gear.disabled = start.disabled = true;
+    character.textContent = "讀取目前角色中…";
+    status("正在確認遊戲分頁的角色…");
+  }
   const showStorage = storageMaterials.checked || storageWeapons.checked || mailIncludeStorage.checked;
-  needsRefresh = true;
-  mode.disabled = target.disabled = gear.disabled = start.disabled = true;
-  character.textContent = "讀取目前角色中…";
-  status("正在確認遊戲分頁的角色…");
   try {
     const {characters, activeName} = await gameRequest("/api/characters");
-    if (version !== loadVersion) return;
+    if (version !== loadVersion || busy) return;
     const matches = (characters ?? []).filter(entry => activeName && entry.name === activeName);
-    if (matches.length !== 1) throw new Error("請先在遊戲分頁進入角色，再更新物品。");
+    if (matches.length !== 1) throw new Error("請先在遊戲分頁進入角色。");
     const role = matches[0];
-    status(`正在讀取 ${role.name} 的背包…`);
+    if (!quiet) status(`正在讀取 ${role.name} 的背包…`);
     const [current, box] = await Promise.all([
       gameRequest(`/api/characters/${role.id}?deferCatchup=1`),
       showStorage ? getStorage() : null,
     ]);
-    if (version !== loadVersion) return;
+    if (version !== loadVersion || busy) return;
     checkView(current, role.id);
-    const sameRole = activeRole?.id === role.id;
+    const sameRole = activeRole?.id === role.id && activeRole.name === role.name;
+    lastChecked = Date.now();
+    refresh.title = "上次同步 " + new Date().toLocaleTimeString();
+    if (quiet && sameRole && !needsRefresh && view) {
+      const prev = view.snapshot;
+      const next = current.snapshot;
+      const changed = view.running !== current.running || prev.mapId !== next.mapId ||
+        skillLevel(view) !== skillLevel(current) || prev.character.jobLv !== next.character.jobLv ||
+        prev.character.baseLv !== next.character.baseLv || prev.character.job !== next.character.job ||
+        JSON.stringify(prev.equipment) !== JSON.stringify(next.equipment) ||
+        JSON.stringify(prev.inventory) !== JSON.stringify(next.inventory) ||
+        (showStorage && JSON.stringify(storage) !== JSON.stringify(box));
+      if (!changed) {
+        view = current;
+        renderRoleMeta();
+        updatePlan();
+        updateMailPlan();
+        return;
+      }
+      if (document.activeElement?.matches(".mail-qty-input")) {
+        deferredSync = true;
+        return;
+      }
+    }
+    if (quiet && (!sameRole || needsRefresh || view?.snapshot.mapId !== current.snapshot.mapId)) clearToolPreview();
+    const scroll = [selection.scrollTop, mailItemsEl.scrollTop];
     preserve &&= sameRole;
     if (!sameRole) {
       results.hidden = true;
       mailResults.hidden = true;
       mailMeta = null;
-      mailMetaRoleId = null;
+      mailMetaRoleId = mailStorageFees = null;
+      $("market-status").textContent = "輸入道具名稱與單價上限，再搜尋攤位。";
     }
     if (box?.fees) mailStorageFees = box.fees;
     view = current;
@@ -630,14 +679,29 @@ async function loadGear(preserve = false) {
     needsRefresh = false;
     updateMode(preserve);
     renderMailItems(preserve);
+    if (preserve) {
+      selection.scrollTop = scroll[0];
+      mailItemsEl.scrollTop = scroll[1];
+    }
     if (!$("panel-mail").hidden) void ensureMailMeta();
   } catch (error) {
-    if (version !== loadVersion) return;
+    if (version !== loadVersion || busy) return;
+    needsRefresh = true;
+    mode.disabled = target.disabled = $("market-fields").disabled = start.disabled = mailStart.disabled = true;
+    clearToolPreview();
+    if (quiet && activeRole && view) {
+      gear.disabled = mailGear.disabled = true;
+      character.textContent = "等待角色同步…";
+      status(error.message + " 將自動重試。");
+      return;
+    }
     view = storage = activeRole = null;
     character.textContent = "尚未辨識目前角色";
     renderEquipment();
     renderMailItems(false);
     status(error.message);
+  } finally {
+    if (version === loadVersion) loadingGear = false;
   }
 }
 
@@ -651,14 +715,14 @@ function updateMode(preserve) {
   $("mode-help").textContent = usesSkill
     ? "使用神工匠的武器精練技能（每級消耗 1 份材料與 5 SP，享 Job Lv 加成，需逐級精練）。"
     : "須在有精練師的城鎮，使用伺服器快速精練（refineTo）一次到位；超過安全值須角色可穿戴，無須手動換裝。";
-  target.replaceChildren(new Option("安全值（100% 成功）", "0"));
+  target.replaceChildren(new Option("安全值 100%", "0"));
   for (let level = 1; level <= cap; level++) target.add(new Option(`+${level}`, level));
   target.value = String(previousLevel <= cap ? previousLevel : 0);
   target.disabled = needsRefresh || view.running || (!usesSkill && !hasNpc);
   renderEquipment(preserve);
   status(view.running ? "請先停止角色掛機。" : !usesSkill && !hasNpc
     ? "請先到有精練師的城鎮。" : plans.length
-      ? "請勾選要精練的裝備。" : "沒有符合目前目標的裝備。");
+      ? "請勾選要精練的裝備。" : "", "refine");
 }
 
 function checkView(next, id) {
@@ -669,7 +733,7 @@ function checkView(next, id) {
 }
 
 async function runBatch() {
-  if (busy || needsRefresh) return;
+  if (busy || needsRefresh || !activeRole || !view) return;
   let chosen = selectedPlans();
   if (!chosen.length) return;
   const {id, name: roleName} = activeRole;
@@ -710,6 +774,18 @@ async function runBatch() {
     ].join("\n");
   };
   try {
+    await verifyActiveRole(activeRole);
+    const fresh = checkView(await gameRequest(`/api/characters/${id}?deferCatchup=1`), id);
+    if (fresh.running !== false || fresh.snapshot.mapId !== view.snapshot.mapId ||
+        JSON.stringify(fresh.snapshot.equipment) !== JSON.stringify(view.snapshot.equipment) ||
+        skillLevel(fresh) !== skillLevel(view) || fresh.snapshot.character.jobLv !== view.snapshot.character.jobLv) {
+      throw new Error("角色或裝備狀態已變更。");
+    }
+    for (const plan of chosen.filter(p => p.source === "bag")) {
+      const current = fresh.snapshot.inventory.find(x => x.uid === plan.item.uid);
+      if (JSON.stringify(current) !== JSON.stringify(plan.item)) throw new Error("選取的背包裝備已變更。");
+    }
+    view = fresh;
     if (storage) {
       storage = await getStorage();
       for (const plan of chosen.filter(plan => plan.source === "storage")) {
@@ -745,9 +821,12 @@ async function runBatch() {
       vendingPreviewNote = `\n目前攤位現貨估計：${lines.join("、")}（共約 ${estimatedVendingTotal.toLocaleString()} Zeny）。`;
     }
     const items = chosen.map(plan =>
-      `${plan.source === "storage" ? "倉庫" : "背包"} · ${plan.name} +${plan.from} → +${plan.target}`);
+      `${plan.source === "storage" ? "倉庫" : "背包"} · ${plan.name}${slotLabel(plan.item)} +${plan.from} → +${plan.target}`);
     const equipNote = chosen.some(plan => plan.needsEquip) ? "\n將暫時更換防具，請保持擴充視窗開啟，直到原裝備還原。" : "";
-    if (!window.confirm(`確定由 ${roleName} 執行批次精練？\n${planSummary(chosen, batch)}${vendingPreviewNote}${equipNote}\n\n${items.join("\n")}`)) return;
+    if (!window.confirm(`確定由 ${roleName} 執行批次精練？\n${planSummary(chosen, batch)}${vendingPreviewNote}${equipNote}\n\n${items.join("\n")}`)) {
+      status("已取消，未開始精練。", "refine");
+      return;
+    }
     started = true;
     renderRefineProgress(true, "準備執行批次精練…");
     stop.disabled = false;
@@ -1056,7 +1135,7 @@ async function runBatch() {
   } catch (error) {
     if (awaitingRefineCount > 0) uncertain += awaitingRefineCount;
     needsRefresh = true;
-    status(`批次停止。${error.message} 請更新物品並確認裝備欄。`);
+    status(`批次停止。${error.message} 請確認裝備欄。`);
   } finally {
     busy = $("market-fields").disabled = false;
     refresh.disabled = false;
@@ -1072,6 +1151,12 @@ async function runBatch() {
       }
     }
     renderEquipment(!started);
+    renderMailItems(true);
+    if (started || needsRefresh) {
+      const outcome = $("status").textContent;
+      await loadGear(true, true);
+      if (!needsRefresh && activeRole?.id === id) status(outcome, "refine");
+    }
   }
 }
 
@@ -1084,11 +1169,15 @@ function clearMarketPreview() {
   $("market-remote-list").replaceChildren();
 }
 
-async function searchMarket(role, criteria, excludeVendorIds = null) {
+async function verifyActiveRole(role) {
   const {characters, activeName} = await gameRequest("/api/characters");
   if (activeName !== role.name || !characters?.some(entry => entry.id === role.id && entry.name === activeName)) {
     throw new Error("遊戲分頁已切換角色，請更新物品。");
   }
+}
+
+async function searchMarket(role, criteria, excludeVendorIds = null) {
+  await verifyActiveRole(role);
   const current = checkView(await gameRequest(`/api/characters/${role.id}?deferCatchup=1`), role.id);
   const {mapId, character: {zeny}} = current.snapshot;
   if (!Number.isSafeInteger(zeny) || zeny < 0) throw new Error("無法確認可用 Zeny。");
@@ -1099,6 +1188,7 @@ async function searchMarket(role, criteria, excludeVendorIds = null) {
 
 function lockMarket(locked) {
   busy = locked;
+  if (!locked) updateMailPlan();
   $("market-fields").disabled = locked;
   mode.disabled = locked || needsRefresh;
   target.disabled = gear.disabled = refresh.disabled = locked;
@@ -1119,7 +1209,7 @@ function marketRow({seller, item, isEquipment, cardSlots}, qty, town) {
 }
 
 async function previewMarket() {
-  if (busy || !activeRole) return;
+  if (busy || needsRefresh || !activeRole) return;
   const autoStore = marketAutoStore.checked;
   const storeAfter = marketStoreAfter.checked;
   const needsStorage = autoStore || storeAfter;
@@ -1190,7 +1280,12 @@ async function previewMarket() {
 }
 
 async function buyMarket() {
-  if (busy || !activeRole || !marketPreview) return;
+  if (busy || needsRefresh || !activeRole || !marketPreview) return;
+  if (marketPreview.autoStore !== marketAutoStore.checked || marketPreview.storeAfter !== marketStoreAfter.checked) {
+    clearMarketPreview();
+    $("market-status").textContent = "存倉選項已變更，請重新搜尋。";
+    return;
+  }
   const {criteria, plan} = marketPreview;
   const autoStore = marketAutoStore.checked;
   const storeAfter = marketStoreAfter.checked;
@@ -1451,9 +1546,8 @@ function rowQtyInput(row) {
 function rowSendQty(row, entry) {
   const input = rowQtyInput(row);
   if (!input) return entry.item.qty;
-  const raw = Math.floor(Number(input.value));
-  if (!Number.isFinite(raw) || raw < 1) return 1;
-  return Math.min(entry.item.qty, raw);
+  const raw = Number(input.value);
+  return Number.isSafeInteger(raw) && raw >= 1 && raw <= entry.item.qty ? raw : 0;
 }
 
 function selectedMailItems() {
@@ -1475,12 +1569,13 @@ async function ensureMailMeta(force = false) {
     return;
   }
   const roleId = activeRole.id;
+  const version = loadVersion;
   try {
     const [meta, box] = await Promise.all([
       gameRequest(`/api/characters/${roleId}/mail`),
       needBox ? getStorage() : Promise.resolve(storage),
     ]);
-    if (activeRole?.id !== roleId) return;
+    if (activeRole?.id !== roleId || version !== loadVersion || busy) return;
     mailMeta = meta;
     mailMetaRoleId = roleId;
     if (box) {
@@ -1513,6 +1608,9 @@ function updateMailPlan() {
   const hiddenSelected = chosen.length - visibleSelected;
   const maxItems = mailMeta?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS;
 
+  $("mail-cap").textContent = `每封最多 ${maxItems} 項`;
+  $("mail-clear").disabled = !chosen.length || busy;
+  $("mail-empty").hidden = !mailList.length || visible.length > 0;
   mailSelectAll.disabled = visible.length === 0;
   mailSelectAll.checked = visible.length > 0 && visibleSelected === visible.length;
   mailSelectAll.indeterminate = visibleSelected > 0 && !mailSelectAll.checked;
@@ -1537,6 +1635,11 @@ function updateMailPlan() {
     return;
   }
 
+  if (chosen.some(entry => !entry.qty)) {
+    $("mail-count").textContent = `已選 ${chosen.length} 項 · 數量有誤`;
+    summaryEl.textContent = "寄出數量須為正整數，且不能超過持有數量。";
+    return;
+  }
   const recipient = mailTo.value.trim();
   const bagChosenCount = chosen.filter(entry => entry.source === "bag").length;
   const storageChosenCount = chosen.length - bagChosenCount;
@@ -1658,7 +1761,7 @@ function renderMailItems(preserve = false) {
 
   const makeEntry = (source, item) => ({
     source,
-    key: source === "storage" ? `storage:${item.sid}` : `bag:${item.uid}`,
+    key: [source, source === "storage" ? item.sid : item.uid, item.itemId, item.refine ?? 0].join(":"),
     item,
     stackable: isStackableMailItem(item, nonStackableIds),
     category: categories[String(item.itemId)] ?? "etc",
@@ -1687,14 +1790,9 @@ function renderMailItems(preserve = false) {
     label.className = "mail-row-main";
     const input = document.createElement("input");
     input.type = "checkbox";
-    if (preserve && prevChecked.has(entry.key)) {
-      input.checked = prevChecked.get(entry.key);
-    } else {
-      // Bag items default checked in bag-only mode; storage items always start unchecked to prevent accidental mass-mail.
-      input.checked = entry.source === "bag" && !includeStorage;
-    }
+    input.checked = prevChecked.get(entry.key) === true;
 
-    const nameText = formatMailItemName(entry.item, names);
+    const nameText = formatMailItemName(entry.item, names) + slotLabel(entry.item);
     const idLabel = entry.source === "storage" ? `倉#${entry.item.sid}` : `#${entry.item.uid}`;
     const showQtyInput = entry.stackable && entry.item.qty > 1;
     const nameSpan = document.createElement("span");
@@ -1741,12 +1839,13 @@ function renderMailItems(preserve = false) {
 async function runMailBatch() {
   if (busy || needsRefresh || !activeRole || !view) return;
   const chosenEntries = selectedMailItems();
-  if (!chosenEntries.length) return;
+  if (!chosenEntries.length || chosenEntries.some(entry => !entry.qty) || mailStart.disabled) return;
 
-  const chosenBagQty = new Map(chosenEntries.filter(e => e.source === "bag").map(e => [e.item.uid, e.qty]));
-  const chosenStorageQty = new Map(chosenEntries.filter(e => e.source === "storage").map(e => [e.item.sid, e.qty]));
+  const chosenBagQty = new Map(chosenEntries.filter(e => e.source === "bag").map(e => [e.item.uid, e]));
+  const chosenStorageQty = new Map(chosenEntries.filter(e => e.source === "storage").map(e => [e.item.sid, e]));
 
   const role = activeRole;
+  clearMarketPreview();
   busy = $("market-fields").disabled = true;
   mailCancelled = false;
   refresh.disabled = mailGear.disabled = mailStart.disabled = mailTo.disabled = mailNote.disabled = mailIncludeStorage.disabled = true;
@@ -1771,7 +1870,8 @@ async function runMailBatch() {
   };
 
   try {
-    status("正在確認最新背包、倉庫、郵資與倉庫費…");
+    await verifyActiveRole(role);
+    status("正在確認最新背包、倉庫、郵資與倉庫費…", "mail");
     const [freshView, freshMail, freshStorage] = await Promise.all([
       gameRequest(`/api/characters/${role.id}?deferCatchup=1`),
       gameRequest(`/api/characters/${role.id}/mail`),
@@ -1793,16 +1893,16 @@ async function runMailBatch() {
     const {items: freshStorageMailable} = listMailableStorageItems(currentStorage, noTradeIds);
 
     const freshSelected = [];
-    for (const [uid, qty] of chosenBagQty) {
+    for (const [uid, {item: original, qty}] of chosenBagQty) {
       const item = freshBagMailable.find(x => x.uid === uid);
-      if (!item || item.qty < qty) {
+      if (!item || item.itemId !== original.itemId || item.refine !== original.refine || item.qty < qty) {
         throw new Error("部分選取的背包物品已變動或數量不足，請確認列表後重試。");
       }
       freshSelected.push({source: "bag", item, qty});
     }
-    for (const [sid, qty] of chosenStorageQty) {
+    for (const [sid, {item: original, qty}] of chosenStorageQty) {
       const item = freshStorageMailable.find(x => x.sid === sid);
-      if (!item || item.qty < qty) {
+      if (!item || item.itemId !== original.itemId || item.refine !== original.refine || item.qty < qty) {
         throw new Error("部分選取的倉庫物品已變動或數量不足，請確認列表後重試。");
       }
       freshSelected.push({source: "storage", item, qty});
@@ -1823,6 +1923,11 @@ async function runMailBatch() {
     totalMails = plan.mailCount;
     totalWaves = plan.storageWaveCount;
 
+    const itemLines = freshSelected.slice(0, 10).map(({source, item, qty}) =>
+      `${source === "storage" ? "倉庫" : "背包"} · ${formatMailItemName(item, names)}${slotLabel(item)} ×${qty}`);
+    if (freshSelected.length > 10) itemLines.push(`另有 ${freshSelected.length - 10} 項`);
+    const hiddenCount = [...mailItemsEl.children].filter(row => row.hidden && rowCheckbox(row)?.checked).length;
+    if (hiddenCount) itemLines.unshift(`注意：包含篩選隱藏的 ${hiddenCount} 項。`);
     const ttlNote = freshMail.ttlDays ? `對方 ${freshMail.ttlDays} 天內未領或退回才可取回。` : "";
     const storageConfirm = plan.storageWaveCount
       ? `（含倉庫 ${plan.storageItemCount} 項，將依剩餘負重分 ${plan.storageWaveCount} 批領出再寄送）`
@@ -1834,8 +1939,11 @@ async function runMailBatch() {
       `確定由 ${role.name} 寄給「${plan.recipient}」？\n` +
       `共 ${plan.itemCount} 項（合計 ${plan.totalQty.toLocaleString()} 個）${storageConfirm}，分 ${plan.mailCount} 封寄出（每封最多 ${perMailCap} 項）。\n` +
       `費用合計 ${plan.totalFee.toLocaleString()} Zeny${feeBreakdown}。\n` +
-      `寄出後不能收回。${ttlNote}`
-    )) return;
+      itemLines.join("\n") + `\n寄出後不能收回。${ttlNote}`
+    )) {
+      status("已取消，未寄出任何物品。", "mail");
+      return;
+    }
 
     started = true;
     mailStop.disabled = false;
@@ -1844,7 +1952,7 @@ async function runMailBatch() {
     const sendMailBatch = async (batch, labelSuffix = "") => {
       const previewNames = batch.map(entry => `${formatMailItemName(entry.item, names)} ×${entry.qty}`).join("、");
       const msg = `正在寄出第 ${sentMails + 1}／${totalMails} 封${labelSuffix}（${previewNames}）…`;
-      status(msg);
+      status(msg, "mail");
       renderMailProgress(true, msg);
 
       const beforeInventory = currentView.snapshot.inventory;
@@ -1911,7 +2019,7 @@ async function runMailBatch() {
       const waveNum = completedWaves + 1;
       const withdrawNames = wave.withdraw.map(w => `${formatMailItemName(w.item, names)} ×${w.qty.toLocaleString()}`).join("、");
       const withdrawMsg = `正在從倉庫領出第 ${waveNum}／${totalWaves} 批（${withdrawNames}）…`;
-      status(withdrawMsg);
+      status(withdrawMsg, "mail");
       renderMailProgress(true, withdrawMsg);
 
       const beforeInventory = currentView.snapshot.inventory;
@@ -1957,24 +2065,33 @@ async function runMailBatch() {
     const doneMsg = mailCancelled
       ? `寄信已停止，已寄出 ${sentMails}／${totalMails} 封（${sentItemsCount} 項）${leftoverInBag ? "；本批已領出尚未寄出的物品留在背包中" : ""}。`
       : `已全部寄出！共 ${sentMails} 封（${sentItemsCount} 項${completedWaves ? `，倉庫領出 ${completedWaves} 批` : ""}）給「${plan.recipient}」。`;
-    status(doneMsg);
+    status(doneMsg, "mail");
     renderMailProgress(false, doneMsg);
   } catch (error) {
     const errMsg = `寄信停止。${error.message}`;
-    status(errMsg);
+    status(errMsg, "mail");
     if (started) renderMailProgress(false, errMsg);
   } finally {
     busy = $("market-fields").disabled = false;
     refresh.disabled = mailTo.disabled = mailNote.disabled = mailIncludeStorage.disabled = false;
     mailStop.disabled = true;
-    if (submitted) await loadGear(true);
-    else renderMailItems(true);
+    if (submitted) {
+      for (const row of mailItemsEl.children) rowCheckbox(row).checked = false;
+      await loadGear(true);
+    } else {
+      renderMailItems(true);
+      renderEquipment(true);
+    }
   }
 }
 
 loadMailPrefs();
 mailTo.oninput = () => { saveMailPrefs(); updateMailPlan(); };
-mailNote.oninput = saveMailPrefs;
+mailNote.oninput = () => { saveMailPrefs(); updateMailPlan(); };
+$("mail-clear").onclick = () => {
+  for (const row of mailItemsEl.children) rowCheckbox(row).checked = false;
+  updateMailPlan();
+};
 mailIncludeStorage.onchange = async () => {
   saveMailPrefs();
   mailLocation.disabled = !mailIncludeStorage.checked;
@@ -2002,8 +2119,7 @@ mailItemsEl.addEventListener("change", event => {
   if (row && event.target.classList?.contains("mail-qty-input")) {
     const entry = mailList[Number(row.dataset.idx)];
     if (entry) {
-      const clamped = rowSendQty(row, entry);
-      event.target.value = String(clamped);
+      event.target.setAttribute("aria-invalid", String(!rowSendQty(row, entry)));
       const cb = rowCheckbox(row);
       if (cb && !cb.checked) cb.checked = true;
     }
@@ -2015,6 +2131,7 @@ mailItemsEl.addEventListener("input", event => {
     const row = event.target.closest?.(".mail-row");
     const cb = row ? rowCheckbox(row) : null;
     if (cb && !cb.checked) cb.checked = true;
+    event.target.setAttribute("aria-invalid", String(!event.target.value || !event.target.validity.valid));
     updateMailPlan();
   }
 });
@@ -2022,7 +2139,7 @@ mailStart.onclick = runMailBatch;
 mailStop.onclick = () => {
   mailCancelled = true;
   mailStop.disabled = true;
-  status("正在停止寄信，等待目前這封完成…");
+  status("正在停止寄信，等待目前這封完成…", "mail");
 };
 marketPresetSelect.onchange = () => {
   const id = marketPresetSelect.value;
@@ -2079,8 +2196,11 @@ function activateToolTab(active, focus = false) {
     $(tab.getAttribute("aria-controls")).hidden = !selected;
   }
   try { localStorage.setItem(storageKeys.activeTab, active.id); } catch {}
+  const scope = $("status").dataset.scope;
+  $("status").hidden = !!scope && scope !== "global" && active.id !== "tab-" + scope;
   if (focus) active.focus();
-  if (active.id === "tab-mail") {
+  if (catalog) scheduleSync();
+  if (active.id === "tab-mail" && !busy && !needsRefresh) {
     void ensureMailMeta();
   }
 }
@@ -2118,7 +2238,7 @@ query.oninput = applyEquipmentFilters;
 locationFilter.onchange = () => { saveRefineUiPrefs(); applyEquipmentFilters(); };
 refineOptions.ontoggle = saveRefineUiPrefs;
 mode.onchange = () => updateMode(false);
-refresh.onclick = () => catalog ? loadGear(true) : initialize();
+refresh.onclick = () => initialize(true);
 storageMaterials.onchange = storageWeapons.onchange = () => {
   saveRefineUiPrefs();
   updateRefineOptionsSummary();
@@ -2170,18 +2290,53 @@ $("settings-import").onclick = async () => {
   }
 };
 
-window.addEventListener("focus", async () => {
-  if (isPreview || busy || !tabId || !catalog || focusCheckInFlight) return;
-  focusCheckInFlight = true;
-  try {
-    const {activeName} = await gameRequest("/api/characters");
-    if (activeName && activeName !== activeRole?.name) await loadGear();
-  } catch {} finally {
-    focusCheckInFlight = false;
-  }
-});
+function toolsVisible() {
+  return !document.hidden && (!embedded || !window.frameElement?.closest("[hidden]"));
+}
 
-async function initialize() {
+function scheduleSync(force = false) {
+  if (isPreview || !toolsVisible()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => void syncTools(force), 250);
+}
+
+async function syncTools(force = false) {
+  if (isPreview || busy || loadingGear || checkingTools || refresh.disabled || !toolsVisible()) return;
+  if (!force && !needsRefresh && Date.now() - lastChecked < 2000) return;
+  checkingTools = true;
+  const version = loadVersion;
+  try {
+    if (!catalog) { await initialize(true); return; }
+    const tab = await findGameTab();
+    if (version !== loadVersion || busy || !toolsVisible()) return;
+    if (tab?.id == null || !isPlayableGameUrl(tab.url)) throw new Error("找不到遊戲分頁");
+    tabId = tab.id;
+    await loadGear(true, true);
+  } catch {
+    if (version !== loadVersion || busy) return;
+    needsRefresh = true;
+    mode.disabled = target.disabled = gear.disabled = start.disabled = mailGear.disabled =
+      mailStart.disabled = $("market-fields").disabled = true;
+    character.textContent = "等待遊戲分頁…";
+    status("請開啟遊戲並進入角色，工具將自動同步。");
+  } finally {
+    checkingTools = false;
+  }
+}
+
+mailItemsEl.addEventListener("focusout", () => {
+  if (!deferredSync) return;
+  deferredSync = false;
+  scheduleSync(true);
+});
+window.addEventListener("focus", () => scheduleSync());
+document.addEventListener("visibilitychange", () => scheduleSync(true));
+if (!isPreview) {
+  setInterval(() => void syncTools(), 15000);
+  chrome.tabs?.onActivated?.addListener(() => scheduleSync(true));
+}
+
+async function initialize(preserve = false) {
   refresh.disabled = true;
   document.body.classList.toggle("floating", floating);
   $("open-floating").hidden = floating || embedded;
@@ -2194,7 +2349,7 @@ async function initialize() {
       if (floating && !/^\d+$/.test(floatingTab)) throw new Error("浮動視窗找不到原本的遊戲分頁。");
       const tab = await findGameTab();
       if (!tab?.url || !isPlayableGameUrl(tab.url)) {
-        throw new Error("找不到已開啟的 playpq.com 遊戲分頁，請先登入遊戲角色後按「更新」。");
+        throw new Error("找不到已開啟的 playpq.com 遊戲分頁，登入遊戲角色後會自動同步。");
       }
       tabId = tab.id;
     } else {
@@ -2210,7 +2365,7 @@ async function initialize() {
       }),
     );
     setRefineSupplyDisabled(false);
-    await loadGear();
+    await loadGear(preserve);
   } catch (error) {
     character.textContent = "無法讀取目前角色";
     status(error.message);
@@ -2221,12 +2376,12 @@ async function initialize() {
 
 window.addEventListener("message", event => {
   const msg = event.data;
-  if (!msg || typeof msg !== "object") return;
+  if (event.source !== window.parent || event.origin !== location.origin || !msg || typeof msg !== "object") return;
   if (msg.type === "vault-tools:activate" && msg.tab) {
     const targetTab = tabs.find(t => t.id === "tab-" + msg.tab);
     if (targetTab) activateToolTab(targetTab);
   } else if (msg.type === "vault-tools:refresh" && !busy) {
-    if (catalog) void initialize();
+    scheduleSync(true);
   }
 });
 

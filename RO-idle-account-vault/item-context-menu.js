@@ -182,13 +182,40 @@
     return TOWN_MAP_IDS.has(String(mapId || "").trim().toLowerCase());
   }
 
+  function guardHas(guard, key, id) {
+    return Array.isArray(guard?.[key]) && guard[key].some(value => Number(value) === Number(id));
+  }
+
+  function protectionActions(item, guard, snap) {
+    const id = Number(item.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return [];
+    const actions = [];
+    function group(op, enabledLabel, disabledLabel) {
+      const active = guardHas(guard, op, id);
+      actions.push({ active, label: active ? enabledLabel : disabledLabel, body: { op, ids: [id], on: !active } });
+    }
+    group("fav", "★ 取消收藏", "☆ 加入收藏");
+    if (item.cat !== "equipment" && item.cat !== "card" && !item.isCard) {
+      group("lock", "🔓 解除同類鎖定", "🔒 鎖定同類");
+    } else {
+      for (const st of snap?.inventory || []) {
+        if (!st || Number(st.itemId) !== id || st.uid == null || !(st.qty > 0)) continue;
+        const active = Boolean(st.locked);
+        const detail = [st.refine ? "+" + st.refine : "", "#" + st.uid].filter(Boolean).join(" · ");
+        actions.push({ active, label: (active ? "🔓 解鎖" : "🔒 鎖定") + "（" + detail + "）",
+          command: { type: "lockItem", uid: st.uid, locked: !active } });
+      }
+    }
+    return actions;
+  }
+
   function checkItemGuard(guard, stack, itemMeta = {}) {
     if (!stack || typeof stack !== "object") return null;
     if (stack.locked) return "手動上鎖";
     const g = guard && typeof guard === "object" ? guard : {};
     const itemId = Number(stack.itemId);
-    if (Array.isArray(g.lock) && g.lock.includes(itemId)) return "手動上鎖";
-    if (Array.isArray(g.fav) && g.fav.includes(itemId)) return "★ 收藏";
+    if (guardHas(g, "lock", itemId)) return "手動上鎖";
+    if (guardHas(g, "fav", itemId)) return "★ 收藏";
     const isOn = (key) => {
       if (Array.isArray(g.off) && g.off.includes(key)) return false;
       return (Array.isArray(g.on) && g.on.includes(key)) || DEFAULT_AUTO_GUARD.includes(key);
@@ -239,7 +266,7 @@
     const inTown = isTownMap(snapshot.mapId);
     const inv = Array.isArray(snapshot.inventory) ? snapshot.inventory : [];
     const equip = snapshot.equipment && typeof snapshot.equipment === "object" ? snapshot.equipment : {};
-    const equippedUids = new Set(Object.values(equip).filter((uid) => uid != null));
+    const equippedUids = new Set(Object.values(equip).filter((uid) => uid != null).map(String));
 
     const eligible = [];
     const skipped = [];
@@ -247,7 +274,7 @@
       if (!st || Number(st.itemId) !== id || st.uid == null) continue;
       const qty = Math.max(0, Math.floor(Number(st.qty) || 0));
       if (qty <= 0) continue;
-      if (equippedUids.has(st.uid)) {
+      if (equippedUids.has(String(st.uid))) {
         skipped.push({ uid: st.uid, qty, reason: "裝備中" });
         continue;
       }
@@ -297,6 +324,27 @@
     return { ok: true, reason: "", inTown, eligible, skipped, totalQty, commands };
   }
 
+  function singleBagActions(snap, item, guard) {
+    const actions = [];
+    const stacks = (snap.inventory || []).filter(st => st && st.uid != null
+      && Number(st.itemId) === Number(item.id) && Number(st.qty) > 0);
+    const consumable = ["hp", "sp", "hpsp", "buff", "consumable"].includes(item.cat);
+    if (consumable && Number(item.id) !== 900001) {
+      const st = stacks.find(st => !st.locked && !guard?.lock?.some(id => Number(id) === Number(item.id)));
+      if (st) actions.push({ label: "使用 1 個", command: { type: "useItem", uid: st.uid } });
+    }
+    const plan = planInventoryBulkAction(snap, item.id, "discardAll", { guard, itemMeta: item });
+    for (const { uid } of plan.eligible) {
+      const st = stacks.find(x => x.uid === uid);
+      const detail = [st.refine ? "+" + st.refine : "", stacks.length > 1 ? "#" + uid : ""].filter(Boolean);
+      actions.push({
+        label: "丟棄 1 個" + (detail.length ? "（" + detail.join(" · ") + "）" : ""),
+        command: { type: "discard", uid, qty: 1 },
+      });
+    }
+    return actions;
+  }
+
   function extractItemIdFromImgSrc(src) {
     const m = String(src || "").match(IMG_ID_RE);
     if (!m) return 0;
@@ -332,8 +380,8 @@
         isCard: isCard || Boolean(existing?.isCard),
       };
       byId.set(nid, rec);
-      // Prefer lower ID or slotted/card-neutral primary name if duplicate
-      if (!exactByName.has(cleanName)) exactByName.set(cleanName, nid);
+      if (!exactByName.has(cleanName)) exactByName.set(cleanName, new Set());
+      exactByName.get(cleanName).add(nid);
     };
 
     if (dropCatalog && dropCatalog.items && typeof dropCatalog.items === "object") {
@@ -367,23 +415,30 @@
     const cleaned = cleanCandidateText(raw);
     if (!cleaned) return null;
 
-    if (index.exactByName.has(cleaned)) {
-      return index.byId.get(index.exactByName.get(cleaned)) || null;
-    }
-    // Strip trailing parenthetical notes like "傑勒比結晶（持有 5）" or "神之金屬 (存倉)"
     const beforeParen = cleaned.replace(/\s*[（(].*$/, "").trim();
-    if (beforeParen && index.exactByName.has(beforeParen)) {
-      return index.byId.get(index.exactByName.get(beforeParen)) || null;
-    }
-    // Match known item name inside log/drop sentences like "掉落了 傑勒比結晶 ×2。" or "偷到 紅色藥水"
-    if (cleaned.length <= 140) {
-      for (const [name, id] of index.namesLongestFirst) {
-        if (cleaned.includes(name)) {
-          return index.byId.get(id) || null;
-        }
-      }
-    }
-    return null;
+    const name = [cleaned, beforeParen].find(n => index.exactByName.has(n))
+      || (cleaned.length <= 140 && index.namesLongestFirst.find(([n]) => cleaned.includes(n))?.[0]);
+    if (!name) return null;
+    return resolveVariant(index, name, raw);
+  }
+
+  function slotsAfterName(raw, name) {
+    const pos = raw.indexOf(name);
+    if (pos < 0 || raw.indexOf(name, pos + name.length) >= 0) return null;
+    const suffix = raw.slice(pos + name.length).normalize("NFKC");
+    // Card affixes can appear between the displayed name and the slot count.
+    const affixed = suffix.match(/^[^\d\[\]×。]{0,24}\[\s*([0-4])\s*\]/u);
+    if (affixed) return Number(affixed[1]);
+    const match = suffix.match(/^\s*(?:[\[［【(（]\s*(\d+)\s*(?:洞|孔)?\s*[\]］】)）]|(\d+)\s*[洞孔]|(無洞|無孔))/);
+    return match ? Number(match[1] ?? match[2] ?? 0) : null;
+  }
+
+  function resolveVariant(index, name, raw) {
+    const variants = [...index.exactByName.get(name)].map(id => index.byId.get(id));
+    const slots = slotsAfterName(raw, name);
+    const matches = slots == null ? variants : variants.filter(v => v.cardSlots === slots);
+    if (matches.length === 1) return matches[0];
+    return { name, variants: matches.length ? matches : variants };
   }
 
   function extractRowContextHint(target) {
@@ -444,14 +499,35 @@
     };
   }
 
+  function hasItemConfig(snap, id) {
+    const cfg = snap?.config;
+    return !!cfg && typeof cfg === "object" && !Array.isArray(cfg)
+      && Object.keys(cfg).length > 0
+      && (snap.character?.id == null || String(snap.character.id) === String(id));
+  }
+
+  function itemRuleStatus(model, snap, itemId) {
+    const rules = model.summarizeItemLootRules(snap.config, itemId);
+    const labels = [...rules.global.labels];
+    const here = rules.mapOverrides.find(r => String(r.mapId) === String(snap.mapId));
+    if (here) labels.push("本圖：" + here.labels.join("・"));
+    const others = rules.mapOverrides.length - (here ? 1 : 0);
+    if (others) labels.push("另有 " + others + " 張地圖設定");
+    return labels.length ? "本角目前：" + labels.join("・") : "本角目前：尚未設定";
+  }
+
   const exported = {
+    hasItemConfig,
+    itemRuleStatus,
     TOWN_MAP_IDS,
     isTownMap,
     isEquippableItem,
     canCharacterEquip,
     planEquipActions,
     checkItemGuard,
+    protectionActions,
     planInventoryBulkAction,
+    singleBagActions,
     extractItemIdFromImgSrc,
     cleanCandidateText,
     buildItemLookupIndex,
@@ -492,18 +568,27 @@
   const CACHE_CHARS_TTL_MS = 60000;
   const CACHE_GUARD_TTL_MS = 60000;
   const CACHE_SNAP_FRESH_MS = 5000;
-  const CACHE_SNAP_STALE_MS = 15000;
   let charsCache = null; // { list, withParty, at }
   let guardCache = null; // { guard, at }
   const snapCacheById = new Map(); // charId -> { snap, at }
   const charIdByName = new Map(); // name -> charId
   const inflightSnap = new Map(); // charId -> Promise
 
-  function recordLiveSnapshot(charId, snap) {
+  function recordLiveSnapshot(charId, snap, verified = false) {
     if (!snap || typeof snap !== "object") return;
     const cid = String(charId || snap.character?.id || "");
-    if (!cid) return;
-    snapCacheById.set(cid, { snap, at: Date.now() });
+    if (!cid || (snap.character?.id != null && String(snap.character.id) !== cid)) return;
+    // Partial stream events must never replace a full response or renew its TTL.
+    if (verified) {
+      snapCacheById.set(cid, { snap, at: Date.now() });
+    } else if (hasItemConfig(snap, cid)) {
+      const prev = snapCacheById.get(cid);
+      if (prev && JSON.stringify(prev.snap.config) !== JSON.stringify(snap.config)) {
+        snapCacheById.delete(cid);
+      } else if (prev && Array.isArray(snap.inventory) && snap.equipment) {
+        prev.snap = { ...prev.snap, ...snap };
+      }
+    }
     const nm = String(snap.character?.name || "").trim();
     if (nm) charIdByName.set(nm, cid);
   }
@@ -584,37 +669,54 @@
     if (!el || el.closest("#pq-ctx-menu, #pq-ctx-toast")) return null;
     if (el.closest("input, textarea, select, [contenteditable='true']")) return null;
 
-    // 1. Direct or nearby item/card/collection icon image -> exact itemId
-    if (el.tagName === "IMG") {
-      const id = extractItemIdFromImgSrc(el.getAttribute("src") || el.src);
-      if (id) return index.byId.get(id) || { id, name: `道具 #${id}`, cat: "etc", cardSlots: 0, isCard: id >= 4001 && id <= 4600 };
-    }
-    const containerSelectors = ["tr", "li", "button", ".border-b", "[role='row']", ".chat-item-link"];
-    for (const sel of containerSelectors) {
-      const box = el.closest(sel);
-      if (!box) continue;
-      // Avoid broad wrapper elements that contain multiple item icons
-      const imgs = box.querySelectorAll('img[src*="/item/"], img[src*="/card/"], img[src*="/collection/"]');
-      if (imgs.length === 1) {
-        const id = extractItemIdFromImgSrc(imgs[0].getAttribute("src") || imgs[0].src);
-        if (id) return index.byId.get(id) || { id, name: `道具 #${id}`, cat: "etc", cardSlots: 0, isCard: id >= 4001 && id <= 4600 };
+    // Storage renders the icon and the item-info button as siblings.
+    const container = el.closest("li, tr, [role='row'], .border-b, .chat-item-link");
+    const infoSelector = 'button[aria-label$="的物品資訊"]';
+    const row = container || el.closest("button");
+    const labels = container?.querySelectorAll(infoSelector);
+    const info = el.closest(infoSelector) || (labels?.length === 1 ? labels[0] : null);
+    if (info) {
+      const label = (info.textContent || info.getAttribute("aria-label") || "").trim();
+      const hit = matchItemNameFromText(label, index);
+      if (hit) {
+        const aria = info.getAttribute("aria-label") || "";
+        if (hit.variants && slotsAfterName(aria, hit.name) != null) return resolveVariant(index, hit.name, aria);
+        return hit;
       }
     }
-
-    // 2. Text fallback: exact element text first, then nearest compact inline/row wrapper
-    const candidates = [el];
-    let cur = el.parentElement;
-    for (let depth = 0; depth < 3 && cur; depth += 1) {
-      if (cur.matches("button, b, strong, span, td, li, a, p, div")) {
-        candidates.push(cur);
-      }
-      cur = cur.parentElement;
+    let img = el.tagName === "IMG" ? el : null;
+    if (!img && row) {
+      const icons = row.querySelectorAll('img[src*="/item/"], img[src*="/card/"], img[src*="/collection/"]');
+      if (icons.length === 1) img = icons[0];
     }
-    for (const node of candidates) {
-      const txt = (node.textContent || "").trim();
-      if (!txt || txt.length > 180) continue;
-      const hit = matchItemNameFromText(txt, index);
-      if (hit) return hit;
+    const id = img && extractItemIdFromImgSrc(img.getAttribute("src") || img.src);
+    const icon = id && index.byId.get(id);
+    const texts = [];
+    for (let node = el, depth = 0; node && depth < 4; node = node.parentElement, depth++) {
+      if (node === document.body) break;
+      for (const value of [node.textContent, node.title, node.getAttribute("aria-label"), node.alt]) {
+        const text = value?.trim();
+        if (text && text.length <= 180) texts.push(text);
+      }
+      if (node === row) break;
+    }
+    if (row && row.textContent.length <= 180) texts.push(row.textContent.trim());
+    if (icon) {
+      if (index.exactByName.get(icon.name)?.size > 1) {
+        // Shared sprites and their alt text cannot identify the selected variant.
+        const visible = [el.textContent, row?.textContent, el.parentElement?.textContent]
+          .find(t => t && t.length <= 180 && slotsAfterName(t, icon.name) != null);
+        return resolveVariant(index, icon.name, visible || "");
+      }
+      return icon;
+    }
+    if (id) return { id, name: `道具 #${id}`, cat: "etc", cardSlots: 0, isCard: id >= 4001 && id <= 4600 };
+    for (const text of texts) {
+      const hit = matchItemNameFromText(text, index);
+      if (!hit) continue;
+      if (!hit.variants) return hit;
+      const marked = texts.find(t => slotsAfterName(t, hit.name) != null);
+      return marked ? resolveVariant(index, hit.name, marked) : hit;
     }
     return null;
   }
@@ -741,7 +843,8 @@
       if (!data?.snapshot || typeof data.snapshot !== "object") {
         throw new Error("伺服器未回傳角色快照");
       }
-      recordLiveSnapshot(cid, data.snapshot);
+      if (!hasItemConfig(data.snapshot, cid)) throw new Error("角色設定不完整，請稍後再試");
+      recordLiveSnapshot(cid, data.snapshot, true);
       return data.snapshot;
     })();
     inflightSnap.set(cid, promise);
@@ -761,18 +864,134 @@
         credentials: "same-origin",
         signal: AbortSignal.timeout(8000),
       });
-      if (!res.ok) return guardCache?.guard || {};
+      if (!res.ok) throw new Error("無法讀取道具保護設定");
       const data = await res.json();
-      const g = data?.guard && typeof data.guard === "object" ? data.guard : {};
+      const g = data?.guard;
+      if (!g || typeof g !== "object" || Array.isArray(g)) throw new Error("未取得道具保護設定");
       guardCache = { guard: g, at: Date.now() };
       return g;
-    } catch {
-      return guardCache?.guard || {};
+    } catch (err) {
+      if (force) throw err;
+      return null;
+    }
+  }
+
+  const infoButtonSelector = 'button[aria-label$="的物品資訊"][aria-expanded]';
+
+  function nativeItemRow(target) {
+    const row = target.closest("li, tr, [role='row']");
+    if (!row || row.querySelectorAll(infoButtonSelector).length !== 1) return null;
+    return row;
+  }
+
+  function waitForFavoriteWrite(button, id, on) {
+    return new Promise((resolve, reject) => {
+      const finish = error => {
+        clearTimeout(timer);
+        window.removeEventListener("message", receive);
+        if (error) reject(error);
+        else resolve();
+      };
+      const receive = event => {
+        const data = event.data;
+        if (event.source !== window || event.origin !== location.origin ||
+            data?.source !== "ro-vault-log-stream" || data.type !== "guard-write" ||
+            data.op !== "fav" || data.itemId !== id || data.on !== on) return;
+        if (!data.guard || guardHas(data.guard, "fav", id) !== on) {
+          finish(new Error("遊戲未確認收藏變更，請檢查倉庫"));
+          return;
+        }
+        guardCache = { guard: data.guard, at: Date.now() };
+        finish();
+      };
+      const timer = setTimeout(() => finish(new Error("遊戲未回覆，請先確認收藏狀態")), 12000);
+      window.addEventListener("message", receive);
+      try { button.click(); } catch (err) { finish(err); }
+    });
+  }
+
+  async function toggleRowFavorite(row, item, on) {
+    const info = row.querySelector(infoButtonSelector);
+    const sameItem = () => row.isConnected && info?.isConnected &&
+      matchItemNameFromText(info.textContent || info.getAttribute("aria-label"), lookupIndex)?.id === item.id;
+    if (!sameItem()) throw new Error("無法確認物品版本，請重新開啟該列");
+    const expanded = info.getAttribute("aria-expanded") === "true";
+    const list = row.parentElement;
+    const previous = !expanded && list?.querySelector('button[aria-label$="的物品資訊"][aria-expanded="true"]');
+    const scrollTop = list?.scrollTop;
+    if (!expanded) info.click();
+    try {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (!sameItem()) throw new Error("物品列已變更，請重新開啟選單");
+      const buttons = [...row.querySelectorAll("button[aria-pressed]")].filter(b =>
+        /^[★☆]?\s*(?:取消)?收藏$/.test(b.textContent.trim()));
+      if (buttons.length !== 1 || buttons[0].disabled) throw new Error("找不到可用的收藏按鈕");
+      const button = buttons[0];
+      if ((button.getAttribute("aria-pressed") === "true") === on) {
+        const guard = await fetchItemGuard({ force: true });
+        if (guardHas(guard, "fav", item.id) !== on) throw new Error("遊戲與伺服器狀態不同，請重新整理遊戲");
+        return;
+      }
+      guardCache = null;
+      await waitForFavoriteWrite(button, item.id, on);
+    } finally {
+      if (!expanded && sameItem() && info.getAttribute("aria-expanded") === "true") info.click();
+      if (previous?.isConnected && previous.getAttribute("aria-expanded") === "false" &&
+          !list.querySelector('button[aria-label$="的物品資訊"][aria-expanded="true"]')) previous.click();
+      if (list?.isConnected && !expanded) list.scrollTop = scrollTop;
+    }
+  }
+
+  async function toggleProtection(item, action, character, row) {
+    if (busy) return;
+    busy = true;
+    closeMenu();
+    try {
+      if (action.command) {
+        if (!character || detectCurrentCharName() !== character.name) throw new Error("請重新確認角色");
+        const snap = await fetchCharacterSnapshot(character.id);
+        const stack = snap.inventory?.find(st => st.uid === action.command.uid && Number(st.itemId) === item.id);
+        if (!stack || snap.character?.name !== character.name || detectCurrentCharName() !== character.name) {
+          throw new Error("角色或背包物品已變更，請重新開啟選單");
+        }
+        if (Boolean(stack.locked) !== action.command.locked) {
+          snapCacheById.delete(String(character.id));
+          const result = await sendCharacterCommand(character.id, action.command);
+          if (!result.ok) throw new Error(result.error);
+          const updated = result.snapshot?.inventory ? result.snapshot : await fetchCharacterSnapshot(character.id);
+          const confirmed = updated.inventory?.find(st => st.uid === stack.uid && Number(st.itemId) === item.id);
+          if (!confirmed || Boolean(confirmed.locked) !== action.command.locked) throw new Error("無法確認物品鎖定狀態");
+        }
+      } else if (row && action.body.op === "fav") {
+        await toggleRowFavorite(row, item, action.body.on);
+      } else {
+        const { op, on } = action.body;
+        guardCache = null;
+        const res = await fetch("/api/account/item-guard", {
+          method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(12000),
+          headers: { "content-type": "application/json", "x-ro-client": "1" },
+          body: JSON.stringify(action.body),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || data?.message || "修改失敗（HTTP " + res.status + "）");
+        const next = data?.guard;
+        if (!next || typeof next !== "object" || Array.isArray(next) || guardHas(next, op, item.id) !== on) {
+          throw new Error("無法確認道具保護狀態，請重新開啟選單");
+        }
+        guardCache = { guard: next, at: Date.now() };
+      }
+      const variant = item.cat === "equipment" ? ` [${item.cardSlots}] #${item.id}` : "";
+      showToast("✓ " + item.name + variant + " · " + action.label);
+    } catch (err) {
+      showToast("未確認成功：" + err.message, "error");
+    } finally {
+      busy = false;
     }
   }
 
   async function sendCharacterCommand(charId, command) {
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    const attempts = ["useItem", "discard", "lockItem"].includes(command.type) ? 1 : 4;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
         const commandId = globalThis.crypto?.randomUUID
           ? globalThis.crypto.randomUUID()
@@ -792,7 +1011,7 @@
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
         if (res.ok) {
-          if (body?.snapshot && typeof body.snapshot === "object") {
+          if (hasItemConfig(body?.snapshot, charId)) {
             recordLiveSnapshot(charId, body.snapshot);
           } else {
             snapCacheById.delete(String(charId));
@@ -801,13 +1020,13 @@
         }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;
-        if (attempt < 3 && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
+        if (attempt + 1 < attempts && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
           await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
           continue;
         }
         return { ok: false, error: message };
       } catch (err) {
-        if (attempt < 3) {
+        if (attempt + 1 < attempts) {
           await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
           continue;
         }
@@ -912,7 +1131,35 @@
     }
   }
 
-  async function runInventoryBulk({ item, kind, prefetchedChar = null, prefetchedSnap = null, prefetchedGuard = null }) {
+  async function runSingleBagAction(item, character, action) {
+    if (busy || !character) return;
+    const discard = action.command.type === "discard";
+    const verb = discard ? "丟棄" : "使用";
+    closeMenu();
+    busy = true;
+    try {
+      if (!window.confirm(`確定要對「${item.name}」${action.label}嗎？${discard ? "丟棄後無法復原。" : ""}`)) return;
+      const [snap, guard] = await Promise.all([
+        fetchCharacterSnapshot(character.id), fetchItemGuard({ force: true }),
+      ]);
+      if (detectCurrentCharName() !== character.name || (snap.character?.name && snap.character.name !== character.name)) {
+        throw new Error("角色已切換，請重新開啟選單");
+      }
+      const match = singleBagActions(snap, item, guard).find(a =>
+        a.command.uid === action.command.uid && a.command.type === action.command.type && a.label === action.label);
+      if (!match) throw new Error("物品或保護設定已變更，請重新開啟選單");
+      snapCacheById.delete(String(character.id));
+      const result = await sendCharacterCommand(character.id, match.command);
+      if (!result.ok) throw new Error(result.error);
+      showToast(`✓ 已${verb}「${item.name}」×1`);
+    } catch (err) {
+      showToast(`${verb}未確認成功：${err.message}`, "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function runInventoryBulk({ item, kind, prefetchedChar = null }) {
     if (busy) return;
     const isDiscard = kind === "discardAll";
     const verb = isDiscard ? "丟棄" : "賣出";
@@ -922,8 +1169,9 @@
     try {
       const curName = detectCurrentCharName();
       const hit = prefetchedChar || await resolveCurrentChar(curName);
-      const snap = prefetchedSnap || await fetchCharacterSnapshot(hit.id, { maxAgeMs: CACHE_SNAP_FRESH_MS });
-      const guard = prefetchedGuard || await fetchItemGuard();
+      if (!curName || hit.name !== curName) throw new Error("角色已切換");
+      const [snap, guard] = await Promise.all([fetchCharacterSnapshot(hit.id), fetchItemGuard({ force: true })]);
+      if (detectCurrentCharName() !== curName || snap.character?.name !== curName) throw new Error("角色已切換");
       const plan = planInventoryBulkAction(snap, item.id, kind, { guard, itemMeta: item });
       if (!plan.ok) {
         if (plan.reason === "need_town") {
@@ -1007,6 +1255,30 @@
     menu.className = "pq-ctx-menu";
     menu.setAttribute("role", "menu");
 
+    if (item.variants) {
+      const prompt = document.createElement("div");
+      prompt.className = "pq-ctx-head";
+      prompt.textContent = item.name + " · 請選擇物品版本";
+      menu.append(prompt);
+      for (const variant of item.variants) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pq-ctx-btn";
+        btn.setAttribute("role", "menuitem");
+        btn.textContent = `${variant.cardSlots} 洞 · #${variant.id}`;
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          openMenu(variant, x, y, contextHint);
+        });
+        menu.append(btn);
+      }
+      menuEl = menu;
+      document.body.append(menu);
+      menu.style.left = Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + "px";
+      menu.style.top = Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + "px";
+      return;
+    }
+
     const head = document.createElement("div");
     head.className = "pq-ctx-head";
     const title = document.createElement("strong");
@@ -1014,7 +1286,7 @@
     title.textContent = `${item.name}`;
     const idBadge = document.createElement("span");
     idBadge.className = "pq-ctx-id";
-    idBadge.textContent = `#${item.id}${item.cardSlots ? ` [${item.cardSlots}]` : ""}`;
+    idBadge.textContent = `#${item.id}${item.cardSlots || item.cat === "equipment" ? ` [${item.cardSlots}]` : ""}`;
     head.append(title, idBadge);
     if (isRisky) {
       const warn = document.createElement("span");
@@ -1070,11 +1342,34 @@
       return btn;
     };
 
+    const protection = document.createElement("div");
+    protection.className = "pq-ctx-protection";
+    protection.textContent = "讀取收藏與鎖定…";
+    menu.append(protection);
+    const renderProtection = (guard, snap = null) => {
+      protection.replaceChildren();
+      if (!guard) {
+        protection.textContent = "無法讀取保護設定，請重新開啟選單";
+        return;
+      }
+      const actions = protectionActions(item, guard, snap);
+      protection.classList.toggle("by-stack", !actions.some(a => a.body?.op === "lock"));
+      for (const act of actions) {
+        const b = addBtn({ icon: "", label: act.label, parent: protection,
+          onClick: () => void toggleProtection(item, act, hydratedChar, contextHint?.itemRow) });
+        b.classList.toggle("is-active", act.active);
+        b.setAttribute("role", "menuitemcheckbox");
+        b.setAttribute("aria-checked", String(act.active));
+        b.title = act.command ? "只變更這一件背包物品" : "帳號共用，套用到相同道具 ID";
+      }
+    };
+
     if (curName) {
       addSectionTitle(`本角（${curName}）`);
       equipOpsWrap = document.createElement("div");
       menu.append(equipOpsWrap);
       selfButtons.set("discard", addBtn({ icon: "🗑", label: "加入「丟棄清單」", action: "discard", scope: "self", danger: true }));
+      selfButtons.get("discard").disabled = true;
       bagOpsWrap = document.createElement("div");
       menu.append(bagOpsWrap);
     }
@@ -1105,17 +1400,23 @@
       if (menuEl !== menu || !snap || !M) return;
       hydratedChar = charObj;
       hydratedSnap = snap;
-      hydratedGuard = guard || {};
-      const flags = M.getLootFlags(snap.config || {});
+      hydratedGuard = guard;
+      if (snap.character?.name && snap.character.name.trim() !== curName) {
+        charIdByName.delete(curName);
+        charsCache = null;
+        statusLine.textContent = "角色已切換，請重新開啟選單";
+        return;
+      }
+      renderProtection(guard, snap);
+      const flags = M.getLootFlags(snap.config);
       selfFlags.discard = flags.discardSet.has(item.id);
       selfFlags.sell = flags.sellSet.has(item.id);
       selfFlags.storage = flags.storageSet.has(item.id);
 
-      const activeLabels = [];
       const updateBtn = (key, icon, name) => {
-        if (selfFlags[key]) activeLabels.push(name);
         const b = selfButtons.get(key);
         if (!b) return;
+        b.disabled = false;
         if (selfFlags[key]) {
           b.classList.add("is-active");
           b.textContent = `✓ 移出「${name}」`;
@@ -1127,9 +1428,7 @@
       updateBtn("discard", "🗑", "丟棄清單");
       updateBtn("sell", "💰", "回城賣出");
       updateBtn("storage", "📦", "自動存倉");
-      statusLine.textContent = activeLabels.length
-        ? `本角目前：${activeLabels.join("・")}`
-        : "本角目前：尚未設定";
+      statusLine.textContent = itemRuleStatus(M, snap, item.id);
 
       if (equipOpsWrap) {
         const equipActs = planEquipActions(snap, item, { equipReq: equipReqCache, contextHint });
@@ -1144,11 +1443,18 @@
         }
       }
 
-      if (bagOpsWrap) {
+      if (bagOpsWrap && hydratedGuard) {
         const discardPlan = planInventoryBulkAction(snap, item.id, "discardAll", { guard: hydratedGuard, itemMeta: item });
         const sellPlan = planInventoryBulkAction(snap, item.id, "sellAll", { guard: hydratedGuard, itemMeta: item });
         bagOpsWrap.replaceChildren();
-        if (discardPlan.ok) {
+        for (const act of singleBagActions(snap, item, hydratedGuard)) {
+          const danger = act.command.type === "discard";
+          addBtn({
+            icon: danger ? "🗑" : "🧪", label: act.label, danger, parent: bagOpsWrap,
+            onClick: () => void runSingleBagAction(item, charObj, act),
+          });
+        }
+        if (discardPlan.ok && discardPlan.totalQty > 1) {
           addBtn({
             icon: "💥",
             label: `全部丟棄（背包 ×${discardPlan.totalQty}）`,
@@ -1158,8 +1464,6 @@
               item,
               kind: "discardAll",
               prefetchedChar: hydratedChar,
-              prefetchedSnap: hydratedSnap,
-              prefetchedGuard: hydratedGuard,
             }),
           });
         }
@@ -1172,8 +1476,6 @@
               item,
               kind: "sellAll",
               prefetchedChar: hydratedChar,
-              prefetchedSnap: hydratedSnap,
-              prefetchedGuard: hydratedGuard,
             }),
           });
         }
@@ -1186,31 +1488,39 @@
     document.body.append(menu);
     menuEl = menu;
 
-    // Instant render from live SSE / cached snapshot when available (0ms lag!)
+    // Only reuse a recently verified character response.
+    const guardReady = guardCache && Date.now() - guardCache.at < CACHE_GUARD_TTL_MS;
+    const guardPromise = fetchItemGuard();
+    void guardPromise.then(guard => {
+      if (menuEl === menu && !hydratedSnap) {
+        renderProtection(guard);
+        clampMenu();
+      }
+    });
     let cachedAge = Infinity;
     if (curName && M && charIdByName.has(curName)) {
       const cid = charIdByName.get(curName);
       const cached = snapCacheById.get(cid);
-      if (cached && Date.now() - cached.at < CACHE_SNAP_STALE_MS) {
+      if (guardReady && cached && Date.now() - cached.at <= CACHE_SNAP_FRESH_MS) {
         cachedAge = Date.now() - cached.at;
-        renderHydrated({ id: cid, name: curName }, cached.snap, guardCache?.guard || {});
+        renderHydrated({ id: cid, name: curName }, cached.snap, guardCache.guard);
       }
     }
     clampMenu();
 
     // Refresh silently only if cache is missing or older than CACHE_SNAP_FRESH_MS
-    if (curName && M && (cachedAge > CACHE_SNAP_FRESH_MS || !guardCache)) {
+    if (curName && M && (cachedAge > CACHE_SNAP_FRESH_MS || !guardReady)) {
       void (async () => {
         try {
           const hit = await resolveCurrentChar(curName);
           if (menuEl !== menu) return;
           const [snap, guard] = await Promise.all([
             fetchCharacterSnapshot(hit.id, { maxAgeMs: CACHE_SNAP_FRESH_MS }),
-            fetchItemGuard(),
+            guardPromise,
           ]);
           renderHydrated(hit, snap, guard);
-        } catch {
-          if (menuEl === menu && !hydratedSnap) statusLine.textContent = "PQ小助手快捷選單";
+        } catch (err) {
+          if (menuEl === menu && !hydratedSnap) statusLine.textContent = err.message || "讀取設定失敗，請重新開啟選單";
         }
       })();
     }
@@ -1225,6 +1535,7 @@
     const item = detectItemAtTarget(e.target, lookupIndex);
     if (!item) return;
     const contextHint = extractRowContextHint(e.target);
+    contextHint.itemRow = nativeItemRow(e.target);
     e.preventDefault();
     e.stopPropagation();
     openMenu(item, e.clientX, e.clientY, contextHint);

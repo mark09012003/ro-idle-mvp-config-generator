@@ -1863,8 +1863,7 @@
       cfg.autoStorage.enabled = true;
       cfg.autoStorage.items = uniqueIds([...(cfg.autoStorage.items || []), ...ids]);
       cfg.autoSell = uniqueIds((cfg.autoSell || []).filter((id) => !idSet.has(id)));
-      removeIdsFromDiscard(cfg, idSet);
-      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項存倉（已自賣出／丟棄移出）` };
+      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項存倉（已自賣出移出）` };
     }
 
     if (action === "sell") {
@@ -1872,8 +1871,7 @@
       if (cfg.autoStorage && Array.isArray(cfg.autoStorage.items)) {
         cfg.autoStorage.items = uniqueIds(cfg.autoStorage.items.filter((id) => !idSet.has(id)));
       }
-      removeIdsFromDiscard(cfg, idSet);
-      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項賣出（已自存倉／丟棄移出）` };
+      return { ok: true, changed: ids.length, note: `已設 ${ids.length} 項賣出（已自存倉移出）` };
     }
 
     if (action === "discard") {
@@ -1882,12 +1880,6 @@
       else delete cfg.autoDiscard;
       const mergedSet = new Set(merged);
       const appliedSet = new Set(ids.filter((id) => mergedSet.has(id)));
-      if (cfg.autoStorage && Array.isArray(cfg.autoStorage.items)) {
-        cfg.autoStorage.items = uniqueIds(cfg.autoStorage.items.filter((id) => !appliedSet.has(id)));
-      }
-      if (Array.isArray(cfg.autoSell)) {
-        cfg.autoSell = uniqueIds(cfg.autoSell.filter((id) => !appliedSet.has(id)));
-      }
       const clearExemptions = (target, isOverride) => {
         if (Array.isArray(target.rarePickup)) {
           target.rarePickup = target.rarePickup.filter((id) => !appliedSet.has(Number(id)));
