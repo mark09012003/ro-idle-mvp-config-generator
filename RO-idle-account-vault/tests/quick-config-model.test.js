@@ -522,3 +522,100 @@ test("autoDiscard loot management: global discard, mutual exclusions, warnings, 
   const sidepanelSrc = fs.readFileSync(path.join(__dirname, "..", "sidepanel.js"), "utf8");
   assert.match(sidepanelSrc, /"x-ro-config-level":\s*"11"/);
 });
+
+test("smart delta sync merges only exact additions/removals across characters, presets, and diff labels", () => {
+  const base = M.ensureDraftShape({
+    autoDiscard: [909, 914],
+    autoSell: [915],
+    autoStorage: { enabled: true, abovePercent: 70, items: [984, 985], keep: { 984: 2 } },
+    townBuy: [{ itemId: 504, below: 20, qty: 100 }],
+    monsterRules: [{ monsterId: 1002, action: "attack" }],
+    escape: { lowHp: { action: "fly", belowPercent: 25 }, siege: "fly" },
+    mapOverrides: [
+      { maps: ["gl_knt02"], rarePickup: [4147], monsterRules: [{ monsterId: 1219, action: "priority" }] },
+      { maps: ["pay_dun04"], rarePickup: [4128] },
+    ],
+  });
+
+  const edited = M.clone(base);
+  // Add 935, remove 914 from autoDiscard
+  edited.autoDiscard = [909, 935];
+  // Add 547 to townBuy
+  edited.townBuy.push({ itemId: 547, below: 30, qty: 150 });
+  // Only tweak escape.lowHp.belowPercent
+  edited.escape.lowHp.belowPercent = 40;
+  // Only tweak gl_knt02 mapOverride rarePickup (+984)
+  M.patchMapOverrideLoot(edited, "gl_knt02", (e) => { e.rarePickup = [4147, 984]; });
+
+  // Target character has its OWN distinct settings in the exact same sections!
+  const targetSnap = {
+    activeProfile: "01",
+    config: {
+      autoDiscard: [914, 7001], // has 914 (should be removed) + 7001 (must be preserved!)
+      autoSell: [915, 7002],
+      autoStorage: { enabled: true, abovePercent: 60, items: [969], keep: { 969: 1 } },
+      townBuy: [{ itemId: 1751, below: 200, qty: 1000 }], // archer's silver arrows must stay!
+      monsterRules: [{ monsterId: 1086, action: "defend" }],
+      escape: { lowHp: { action: "butterfly", belowPercent: 20 }, siege: "none" },
+      skills: [{ skill: "AC_DOUBLE", lv: 10, use: "attack", percent: 20 }],
+      mapOverrides: [
+        { maps: ["gl_knt02"], rarePickup: [4001] },
+        { maps: ["gef_dun02"], rarePickup: [4142] }, // target's own other map override must stay!
+      ],
+    },
+    profiles: [
+      { name: "01", config: { autoDiscard: [7001], escape: { lowHp: { action: "butterfly", belowPercent: 20 }, siege: "none" } } },
+    ],
+  };
+
+  const plans = M.buildDeltaBatchSyncPlan(
+    base,
+    edited,
+    [{ charId: "c2", charName: "神射手", snapshot: targetSnap }],
+    "active"
+  );
+  assert.equal(plans.length, 1);
+  assert.equal(plans[0].skippedReason, "");
+  assert.equal(plans[0].commands.length, 2); // updateConfig + profileSave "01"
+
+  const nextLive = plans[0].commands[0].config;
+  // autoDiscard: removed 914, added 935, preserved target's 7001
+  assert.deepEqual(nextLive.autoDiscard, [7001, 935]);
+  // townBuy: added 547, preserved target's silver arrows 1751
+  assert.deepEqual(nextLive.townBuy.map((r) => r.itemId), [1751, 547]);
+  // escape: updated belowPercent to 40, preserved target's butterfly & siege "none"
+  assert.equal(nextLive.escape.lowHp.belowPercent, 40);
+  assert.equal(nextLive.escape.lowHp.action, "butterfly");
+  assert.equal(nextLive.escape.siege, "none");
+  // skills untouched
+  assert.equal(nextLive.skills[0].skill, "AC_DOUBLE");
+  // mapOverrides: gl_knt02 gained 984 while preserving 4001; gef_dun02 untouched; pay_dun04 NOT copied!
+  assert.deepEqual(M.getMapOverrideEntry(nextLive, "gl_knt02").rarePickup, [4001, 984]);
+  assert.deepEqual(M.getMapOverrideEntry(nextLive, "gef_dun02").rarePickup, [4142]);
+  assert.equal(M.getMapOverrideEntry(nextLive, "pay_dun04"), null);
+
+  // Profile "01" also got the delta!
+  const nextProf = plans[0].commands[1].config;
+  assert.deepEqual(nextProf.autoDiscard, [7001, 935]);
+  assert.equal(nextProf.escape.lowHp.belowPercent, 40);
+
+  // describeConfigDiff generates readable Chinese labels
+  const labels = M.describeConfigDiff(base, edited, {
+    mapLabel: (mid) => (mid === "gl_knt02" ? "古城騎士團 2樓" : mid),
+  });
+  assert.ok(labels.some((s) => s.includes("丟棄清單") && s.includes("+1") && s.includes("-1")));
+  assert.ok(labels.some((s) => s.includes("商店補貨") && s.includes("+1")));
+  assert.ok(labels.some((s) => s.includes("逃生設定")));
+  assert.ok(labels.some((s) => s.includes("單圖覆寫") && s.includes("古城騎士團 2樓")));
+
+  // SYNC_PRESETS & current_tab resolve accurately
+  const itemsTabSecs = M.getSyncPresetSections("current_tab", "items");
+  assert.ok(itemsTabSecs.includes("items.discard"));
+  assert.ok(itemsTabSecs.includes("items.loot"));
+  assert.ok(itemsTabSecs.includes("items.storage"));
+  const sharedAll = M.getSyncPresetSections("shared_all", "map");
+  assert.ok(sharedAll.includes("items.discard"));
+  assert.equal(sharedAll.includes("skills"), false);
+  assert.equal(sharedAll.includes("equip"), false);
+  assert.equal(sharedAll.includes("stats"), false);
+});

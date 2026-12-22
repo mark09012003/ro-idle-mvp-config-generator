@@ -33,6 +33,58 @@
     items: ["items.sell", "items.storage", "items.supply", "items.loot", "items.discard", "items.misc"],
   };
 
+  const TAB_SECTION_MAP = {
+    map: { label: "地圖與怪控", sections: ["map.lock", "map.rotation", "map.monsters"] },
+    recovery: { label: "喝水與逃生", sections: ["recovery.potions", "recovery.sit", "escape", "basic.stop"] },
+    items: { label: "補給與撿取", sections: ["items.loot", "items.discard", "items.sell", "items.storage", "items.supply", "items.misc"] },
+    skills: { label: "技能與換裝", sections: ["skills", "equip"] },
+    party: { label: "組隊・寵・點", sections: ["basic.combat", "basic.party", "homun_pet", "stats"] },
+    macros: { label: "巨集與配置", sections: ["macros"] },
+  };
+
+  const SHARED_EXCLUDE_SECTIONS = new Set(["skills", "equip", "stats", "homun_pet"]);
+
+  const SYNC_PRESETS = [
+    {
+      id: "current_tab",
+      label: "目前正在看的頁籤",
+      desc: "直接同步你現在打開的這個分頁的全部設定",
+      sections: null,
+    },
+    {
+      id: "loot_cleanup",
+      label: "掉落與清包",
+      desc: "撿取／必撿、丟棄清單、回城賣出、自動存倉",
+      sections: ["items.loot", "items.discard", "items.sell", "items.storage"],
+    },
+    {
+      id: "route_monsters",
+      label: "地圖路線與怪控",
+      desc: "掛機地圖、地圖輪替、選怪、怪控與單圖覆寫",
+      sections: ["map.lock", "map.rotation", "map.monsters"],
+    },
+    {
+      id: "survival",
+      label: "喝水與保命",
+      desc: "HP/SP/輔助藥水、解異常、坐下、逃生與復掛停止",
+      sections: ["recovery.potions", "recovery.sit", "escape", "basic.stop"],
+    },
+    {
+      id: "shared_all",
+      label: "全部共用設定",
+      desc: "同步除技能、換裝、六圍配點、寵物生命體以外的所有設定",
+      sections: SYNC_SECTIONS.map((s) => s.id).filter((id) => !SHARED_EXCLUDE_SECTIONS.has(id)),
+    },
+  ];
+
+  function getSyncPresetSections(presetId, tabId = "map") {
+    if (presetId === "current_tab") {
+      return [...(TAB_SECTION_MAP[tabId]?.sections || TAB_SECTION_MAP.map.sections)];
+    }
+    const found = SYNC_PRESETS.find((p) => p.id === presetId);
+    return found && Array.isArray(found.sections) ? [...found.sections] : [];
+  }
+
   const KEY_TO_SECTION = Object.fromEntries(
     SYNC_SECTIONS.flatMap((sec) => sec.keys.map((k) => [k, sec.id]))
   );
@@ -706,6 +758,365 @@
       syncedProfiles.push(prof.name);
     }
     return { commands, diff, syncedProfiles };
+  }
+
+  function applyIdArrayDelta(baseArr, editedArr, targetArr, maxLen = 0) {
+    const baseIds = uniqueIds(baseArr);
+    const editedIds = uniqueIds(editedArr);
+    const baseSet = new Set(baseIds);
+    const editedSet = new Set(editedIds);
+    const added = editedIds.filter((id) => !baseSet.has(id));
+    const removed = new Set(baseIds.filter((id) => !editedSet.has(id)));
+    const kept = uniqueIds(targetArr).filter((id) => !removed.has(id));
+    const merged = uniqueIds([...kept, ...added]);
+    return maxLen > 0 ? merged.slice(0, maxLen) : merged;
+  }
+
+  function applyStringArrayDelta(baseArr, editedArr, targetArr) {
+    const baseList = uniqueStrings(baseArr);
+    const editedList = uniqueStrings(editedArr);
+    const baseSet = new Set(baseList);
+    const editedSet = new Set(editedList);
+    const added = editedList.filter((s) => !baseSet.has(s));
+    const removed = new Set(baseList.filter((s) => !editedSet.has(s)));
+    return uniqueStrings([...uniqueStrings(targetArr).filter((s) => !removed.has(s)), ...added]);
+  }
+
+  function applyKeyedRuleDelta(baseArr, editedArr, targetArr, keyField) {
+    const toMap = (arr) => {
+      const m = new Map();
+      for (const row of (Array.isArray(arr) ? arr : [])) {
+        if (!row || row[keyField] == null) continue;
+        m.set(Number(row[keyField]), row);
+      }
+      return m;
+    };
+    const baseMap = toMap(baseArr);
+    const editedMap = toMap(editedArr);
+    const removed = new Set();
+    const upserted = new Map();
+    for (const [k, bv] of baseMap.entries()) {
+      if (!editedMap.has(k)) removed.add(k);
+      else if (!deepEqual(bv, editedMap.get(k))) upserted.set(k, clone(editedMap.get(k)));
+    }
+    for (const [k, ev] of editedMap.entries()) {
+      if (!baseMap.has(k)) upserted.set(k, clone(ev));
+    }
+    const out = [];
+    const seen = new Set();
+    for (const row of (Array.isArray(targetArr) ? targetArr : [])) {
+      if (!row || row[keyField] == null) continue;
+      const k = Number(row[keyField]);
+      if (removed.has(k)) continue;
+      seen.add(k);
+      out.push(upserted.has(k) ? upserted.get(k) : clone(row));
+    }
+    for (const [k, row] of upserted.entries()) {
+      if (!seen.has(k)) out.push(row);
+    }
+    return out;
+  }
+
+  function applyLootFilterDelta(baseFilter, editedFilter, targetFilter, maxLen) {
+    if (editedFilter === undefined) {
+      if (baseFilter && targetFilter && baseFilter.mode === targetFilter.mode) {
+        const nextItems = applyIdArrayDelta(baseFilter.items, [], targetFilter.items, maxLen);
+        const nextSkipRare = baseFilter.skipRare ? undefined : targetFilter.skipRare;
+        if (!nextItems.length && !nextSkipRare) return undefined;
+        return {
+          mode: targetFilter.mode,
+          items: nextItems,
+          ...(nextSkipRare ? { skipRare: true } : {}),
+        };
+      }
+      return undefined;
+    }
+    if (!isPlainObject(targetFilter) || (baseFilter && baseFilter.mode !== editedFilter.mode) || targetFilter.mode !== editedFilter.mode) {
+      return clone(editedFilter);
+    }
+    const nextItems = applyIdArrayDelta(baseFilter?.items, editedFilter.items, targetFilter.items, maxLen);
+    const nextSkipRare = baseFilter?.skipRare !== editedFilter.skipRare ? editedFilter.skipRare : targetFilter.skipRare;
+    if (editedFilter.mode === "except" && !nextItems.length && !nextSkipRare) return undefined;
+    return {
+      mode: editedFilter.mode,
+      items: nextItems,
+      ...(nextSkipRare ? { skipRare: true } : {}),
+    };
+  }
+
+  function applyLootPriorityDelta(basePrio, editedPrio, targetPrio, maxLen) {
+    if (editedPrio === undefined) {
+      if (basePrio && targetPrio) {
+        const nextItems = applyIdArrayDelta(basePrio.items, [], targetPrio.items, maxLen);
+        const nextRare = basePrio.rare ? undefined : targetPrio.rare;
+        if (!nextItems.length && !nextRare) return undefined;
+        return { ...(nextRare ? { rare: true } : {}), items: nextItems };
+      }
+      return undefined;
+    }
+    const baseItems = basePrio?.items || [];
+    const targetItems = targetPrio?.items || [];
+    const nextItems = applyIdArrayDelta(baseItems, editedPrio.items, targetItems, maxLen);
+    const nextRare = Boolean(basePrio?.rare) !== Boolean(editedPrio.rare) ? Boolean(editedPrio.rare) : Boolean(targetPrio?.rare);
+    if (!nextItems.length && !nextRare) return undefined;
+    return { ...(nextRare ? { rare: true } : {}), items: nextItems };
+  }
+
+  function applyMapOverridesDelta(baseConfig, editedConfig, targetConfig) {
+    const mapIds = new Set();
+    for (const o of (Array.isArray(baseConfig?.mapOverrides) ? baseConfig.mapOverrides : [])) {
+      (o?.maps || []).forEach((m) => mapIds.add(m));
+    }
+    for (const o of (Array.isArray(editedConfig?.mapOverrides) ? editedConfig.mapOverrides : [])) {
+      (o?.maps || []).forEach((m) => mapIds.add(m));
+    }
+    for (const mid of mapIds) {
+      const bEntry = getMapOverrideEntry(baseConfig, mid);
+      const eEntry = getMapOverrideEntry(editedConfig, mid);
+      const stripMaps = (e) => {
+        if (!e) return null;
+        const { maps: _m, ...rest } = e;
+        return rest;
+      };
+      if (deepEqual(stripMaps(bEntry), stripMaps(eEntry))) continue;
+      if (!eEntry) {
+        removeMapOverrideForMap(targetConfig, mid);
+        continue;
+      }
+      if (!deepEqual(bEntry?.monsterRules, eEntry?.monsterRules)) {
+        const curTargetRules = getMapOverrideMonsterRules(targetConfig, mid);
+        const nextRules = applyKeyedRuleDelta(bEntry?.monsterRules, eEntry?.monsterRules, curTargetRules, "monsterId");
+        setMapOverrideMonsterRules(targetConfig, mid, nextRules);
+      }
+      const lootFieldsChanged = !deepEqual(bEntry?.rarePickup, eEntry?.rarePickup)
+        || !deepEqual(bEntry?.lootPriority, eEntry?.lootPriority)
+        || !deepEqual(bEntry?.lootFilter, eEntry?.lootFilter);
+      if (lootFieldsChanged) {
+        patchMapOverrideLoot(targetConfig, mid, (entry) => {
+          if (!deepEqual(bEntry?.rarePickup, eEntry?.rarePickup)) {
+            const nextRare = applyIdArrayDelta(bEntry?.rarePickup, eEntry?.rarePickup, entry.rarePickup, OVERRIDE_PICK_MAX);
+            if (nextRare.length) entry.rarePickup = nextRare;
+            else delete entry.rarePickup;
+          }
+          if (!deepEqual(bEntry?.lootPriority, eEntry?.lootPriority)) {
+            const nextPrio = applyLootPriorityDelta(bEntry?.lootPriority, eEntry?.lootPriority, entry.lootPriority, OVERRIDE_PICK_MAX);
+            if (nextPrio) entry.lootPriority = nextPrio;
+            else delete entry.lootPriority;
+          }
+          if (!deepEqual(bEntry?.lootFilter, eEntry?.lootFilter)) {
+            const nextFilter = applyLootFilterDelta(bEntry?.lootFilter, eEntry?.lootFilter, entry.lootFilter, OVERRIDE_LOOT_MAX);
+            if (nextFilter) entry.lootFilter = nextFilter;
+            else delete entry.lootFilter;
+          }
+        });
+      }
+    }
+  }
+
+  /**
+   * Smart delta merge for multi-character sync:
+   * Applies ONLY the exact changes (additions, removals, edited subfields) between
+   * baseConfig and editedConfig onto targetConfig, preserving each character's own
+   * untouched items, rules, and map overrides.
+   */
+  function mergeConfigDelta(baseConfig, editedConfig, targetConfig) {
+    const base = isPlainObject(baseConfig) ? baseConfig : {};
+    const edited = isPlainObject(editedConfig) ? editedConfig : {};
+    const next = isPlainObject(targetConfig) ? clone(targetConfig) : {};
+    const keys = new Set([...Object.keys(base), ...Object.keys(edited)]);
+    for (const k of keys) {
+      const bv = base[k];
+      const ev = edited[k];
+      if (deepEqual(bv, ev)) continue;
+      if (k === "autoDiscard") {
+        const merged = applyIdArrayDelta(bv, ev, next.autoDiscard, GLOBAL_LOOT_MAX);
+        if (merged.length) next.autoDiscard = merged;
+        else delete next.autoDiscard;
+      } else if (k === "autoSell") {
+        next.autoSell = applyIdArrayDelta(bv, ev, next.autoSell);
+      } else if (k === "rarePickup") {
+        next.rarePickup = applyIdArrayDelta(bv, ev, next.rarePickup, GLOBAL_PICK_MAX);
+      } else if (k === "cureItems") {
+        next.cureItems = applyIdArrayDelta(bv, ev, next.cureItems, 10);
+      } else if (k === "partyAssistNames") {
+        const merged = applyStringArrayDelta(bv, ev, next.partyAssistNames);
+        if (merged.length) next.partyAssistNames = merged;
+        else delete next.partyAssistNames;
+      } else if (k === "lootFilter") {
+        const nf = applyLootFilterDelta(bv, ev, next.lootFilter, GLOBAL_LOOT_MAX);
+        if (nf) next.lootFilter = nf;
+        else delete next.lootFilter;
+      } else if (k === "lootPriority") {
+        const np = applyLootPriorityDelta(bv, ev, next.lootPriority, GLOBAL_PICK_MAX);
+        if (np) next.lootPriority = np;
+        else delete next.lootPriority;
+      } else if (k === "autoStorage" && isPlainObject(bv) && isPlainObject(ev)) {
+        const nextSto = mergeDeepDiff(bv, ev, isPlainObject(next.autoStorage) ? next.autoStorage : {});
+        if (!deepEqual(bv.items, ev.items)) {
+          nextSto.items = applyIdArrayDelta(bv.items, ev.items, next.autoStorage?.items);
+          if (isPlainObject(nextSto.keep)) {
+            const itemSet = new Set(nextSto.items);
+            const cleaned = Object.fromEntries(Object.entries(nextSto.keep).filter(([id]) => itemSet.has(Number(id))));
+            if (Object.keys(cleaned).length) nextSto.keep = cleaned;
+            else delete nextSto.keep;
+          }
+        }
+        next.autoStorage = nextSto;
+      } else if (k === "townBuy" || k === "restock") {
+        next[k] = applyKeyedRuleDelta(bv, ev, next[k], "itemId");
+      } else if (k === "monsterRules") {
+        next.monsterRules = applyKeyedRuleDelta(bv, ev, next.monsterRules, "monsterId");
+      } else if (k === "mapOverrides") {
+        applyMapOverridesDelta(base, edited, next);
+      } else if (ev === undefined) {
+        delete next[k];
+      } else if (DEEP_MERGE_OBJECTS.has(k) && isPlainObject(bv) && isPlainObject(ev)) {
+        next[k] = mergeDeepDiff(bv, ev, isPlainObject(next[k]) ? next[k] : {});
+      } else {
+        next[k] = clone(ev);
+      }
+    }
+    return next;
+  }
+
+  function buildDeltaBatchSyncPlan(baseConfig, editedConfig, targetEntries, syncMode = "live") {
+    const diff = diffConfigPaths(baseConfig, editedConfig);
+    return (Array.isArray(targetEntries) ? targetEntries : []).map((entry) => {
+      const charId = String(entry.charId ?? entry.id ?? "");
+      const charName = String(entry.charName ?? entry.name ?? charId);
+      const snap = entry.snapshot;
+      if (!snap || !isPlainObject(snap.config)) {
+        return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "尚未讀取角色設定" };
+      }
+      if (diff.dirtyCount === 0) {
+        return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "目前沒有可同步的變更" };
+      }
+      const nextLive = mergeConfigDelta(baseConfig, editedConfig, snap.config);
+      const commands = [{ type: "updateConfig", config: nextLive }];
+      const targets = resolveTargetProfiles(snap, syncMode);
+      const syncedProfiles = [];
+      for (const prof of targets) {
+        const nextProf = mergeConfigDelta(baseConfig, editedConfig, prof.config || {});
+        commands.push({ type: "profileSave", name: prof.name, config: nextProf });
+        syncedProfiles.push(prof.name);
+      }
+      return { charId, charName, commands, syncedProfiles, skippedReason: "" };
+    });
+  }
+
+  function formatIdDeltaBadge(baseArr, editedArr, unit = "項") {
+    const bSet = new Set(uniqueIds(baseArr));
+    const eSet = new Set(uniqueIds(editedArr));
+    let added = 0;
+    let removed = 0;
+    for (const id of eSet) if (!bSet.has(id)) added += 1;
+    for (const id of bSet) if (!eSet.has(id)) removed += 1;
+    const parts = [];
+    if (added) parts.push(`+${added}`);
+    if (removed) parts.push(`-${removed}`);
+    return parts.length ? `（${parts.join(" / ")} ${unit}）` : "";
+  }
+
+  const KEY_DISPLAY_LABELS = {
+    lockMap: "掛機地圖",
+    mapRotation: "地圖輪替",
+    targets: "選怪條件",
+    monsterRules: "怪物控制",
+    lureCount: "引怪數量",
+    mapOverrides: "單圖覆寫",
+    hpPotion: "HP 藥水",
+    spPotion: "SP 藥水",
+    buffPotion: "輔助藥水",
+    cureItems: "解異常道具",
+    sit: "坐下回復",
+    recovery: "回復順序",
+    escape: "逃生設定",
+    siegeThreshold: "圍攻隻數",
+    autoReturnAfterWing: "蝴蝶回城重返",
+    autoLoot: "自動撿取",
+    lootFilter: "撿取過濾",
+    lootRule: "按條件不撿",
+    lootPriority: "優先撿取",
+    rarePickup: "必撿進包",
+    autoDiscard: "丟棄清單",
+    autoSell: "回城賣出",
+    autoStorage: "自動存倉",
+    townBuy: "商店補貨",
+    restock: "倉庫補給",
+    autoBuy: "即買與箭筒",
+    supplyWeightPercent: "回城負重門檻",
+    autoRepair: "壞裝修理",
+    autoIdentify: "自動鑑定",
+    combat: "攻擊方式",
+    autoBerserk: "狂怒狀態",
+    partyAssist: "組隊協助",
+    partyAssistNames: "協助對象",
+    partyAssistSkipEscape: "協助不逃生",
+    partySupport: "隊伍輔助",
+    autoResumeAfterDeath: "死後自動復掛",
+    deathLimit: "連續死亡停止",
+    stopOnOverweight: "超重停止",
+    stopOnNoIncome: "無收益停止",
+    stopAtLv: "等級停止",
+    skills: "掛機技能",
+    duel: "切磋技能",
+    equipRules: "換裝規則",
+    homun: "人工生命體",
+    pet: "寵物設定",
+    statsAddAuto: "自動配點",
+    macros: "事件巨集",
+    profileSwitch: "自動切配置",
+  };
+
+  function describeConfigDiff(baseConfig, editedConfig, options = {}) {
+    const base = isPlainObject(baseConfig) ? baseConfig : {};
+    const edited = isPlainObject(editedConfig) ? editedConfig : {};
+    const mapLabelFn = typeof options.mapLabel === "function" ? options.mapLabel : (id) => id;
+    const diff = diffConfigPaths(base, edited);
+    if (!diff.changedKeys.length) return [];
+    const items = [];
+    for (const k of diff.changedKeys) {
+      const label = KEY_DISPLAY_LABELS[k] || k;
+      if (k === "autoDiscard" || k === "autoSell" || k === "rarePickup" || k === "cureItems") {
+        items.push(`${label}${formatIdDeltaBadge(base[k], edited[k], "項")}`);
+      } else if (k === "autoStorage") {
+        const idNote = formatIdDeltaBadge(base.autoStorage?.items, edited.autoStorage?.items, "項");
+        items.push(`${label}${idNote}`);
+      } else if (k === "lootFilter") {
+        const idNote = formatIdDeltaBadge(base.lootFilter?.items, edited.lootFilter?.items, "項");
+        items.push(`${label}${idNote}`);
+      } else if (k === "lootPriority") {
+        const idNote = formatIdDeltaBadge(base.lootPriority?.items, edited.lootPriority?.items, "項");
+        items.push(`${label}${idNote}`);
+      } else if (k === "townBuy" || k === "restock") {
+        const bIds = (base[k] || []).map((r) => r?.itemId);
+        const eIds = (edited[k] || []).map((r) => r?.itemId);
+        const idNote = formatIdDeltaBadge(bIds, eIds, "項");
+        items.push(`${label}${idNote}`);
+      } else if (k === "monsterRules") {
+        const bIds = (base.monsterRules || []).map((r) => r?.monsterId);
+        const eIds = (edited.monsterRules || []).map((r) => r?.monsterId);
+        const idNote = formatIdDeltaBadge(bIds, eIds, "隻");
+        items.push(`${label}${idNote}`);
+      } else if (k === "mapOverrides") {
+        const changedMaps = [];
+        const allMaps = new Set();
+        for (const o of (base.mapOverrides || [])) (o?.maps || []).forEach((m) => allMaps.add(m));
+        for (const o of (edited.mapOverrides || [])) (o?.maps || []).forEach((m) => allMaps.add(m));
+        for (const mid of allMaps) {
+          const bEntry = getMapOverrideEntry(base, mid);
+          const eEntry = getMapOverrideEntry(edited, mid);
+          const strip = (e) => { if (!e) return null; const { maps: _m, ...r } = e; return r; };
+          if (!deepEqual(strip(bEntry), strip(eEntry))) changedMaps.push(mapLabelFn(mid));
+        }
+        items.push(changedMaps.length
+          ? `${label}（${changedMaps.slice(0, 2).join("、")}${changedMaps.length > 2 ? ` 等 ${changedMaps.length} 張` : ""}）`
+          : label);
+      } else {
+        items.push(label);
+      }
+    }
+    return items;
   }
 
   function buildBatchSyncPlan(sourceConfig, targetEntries, sectionIds, syncMode = "live") {
@@ -1691,6 +2102,9 @@
   const exported = {
     NUMERIC_PROFILE_RE,
     SYNC_SECTIONS,
+    TAB_SECTION_MAP,
+    SYNC_PRESETS,
+    getSyncPresetSections,
     QUIVER_ARROWS,
     QUIVER_TO_ARROW,
     OVERRIDE_PICK_MAX,
@@ -1724,7 +2138,9 @@
     moveItem,
     ensureDraftShape,
     diffConfigPaths,
+    describeConfigDiff,
     mergeConfigChanges,
+    mergeConfigDelta,
     expandSectionIds,
     mergeSectionKeys,
     listNumericProfiles,
@@ -1732,6 +2148,7 @@
     resolveTargetProfiles,
     buildSaveCommands,
     buildBatchSyncPlan,
+    buildDeltaBatchSyncPlan,
     toggleIdInList,
     upsertRestockRule,
     removeRestockRule,

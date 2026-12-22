@@ -110,11 +110,15 @@
         log: "",
       },
       batchOpen: false,
+      batchMode: "delta", // delta | preset | custom
+      batchPreset: "current_tab",
+      batchApplySelf: true,
       batchChars: new Set(),
       batchSections: new Set(["recovery.potions", "escape", "items.sell"]),
       batchSyncMode: "active",
       batchBusy: false,
       batchLog: "",
+      lastSavedChange: null,
     };
 
     async function ensureCatalogs() {
@@ -268,6 +272,9 @@
           const vt = bridge.getVaultTeams();
           qstate.teamOps.teamName = vt?.viewTeam || vt?.teams?.[0] || "__ALL__";
         }
+        if (qstate.lastSavedChange && String(qstate.lastSavedChange.charId) !== String(qstate.charId)) {
+          qstate.lastSavedChange = null;
+        }
         qstate.batchOpen = false;
         qstate.batchLog = "";
         qstate.status = "";
@@ -360,6 +367,8 @@
           if (!res || !res.ok) throw new Error(res?.error || "寫入設定失敗");
           if (i < plan.commands.length - 1) await new Promise((r) => setTimeout(r, 110));
         }
+        const prevBase = M.clone(qstate.baseConfig);
+        const prevDraft = M.clone(qstate.draft);
         const updatedLive = plan.commands[0].config;
         qstate.snapshot = {
           ...qstate.snapshot,
@@ -372,6 +381,12 @@
         const normalized = M.ensureDraftShape(updatedLive);
         qstate.baseConfig = M.clone(normalized);
         qstate.draft = M.clone(normalized);
+        qstate.lastSavedChange = {
+          charId: qstate.charId,
+          baseConfig: prevBase,
+          editedConfig: prevDraft,
+          diff: plan.diff,
+        };
         const profNote = plan.syncedProfiles.length ? `，並已同步覆寫配置檔：${plan.syncedProfiles.join("、")}` : "";
         setStatus(`✓ 已套用 ${plan.diff.dirtyCount} 項修改${profNote}`, "ok");
         if (bridge.onToast) bridge.onToast(`「${qstate.charName}」設定已儲存${profNote}`);
@@ -438,16 +453,115 @@
       }
     }
 
+    function getActiveDeltaChange() {
+      if (qstate.baseConfig && qstate.draft) {
+        const liveDiff = M.diffConfigPaths(qstate.baseConfig, qstate.draft);
+        if (liveDiff.dirtyCount > 0) {
+          return {
+            kind: "unsaved",
+            baseConfig: qstate.baseConfig,
+            editedConfig: qstate.draft,
+            diff: liveDiff,
+          };
+        }
+      }
+      if (qstate.lastSavedChange && String(qstate.lastSavedChange.charId) === String(qstate.charId)) {
+        return { kind: "saved", ...qstate.lastSavedChange };
+      }
+      return null;
+    }
+
+    function openBatchPanel(preferredMode = "") {
+      const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
+      qstate.batchOpen = true;
+      qstate.teamOps.open = false;
+      qstate.batchLog = "";
+      if (qstate.batchChars.size === 0) {
+        others.forEach((c) => qstate.batchChars.add(String(c.id)));
+      }
+      const delta = getActiveDeltaChange();
+      if (preferredMode) {
+        qstate.batchMode = preferredMode;
+      } else {
+        qstate.batchMode = delta ? "delta" : "preset";
+      }
+      if (delta && delta.diff?.changedSections?.length) {
+        qstate.batchSections = new Set(delta.diff.changedSections);
+      }
+      render();
+      const bodyEl = container?.querySelector(".qc-body");
+      if (bodyEl) bodyEl.scrollTop = 0;
+    }
+
     async function runBatchSync() {
       if (qstate.batchBusy || !qstate.draft) return;
       const targetIds = [...qstate.batchChars];
-      const sectionIds = [...qstate.batchSections];
       if (!targetIds.length) { qstate.batchLog = "請先勾選至少 1 隻目標角色。"; render(); return; }
-      if (!sectionIds.length) { qstate.batchLog = "請先勾選至少 1 個要同步的子區塊。"; render(); return; }
+
+      const mode = qstate.batchMode || "delta";
+      const delta = mode === "delta" ? getActiveDeltaChange() : null;
+      let sectionIds = [];
+      if (mode === "delta") {
+        if (!delta) {
+          qstate.batchLog = "目前沒有偵測到最近修改，請先調整設定，或切換到「常用組合」。";
+          render();
+          return;
+        }
+      } else if (mode === "preset") {
+        sectionIds = M.getSyncPresetSections(qstate.batchPreset, qstate.tab);
+        if (!sectionIds.length) { qstate.batchLog = "請先選擇一個同步組合。"; render(); return; }
+      } else {
+        sectionIds = [...qstate.batchSections];
+        if (!sectionIds.length) { qstate.batchLog = "請先勾選至少 1 個要同步的子區塊。"; render(); return; }
+      }
+
       qstate.batchBusy = true;
-      qstate.batchLog = `正在讀取 ${targetIds.length} 隻角色設定…`;
+      qstate.batchLog = `正在準備同步至 ${targetIds.length} 隻角色…`;
       render();
       try {
+        const results = [];
+        // In delta mode with unsaved changes, optionally apply to current character first!
+        if (mode === "delta" && delta.kind === "unsaved" && qstate.batchApplySelf && qstate.snapshot) {
+          qstate.batchLog = `套用目前角色「${qstate.charName}」設定中…`;
+          render();
+          const selfPlan = M.buildSaveCommands(qstate.snapshot, qstate.baseConfig, qstate.draft, {
+            syncMode: qstate.syncMode,
+          });
+          let selfOk = true;
+          let selfErr = "";
+          for (let i = 0; i < selfPlan.commands.length; i += 1) {
+            const cmd = selfPlan.commands[i];
+            const r = await bridge.sendCommand(qstate.charId, cmd);
+            if (!r || !r.ok) { selfOk = false; selfErr = r?.error || "寫入失敗"; break; }
+            if (i < selfPlan.commands.length - 1) await new Promise((res) => setTimeout(res, 110));
+          }
+          if (selfOk && selfPlan.commands.length) {
+            const prevBase = M.clone(qstate.baseConfig);
+            const prevDraft = M.clone(qstate.draft);
+            const updatedLive = selfPlan.commands[0].config;
+            qstate.snapshot = {
+              ...qstate.snapshot,
+              config: M.clone(updatedLive),
+              profiles: (qstate.snapshot.profiles || []).map((p) => {
+                const saved = selfPlan.commands.find((c) => c.type === "profileSave" && c.name === p.name);
+                return saved ? { ...p, config: M.clone(saved.config) } : p;
+              }),
+            };
+            const normalized = M.ensureDraftShape(updatedLive);
+            qstate.baseConfig = M.clone(normalized);
+            qstate.draft = M.clone(normalized);
+            qstate.lastSavedChange = {
+              charId: qstate.charId,
+              baseConfig: prevBase,
+              editedConfig: prevDraft,
+              diff: selfPlan.diff,
+            };
+            results.push(`✓ ${qstate.charName}（本角）`);
+          } else if (!selfOk) {
+            results.push(`✕ ${qstate.charName}（${selfErr}）`);
+          }
+        }
+
         const allChars = liveCharacters();
         const entries = [];
         for (const cid of targetIds) {
@@ -458,8 +572,9 @@
           const snap = await bridge.readCharacter(String(cid), cname);
           entries.push({ charId: String(cid), charName: cname, snapshot: snap?.ok ? snap : null });
         }
-        const plans = M.buildBatchSyncPlan(qstate.draft, entries, sectionIds, qstate.batchSyncMode);
-        const results = [];
+        const plans = mode === "delta"
+          ? M.buildDeltaBatchSyncPlan(delta.baseConfig, delta.editedConfig, entries, qstate.batchSyncMode)
+          : M.buildBatchSyncPlan(qstate.draft, entries, sectionIds, qstate.batchSyncMode);
         for (const plan of plans) {
           if (plan.skippedReason || !plan.commands.length) {
             results.push(`✕ ${plan.charName}（${plan.skippedReason || "無變更"}）`);
@@ -477,7 +592,8 @@
           else results.push(`✕ ${plan.charName}（${errMsg}）`);
         }
         qstate.batchLog = results.join(" · ");
-        if (bridge.onToast) bridge.onToast(`多角色細粒度同步完成（${targetIds.length} 隻）`);
+        const toastLabel = mode === "delta" ? "變更同步完成" : "多角色同步完成";
+        if (bridge.onToast) bridge.onToast(`${toastLabel}（${targetIds.length} 隻）`);
       } catch (err) {
         qstate.batchLog = `同步失敗：${err?.message || String(err)}`;
       } finally {
@@ -787,14 +903,14 @@
         class: `btn tiny ${qstate.batchOpen ? "primary" : ""}`,
         type: "button",
         disabled: qstate.busy || qstate.loadingChar || !qstate.draft || otherCount === 0,
-        title: "同帳號多角色細粒度同步",
+        title: "把設定同步給同帳號其他角色（自動偵測剛改的項目或一鍵選常用組合）",
         onClick: () => {
-          qstate.batchOpen = !qstate.batchOpen;
           if (qstate.batchOpen) {
-            qstate.teamOps.open = false;
-            if (qstate.batchChars.size === 0) chars.filter((c) => String(c.id) !== String(qstate.charId)).forEach((c) => qstate.batchChars.add(String(c.id)));
+            qstate.batchOpen = false;
+            render();
+          } else {
+            openBatchPanel();
           }
-          render();
         },
       }, ["⇄ 同步"]);
 
@@ -967,6 +1083,25 @@
     function buildBatchPanel() {
       if (!qstate.batchOpen || !qstate.draft) return null;
       const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
+      const delta = getActiveDeltaChange();
+      const dirtySectionsSet = new Set(delta?.diff?.changedSections || []);
+      const mapNameOnly = (mid) => catalogs.mapById.get(mid)?.name || mid;
+      const changeBadges = delta ? M.describeConfigDiff(delta.baseConfig, delta.editedConfig, { mapLabel: mapNameOnly }) : [];
+      const selectedCharCount = others.filter((c) => qstate.batchChars.has(String(c.id))).length;
+
+      const modeTabs = el("div", { class: "qc-subtabs", role: "tablist" }, [
+        ["delta", delta ? `✨ 剛改的 (${changeBadges.length})` : "✨ 剛改的"],
+        ["preset", "📦 常用組合"],
+        ["custom", "⚙ 自訂區塊"],
+      ].map(([mId, lbl]) => el("button", {
+        type: "button",
+        class: `qc-subtab${qstate.batchMode === mId ? " is-active" : ""}`,
+        role: "tab",
+        "aria-selected": String(qstate.batchMode === mId),
+        disabled: qstate.batchBusy,
+        onClick: () => { qstate.batchMode = mId; qstate.batchLog = ""; render(); },
+      }, [lbl])));
+
       const charChecks = el("div", { class: "qc-batch-list" }, others.map((c) => {
         const cid = String(c.id);
         return el("label", { class: "qc-check" }, [
@@ -974,25 +1109,108 @@
             type: "checkbox",
             checked: qstate.batchChars.has(cid),
             disabled: qstate.batchBusy,
-            onChange: (e) => { if (e.target.checked) qstate.batchChars.add(cid); else qstate.batchChars.delete(cid); },
+            onChange: (e) => {
+              if (e.target.checked) qstate.batchChars.add(cid);
+              else qstate.batchChars.delete(cid);
+              render();
+            },
           }),
           `${c.running ? "● " : "○ "}${c.name}`,
         ]);
       }));
 
-      const secChecks = el("div", { class: "qc-sel-pills" }, M.SYNC_SECTIONS.map((sec) => {
-        const active = qstate.batchSections.has(sec.id);
-        return el("button", {
-          type: "button",
-          class: `qc-mc-pill${active ? " is-active" : ""}`,
-          disabled: qstate.batchBusy,
-          onClick: () => {
-            if (qstate.batchSections.has(sec.id)) qstate.batchSections.delete(sec.id);
-            else qstate.batchSections.add(sec.id);
-            render();
-          },
-        }, [sec.label]);
-      }));
+      const targetHeader = el("div", { class: "qc-row" }, [
+        el("strong", { style: "font-size:11.5px" }, [`目標角色（已選 ${selectedCharCount}/${others.length}）`]),
+        el("div", { class: "qc-row-wrap" }, [
+          el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { others.forEach((c) => qstate.batchChars.add(String(c.id))); render(); } }, ["全選"]),
+          el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { qstate.batchChars.clear(); render(); } }, ["全不選"]),
+        ]),
+      ]);
+
+      let modeBody = null;
+      let actionBtnLabel = `開始同步（${selectedCharCount} 隻）`;
+      let actionDisabled = qstate.batchBusy || selectedCharCount === 0;
+
+      if (qstate.batchMode === "delta") {
+        if (delta && changeBadges.length) {
+          const sourceHint = delta.kind === "unsaved"
+            ? "已自動偵測你剛改動的設定（只同步以下差異，保留各角原有其他設定）："
+            : "已記住你剛套用的設定變更（只同步以下差異，保留各角原有其他設定）：";
+          modeBody = el("div", { class: "qc-sync-summary" }, [
+            el("p", { class: "qc-hint", style: "margin:0;color:var(--title);font-weight:600" }, [sourceHint]),
+            el("div", { class: "qc-sync-chips" }, changeBadges.map((txt) => el("span", { class: "qc-pill-tag" }, [txt]))),
+            delta.kind === "unsaved"
+              ? makeCheckboxRow(`連同目前角色「${qstate.charName}」一起套用`, qstate.batchApplySelf, (v) => { qstate.batchApplySelf = v; render(); })
+              : null,
+          ]);
+          actionBtnLabel = delta.kind === "unsaved" && qstate.batchApplySelf
+            ? `套用本角並同步給 ${selectedCharCount} 隻角色`
+            : `只同步剛改的項目給 ${selectedCharCount} 隻角色`;
+        } else {
+          modeBody = el("div", { class: "qc-sync-summary is-empty" }, [
+            el("p", { class: "qc-hint", style: "margin:0" }, ["目前還沒改動任何設定。你可以直接改完再點「⇄ 同步其他角」，或切到「常用組合」直接複製整套設定。"]),
+            el("button", {
+              type: "button",
+              class: "btn tiny primary",
+              onClick: () => { qstate.batchMode = "preset"; render(); },
+            }, ["切到 📦 常用組合"]),
+          ]);
+          actionDisabled = true;
+          actionBtnLabel = "尚無可同步的變更";
+        }
+      } else if (qstate.batchMode === "preset") {
+        const tabLabel = M.TAB_SECTION_MAP?.[qstate.tab]?.label || "目前頁籤";
+        const presets = M.SYNC_PRESETS || [];
+        const activePreset = presets.find((p) => p.id === qstate.batchPreset) || presets[0];
+        const activePresetTitle = activePreset?.id === "current_tab" ? `目前分頁：${tabLabel}` : (activePreset?.label || "所選組合");
+        modeBody = el("div", { class: "qc-sync-preset-list" }, presets.map((p) => {
+          const isCur = p.id === qstate.batchPreset;
+          const title = p.id === "current_tab" ? `目前分頁（${tabLabel}）` : p.label;
+          return el("button", {
+            type: "button",
+            class: `qc-sync-preset-card${isCur ? " is-active" : ""}`,
+            disabled: qstate.batchBusy,
+            onClick: () => { qstate.batchPreset = p.id; render(); },
+          }, [
+            el("div", { class: "qc-sync-preset-head" }, [
+              el("strong", {}, [`${isCur ? "◉ " : "○ "}${title}`]),
+            ]),
+            el("span", { class: "qc-sync-preset-desc" }, [p.desc]),
+          ]);
+        }));
+        actionBtnLabel = `同步「${activePresetTitle}」給 ${selectedCharCount} 隻角色`;
+      } else {
+        const secChecks = el("div", { class: "qc-sel-pills" }, M.SYNC_SECTIONS.map((sec) => {
+          const active = qstate.batchSections.has(sec.id);
+          const isDirty = dirtySectionsSet.has(sec.id);
+          return el("button", {
+            type: "button",
+            class: `qc-mc-pill${active ? " is-active" : ""}${isDirty ? " is-dirty" : ""}`,
+            disabled: qstate.batchBusy,
+            title: isDirty ? "此區塊有最近修改" : "",
+            onClick: () => {
+              if (qstate.batchSections.has(sec.id)) qstate.batchSections.delete(sec.id);
+              else qstate.batchSections.add(sec.id);
+              render();
+            },
+          }, [isDirty ? `● ${sec.label}` : sec.label]);
+        }));
+        modeBody = el("div", { style: "display:flex;flex-direction:column;gap:5px" }, [
+          el("div", { class: "qc-row" }, [
+            el("strong", { style: "font-size:11.5px" }, [`自訂子區塊（已選 ${qstate.batchSections.size}）`]),
+            el("div", { class: "qc-row-wrap" }, [
+              dirtySectionsSet.size
+                ? el("button", { class: "btn tiny primary", type: "button", onClick: () => { qstate.batchSections = new Set(dirtySectionsSet); render(); } }, ["只選剛改的"])
+                : null,
+              el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections = new Set(M.SYNC_SECTIONS.map((s) => s.id)); render(); } }, ["全選"]),
+              el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections.clear(); render(); } }, ["清空"]),
+            ]),
+          ]),
+          secChecks,
+        ]);
+        actionBtnLabel = `同步已選 ${qstate.batchSections.size} 區塊給 ${selectedCharCount} 隻角色`;
+        if (qstate.batchSections.size === 0) actionDisabled = true;
+      }
 
       const modeSel = makeSelect([
         ["live", "僅套用各角即時設定"],
@@ -1003,21 +1221,15 @@
 
       return el("section", { class: "qc-batch-panel" }, [
         el("div", { class: "qc-card-title" }, [
-          "⇄ 同帳號多角色細粒度同步",
+          "⇄ 同步設定給其他角色",
           el("button", { class: "qc-ico-btn", type: "button", onClick: () => { qstate.batchOpen = false; render(); } }, ["×"]),
         ]),
+        modeTabs,
+        modeBody,
+        targetHeader,
         charChecks,
-        el("div", { class: "qc-row" }, [
-          el("strong", { style: "font-size:11.5px" }, [`子區塊（已選 ${qstate.batchSections.size}）`]),
-          el("div", { class: "qc-row-wrap" }, [
-            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections = new Set(["recovery.potions", "escape", "items.sell"]); render(); } }, ["常用"]),
-            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections = new Set(M.SYNC_SECTIONS.map((s) => s.id)); render(); } }, ["全選"]),
-            el("button", { class: "btn tiny", type: "button", onClick: () => { qstate.batchSections.clear(); render(); } }, ["清空"]),
-          ]),
-        ]),
-        secChecks,
         el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]),
-        el("button", { class: "btn tiny primary", type: "button", disabled: qstate.batchBusy, onClick: runBatchSync }, [qstate.batchBusy ? "同步中…" : "開始批次同步"]),
+        el("button", { class: "btn tiny primary", type: "button", disabled: actionDisabled, onClick: runBatchSync }, [qstate.batchBusy ? "同步中…" : actionBtnLabel]),
         qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
       ]);
     }
@@ -2086,6 +2298,7 @@
       if (profiles.length >= 1) syncOptions.push(["all", `同步覆寫全部配置 (${profiles.length}份)`]);
       if (!syncOptions.some(([v]) => v === qstate.syncMode)) qstate.syncMode = syncOptions[0][0];
 
+      const otherCount = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId)).length;
       return el("footer", { class: "qc-savebar" }, [
         el("div", { class: "qc-savebar-top" }, [
           el("span", { class: "qc-dirty-badge" }, [`已改 ${diff.dirtyCount}`]),
@@ -2093,6 +2306,15 @@
         ]),
         el("div", { class: "qc-savebar-actions" }, [
           el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: () => { qstate.draft = M.clone(qstate.baseConfig); render(); } }, ["還原"]),
+          otherCount > 0
+            ? el("button", {
+                class: "btn tiny",
+                type: "button",
+                disabled: qstate.busy,
+                title: "不用選區塊，直接把這次改動同步給同帳號其他角色",
+                onClick: () => openBatchPanel("delta"),
+              }, ["⇄ 同步其他角"])
+            : null,
           el("button", { class: "btn tiny primary", type: "button", disabled: qstate.busy, onClick: applyDraftChanges }, [qstate.busy ? "寫入中…" : `套用設定（${diff.dirtyCount}）`]),
         ]),
       ]);
