@@ -73,3 +73,56 @@ test("applyItemMenuActionToSnapshot supports toggle (self), add (all chars), cle
   assert.equal(clearPlan.ok, true);
   assert.deepEqual(clearPlan.commands[0].config.autoStorage.items, []);
 });
+
+test("isTownMap & planInventoryBulkAction support discardAll anywhere and sellAll only in town with guard skips", () => {
+  assert.equal(Ctx.isTownMap("prontera"), true);
+  assert.equal(Ctx.isTownMap("pay_arche"), true);
+  assert.equal(Ctx.isTownMap("prt_fild08"), false);
+  assert.equal(Ctx.isTownMap("gl_knt02"), false);
+
+  const inv = [
+    { uid: 1, itemId: 1101, qty: 1 }, // eligible
+    { uid: 2, itemId: 1101, qty: 1 }, // equipped -> skip
+    { uid: 3, itemId: 1101, qty: 1, locked: true }, // locked -> skip
+    { uid: 4, itemId: 1101, qty: 1, refine: 7 }, // auto-protected refined -> skip
+    { uid: 5, itemId: 1101, qty: 1, cards: [4001] }, // auto-protected carded -> skip
+    { uid: 6, itemId: 1101, qty: 1, bound: true }, // bound -> skip
+    { uid: 7, itemId: 1101, qty: 1 }, // eligible
+    { uid: 8, itemId: 909, qty: 25 }, // other item (single stack)
+  ];
+
+  // Outside town: discardAll works, sellAll returns need_town
+  const fieldSnap = { mapId: "prt_fild08", equipment: { weapon: 2 }, inventory: inv };
+  const fieldDiscard = Ctx.planInventoryBulkAction(fieldSnap, 1101, "discardAll", {
+    itemMeta: { id: 1101, name: "長劍", cat: "equipment", cardSlots: 3 },
+  });
+  assert.equal(fieldDiscard.ok, true);
+  assert.equal(fieldDiscard.totalQty, 2);
+  assert.equal(fieldDiscard.skipped.length, 5);
+  assert.deepEqual(fieldDiscard.commands, [
+    { type: "discard", uid: 1, qty: 1 },
+    { type: "discard", uid: 7, qty: 1 },
+  ]);
+
+  const fieldSell = Ctx.planInventoryBulkAction(fieldSnap, 1101, "sellAll");
+  assert.equal(fieldSell.ok, false);
+  assert.equal(fieldSell.reason, "need_town");
+
+  // Inside town: sellAll uses sellBatch for >1 stacks and sell for 1 stack
+  const townSnap = { mapId: "prontera", equipment: { weapon: 2 }, inventory: inv };
+  const townSellMulti = Ctx.planInventoryBulkAction(townSnap, 1101, "sellAll");
+  assert.equal(townSellMulti.ok, true);
+  assert.deepEqual(townSellMulti.commands, [{ type: "sellBatch", uids: [1, 7] }]);
+
+  const townSellSingle = Ctx.planInventoryBulkAction(townSnap, 909, "sellAll");
+  assert.equal(townSellSingle.ok, true);
+  assert.deepEqual(townSellSingle.commands, [{ type: "sell", uid: 8, qty: 25 }]);
+
+  // Guard fav / words / slotted opt-in protects items too
+  const guarded = Ctx.planInventoryBulkAction(townSnap, 909, "sellAll", {
+    guard: { fav: [909] },
+    itemMeta: { id: 909, name: "傑勒比結晶" },
+  });
+  assert.equal(guarded.ok, false);
+  assert.equal(guarded.reason, "all_protected");
+});

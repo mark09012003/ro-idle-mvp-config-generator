@@ -2,6 +2,119 @@
   const M = root.QuickConfigModel;
   const IMG_ID_RE = /\/(?:item|card|collection)\/(\d+)\.(?:png|webp|jpg|gif)(?:[?#]|$)/i;
   const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
+  const TOWN_MAP_IDS = new Set([
+    "alberta", "aldebaran", "amatsu", "ayothaya", "comodo", "einbech", "einbroch",
+    "geffen", "gonryun", "hugel", "izlude", "lighthalzen", "louyang", "moc_ruins",
+    "morocc", "niflheim", "pay_arche", "payon", "prontera", "rachel", "umbala",
+    "xmas", "yuno",
+  ]);
+  const DEFAULT_AUTO_GUARD = ["refined", "carded", "forged", "egg"];
+  const GUARD_LABELS = {
+    card: "卡片",
+    refined: "精煉過",
+    slotted: "有洞",
+    carded: "插了卡",
+    forged: "鍛造",
+    egg: "寵物蛋",
+  };
+
+  function isTownMap(mapId) {
+    return TOWN_MAP_IDS.has(String(mapId || "").trim().toLowerCase());
+  }
+
+  function checkItemGuard(guard, stack, itemMeta = {}) {
+    if (!stack || typeof stack !== "object") return null;
+    if (stack.locked) return "手動上鎖";
+    const g = guard && typeof guard === "object" ? guard : {};
+    const itemId = Number(stack.itemId);
+    if (Array.isArray(g.lock) && g.lock.includes(itemId)) return "手動上鎖";
+    if (Array.isArray(g.fav) && g.fav.includes(itemId)) return "★ 收藏";
+    const isOn = (key) => {
+      if (Array.isArray(g.off) && g.off.includes(key)) return false;
+      return (Array.isArray(g.on) && g.on.includes(key)) || DEFAULT_AUTO_GUARD.includes(key);
+    };
+    const isCard = Boolean(itemMeta.isCard) || itemMeta.cat === "card" || (itemId >= 4001 && itemId <= 4600);
+    if (isCard && isOn("card")) return `自動保護：${GUARD_LABELS.card}`;
+    if ((Number(stack.refine) || 0) >= 1 && isOn("refined")) return `自動保護：${GUARD_LABELS.refined}`;
+    if (Array.isArray(stack.cards) && stack.cards.some((c) => Number(c) > 0) && isOn("carded")) {
+      return `自動保護：${GUARD_LABELS.carded}`;
+    }
+    if (stack.forged && isOn("forged")) return `自動保護：${GUARD_LABELS.forged}`;
+    if ((Number(itemMeta.cardSlots) || 0) > 0 && isOn("slotted")) return `自動保護：${GUARD_LABELS.slotted}`;
+    if (stack.pet && isOn("egg")) return `自動保護：${GUARD_LABELS.egg}`;
+    const name = String(itemMeta.name || "");
+    if (name && Array.isArray(g.words)) {
+      const hitWord = g.words.find((w) => typeof w === "string" && w && name.includes(w));
+      if (hitWord) return `關鍵字「${hitWord}」`;
+    }
+    return null;
+  }
+
+  function planInventoryBulkAction(snapshot, itemId, kind, { guard = null, itemMeta = {} } = {}) {
+    const id = Number(itemId);
+    if (!snapshot || typeof snapshot !== "object" || !Number.isInteger(id) || id <= 0) {
+      return { ok: false, reason: "invalid", inTown: false, eligible: [], skipped: [], totalQty: 0, commands: [] };
+    }
+    const inTown = isTownMap(snapshot.mapId);
+    const inv = Array.isArray(snapshot.inventory) ? snapshot.inventory : [];
+    const equip = snapshot.equipment && typeof snapshot.equipment === "object" ? snapshot.equipment : {};
+    const equippedUids = new Set(Object.values(equip).filter((uid) => uid != null));
+
+    const eligible = [];
+    const skipped = [];
+    for (const st of inv) {
+      if (!st || Number(st.itemId) !== id || st.uid == null) continue;
+      const qty = Math.max(0, Math.floor(Number(st.qty) || 0));
+      if (qty <= 0) continue;
+      if (equippedUids.has(st.uid)) {
+        skipped.push({ uid: st.uid, qty, reason: "裝備中" });
+        continue;
+      }
+      if (st.bound) {
+        skipped.push({ uid: st.uid, qty, reason: "帳號綁定" });
+        continue;
+      }
+      const guardReason = checkItemGuard(guard, st, itemMeta);
+      if (guardReason) {
+        skipped.push({ uid: st.uid, qty, reason: guardReason });
+        continue;
+      }
+      eligible.push({ uid: st.uid, qty });
+    }
+
+    const totalQty = eligible.reduce((sum, s) => sum + s.qty, 0);
+    if (kind === "sellAll" && !inTown) {
+      return { ok: false, reason: "need_town", inTown, eligible, skipped, totalQty, commands: [] };
+    }
+    if (eligible.length === 0) {
+      return {
+        ok: false,
+        reason: skipped.length > 0 ? "all_protected" : "empty",
+        inTown,
+        eligible,
+        skipped,
+        totalQty: 0,
+        commands: [],
+      };
+    }
+
+    const commands = [];
+    if (kind === "discardAll") {
+      for (const st of eligible) {
+        commands.push({ type: "discard", uid: st.uid, qty: st.qty });
+      }
+    } else if (kind === "sellAll") {
+      if (eligible.length === 1) {
+        commands.push({ type: "sell", uid: eligible[0].uid, qty: eligible[0].qty });
+      } else {
+        const CHUNK = 100;
+        for (let i = 0; i < eligible.length; i += CHUNK) {
+          commands.push({ type: "sellBatch", uids: eligible.slice(i, i + CHUNK).map((s) => s.uid) });
+        }
+      }
+    }
+    return { ok: true, reason: "", inTown, eligible, skipped, totalQty, commands };
+  }
 
   function extractItemIdFromImgSrc(src) {
     const m = String(src || "").match(IMG_ID_RE);
@@ -130,6 +243,10 @@
   }
 
   const exported = {
+    TOWN_MAP_IDS,
+    isTownMap,
+    checkItemGuard,
+    planInventoryBulkAction,
     extractItemIdFromImgSrc,
     cleanCandidateText,
     buildItemLookupIndex,
@@ -323,6 +440,20 @@
     return data.snapshot;
   }
 
+  async function fetchItemGuard() {
+    try {
+      const res = await fetch("/api/account/item-guard", {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return {};
+      const data = await res.json();
+      return data?.guard && typeof data.guard === "object" ? data.guard : {};
+    } catch {
+      return {};
+    }
+  }
+
   async function sendCharacterCommand(charId, command) {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
@@ -447,6 +578,79 @@
     }
   }
 
+  async function runInventoryBulk({ item, kind }) {
+    if (busy) return;
+    const isDiscard = kind === "discardAll";
+    const verb = isDiscard ? "丟棄" : "賣出";
+    busy = true;
+    closeMenu();
+    showToast(`正在檢查背包「${item.name}」…`, "busy");
+
+    try {
+      const allChars = await fetchAccountCharacters();
+      if (!allChars.length) throw new Error("找不到角色，請確認已登入遊戲");
+      const curName = detectCurrentCharName();
+      const hit = curName ? allChars.find((c) => c.name === curName) : allChars[0];
+      if (!hit) throw new Error(`找不到目前角色「${curName}」`);
+
+      const [snap, guard] = await Promise.all([fetchCharacterSnapshot(hit.id), fetchItemGuard()]);
+      const plan = planInventoryBulkAction(snap, item.id, kind, { guard, itemMeta: item });
+      if (!plan.ok) {
+        if (plan.reason === "need_town") {
+          showToast("需在城鎮才能手動賣出道具", "error");
+        } else if (plan.reason === "all_protected") {
+          const reasons = [...new Set(plan.skipped.map((s) => s.reason))].join("、");
+          showToast(`背包中的「${item.name}」均受保護（${reasons}），已略過`, "error");
+        } else {
+          showToast(`背包裡目前沒有可${verb}的「${item.name}」`, "error");
+        }
+        return;
+      }
+
+      const skipNote = plan.skipped.length
+        ? `\n（已自動略過 ${plan.skipped.length} 件受保護/裝備中/綁定物品）`
+        : "";
+      const isRisky = item.isCard || item.cardSlots > 0;
+      if (isDiscard) {
+        const warnPrefix = isRisky ? "⚠ 這是卡片或有洞裝備！\n" : "";
+        const ok = window.confirm(
+          `${warnPrefix}確定要全部丟棄背包中的「${item.name}」共 ×${plan.totalQty}（${plan.eligible.length} 格）嗎？\n丟棄後無法復原。${skipNote}`
+        );
+        if (!ok) {
+          if (toastEl) toastEl.hidden = true;
+          return;
+        }
+      } else if (isRisky) {
+        const ok = window.confirm(
+          `⚠ 「${item.name}」是卡片或有洞裝備！\n確定要全部賣出背包中的 ×${plan.totalQty}（${plan.eligible.length} 格）嗎？${skipNote}`
+        );
+        if (!ok) {
+          if (toastEl) toastEl.hidden = true;
+          return;
+        }
+      }
+
+      showToast(`正在${verb}「${item.name}」×${plan.totalQty}…`, "busy");
+      for (let i = 0; i < plan.commands.length; i += 1) {
+        if (plan.commands.length > 1) {
+          showToast(`正在${verb}「${item.name}」(${i + 1}/${plan.commands.length})…`, "busy");
+        }
+        const r = await sendCharacterCommand(hit.id, plan.commands[i]);
+        if (!r.ok) {
+          throw new Error(r.error || `${verb}失敗`);
+        }
+        if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 90));
+      }
+
+      const skippedMsg = plan.skipped.length ? `（已略過 ${plan.skipped.length} 件受保護）` : "";
+      showToast(`✓ 已全部${verb} ${item.name} ×${plan.totalQty}${skippedMsg}`, "ok");
+    } catch (err) {
+      showToast(`全部${verb}失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      busy = false;
+    }
+  }
+
   function openMenu(item, x, y) {
     closeMenu();
     const curName = detectCurrentCharName();
@@ -480,6 +684,7 @@
 
     const selfButtons = new Map();
     const selfFlags = { discard: false, sell: false, storage: false, rarePickup: false, skip: false };
+    let bagOpsWrap = null;
 
     const addSectionTitle = (text) => {
       const sec = document.createElement("div");
@@ -488,7 +693,7 @@
       menu.append(sec);
     };
 
-    const addBtn = ({ icon, label, action, scope, danger = false }) => {
+    const addBtn = ({ icon, label, action, scope, danger = false, parent = menu, onClick = null }) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `pq-ctx-btn${danger ? " is-danger" : ""}`;
@@ -497,19 +702,22 @@
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        void runAction({ item, action, scope, currentlyActive: Boolean(selfFlags[action]) });
+        if (onClick) {
+          onClick();
+        } else {
+          void runAction({ item, action, scope, currentlyActive: Boolean(selfFlags[action]) });
+        }
       });
-      menu.append(btn);
+      parent.append(btn);
       return btn;
     };
 
     if (curName) {
       addSectionTitle(`本角（${curName}）`);
       selfButtons.set("discard", addBtn({ icon: "🗑", label: "加入「丟棄清單」", action: "discard", scope: "self", danger: true }));
-      selfButtons.set("sell", addBtn({ icon: "💰", label: "加入「回城賣出」", action: "sell", scope: "self" }));
-      selfButtons.set("storage", addBtn({ icon: "📦", label: "加入「自動存倉」", action: "storage", scope: "self" }));
       selfButtons.set("rarePickup", addBtn({ icon: "⭐", label: "加入「必撿進包」", action: "rarePickup", scope: "self" }));
-      selfButtons.set("skip", addBtn({ icon: "🚫", label: "加入「不撿」", action: "skip", scope: "self" }));
+      bagOpsWrap = document.createElement("div");
+      menu.append(bagOpsWrap);
     }
 
     addSectionTitle("同步同帳號全部角色");
@@ -525,26 +733,31 @@
     foot.textContent = "按住 Shift + 右鍵可開啟瀏覽器原選單";
     menu.append(foot);
 
+    const clampMenu = () => {
+      if (!menuEl || menuEl !== menu) return;
+      const curLeft = parseFloat(menu.style.left) || x;
+      const curTop = parseFloat(menu.style.top) || y;
+      const rect = menu.getBoundingClientRect();
+      const maxX = Math.max(6, window.innerWidth - rect.width - 8);
+      const maxY = Math.max(6, window.innerHeight - rect.height - 8);
+      menu.style.left = `${Math.min(curLeft, maxX)}px`;
+      menu.style.top = `${Math.min(curTop, maxY)}px`;
+    };
+
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
     document.body.append(menu);
     menuEl = menu;
+    clampMenu();
 
-    // Clamp inside viewport
-    const rect = menu.getBoundingClientRect();
-    const maxX = Math.max(6, window.innerWidth - rect.width - 8);
-    const maxY = Math.max(6, window.innerHeight - rect.height - 8);
-    menu.style.left = `${Math.min(x, maxX)}px`;
-    menu.style.top = `${Math.min(y, maxY)}px`;
-
-    // Async hydrate live flags for current character
+    // Async hydrate live flags & backpack instant actions for current character
     if (curName && M) {
       void (async () => {
         try {
           const allChars = await fetchAccountCharacters();
           const hit = allChars.find((c) => c.name === curName);
           if (!hit || menuEl !== menu) return;
-          const snap = await fetchCharacterSnapshot(hit.id);
+          const [snap, guard] = await Promise.all([fetchCharacterSnapshot(hit.id), fetchItemGuard()]);
           if (menuEl !== menu) return;
           const flags = M.getLootFlags(snap.config || {});
           selfFlags.discard = flags.discardSet.has(item.id);
@@ -555,10 +768,10 @@
 
           const activeLabels = [];
           const updateBtn = (key, icon, name) => {
+            if (selfFlags[key]) activeLabels.push(name);
             const b = selfButtons.get(key);
             if (!b) return;
             if (selfFlags[key]) {
-              activeLabels.push(name);
               b.classList.add("is-active");
               b.textContent = `✓ 移出「${name}」`;
             } else {
@@ -573,6 +786,30 @@
           statusLine.textContent = activeLabels.length
             ? `本角目前：${activeLabels.join("・")}`
             : "本角目前：尚未設定";
+
+          if (bagOpsWrap) {
+            const discardPlan = planInventoryBulkAction(snap, item.id, "discardAll", { guard, itemMeta: item });
+            const sellPlan = planInventoryBulkAction(snap, item.id, "sellAll", { guard, itemMeta: item });
+            bagOpsWrap.replaceChildren();
+            if (discardPlan.ok) {
+              addBtn({
+                icon: "💥",
+                label: `全部丟棄（背包 ×${discardPlan.totalQty}）`,
+                danger: true,
+                parent: bagOpsWrap,
+                onClick: () => void runInventoryBulk({ item, kind: "discardAll" }),
+              });
+            }
+            if (sellPlan.ok && sellPlan.inTown) {
+              addBtn({
+                icon: "💵",
+                label: `全部賣出（背包 ×${sellPlan.totalQty}）`,
+                parent: bagOpsWrap,
+                onClick: () => void runInventoryBulk({ item, kind: "sellAll" }),
+              });
+            }
+            clampMenu();
+          }
         } catch {
           if (menuEl === menu) statusLine.textContent = "PQ小助手快捷選單";
         }
