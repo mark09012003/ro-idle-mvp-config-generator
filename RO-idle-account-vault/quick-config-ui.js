@@ -304,6 +304,21 @@
       return mp ? `${mp.name} (${mp.id})` : mapId;
     }
 
+    const msgTimers = new Map();
+
+    function scheduleMsgAutoClear(key, tone, clearFn) {
+      const prev = msgTimers.get(key);
+      if (prev) clearTimeout(prev);
+      msgTimers.delete(key);
+      if (tone === "ok" || tone === "warn") {
+        const ms = tone === "warn" ? 4500 : 3000;
+        msgTimers.set(key, setTimeout(() => {
+          msgTimers.delete(key);
+          clearFn();
+        }, ms));
+      }
+    }
+
     function setStatus(text, tone = "") {
       qstate.status = text || "";
       qstate.statusTone = tone;
@@ -312,6 +327,11 @@
         elNode.textContent = qstate.status;
         elNode.dataset.tone = qstate.statusTone;
         elNode.hidden = !qstate.status;
+      }
+      if (qstate.status) {
+        scheduleMsgAutoClear("status", tone, () => setStatus("", ""));
+      } else {
+        scheduleMsgAutoClear("status", "", () => {});
       }
     }
 
@@ -1532,10 +1552,19 @@
       const setMcMsg = (text, tone = "ok") => {
         mc.msg = text || "";
         mc.msgTone = tone || "";
-        mcMsgEl.textContent = mc.msg;
-        mcMsgEl.dataset.tone = mc.msgTone;
-        mcMsgEl.hidden = !mc.msg;
+        const liveEl = container?.querySelector("#qc-mc-msg") || mcMsgEl;
+        if (liveEl) {
+          liveEl.textContent = mc.msg;
+          liveEl.dataset.tone = mc.msgTone;
+          liveEl.hidden = !mc.msg;
+        }
+        if (mc.msg) scheduleMsgAutoClear("mc", tone, () => setMcMsg("", ""));
+        else scheduleMsgAutoClear("mc", "", () => {});
       };
+      mcMsgEl.id = "qc-mc-msg";
+      mcMsgEl.title = "點擊關閉提示";
+      mcMsgEl.style.cursor = "pointer";
+      mcMsgEl.addEventListener("click", () => setMcMsg("", ""));
       const listContainer = el("div", { class: "qc-mc-table" });
       let lastVisibleItems = [];
 
@@ -1936,10 +1965,19 @@
       const setLootMsg = (text, tone = "ok") => {
         lt.msg = text || "";
         lt.msgTone = tone || "";
-        lootMsgEl.textContent = lt.msg;
-        lootMsgEl.dataset.tone = lt.msgTone;
-        lootMsgEl.hidden = !lt.msg;
+        const liveEl = container?.querySelector("#qc-loot-msg") || lootMsgEl;
+        if (liveEl) {
+          liveEl.textContent = lt.msg;
+          liveEl.dataset.tone = lt.msgTone;
+          liveEl.hidden = !lt.msg;
+        }
+        if (lt.msg) scheduleMsgAutoClear("loot", tone, () => setLootMsg("", ""));
+        else scheduleMsgAutoClear("loot", "", () => {});
       };
+      lootMsgEl.id = "qc-loot-msg";
+      lootMsgEl.title = "點擊關閉提示";
+      lootMsgEl.style.cursor = "pointer";
+      lootMsgEl.addEventListener("click", () => setLootMsg("", ""));
 
       let lastFilteredIds = [];
 
@@ -2245,10 +2283,19 @@
       const setSupMsg = (text, tone = "ok") => {
         sup.msg = text || "";
         sup.msgTone = tone || "";
-        msgEl.textContent = sup.msg;
-        msgEl.dataset.tone = sup.msgTone;
-        msgEl.hidden = !sup.msg;
+        const liveEl = container?.querySelector("#qc-sup-msg") || msgEl;
+        if (liveEl) {
+          liveEl.textContent = sup.msg;
+          liveEl.dataset.tone = sup.msgTone;
+          liveEl.hidden = !sup.msg;
+        }
+        if (sup.msg) scheduleMsgAutoClear("supply", tone, () => setSupMsg("", ""));
+        else scheduleMsgAutoClear("supply", "", () => {});
       };
+      msgEl.id = "qc-sup-msg";
+      msgEl.title = "點擊關閉提示";
+      msgEl.style.cursor = "pointer";
+      msgEl.addEventListener("click", () => setSupMsg("", ""));
 
       const isArrowOrQuiver = (id) => {
         const nid = Number(id);
@@ -2663,7 +2710,15 @@
       container.replaceChildren();
       container.append(buildTopBar());
 
-      const statusBox = el("p", { id: "qc-status-box", class: "qc-status", "data-tone": qstate.statusTone || "", hidden: !qstate.status }, [qstate.status]);
+      const statusBox = el("p", {
+        id: "qc-status-box",
+        class: "qc-status",
+        "data-tone": qstate.statusTone || "",
+        hidden: !qstate.status,
+        title: "點擊關閉提示",
+        style: "cursor:pointer",
+        onClick: () => setStatus("", ""),
+      }, [qstate.status]);
 
       if (!qstate.draft) {
         container.append(el("div", { class: "qc-body" }, [
