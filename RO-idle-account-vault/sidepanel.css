@@ -2005,7 +2005,20 @@ body {
 }
 .qc-monster-preset-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr .8fr;
+  grid-template-columns: 1.35fr 1.15fr 1fr .9fr .8fr;
+}
+.qc-lure-options:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--using);
+}
+.qc-lure-options .qc-mc-batch-btn {
+  height: 26px;
+  font-size: 12px;
   gap: 4px;
 }
 .qc-monster-preset-row .is-danger {

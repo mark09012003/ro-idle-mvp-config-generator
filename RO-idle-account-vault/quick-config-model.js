@@ -1421,7 +1421,7 @@
     });
   }
 
-  function applyBatchMonsterPreset(list, monsters, preset) {
+  function applyBatchMonsterPreset(list, monsters, preset, options = {}) {
     let next = Array.isArray(list) ? clone(list) : [];
     const items = Array.isArray(monsters) ? monsters : [];
     if (preset === "no_escape") {
@@ -1439,7 +1439,14 @@
       const id = Number(m?.id);
       if (!id) continue;
       const isBoss = m.boss === "mvp" || m.boss === "boss" || m.kind === "mvp" || m.kind === "boss";
-      if (preset === "skip_all") {
+      if (preset === "assist_only") {
+        next = applyMonsterControlPatch(next, id, { action: "defend", escape: "sight" });
+      } else if (preset === "assist_boss" || preset === "boss_only") {
+        next = applyMonsterControlPatch(next, id, {
+          action: isBoss && preset === "boss_only" ? "priority" : "defend",
+          escape: isBoss ? "" : "afterTarget",
+        });
+      } else if (preset === "skip_all") {
         next = applyMonsterControlPatch(next, id, { action: "defend", escape: "" });
       } else if (preset === "normal_after_target") {
         if (!isBoss) next = applyMonsterControlPatch(next, id, { escape: "afterTarget" });
@@ -1449,10 +1456,13 @@
         if (isBoss) next = applyMonsterControlPatch(next, id, { action: "defend", escape: "" });
       } else if (preset === "all_priority") {
         next = applyMonsterControlPatch(next, id, { action: "priority" });
-      } else if (preset === "all_defend" || preset === "assist_only") {
+      } else if (preset === "all_defend") {
         next = applyMonsterControlPatch(next, id, { action: "defend" });
       } else if (preset === "lure_mode") {
-        if (!isBoss) next = applyMonsterControlPatch(next, id, { action: "lure" });
+        next = applyMonsterControlPatch(next, id, {
+          action: !isBoss || options.lureBoss ? "lure" : "defend",
+          escape: isBoss && options.escapeBoss ? "sight" : "",
+        });
       }
     }
     return next;
@@ -1603,17 +1613,16 @@
     if (idx >= 0) {
       const entry = cfg.mapOverrides[idx];
       if (entry.maps.length > 1) {
-        if (cleanRules.length && cfg.mapOverrides.length >= 12) {
+        const cloned = clone(entry);
+        cloned.maps = [mid];
+        if (cleanRules.length) cloned.monsterRules = cleanRules;
+        else delete cloned.monsterRules;
+        const keepMap = hasMapOverrideContent(cloned);
+        if (keepMap && cfg.mapOverrides.length >= 12) {
           return { ok: false, reason: "limit_reached" };
         }
-        // Split this map out cleanly so edits don't accidentally alter sibling maps
         entry.maps = entry.maps.filter((m) => m !== mid);
-        if (cleanRules.length) {
-          const cloned = clone(entry);
-          cloned.maps = [mid];
-          cloned.monsterRules = cleanRules;
-          cfg.mapOverrides.splice(idx + 1, 0, cloned);
-        }
+        if (keepMap) cfg.mapOverrides.splice(idx + 1, 0, cloned);
         return { ok: true };
       }
       if (cleanRules.length) {

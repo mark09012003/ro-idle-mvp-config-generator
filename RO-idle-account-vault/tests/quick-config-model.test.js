@@ -222,8 +222,8 @@ test("lure_mode, assist_only presets, patchMapOverrideLoot, and buildSkillPreset
   ];
   // First mark MVP escape
   let rules = M.applyBatchMonsterPreset([], mons, "mvp_escape");
-  // lure_mode sets non-MVP/Boss to lure while keeping MVP escape intact
-  rules = M.applyBatchMonsterPreset(rules, mons, "lure_mode");
+  // Explicitly request sight escape for bosses while luring regular monsters.
+  rules = M.applyBatchMonsterPreset(rules, mons, "lure_mode", { escapeBoss: true });
   assert.equal(rules.find((r) => r.monsterId === 1219).action, "lure");
   assert.equal(rules.find((r) => r.monsterId === 1268).action, "lure");
   assert.equal(rules.find((r) => r.monsterId === 1272).escape, "sight");
@@ -832,4 +832,33 @@ test("monster shortcuts keep boss and normal escape rules independent", () => {
   const skip = M.applyBatchMonsterPreset(base, monsters, "skip_all");
   assert.ok(skip.filter(r => r.monsterId !== 5).every(r => r.action === "defend" && !r.escape));
   assert.equal(base[0].escape, "sight");
+});
+
+test("monster scenarios replace previous actions and escape triggers for selected monsters", () => {
+  const monsters = [{id:1}, {id:2,boss:"mvp"}, {id:3,kind:"boss"}];
+  let rules = [{monsterId:1,action:"priority",weight:2}, {monsterId:4,action:"attack"}];
+  function apply(preset, options) {
+    rules = M.applyBatchMonsterPreset(rules, monsters, preset, options);
+    assert.equal(rules.find(r => r.monsterId === 1).weight, 2);
+    assert.deepEqual(rules.find(r => r.monsterId === 4), {monsterId:4,action:"attack"});
+    return monsters.map(m => rules.find(r => r.monsterId === m.id)).map(r => [r.action,r.escape]);
+  }
+  const sight = ["defend","sight"], after = ["defend","afterTarget"];
+  const wait = ["defend",undefined], priority = ["priority",undefined];
+  assert.deepEqual(apply("assist_only"), [sight,sight,sight]);
+  assert.deepEqual(apply("assist_boss"), [after,wait,wait]);
+  assert.deepEqual(apply("boss_only"), [after,priority,priority]);
+  for (const lureBoss of [true,false]) for (const escapeBoss of [true,false]) {
+    const boss = [lureBoss ? "lure" : "defend", escapeBoss ? "sight" : undefined];
+    assert.deepEqual(apply("lure_mode", {lureBoss,escapeBoss}), [["lure",undefined],boss,boss]);
+  }
+  assert.deepEqual(M.applyBatchMonsterPreset(rules, monsters, "clear"), [{monsterId:4,action:"attack"}]);
+});
+
+test("clearing one map keeps shared pickup rules and sibling monster settings", () => {
+  const rules = [{monsterId:1,action:"defend"}];
+  const cfg = {mapOverrides:[{maps:["a","b"],rarePickup:[909],monsterRules:rules}]};
+  assert.ok(M.setMapOverrideMonsterRules(cfg, "a", []).ok);
+  assert.deepEqual(M.getMapOverrideEntry(cfg, "a"), {maps:["a"],rarePickup:[909]});
+  assert.deepEqual(M.getMapOverrideEntry(cfg, "b").monsterRules, rules);
 });
