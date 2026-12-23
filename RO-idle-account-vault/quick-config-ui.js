@@ -2355,7 +2355,10 @@
       function rebuildDropList() {
         const flags = M.getLootFlags(d, scopeMapId);
         const kw = String(lt.query || "").trim();
-        const sourceItems = collectSourceItems(Boolean(kw));
+        const exactId = /^#[1-9]\d*$/.test(kw) ? Number(kw.slice(1)) : 0;
+        const sourceItems = exactId && lt.source === "all" && catalogs.itemById.has(exactId)
+          ? [makeItemRowById(exactId, new Map(activeMapDrops.map(row => [row.id, row])))]
+          : collectSourceItems(Boolean(kw));
         const mapNameOnly = (mid) => catalogs.mapById.get(mid)?.name || mid;
         const summaryCache = new Map();
         const getSummary = (id) => {
@@ -2394,6 +2397,7 @@
             const sum = getSummary(row.id);
             if (!isSkip && !(lt.source === "configured" && (sum.global.skip || sum.mapOverrides.some((o) => o.skip)))) return false;
           }
+          if (exactId) return row.id === exactId;
           if (kw) {
             const sum = getSummary(row.id);
             const mapNames = sum.mapOverrides.map((o) => o.mapName);
@@ -3147,7 +3151,28 @@
       container.append(saveSlot);
     }
 
-    return { openForCharacter, close, isOpen: () => qstate.open };
+    async function openItem(character, itemId) {
+      if (qstate.busy || qstate.loadingChar || qstate.batchBusy || qstate.clearBusy || qstate.teamOps.busy) {
+        throw new Error("請等目前操作完成再開啟進階設定。");
+      }
+      const dirty = qstate.open && qstate.draft && qstate.baseConfig &&
+        M.diffConfigPaths(qstate.baseConfig, qstate.draft).dirtyCount > 0;
+      if (dirty && String(qstate.charId) !== String(character.id)) {
+        throw new Error("請先套用或關閉目前角色未儲存的設定。");
+      }
+      if (!dirty) await openForCharacter(character);
+      if (!qstate.draft || !qstate.open || String(qstate.charId) !== String(character.id)) return;
+      qstate.teamOps.open = qstate.batchOpen = qstate.clearOpen = false;
+      qstate.tab = "items";
+      qstate.itemsSubTab = "drops";
+      Object.assign(qstate.loot, {scope: "global", source: "all", cat: "all", stateFilter: "all",
+        query: "#" + itemId, msg: ""});
+      render();
+      const body = container.querySelector(".qc-body");
+      if (body) body.scrollTop = 0;
+    }
+
+    return { openForCharacter, openItem, close, isOpen: () => qstate.open };
   }
 
   root.QuickConfigUI = { createQuickConfigController };

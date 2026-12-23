@@ -3428,6 +3428,34 @@ function closeToolsView() {
   if (!preview) refresh().catch(() => {});
 }
 
+async function bindItemShortcuts() {
+  const {id} = await chrome.windows.getCurrent();
+  const key = "open-item:" + id;
+  let pending = Promise.resolve();
+  const consume = () => {
+    pending = pending.then(async () => {
+      const request = (await chrome.storage.session.get(key))[key];
+      if (!request) return;
+      await chrome.storage.session.remove(key);
+      if (Date.now() - request.at > 30000) return;
+      if (sessionBusy || state.routeBusy) throw new Error("帳號切換中，請稍後再試。");
+      await refresh();
+      const character = liveApplyCharacters().find(c => c.name === request.charName &&
+        (request.charId == null || String(c.id) === String(request.charId)));
+      if (!character || sessionBusy || (playingCharacterName() && playingCharacterName() !== character.name)) {
+        throw new Error("無法確認目前角色，請在遊戲中重新開啟右鍵選單。");
+      }
+      if (toolsViewEl) toolsViewEl.hidden = true;
+      await quickConfigController.openItem(character, request.itemId);
+    }).catch(error => setToast(error.message || String(error)));
+  };
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes[key]?.newValue) consume();
+  });
+  consume();
+}
+if (!preview && quickConfigController) bindItemShortcuts().catch(error => setToast(error.message));
+
 const openToolsBtn = document.querySelector("#open-tools");
 if (openToolsBtn) openToolsBtn.addEventListener("click", () => openToolsView());
 const toolsBackBtn = document.querySelector("#tools-back");

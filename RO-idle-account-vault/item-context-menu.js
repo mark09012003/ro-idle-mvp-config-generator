@@ -1381,6 +1381,18 @@
 
     if (curName) {
       addSectionTitle(`本角（${curName}）`);
+      addBtn({ icon: "⚙", label: "進階設定 ›", onClick: () => {
+        closeMenu();
+        if (detectCurrentCharName() !== curName) return showToast("角色已切換，請重新開啟選單", "error");
+        try {
+          chrome.runtime.sendMessage({
+            type: "ro-vault:open-item", itemId: Number(item.id), charName: curName,
+            charId: hydratedChar?.id ?? null,
+          }).then(result => {
+            if (!result?.ok) showToast(result?.error || "無法開啟側邊欄", "error");
+          }).catch(() => showToast("請重新整理遊戲頁面後再試", "error"));
+        } catch { showToast("請重新整理遊戲頁面後再試", "error"); }
+      } });
       equipOpsWrap = document.createElement("div");
       menu.append(equipOpsWrap);
       const removeRare = addBtn({ icon: "✓", label: "移除必撿", action: "removeRarePickup", scope: "self" });

@@ -11,6 +11,23 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type !== "ro-vault:open-item" || sender.id !== chrome.runtime.id) return;
+  const windowId = sender.tab?.windowId;
+  if (!Number.isInteger(windowId) || !sender.url?.startsWith("https://playpq.com/") ||
+      !Number.isSafeInteger(message.itemId) || message.itemId <= 0 || !message.charName) {
+    reply({ok: false, error: "無法確認角色或物品"});
+    return;
+  }
+  // Open synchronously within the click gesture. Session storage also covers cold panel startup.
+  chrome.sidePanel.open({windowId}).then(() => chrome.storage.session.set({
+    ["open-item:" + windowId]: {
+      charName: message.charName, charId: message.charId, itemId: message.itemId, at: Date.now(),
+    },
+  })).then(() => reply({ok: true})).catch(() => reply({ok: false, error: "無法開啟側邊欄，請更新 Chrome 後重試"}));
+  return true;
+});
 chrome.alarms.create("refresh-live", { periodInMinutes: 5 });
 
 function readPageSnapshot() {
