@@ -891,3 +891,23 @@ test("clearConfigSections, summarizeClearSections, and buildBatchClearPlan reset
   assert.equal(plans[0].commands[0].config.lockMap, "gl_knt02");
   assert.deepEqual(plans[0].commands[0].config.autoSell, [915]);
 });
+
+test("pet supply detects food and selects a supported source without duplicating rules", () => {
+  assert.equal(M.petSupply(null), null);
+  assert.equal(M.petSupply(999999), null);
+  const wanderer = M.petSupply("1208");
+  assert.equal(wanderer.label, "靈魂酒");
+  assert.equal(wanderer.id, 7824);
+  assert.equal(wanderer.source, "townBuy");
+  const poring = M.petSupply(1002);
+  assert.equal(poring.id, 531);
+  assert.equal(poring.source, "restock");
+  const cfg = M.ensureDraftShape({});
+  M.setSupplyRule(cfg, wanderer.id, wanderer);
+  M.setSupplyRule(cfg, wanderer.id, {source: "both"});
+  const rules = M.listMergedSupplyRules(cfg);
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].below, 5);
+  assert.equal(rules[0].qty, 30);
+  assert.equal(rules[0].source, "both");
+});

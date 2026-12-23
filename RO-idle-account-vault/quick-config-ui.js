@@ -294,7 +294,9 @@
 
     function itemName(id) {
       const entry = catalogs.itemById.get(Number(id));
-      return entry ? entry.name : `#${id}`;
+      if (entry) return entry.name;
+      const pet = M.petSupply(qstate.snapshot?.petMob);
+      return pet?.id === Number(id) ? pet.label : `#${id}`;
     }
 
     function monsterName(id) {
@@ -2667,7 +2669,9 @@
       const mergedAll = M.listMergedSupplyRules(d);
       const configuredIds = new Set(mergedAll.map((r) => r.itemId));
       const arrowRules = mergedAll.filter((r) => isArrowOrQuiver(r.itemId));
-      const generalRules = mergedAll.filter((r) => !isArrowOrQuiver(r.itemId));
+      const pet = M.petSupply(qstate.snapshot?.petMob);
+      const petRule = pet && mergedAll.find(r => r.itemId === pet.id);
+      const generalRules = mergedAll.filter((r) => !isArrowOrQuiver(r.itemId) && r.itemId !== pet?.id);
       const SOURCE_BTNS = [["townBuy", "商店"], ["restock", "倉庫"], ["both", "雙補"]];
       const jobCode = String(qstate.snapshot?.job || "").toLowerCase();
       const isArcherJob = /archer|hunter|sniper|bard|clown|dancer|gypsy|rogue|stalker/.test(jobCode);
@@ -3020,7 +3024,23 @@
         ]),
       ]);
 
-      return [generalCard, arrowSection, stoDet, discardDet, advDet];
+      const petCard = el("div", { class: "qc-card" }, [
+        el("h3", { class: "qc-card-title" }, [
+          "🐾 寵物補給",
+          pet ? el("span", { class: "qc-pill-tag" }, [pet.name]) : null,
+        ]),
+        petRule
+          ? el("div", { class: "qc-mc-table" }, [renderSupplyRow(petRule)])
+          : pet
+            ? el("div", { class: "qc-row-wrap" }, [
+                renderQuickChips([pet]),
+                el("span", { class: "qc-hint" }, [`${pet.source === "townBuy" ? "商店" : "倉庫"} · 少於 ${pet.below} 補到 ${pet.qty}`]),
+              ])
+            : el("p", { class: "qc-hint" }, [qstate.snapshot?.petMob
+                ? "尚無這隻寵物的食物資料，可在道具補給中手動新增。"
+                : "目前未攜帶寵物。帶出寵物後重新讀取角色即可偵測食物。"]),
+      ]);
+      return [generalCard, petCard, arrowSection, stoDet, discardDet, advDet];
     }
 
     function buildSaveBar() {

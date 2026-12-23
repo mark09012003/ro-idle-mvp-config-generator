@@ -2445,6 +2445,7 @@ async function readGameCharacterConfigInTab(charId, expectedName, forStudio = fa
       learnedSkills,
       equipment: snapshot.equipment && typeof snapshot.equipment === "object" ? snapshot.equipment : {},
       inventory: inv,
+      petMob: Number(snapshot.pet?.mob) || null,
       config: snapshot.config && typeof snapshot.config === "object" ? snapshot.config : {},
       profiles: Array.isArray(snapshot.profiles) ? snapshot.profiles : [],
       activeProfile: snapshot.activeProfile || null,
@@ -3013,6 +3014,7 @@ function buildPreviewSnapshot(charId, charName) {
       activeProfile: "01",
       learnedSkills: { AC_DOUBLE: 10, SN_SIGHT: 10, SN_SHARPSHOOTING: 5, SN_WINDWALK: 10, AL_HEAL: 10, AL_BLESSING: 10, AL_INCAGI: 10, AC_OWL: 10, BD_RICHMANKIM: 5, BA_POEMBRAGI: 10, BD_ADAPTATION: 1 },
       equipment: { weapon: 1001, ammo: 1002, shield: 1003 },
+      petMob: String(charId) === "1" ? 1208 : null,
       inventory: [
         { uid: 1001, itemId: 1722, refine: 7, cards: [4069, 4069], qty: 1 },
         { uid: 1002, itemId: 1751, refine: 0, cards: [], qty: 1000 },
