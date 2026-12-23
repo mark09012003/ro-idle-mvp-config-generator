@@ -342,6 +342,10 @@
       }
     }
 
+    function characterJob(ch) {
+      return ch.jobLabel || root.AccountVault?.jobName?.(ch.job) || "";
+    }
+
     function liveCharacters() {
       return (bridge.getLiveCharacters && bridge.getLiveCharacters()) || [];
     }
@@ -1067,7 +1071,7 @@
       });
       chars.forEach((ch) => {
         const prefix = ch.running ? "● " : "○ ";
-        const job = ch.jobLabel || (root.AccountVault?.jobName ? root.AccountVault.jobName(ch.job) : "") || "";
+        const job = characterJob(ch);
         const opt = el("option", { value: String(ch.id) }, [`${prefix}${ch.name}${job ? ` (${job})` : ""}`]);
         if (String(ch.id) === String(qstate.charId)) opt.selected = true;
         charSelect.append(opt);
@@ -1375,6 +1379,7 @@
 
       const charChecks = el("div", { class: "qc-batch-list" }, others.map((c) => {
         const cid = String(c.id);
+        const job = characterJob(c);
         return el("label", { class: "qc-check" }, [
           el("input", {
             type: "checkbox",
@@ -1386,7 +1391,8 @@
               render();
             },
           }),
-          `${c.running ? "● " : "○ "}${c.name}`,
+          el("span", { class: "qc-sync-name" }, [`${c.running ? "● " : "○ "}${c.name}`]),
+          job ? el("span", { class: "qc-sync-job" }, [job]) : null,
         ]);
       }));
 

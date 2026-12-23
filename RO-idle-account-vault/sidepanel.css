@@ -1602,6 +1602,16 @@ body {
   max-height: 130px;
   overflow-y: auto;
 }
+.qc-sync-name { overflow-wrap: anywhere; }
+.qc-sync-job {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--using);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
 .qc-sync-summary {
   display: flex;
   flex-direction: column;
