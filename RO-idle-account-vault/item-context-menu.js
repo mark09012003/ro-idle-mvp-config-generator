@@ -462,6 +462,10 @@
     return { isEquippedRow, refine, slotHint };
   }
 
+  function hasRarePickup(config, id) {
+    return Array.isArray(config?.rarePickup) && config.rarePickup.some(value => Number(value) === Number(id));
+  }
+
   function applyItemMenuActionToSnapshot(model, snapshot, itemId, action, mode = "add") {
     if (!model || !snapshot || typeof snapshot !== "object" || !snapshot.config) {
       return { ok: false, commands: [], changed: false, active: false, note: "缺少角色設定" };
@@ -474,7 +478,17 @@
     const draft = model.clone(baseConfig);
     let actionRes = { ok: true, changed: 0, active: false, note: "" };
 
-    if (mode === "clear" || action === "clear") {
+    if (action === "removeRarePickup") {
+      // Remove only this item, including shared multi-map entries without splitting them.
+      draft.rarePickup = draft.rarePickup.filter(value => Number(value) !== id);
+      draft.mapOverrides = draft.mapOverrides.filter(entry => {
+        if (!hasRarePickup(entry, id)) return true;
+        entry.rarePickup = entry.rarePickup.filter(value => Number(value) !== id);
+        if (entry.rarePickup.length) return true;
+        delete entry.rarePickup;
+        return Object.keys(entry).some(key => key !== "maps");
+      });
+    } else if (mode === "clear" || action === "clear") {
       actionRes = model.applyBulkLootAction(draft, [id], "clear");
     } else if (mode === "toggle") {
       actionRes = model.toggleSingleLootAction(draft, id, action);
@@ -549,6 +563,7 @@
   }
 
   const ACTION_LABELS = {
+    removeRarePickup: "必撿",
     discard: "丟棄清單",
     sell: "回城賣出",
     storage: "自動存倉",
@@ -1368,6 +1383,9 @@
       addSectionTitle(`本角（${curName}）`);
       equipOpsWrap = document.createElement("div");
       menu.append(equipOpsWrap);
+      const removeRare = addBtn({ icon: "✓", label: "移除必撿", action: "removeRarePickup", scope: "self" });
+      removeRare.style.display = "none";
+      selfButtons.set("removeRarePickup", removeRare);
       selfButtons.set("discard", addBtn({ icon: "🗑", label: "加入「丟棄清單」", action: "discard", scope: "self", danger: true }));
       selfButtons.get("discard").disabled = true;
       bagOpsWrap = document.createElement("div");
@@ -1409,6 +1427,16 @@
       }
       renderProtection(guard, snap);
       const flags = M.getLootFlags(snap.config);
+      const removeRare = selfButtons.get("removeRarePickup");
+      if (removeRare) {
+        const globalRule = hasRarePickup(snap.config, item.id);
+        const mapCount = (Array.isArray(snap.config.mapOverrides) ? snap.config.mapOverrides : [])
+          .reduce((n, entry) => n + (hasRarePickup(entry, item.id) ? entry.maps?.length || 0 : 0), 0);
+        const scopeLabel = [globalRule && "全域", mapCount && `${mapCount} 張地圖`].filter(Boolean).join("、");
+        removeRare.style.display = scopeLabel ? "" : "none";
+        removeRare.textContent = `✓ 移除必撿（${scopeLabel}）`;
+        removeRare.title = "僅移除本角色此道具的必撿設定，保留優先、存倉、賣出和丟棄等規則";
+      }
       selfFlags.discard = flags.discardSet.has(item.id);
       selfFlags.sell = flags.sellSet.has(item.id);
       selfFlags.storage = flags.storageSet.has(item.id);

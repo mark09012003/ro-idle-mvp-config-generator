@@ -288,3 +288,17 @@ test("storage 海東劍 favorites use only the chosen slot variant", () => {
   assert.deepEqual(ambiguous.variants.map(v => v.id), [1123, 1128]);
   assert.deepEqual(Ctx.protectionActions(ambiguous, {}), []);
 });
+
+test("removeRarePickup only removes the selected ID globally and from map groups", () => {
+  const config = {rarePickup: [909, 910], autoSell: [909], lootPriority: {items:[909]},
+    mapOverrides: [{maps:["a","b"], rarePickup:["909", 911]}, {maps:["c"], rarePickup:[909]},
+      {maps:["d"], rarePickup:[909], lootPriority:{items:[909]}}]};
+  const plan = Ctx.applyItemMenuActionToSnapshot(M, {config}, 909, "removeRarePickup", "toggle");
+  assert.equal(plan.ok, true);
+  const next = plan.commands[0].config;
+  assert.deepEqual(next.rarePickup, [910]);
+  assert.deepEqual(next.autoSell, [909]);
+  assert.deepEqual(next.lootPriority.items, [909]);
+  assert.deepEqual(next.mapOverrides, [{maps:["a","b"],rarePickup:[911]}, {maps:["d"],lootPriority:{items:[909]}}]);
+  assert.equal(Ctx.applyItemMenuActionToSnapshot(M, {config:next}, 909, "removeRarePickup", "toggle").changed, false);
+});
