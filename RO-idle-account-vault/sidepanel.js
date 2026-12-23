@@ -1003,14 +1003,15 @@ async function removeTeam(team) {
 }
 
 function characterViewKey(profile) {
-  const playing = activeProfile() && activeProfile().id === profile.id ? playingCharacterName() : "";
+  const live = Boolean(state.current?.loggedIn && activeProfile()?.id === profile.id);
+  const playing = live ? playingCharacterName() : "";
   const batchId = state.routePack ? state.routePack.batchId : "";
   return (profile.characters || []).map((character) => {
     const inUse = Boolean(playing) && cleanLabel(character && character.name, 24) === playing;
     const key = RouteApply ? RouteApply.characterKey(character) : "";
     const role = key ? (state.routeRoles[key] || "") : "";
     const applied = Boolean(batchId && key && state.routeApplied[key]?.batchId === batchId);
-    return `${characterCaption(character)}\n${character && character.running ? 1 : 0}\n${inUse ? 1 : 0}\n${role}\n${applied ? 1 : 0}`;
+    return `${live}:${character.id}:${characterCaption(character)}\n${character && character.running ? 1 : 0}\n${inUse ? 1 : 0}\n${role}\n${applied ? 1 : 0}`;
   }).join("\n");
 }
 
@@ -1115,7 +1116,7 @@ actions.append(el("button", {
 }
 
 function renderCharacterList(profile) {
-  const isLiveAcctProfile = Boolean(activeProfile() && activeProfile().id === profile.id);
+  const isLiveAcctProfile = Boolean(state.current?.loggedIn && activeProfile()?.id === profile.id);
   const playing = isLiveAcctProfile ? playingCharacterName() : "";
   const isGoogle = AccountVault.isGoogleAccount(profile);
   const list = el("div", { class: "char-list" });
@@ -1162,8 +1163,8 @@ function renderCharacterList(profile) {
         type: "button",
         title: `將「${charName}」的角色資料匯入 Studio 新分頁`,
         "aria-label": `匯入 Studio ${charName}`,
-        onClick: guard(() => openCharacterStudio(character.id, charName)),
-      }, ["Studio"]));
+        onClick: guard(() => openCharacterStudio(profile.id, character.id, charName)),
+      }, ["DPS"]));
     }
     if (isLiveAcctProfile && character.id != null && globalThis.QuickConfigUI) {
       rowBtns.push(el("button", {
@@ -1628,6 +1629,7 @@ async function refreshBody() {
     const updated = await rememberLiveCharacters();
     if (!updated) render();
   }
+  if (!sessionBusy) listEl.classList.remove("session-switching");
   if (state.awaitingTeam) watchAwaitingAccount();
 }
 
@@ -1946,6 +1948,7 @@ async function changeSession(profile, team = "", options = {}) {
     return refresh();
   }
   sessionBusy = true;
+  listEl.classList.add("session-switching");
   try {
     await navigator.locks.request("playpq-session", async () => {
       await refresh();
@@ -2053,7 +2056,10 @@ async function changeSession(profile, team = "", options = {}) {
       if (!profile) watchAwaitingAccount();
       setTimeout(() => refresh().catch(() => {}), 1200);
     });
-  } finally { sessionBusy = false; }
+  } finally {
+    sessionBusy = false;
+    await refresh().catch(() => {});
+  }
 }
 
 async function openInfoPage() {
@@ -2330,7 +2336,9 @@ async function findActiveGameTab() {
 }
 
 let importingStudio = false;
-async function openCharacterStudio(charId, name) {
+async function openCharacterStudio(profileId, charId, name) {
+  const canImport = () => !sessionBusy && state.current?.loggedIn && activeProfile()?.id === profileId;
+  if (!canImport()) return setToast("請等待帳號切換完成。");
   if (preview) return setToast("請在實際登入遊戲後使用 Studio 匯入。");
   if (importingStudio) return setToast("正在匯入角色，請稍候。");
   importingStudio = true;
@@ -2343,6 +2351,7 @@ async function openCharacterStudio(charId, name) {
       func: readGameCharacterConfigInTab,
       args: [String(charId), name, true],
     });
+    if (!canImport()) return setToast("登入帳號已變更，已取消匯入。");
     const data = reply?.result;
     if (!data?.ok || !data.studioHash) throw new Error(data?.error || "無法讀取 Studio 角色資料，請重新整理遊戲分頁。");
     const url = "https://mark09012003.github.io/ro-idle-mvp-config-generator/studio-9k4m2x/";
@@ -3202,6 +3211,7 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
   // Live extension cross-account switching with full restore in finally
   if (state.routeBusy || sessionBusy) throw new Error("請等目前帳號切換或批次操作完成。");
   sessionBusy = true;
+  listEl.classList.add("session-switching");
   const allResults = [];
   try {
     await navigator.locks.request("playpq-session", async () => {
@@ -3254,6 +3264,7 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
     });
   } finally {
     sessionBusy = false;
+    await refresh().catch(() => {});
   }
   return { summary: `整隊${actionLabel}完成（${targetProfiles.length} 帳）`, results: allResults };
 }

@@ -5004,6 +5004,16 @@ function effectRow(definition, isBuff = false) {
         if (row.dataset.effect === selectedBuffId) updateBuffDetailState();
         return;
       }
+      if (select.checked) {
+        // An explicit manual selection can replace a snapshot effect.
+        for (const box of $("active-buffs").querySelectorAll("input:checked")) {
+          const active = scenario.active[Number(box.value)];
+          if (active && (active.id === definition.id || (definition.group && definition.group === active.group))) {
+            box.checked = false;
+          }
+        }
+        syncActiveBuffControls();
+      }
       updateBuffCard(row);
       if (row.dataset.effect === selectedBuffId) updateBuffDetailState();
       filterEffects("buff");
@@ -5449,11 +5459,18 @@ function syncActiveBuffControls() {
     const sameId = activeIds.has(row.dataset.effect);
     const sameGroup = !sameId && Boolean(row.dataset.group && activeGroups.has(row.dataset.group));
     const active = sameId || sameGroup;
+    const toggle = row.querySelector(".effect-toggle");
+    if (active && toggle.checked) {
+      toggle.checked = false;
+      updateBuffCard(row);
+      if (row.dataset.effect === selectedBuffId) updateBuffDetailState();
+    }
     row.classList.toggle("is-active-from-snapshot", active);
     tag.hidden = !active;
     if (sameId) tag.textContent = "身上已有";
     else if (sameGroup) tag.textContent = "同類已套用";
   }
+  updateBuffSelectionUi();
   updateBuffTabBadge();
 }
 
@@ -6341,6 +6358,13 @@ async function applyLoadedSnapshot(nextSnapshot, {
       dpsSettingsHydrated = true;
       renderComparePanel();
     }
+    // A new game snapshot has its own buff order. Never reuse indices from
+    // a different character. Explicit saved builds retain their selection.
+    if (!isCustom && !simPreset) {
+      for (const box of $("active-buffs").querySelectorAll("input")) box.checked = true;
+    }
+    syncActiveBuffControls();
+    filterEffects("buff");
     renderBuildTab();
     renderSkillTree();
     refreshBuffSourceGroups();
@@ -7883,7 +7907,7 @@ for (const pill of document.querySelectorAll("[data-buff-view]")) {
 }
 $("buff-select-all").onclick = () => {
   for (const row of $("extra-buffs").querySelectorAll(".effect-row")) {
-    row.querySelector(".effect-toggle").checked = true;
+    row.querySelector(".effect-toggle").checked = !row.classList.contains("is-active-from-snapshot");
     updateBuffCard(row);
   }
   updateBuffSelectionUi();
