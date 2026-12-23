@@ -537,6 +537,7 @@ function draftFingerprint(snap, ov, simPreset = null) {
     j: snap.character.job,
     bl: snap.character.baseLv,
     jl: snap.character.jobLv,
+    firstJobLv: currentFirstJobLv,
     st: snap.character.stats,
     sk: snap.character.skills,
     ov: ov || {},
@@ -6297,11 +6298,30 @@ async function refreshDerivedCatalogs() {
   await showStats();
 }
 
+function resolveFirstJobLv(c, jobDef, savedLv) {
+  for (const value of [savedLv, c.firstJobLv]) {
+    const lv = Number(value);
+    if (Number.isInteger(lv) && lv >= 40 && lv <= 50) return lv;
+  }
+  if (jobDef?.tier !== 2 || !c.skills) return 50;
+  const bd = getSkillTierBreakdown(jobDef, c.skills, c.jobLv, 50);
+  if (!bd.isSecondJob) return 50;
+  // Second-job points can also be spent on first-job skills.
+  const left = Number(c.skillPoints);
+  if (c.skillPoints != null && c.skillPoints !== "" && Number.isInteger(left) && left >= 0) {
+    const lv = bd.firstSpent + bd.secondSpent + left - bd.secondCap + 1;
+    if (lv >= 40 && lv <= 50 && (!bd.secondSpent || lv <= bd.firstSpent + 1)) return lv;
+  }
+  // Without a balance, use the highest level compatible with unlocked second skills.
+  if (bd.secondSpent > 0 && bd.firstSpent >= 39) return Math.min(50, bd.firstSpent + 1);
+  return 50;
+}
+
 async function applyLoadedSnapshot(nextSnapshot, {
   save = true,
   isCustom = false,
   rebirths,
-  firstJobLv = 50,
+  firstJobLv,
   overrides = {},
   simPreset = null,
   sourceLabel = "",
@@ -6329,7 +6349,7 @@ async function applyLoadedSnapshot(nextSnapshot, {
       ? inferredRebirths
       : (!isCustom && snapshot.character?.rebirth && inferredRebirths > rebirths ? inferredRebirths : rebirths);
     currentRebirths = Math.max(0, Math.min(MAX_REBIRTHS, Math.trunc(resolvedRebirths)));
-    currentFirstJobLv = firstJobLv ?? 50;
+    currentFirstJobLv = resolveFirstJobLv(snapshot.character, jobDef, firstJobLv ?? nextSnapshot.firstJobLv);
     selectedSkillId = null;
 
     const [nextSkills, nextSupport, nextScenario, nextCatalog] = await Promise.all([
@@ -7585,6 +7605,9 @@ $("build-first-job-lv").onchange = () => {
   currentFirstJobLv = Math.max(40, Math.min(50, Math.trunc(Number($("build-first-job-lv").value) || 50)));
   $("build-first-job-lv").value = String(currentFirstJobLv);
   renderSkillTree();
+  updateBuildValidationUi();
+  renderBuildProgressBar();
+  renderSavedBar();
 };
 
 $("build-riding").onchange = () => {
@@ -8600,7 +8623,7 @@ function setupWebMode() {
       save: true,
       isCustom: isBuildExport ? Boolean(parsed.isCustom) : false,
       rebirths: isBuildExport ? parsed.rebirths : undefined,
-      firstJobLv: isBuildExport ? parsed.firstJobLv : 50,
+      firstJobLv: parsed.firstJobLv,
       overrides: isBuildExport ? parsed.equipOverrides : {},
       simPreset: isBuildExport ? (parsed.simPreset ?? null) : null,
       sourceLabel,
@@ -8705,7 +8728,7 @@ function setupWebMode() {
         save: true,
         isCustom: isBuildExport ? Boolean(parsed.isCustom) : false,
         rebirths: isBuildExport ? parsed.rebirths : undefined,
-        firstJobLv: isBuildExport ? parsed.firstJobLv : 50,
+        firstJobLv: parsed.firstJobLv,
         overrides: isBuildExport ? parsed.equipOverrides : {},
         simPreset: isBuildExport ? (parsed.simPreset ?? null) : null,
         sourceLabel: file.name,
@@ -8843,7 +8866,7 @@ function setupWebMode() {
           save: true,
           isCustom: isBuildExport ? Boolean(fromHash.isCustom) : false,
           rebirths: isBuildExport ? fromHash.rebirths : undefined,
-          firstJobLv: isBuildExport ? fromHash.firstJobLv : 50,
+          firstJobLv: fromHash.firstJobLv,
           overrides: isBuildExport ? fromHash.equipOverrides : {},
           simPreset: isBuildExport ? (fromHash.simPreset ?? null) : null,
           sourceLabel: isBuildExport ? "從傳送連結載入" : "從遊戲分頁傳送",
@@ -8954,7 +8977,7 @@ async function init() {
           save: true,
           isCustom: isBuildExport ? Boolean(fromHash.isCustom) : false,
           rebirths: isBuildExport ? fromHash.rebirths : undefined,
-          firstJobLv: isBuildExport ? fromHash.firstJobLv : 50,
+          firstJobLv: fromHash.firstJobLv,
           overrides: isBuildExport ? fromHash.equipOverrides : {},
           simPreset: isBuildExport ? (fromHash.simPreset ?? null) : null,
           sourceLabel: isBuildExport ? "從傳送連結載入" : "從遊戲分頁傳送",
