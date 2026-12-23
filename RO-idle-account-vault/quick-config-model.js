@@ -24,6 +24,40 @@
     { id: "macros", label: "巨集與自動切配置", keys: ["macros", "profileSwitch"] },
   ];
 
+  const CLEAR_SECTIONS = [
+    { id: "map.lock", tab: "map", label: "固定掛機地圖", keys: ["lockMap"] },
+    { id: "map.rotation", tab: "map", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.targets", tab: "map", label: "選怪／白黑名單", keys: ["targets", "lureCount"] },
+    { id: "map.monsterRules", tab: "map", label: "全域怪物控制", keys: ["monsterRules"] },
+    { id: "map.overrides", tab: "map", label: "單一地圖覆寫", keys: ["mapOverrides"] },
+    { id: "recovery.potions", tab: "recovery", label: "藥水與解異常", keys: ["hpPotion", "spPotion", "buffPotion", "cureItems"] },
+    { id: "recovery.sit", tab: "recovery", label: "坐下與回復順序", keys: ["sit", "recovery"] },
+    { id: "escape", tab: "recovery", label: "逃生與安全防護", keys: ["escape", "siegeThreshold", "autoReturnAfterWing"] },
+    { id: "basic.stop", tab: "recovery", label: "復掛／停止條件", keys: ["autoResumeAfterDeath", "deathLimit", "stopOnOverweight", "stopOnNoIncome", "stopAtLv"] },
+    { id: "items.loot", tab: "items", label: "撿取／過濾／必撿", keys: ["autoLoot", "lootFilter", "lootRule", "lootPriority", "rarePickup"] },
+    { id: "items.discard", tab: "items", label: "丟棄清單", keys: ["autoDiscard"] },
+    { id: "items.sell", tab: "items", label: "回城賣出清單", keys: ["autoSell"] },
+    { id: "items.storage", tab: "items", label: "自動存倉與保留", keys: ["autoStorage"] },
+    { id: "items.supply", tab: "items", label: "補貨／即買／箭筒", keys: ["townBuy", "restock", "autoBuy"] },
+    { id: "items.misc", tab: "items", label: "負重／修裝／鑑定", keys: ["supplyWeightPercent", "autoRepair", "autoIdentify"] },
+    { id: "skills", tab: "skills", label: "掛機與切磋技能", keys: ["skills", "duel"] },
+    { id: "equip", tab: "skills", label: "依怪物換裝規則", keys: ["equipRules"] },
+    { id: "basic.combat", tab: "party", label: "攻擊方式／狂怒", keys: ["combat", "autoBerserk"] },
+    { id: "basic.party", tab: "party", label: "組隊協助與輔助", keys: ["partyAssist", "partyAssistSkipEscape", "partyAssistNames", "partySupport"] },
+    { id: "homun_pet", tab: "party", label: "生命體與寵物", keys: ["homun", "pet"] },
+    { id: "stats", tab: "party", label: "六圍自動配點", keys: ["statsAddAuto"] },
+    { id: "macros", tab: "macros", label: "巨集與自動切配置", keys: ["macros", "profileSwitch"] },
+  ];
+
+  const CLEAR_SECTION_ALIASES = {
+    "map.monsters": ["map.targets", "map.monsterRules", "map.overrides"],
+    monsters: ["map.targets", "map.monsterRules", "map.overrides"],
+    basic: ["basic.combat", "basic.party", "basic.stop"],
+    map: ["map.lock", "map.rotation"],
+    recovery: ["recovery.potions", "recovery.sit"],
+    items: ["items.sell", "items.storage", "items.supply", "items.loot", "items.discard", "items.misc"],
+  };
+
   // Legacy coarse group aliases for backward compatibility
   const LEGACY_SECTION_ALIASES = {
     basic: ["basic.combat", "basic.party", "basic.stop"],
@@ -822,6 +856,132 @@
       }
     }
     return [...out];
+  }
+
+  function expandClearSectionIds(sectionIds) {
+    const out = new Set();
+    for (const id of (Array.isArray(sectionIds) ? sectionIds : [])) {
+      if (CLEAR_SECTION_ALIASES[id]) {
+        CLEAR_SECTION_ALIASES[id].forEach((sub) => out.add(sub));
+      } else if (CLEAR_SECTIONS.some((s) => s.id === id)) {
+        out.add(id);
+      }
+    }
+    return [...out];
+  }
+
+  function clearConfigSections(rawConfig, sectionIds) {
+    const next = isPlainObject(rawConfig) ? clone(rawConfig) : {};
+    const expanded = expandClearSectionIds(sectionIds);
+    if (!expanded.length) return next;
+    const cleanDefaults = ensureDraftShape({});
+    const keysToClear = new Set();
+    for (const id of expanded) {
+      const def = CLEAR_SECTIONS.find((s) => s.id === id);
+      if (def) def.keys.forEach((k) => keysToClear.add(k));
+    }
+    for (const k of keysToClear) {
+      if (Object.prototype.hasOwnProperty.call(cleanDefaults, k)) {
+        next[k] = clone(cleanDefaults[k]);
+      } else {
+        delete next[k];
+      }
+    }
+    return next;
+  }
+
+  function summarizeClearSections(rawConfig) {
+    const cur = ensureDraftShape(rawConfig || {});
+    const clean = ensureDraftShape({});
+    const out = {};
+    for (const sec of CLEAR_SECTIONS) {
+      let changed = false;
+      for (const k of sec.keys) {
+        if (!deepEqual(cur[k], clean[k])) {
+          changed = true;
+          break;
+        }
+      }
+      let badge = "";
+      if (changed) {
+        if (sec.id === "map.lock") badge = cur.lockMap || "已設";
+        else if (sec.id === "map.rotation") badge = `${cur.mapRotation?.maps?.length || 0}站`;
+        else if (sec.id === "map.monsterRules") badge = `${cur.monsterRules?.length || 0}隻`;
+        else if (sec.id === "map.overrides") badge = `${cur.mapOverrides?.length || 0}張`;
+        else if (sec.id === "map.targets") {
+          const n = (cur.targets?.whitelist?.length || 0) + (cur.targets?.blacklist?.length || 0);
+          badge = n ? `${n}隻` : "已設";
+        } else if (sec.id === "items.discard") badge = `${cur.autoDiscard?.length || 0}項`;
+        else if (sec.id === "items.sell") badge = `${cur.autoSell?.length || 0}項`;
+        else if (sec.id === "items.storage") badge = cur.autoStorage?.items?.length ? `${cur.autoStorage.items.length}項` : "已設";
+        else if (sec.id === "items.supply") {
+          const n = (cur.townBuy?.length || 0) + (cur.restock?.length || 0) + (cur.autoBuy?.gems?.length || 0);
+          badge = n ? `${n}項` : "已設";
+        } else if (sec.id === "items.loot") {
+          const n = (cur.rarePickup?.length || 0) + (cur.lootFilter?.items?.length || 0) + (cur.lootPriority?.items?.length || 0);
+          badge = n ? `${n}項` : "已設";
+        } else if (sec.id === "skills") badge = cur.skills?.length ? `${cur.skills.length}招` : "已設";
+        else if (sec.id === "equip") badge = `${cur.equipRules?.length || 0}條`;
+        else if (sec.id === "stats") badge = cur.statsAddAuto?.list?.length ? `${cur.statsAddAuto.list.length}條` : "已設";
+        else if (sec.id === "macros") {
+          const n = (cur.macros?.length || 0) + (cur.profileSwitch?.length || 0);
+          badge = n ? `${n}條` : "已設";
+        } else {
+          badge = "已設";
+        }
+      }
+      out[sec.id] = { hasContent: changed, badge };
+    }
+    return out;
+  }
+
+  function buildBatchClearPlan(targetEntries, sectionIds, syncMode = "active") {
+    const expanded = expandClearSectionIds(sectionIds);
+    const plans = [];
+    for (const entry of (Array.isArray(targetEntries) ? targetEntries : [])) {
+      const snap = entry?.snapshot;
+      if (!snap || !snap.config) {
+        plans.push({
+          charId: entry?.charId,
+          charName: entry?.charName || "",
+          commands: [],
+          skippedReason: "無法讀取設定",
+        });
+        continue;
+      }
+      if (!expanded.length) {
+        plans.push({
+          charId: entry.charId,
+          charName: entry.charName || "",
+          commands: [],
+          skippedReason: "未選取區塊",
+        });
+        continue;
+      }
+      const commands = [];
+      const liveCleared = clearConfigSections(snap.config, expanded);
+      if (!deepEqual(ensureDraftShape(snap.config), ensureDraftShape(liveCleared))) {
+        commands.push({ type: "updateConfig", config: liveCleared });
+      }
+      const profiles = resolveTargetProfiles(snap, syncMode);
+      const syncedProfiles = [];
+      for (const prof of profiles) {
+        const profCleared = clearConfigSections(prof.config || {}, expanded);
+        if (!deepEqual(ensureDraftShape(prof.config || {}), ensureDraftShape(profCleared))) {
+          commands.push({ type: "profileSave", name: prof.name, config: profCleared });
+          syncedProfiles.push(prof.name);
+        }
+      }
+      plans.push({
+        charId: entry.charId,
+        charName: entry.charName || "",
+        commands,
+        syncedProfiles,
+        clearedLiveConfig: liveCleared,
+        skippedReason: commands.length ? "" : "原本已為空",
+      });
+    }
+    return plans;
   }
 
   function mergeSectionKeys(targetConfig, sourceConfig, sectionIds) {
@@ -2621,6 +2781,7 @@
   const exported = {
     NUMERIC_PROFILE_RE,
     SYNC_SECTIONS,
+    CLEAR_SECTIONS,
     TAB_SECTION_MAP,
     SYNC_PRESETS,
     getSyncPresetSections,
@@ -2670,6 +2831,10 @@
     mergeConfigChanges,
     mergeConfigDelta,
     expandSectionIds,
+    expandClearSectionIds,
+    clearConfigSections,
+    summarizeClearSections,
+    buildBatchClearPlan,
     mergeSectionKeys,
     listNumericProfiles,
     recommendSyncMode,

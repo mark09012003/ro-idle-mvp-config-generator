@@ -836,3 +836,58 @@ test("monster shortcuts keep boss and normal escape rules independent", () => {
   assert.ok(skip.filter(r => r.monsterId !== 5).every(r => r.action === "defend" && !r.escape));
   assert.equal(base[0].escape, "sight");
 });
+
+test("clearConfigSections, summarizeClearSections, and buildBatchClearPlan reset only chosen sections safely", () => {
+  const rich = M.ensureDraftShape({
+    lockMap: "gl_knt02",
+    mapRotation: { enabled: true, maps: [{ mapId: "gl_knt02", minutes: 10 }] },
+    monsterRules: [{ monsterId: 1219, action: "priority" }],
+    mapOverrides: [{ maps: ["gl_knt02"], rarePickup: [4142] }],
+    autoDiscard: [909, 914],
+    autoSell: [915],
+    autoStorage: { enabled: true, abovePercent: 70, onReturn: true, items: [984], keep: { 984: 2 } },
+    skills: [{ skill: "KN_BOWLINGBASH", lv: 10, use: "attack", percent: 15 }],
+    equipRules: [{ monsterIds: [1219], items: [1101] }],
+    macros: [{ name: "M1", steps: [] }],
+  });
+
+  const summary = M.summarizeClearSections(rich);
+  assert.equal(summary["map.lock"].hasContent, true);
+  assert.equal(summary["map.lock"].badge, "gl_knt02");
+  assert.equal(summary["map.overrides"].badge, "1張");
+  assert.equal(summary["items.discard"].badge, "2項");
+  assert.equal(summary["skills"].badge, "1招");
+  assert.equal(summary["stats"].hasContent, false);
+
+  // Clearing only items.discard and map.overrides leaves skills, autoSell, monsterRules, lockMap intact
+  const cleared = M.clearConfigSections(rich, ["items.discard", "map.overrides"]);
+  assert.equal("autoDiscard" in cleared, false);
+  assert.deepEqual(cleared.mapOverrides, []);
+  assert.equal(cleared.lockMap, "gl_knt02");
+  assert.deepEqual(cleared.autoSell, [915]);
+  assert.equal(cleared.monsterRules.length, 1);
+  assert.equal(cleared.skills.length, 1);
+
+  // Batch clear: even when live is ALREADY empty for autoDiscard, numeric profile "02" still gets cleared while preserving its lockMap
+  const snap = {
+    activeProfile: "01",
+    config: M.ensureDraftShape({ lockMap: "prt_fild08", autoSell: [915] }),
+    profiles: [
+      { name: "01", config: { lockMap: "prt_fild08", autoSell: [915] } },
+      { name: "02", config: { lockMap: "gl_knt02", autoDiscard: [909, 914], autoSell: [915] } },
+    ],
+  };
+  const plans = M.buildBatchClearPlan(
+    [{ charId: "c1", charName: "騎士", snapshot: snap }],
+    ["items.discard"],
+    "numeric"
+  );
+  assert.equal(plans.length, 1);
+  assert.equal(plans[0].skippedReason, "");
+  assert.equal(plans[0].commands.length, 1);
+  assert.equal(plans[0].commands[0].type, "profileSave");
+  assert.equal(plans[0].commands[0].name, "02");
+  assert.equal("autoDiscard" in plans[0].commands[0].config, false);
+  assert.equal(plans[0].commands[0].config.lockMap, "gl_knt02");
+  assert.deepEqual(plans[0].commands[0].config.autoSell, [915]);
+});

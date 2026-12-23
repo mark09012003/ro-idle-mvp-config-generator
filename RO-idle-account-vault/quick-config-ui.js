@@ -125,6 +125,13 @@
       batchSyncMode: "active",
       batchBusy: false,
       batchLog: "",
+      clearOpen: false,
+      clearScope: "self", // self | batch
+      clearChars: new Set(),
+      clearSections: new Set(),
+      clearSyncMode: "active",
+      clearBusy: false,
+      clearLog: "",
       lastSavedChange: null,
       showClosedMaps: false,
       detectingStage: false,
@@ -373,6 +380,8 @@
         qstate.quickStat = { cmd: "", targets: {}, busy: false, msg: "", msgTone: "" };
         qstate.batchOpen = false;
         qstate.batchLog = "";
+        qstate.clearOpen = false;
+        qstate.clearLog = "";
         qstate.status = "";
         qstate.statusTone = "";
       } catch (err) {
@@ -418,6 +427,7 @@
       }
       qstate.open = false;
       qstate.batchOpen = false;
+      qstate.clearOpen = false;
       qstate.teamOps.open = false;
       if (container) container.hidden = true;
       if (vaultView) vaultView.hidden = false;
@@ -570,6 +580,7 @@
     function openBatchPanel(preferredMode = "") {
       const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
       qstate.batchOpen = true;
+      qstate.clearOpen = false;
       qstate.teamOps.open = false;
       qstate.batchLog = "";
       if (qstate.batchChars.size === 0) {
@@ -694,6 +705,145 @@
         qstate.batchLog = `同步失敗：${err?.message || String(err)}`;
       } finally {
         qstate.batchBusy = false;
+        render();
+      }
+    }
+
+    function openClearPanel() {
+      qstate.clearOpen = true;
+      qstate.batchOpen = false;
+      qstate.teamOps.open = false;
+      qstate.clearLog = "";
+      qstate.clearSyncMode = qstate.syncMode || "active";
+      if (qstate.clearChars.size === 0) {
+        liveCharacters().forEach((c) => qstate.clearChars.add(String(c.id)));
+      }
+      render();
+      const bodyEl = container?.querySelector(".qc-body");
+      if (bodyEl) bodyEl.scrollTop = 0;
+    }
+
+    function applyClearToDraftOnly() {
+      if (qstate.clearBusy || !qstate.draft) return;
+      const sectionIds = [...qstate.clearSections];
+      if (!sectionIds.length) {
+        qstate.clearLog = "請先勾選至少 1 個要清空的區塊。";
+        render();
+        return;
+      }
+      const next = M.clearConfigSections(qstate.draft, sectionIds);
+      qstate.draft = M.ensureDraftShape(next);
+      const names = sectionIds
+        .map((id) => M.CLEAR_SECTIONS.find((s) => s.id === id)?.label || id)
+        .join("、");
+      qstate.clearLog = `已於草稿清空：${names}（請檢視下方「套用設定」按鈕送出，或按「還原」取消）。`;
+      render();
+    }
+
+    async function runClearSections() {
+      if (qstate.clearBusy || !qstate.draft) return;
+      const sectionIds = [...qstate.clearSections];
+      if (!sectionIds.length) {
+        qstate.clearLog = "請先勾選至少 1 個要清空的區塊。";
+        render();
+        return;
+      }
+      const allChars = liveCharacters();
+      const isBatch = qstate.clearScope === "batch" && allChars.length > 1;
+      const targetIds = isBatch
+        ? [...qstate.clearChars].filter((id) => allChars.some((c) => String(c.id) === String(id)))
+        : [String(qstate.charId)];
+      if (!targetIds.length) {
+        qstate.clearLog = "請先勾選至少 1 隻目標角色。";
+        render();
+        return;
+      }
+
+      const secNames = sectionIds
+        .map((id) => M.CLEAR_SECTIONS.find((s) => s.id === id)?.label || id)
+        .join("、");
+      const targetNames = targetIds
+        .map((cid) => allChars.find((c) => String(c.id) === String(cid))?.name || cid)
+        .join("、");
+      const modeMap = {
+        live: "僅即時設定",
+        active: "即時 + 目前配置檔",
+        numeric: "即時 + 巡迴檔 (01~10)",
+        all: "即時 + 全部配置檔",
+      };
+      const syncMode = isBatch ? qstate.clearSyncMode : (qstate.clearSyncMode || qstate.syncMode || "live");
+      const okConfirm = window.confirm(
+        `確定要清空以下區塊並立即寫入伺服器？\n\n`
+        + `• 清空區塊（${sectionIds.length}）：${secNames}\n`
+        + `• 目標角色（${targetIds.length}）：${targetNames}\n`
+        + `• 寫入範圍：${modeMap[syncMode] || syncMode}\n\n`
+        + `此動作不會影響未勾選的其他區塊。`
+      );
+      if (!okConfirm) return;
+
+      qstate.clearBusy = true;
+      qstate.clearLog = `正在準備清空 ${targetIds.length} 隻角色…`;
+      render();
+      try {
+        const entries = [];
+        for (const cid of targetIds) {
+          const ch = allChars.find((c) => String(c.id) === String(cid));
+          const cname = ch?.name || cid;
+          if (String(cid) === String(qstate.charId) && qstate.snapshot) {
+            entries.push({ charId: String(cid), charName: cname, snapshot: qstate.snapshot });
+          } else {
+            qstate.clearLog = `讀取「${cname}」設定中…`;
+            render();
+            const snap = await bridge.readCharacter(String(cid), cname);
+            entries.push({ charId: String(cid), charName: cname, snapshot: snap?.ok ? snap : null });
+          }
+        }
+        const plans = M.buildBatchClearPlan(entries, sectionIds, syncMode);
+        const results = [];
+        let clearedSelf = false;
+        for (const plan of plans) {
+          if (plan.skippedReason || !plan.commands.length) {
+            results.push(`— ${plan.charName}（${plan.skippedReason || "無變更"}）`);
+            continue;
+          }
+          qstate.clearLog = `正在清空「${plan.charName}」…`;
+          render();
+          let ok = true;
+          let errMsg = "";
+          for (let i = 0; i < plan.commands.length; i += 1) {
+            const cmd = plan.commands[i];
+            const r = await bridge.sendCommand(plan.charId, cmd);
+            if (!r || !r.ok) { ok = false; errMsg = r?.error || "寫入失敗"; break; }
+            if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 100));
+          }
+          if (ok) {
+            results.push(`✓ ${plan.charName}${plan.syncedProfiles?.length ? `(+${plan.syncedProfiles.length}檔)` : ""}`);
+            if (String(plan.charId) === String(qstate.charId)) {
+              clearedSelf = true;
+              const updatedLive = plan.clearedLiveConfig;
+              qstate.snapshot = {
+                ...qstate.snapshot,
+                config: M.clone(updatedLive),
+                profiles: (qstate.snapshot.profiles || []).map((p) => {
+                  const saved = plan.commands.find((c) => c.type === "profileSave" && c.name === p.name);
+                  return saved ? { ...p, config: M.clone(saved.config) } : p;
+                }),
+              };
+              const normalized = M.ensureDraftShape(updatedLive);
+              qstate.baseConfig = M.clone(normalized);
+              qstate.draft = M.clone(normalized);
+            }
+          } else {
+            results.push(`✕ ${plan.charName}（${errMsg}）`);
+          }
+        }
+        qstate.clearLog = results.join(" · ");
+        if (clearedSelf) setStatus(`已清空所選 ${sectionIds.length} 個區塊`, "ok");
+        if (bridge.onToast) bridge.onToast(`已清空區塊（${targetIds.length} 隻）`);
+      } catch (err) {
+        qstate.clearLog = `清空失敗：${err?.message || String(err)}`;
+      } finally {
+        qstate.clearBusy = false;
         render();
       }
     }
@@ -996,7 +1146,10 @@
         title: "全隊開始／停止掛機、存檔／切換／刪除配置",
         onClick: () => {
           qstate.teamOps.open = !qstate.teamOps.open;
-          if (qstate.teamOps.open) qstate.batchOpen = false;
+          if (qstate.teamOps.open) {
+            qstate.batchOpen = false;
+            qstate.clearOpen = false;
+          }
           render();
         },
       }, ["⚡ 全隊"]);
@@ -1017,9 +1170,24 @@
         },
       }, ["⇄ 同步"]);
 
+      const clearBtn = el("button", {
+        class: `btn tiny ${qstate.clearOpen ? "danger" : ""}`,
+        type: "button",
+        disabled: qstate.busy || qstate.loadingChar || !qstate.draft,
+        title: "快速清空指定區塊設定（支援本角或批次同帳號多角色）",
+        onClick: () => {
+          if (qstate.clearOpen) {
+            qstate.clearOpen = false;
+            render();
+          } else {
+            openClearPanel();
+          }
+        },
+      }, ["🧹 清空"]);
+
       return el("header", { class: "qc-topbar" }, [
         topRow,
-        el("div", { class: "qc-profile-row" }, [el("span", { class: "qc-profile-label" }, ["配置"]), profSelect, applyProfBtn, delProfBtn, teamBtn, batchBtn]),
+        el("div", { class: "qc-profile-row" }, [el("span", { class: "qc-profile-label" }, ["配置"]), profSelect, applyProfBtn, delProfBtn, teamBtn, batchBtn, clearBtn]),
       ]);
     }
 
@@ -1334,6 +1502,175 @@
         el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]),
         el("button", { class: "btn tiny primary", type: "button", disabled: actionDisabled, onClick: runBatchSync }, [qstate.batchBusy ? "同步中…" : actionBtnLabel]),
         qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
+      ]);
+    }
+
+    function buildClearPanel() {
+      if (!qstate.clearOpen || !qstate.draft) return null;
+      const allChars = liveCharacters();
+      const summary = M.summarizeClearSections(qstate.draft);
+      const tabOrder = [
+        ["map", "地圖與怪控"],
+        ["recovery", "喝水與逃生"],
+        ["items", "補給與撿取"],
+        ["skills", "技能與換裝"],
+        ["party", "組隊・寵・點"],
+        ["macros", "巨集與配置"],
+      ];
+      const currentTabSections = M.CLEAR_SECTIONS.filter((s) => s.tab === qstate.tab);
+      const nonEmptySectionIds = M.CLEAR_SECTIONS.filter((s) => summary[s.id]?.hasContent).map((s) => s.id);
+      const selectedCount = qstate.clearSections.size;
+      const isBatch = qstate.clearScope === "batch" && allChars.length > 1;
+      const selectedCharCount = isBatch
+        ? allChars.filter((c) => qstate.clearChars.has(String(c.id))).length
+        : 1;
+
+      const scopeTabs = allChars.length > 1
+        ? el("div", { class: "qc-mc-scope" }, [
+            el("button", {
+              type: "button",
+              class: `qc-mc-scope-btn${!isBatch ? " is-active" : ""}`,
+              disabled: qstate.clearBusy,
+              onClick: () => { qstate.clearScope = "self"; render(); },
+            }, [`僅本角（${qstate.charName}）`]),
+            el("button", {
+              type: "button",
+              class: `qc-mc-scope-btn${isBatch ? " is-active" : ""}`,
+              disabled: qstate.clearBusy,
+              onClick: () => { qstate.clearScope = "batch"; render(); },
+            }, [`批次多角色（${allChars.length} 隻）`]),
+          ])
+        : null;
+
+      const quickBar = el("div", { class: "qc-row" }, [
+        el("strong", { style: "font-size:11.5px" }, [`選擇要清空的區塊（已選 ${selectedCount}）`]),
+        el("div", { class: "qc-row-wrap" }, [
+          el("button", {
+            class: "btn tiny",
+            type: "button",
+            disabled: qstate.clearBusy,
+            title: "選取目前所在分頁的區塊",
+            onClick: () => {
+              const tabNonEmpty = currentTabSections.filter((s) => summary[s.id]?.hasContent);
+              const pick = tabNonEmpty.length ? tabNonEmpty : currentTabSections;
+              qstate.clearSections = new Set(pick.map((s) => s.id));
+              render();
+            },
+          }, ["目前分頁"]),
+          nonEmptySectionIds.length
+            ? el("button", {
+                class: "btn tiny",
+                type: "button",
+                disabled: qstate.clearBusy,
+                onClick: () => { qstate.clearSections = new Set(nonEmptySectionIds); render(); },
+              }, [`有設定的 (${nonEmptySectionIds.length})`])
+            : null,
+          el("button", {
+            class: "btn tiny",
+            type: "button",
+            disabled: qstate.clearBusy,
+            onClick: () => { qstate.clearSections.clear(); render(); },
+          }, ["取消全選"]),
+        ]),
+      ]);
+
+      const groupEls = tabOrder.map(([tabId, tabLabel]) => {
+        const secs = M.CLEAR_SECTIONS.filter((s) => s.tab === tabId);
+        return el("div", { class: "qc-clear-group" }, [
+          el("span", { class: "qc-clear-group-title" }, [tabLabel]),
+          el("div", { class: "qc-sel-pills" }, secs.map((sec) => {
+            const active = qstate.clearSections.has(sec.id);
+            const info = summary[sec.id] || { hasContent: false, badge: "" };
+            const label = info.badge ? `${sec.label} · ${info.badge}` : sec.label;
+            return el("button", {
+              type: "button",
+              class: `qc-mc-pill is-danger-active${active ? " is-active" : ""}${!info.hasContent ? " is-empty-sec" : ""}`,
+              disabled: qstate.clearBusy,
+              title: info.hasContent ? `目前有設定（${info.badge}），點擊勾選清空` : "目前本角此區塊為預設空值（批次清空仍可清除他角或配置檔）",
+              onClick: () => {
+                if (qstate.clearSections.has(sec.id)) qstate.clearSections.delete(sec.id);
+                else qstate.clearSections.add(sec.id);
+                render();
+              },
+            }, [label]);
+          })),
+        ]);
+      });
+
+      const batchCharSection = isBatch
+        ? [
+            el("div", { class: "qc-row" }, [
+              el("strong", { style: "font-size:11.5px" }, [`目標角色（已選 ${selectedCharCount}/${allChars.length}）`]),
+              el("div", { class: "qc-row-wrap" }, [
+                el("button", { class: "btn tiny", type: "button", disabled: qstate.clearBusy, onClick: () => { allChars.forEach((c) => qstate.clearChars.add(String(c.id))); render(); } }, ["全選"]),
+                el("button", { class: "btn tiny", type: "button", disabled: qstate.clearBusy, onClick: () => { qstate.clearChars.clear(); render(); } }, ["全不選"]),
+              ]),
+            ]),
+            el("div", { class: "qc-batch-list" }, allChars.map((c) => {
+              const cid = String(c.id);
+              const isSelf = cid === String(qstate.charId);
+              return el("label", { class: "qc-check" }, [
+                el("input", {
+                  type: "checkbox",
+                  checked: qstate.clearChars.has(cid),
+                  disabled: qstate.clearBusy,
+                  onChange: (e) => {
+                    if (e.target.checked) qstate.clearChars.add(cid);
+                    else qstate.clearChars.delete(cid);
+                    render();
+                  },
+                }),
+                `${c.running ? "● " : "○ "}${c.name}${isSelf ? "（本角）" : ""}`,
+              ]);
+            })),
+          ]
+        : [];
+
+      const modeSel = makeSelect([
+        ["live", "僅清空即時設定"],
+        ["active", "清空即時 + 目前配置檔"],
+        ["numeric", "清空即時 + 巡迴檔 (01~10)"],
+        ["all", "清空即時 + 全部配置檔"],
+      ], qstate.clearSyncMode, (v) => { qstate.clearSyncMode = v; });
+
+      const actionRow = el("div", { class: "qc-row-wrap" }, [
+        !isBatch
+          ? el("button", {
+              class: "btn tiny",
+              type: "button",
+              disabled: qstate.clearBusy || selectedCount === 0,
+              title: "只清空目前草稿，不立刻寫入伺服器（可先預覽或按還原）",
+              onClick: applyClearToDraftOnly,
+            }, ["先清空草稿"])
+          : null,
+        el("button", {
+          class: "btn tiny danger",
+          type: "button",
+          disabled: qstate.clearBusy || selectedCount === 0 || selectedCharCount === 0,
+          onClick: runClearSections,
+        }, [
+          qstate.clearBusy
+            ? "清空中…"
+            : isBatch
+              ? `清空所選 ${selectedCount} 區塊（${selectedCharCount} 隻）`
+              : `清空並寫入（${selectedCount} 區塊）`,
+        ]),
+      ]);
+
+      return el("section", { class: "qc-batch-panel qc-clear-panel" }, [
+        el("div", { class: "qc-card-title" }, [
+          "🧹 清空指定區塊設定",
+          el("button", { class: "qc-ico-btn", type: "button", onClick: () => { qstate.clearOpen = false; render(); } }, ["×"]),
+        ]),
+        scopeTabs,
+        quickBar,
+        ...groupEls,
+        ...batchCharSection,
+        el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["範圍"]), modeSel]),
+        actionRow,
+        qstate.clearLog
+          ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.clearLog])
+          : el("p", { class: "qc-hint" }, ["只會將勾選區塊重設為空白／預設值，未勾選的其他區塊完全不受影響。"]),
       ]);
     }
 
@@ -2753,6 +3090,8 @@
       if (teamPanel) bodyChildren.push(teamPanel);
       const batch = buildBatchPanel();
       if (batch) bodyChildren.push(batch);
+      const clearPanel = buildClearPanel();
+      if (clearPanel) bodyChildren.push(clearPanel);
 
       const panelCtx = {
         el, qstate, catalogs, updateDraft, render,

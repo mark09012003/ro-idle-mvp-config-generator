@@ -1572,6 +1572,27 @@ body {
   flex-direction: column;
   gap: 6px;
 }
+.qc-clear-panel {
+  border-color: #d97777;
+}
+.qc-clear-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.qc-clear-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.qc-mc-pill.is-empty-sec:not(.is-active) {
+  opacity: 0.6;
+}
+.qc-mc-pill.is-danger-active.is-active {
+  background: #fdecec;
+  border-color: #d97777;
+  color: var(--danger);
+}
 .qc-batch-list {
   display: flex;
   flex-direction: column;
