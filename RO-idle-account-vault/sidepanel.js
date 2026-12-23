@@ -1156,6 +1156,15 @@ function renderCharacterList(profile) {
     enter.append(name);
     row.append(enter);
     const rowBtns = [];
+    if (isLiveAcctProfile && character.id != null && charName) {
+      rowBtns.push(el("button", {
+        class: "btn tiny char-qc-btn char-studio-btn",
+        type: "button",
+        title: `將「${charName}」的角色資料匯入 Studio 新分頁`,
+        "aria-label": `匯入 Studio ${charName}`,
+        onClick: guard(() => openCharacterStudio(character.id, charName)),
+      }, ["Studio"]));
+    }
     if (isLiveAcctProfile && character.id != null && globalThis.QuickConfigUI) {
       rowBtns.push(el("button", {
         class: "btn tiny char-qc-btn",
@@ -2320,7 +2329,35 @@ async function findActiveGameTab() {
     || null;
 }
 
-async function readGameCharacterConfigInTab(charId, expectedName) {
+let importingStudio = false;
+async function openCharacterStudio(charId, name) {
+  if (preview) return setToast("請在實際登入遊戲後使用 Studio 匯入。");
+  if (importingStudio) return setToast("正在匯入角色，請稍候。");
+  importingStudio = true;
+  try {
+    const tab = await findActiveGameTab();
+    if (tab?.id == null) throw new Error("請先開啟 playpq.com 並登入角色所屬帳號。");
+    setToast(`正在讀取「${name}」的 Studio 資料…`);
+    const [reply] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: readGameCharacterConfigInTab,
+      args: [String(charId), name, true],
+    });
+    const data = reply?.result;
+    if (!data?.ok || !data.studioHash) throw new Error(data?.error || "無法讀取 Studio 角色資料，請重新整理遊戲分頁。");
+    const url = "https://mark09012003.github.io/ro-idle-mvp-config-generator/studio-9k4m2x/";
+    try {
+      await chrome.tabs.create({url: url + data.studioHash});
+    } catch {
+      throw new Error("無法開啟 Studio 分頁，請稍後再試。");
+    }
+    setToast(`已為「${name}」開啟 Studio${data.towerMissing ? "（未取得終結塔設定）" : ""}。`);
+  } finally {
+    importingStudio = false;
+  }
+}
+
+async function readGameCharacterConfigInTab(charId, expectedName, forStudio = false) {
   try {
     const response = await fetch(`/api/characters/${encodeURIComponent(charId)}?deferCatchup=1`, {
       credentials: "same-origin",
@@ -2337,6 +2374,30 @@ async function readGameCharacterConfigInTab(charId, expectedName) {
     const liveName = String(snapshot.character.name || "").trim();
     if (expectedName && liveName && liveName !== expectedName) {
       return { ok: false, error: `角色不符（目前伺服器回傳「${liveName}」，非「${expectedName}」），請重新整理後再試。` };
+    }
+    if (forStudio) {
+      const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet} = snapshot;
+      if (!liveName || !config || !Array.isArray(inventory) || !equipment ||
+          (character.id != null && String(character.id) !== String(charId))) {
+        return {ok: false, error: "角色資料不完整或角色 ID 不符，請重新整理帳號櫃。"};
+      }
+      // Match Studio's bookmarklet, without including the account or response envelope.
+      const snap = {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet};
+      let towerMissing = false;
+      try {
+        const tower = await fetch("/api/tower/settings/" + encodeURIComponent(charId), {
+          credentials: "same-origin", signal: AbortSignal.timeout(5000),
+        });
+        if (!tower.ok) towerMissing = true;
+        else snap.towerSettings = (await tower.json())?.settings ?? undefined;
+      } catch { towerMissing = true; }
+      const stream = new Blob([JSON.stringify(snap)]).stream().pipeThrough(new CompressionStream("gzip"));
+      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      }
+      return {ok: true, studioHash: "#gz=" + btoa(binary), towerMissing};
     }
     const inv = Array.isArray(snapshot.inventory)
       ? snapshot.inventory

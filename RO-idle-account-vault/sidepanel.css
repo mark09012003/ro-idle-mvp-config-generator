@@ -1143,6 +1143,11 @@ body {
   gap: 4px;
   flex: 0 0 auto;
 }
+.char-row-actions .char-studio-btn {
+  color: var(--accent);
+  font-weight: 600;
+  padding-inline: 4px !important;
+}
 .char-qc-btn {
   flex: 0 0 auto;
   min-width: 24px;

@@ -272,3 +272,30 @@ test("enterSavedCharacter handles empty target name and fallback move aria-label
   assert.deepEqual(okRes, { ok: true, switched: true, name: "後備角色" });
   assert.equal(list._lis[0]._primaryBtn._clicked, 1);
 });
+
+test("Studio passes a complete selected snapshot through its gzip fragment only", async () => {
+  const inventory = Array.from({length: 220}, (_, uid) => ({uid, itemId: 1201, cards: [4001]}));
+  const snapshot = {character: {name: "騎士", id: 42}, inventory, equipment: {}, config: {}, pet: {name: "波利"}};
+  const calls = [];
+  const context = {
+    fetch: async url => {
+      calls.push(url);
+      return Response.json(url.startsWith("/api/tower/") ? {settings: {floor: 8}} :
+        {snapshot: {...snapshot, privateField: "omit"}, account: "omit"});
+    },
+    AbortSignal, CompressionStream, Blob, Response, btoa,
+  };
+  const read = vm.runInNewContext(`(${extractFunction(sidepanelSrc, "readGameCharacterConfigInTab")})`, context);
+  const data = await read("42", "騎士", true);
+  assert.equal(data.ok, true, data.error);
+  assert.match(data.studioHash, /^#gz=/);
+  const json = require("node:zlib").gunzipSync(Buffer.from(data.studioHash.slice(4), "base64"));
+  assert.deepEqual(JSON.parse(json), {...snapshot, towerSettings: {floor: 8}});
+  assert.deepEqual(calls, ["/api/characters/42?deferCatchup=1", "/api/tower/settings/42"]);
+  assert.equal((await read("42", "別人", true)).ok, false);
+  assert.equal((await read("99", "騎士", true)).ok, false);
+  context.fetch = async url => url.startsWith("/api/tower/") ? new Response(null, {status: 404}) : Response.json({snapshot});
+  const fallback = await read("42", "騎士", true);
+  assert.ok(fallback.studioHash && fallback.towerMissing);
+  assert.equal((await read("42", "騎士")).studioHash, undefined);
+});
