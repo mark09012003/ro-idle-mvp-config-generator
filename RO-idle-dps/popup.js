@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261214-p734";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -2201,7 +2201,7 @@ async function copyCompareSummary() {
   if (!compareRecords.length) return;
   const baseline = compareRecords.find(r => r.id === compareBaselineId) ?? compareRecords[0];
   const lines = [
-    `【北歐神話：諾倫放置 · DPS 試算比較】（基準：${baseline.label}）`,
+    `【P文字冒險Q · DPS 試算比較】（基準：${baseline.label}）`,
     ...compareRecords.map((rec, i) => {
       const diff = rec.dps - baseline.dps;
       const pct = baseline.dps > 0 ? (diff / baseline.dps) * 100 : 0;

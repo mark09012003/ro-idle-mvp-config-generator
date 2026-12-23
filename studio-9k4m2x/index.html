@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>北歐神話：諾倫放置 · 配點、DPS 與魔物終結塔模擬器</title>
+  <title>P文字冒險Q · 配點、DPS 與魔物終結塔模擬器</title>
   <script>
     try {
       const savedTheme = localStorage.getItem("ro-idle-dps-theme");
@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=20261210-rec36">
-  <script type="module" src="popup.js?v=20261214-p734"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-76a5343c9-1">
+  <script type="module" src="popup.js?v=pq-76a5343c9-1"></script>
 </head>
 <body>
   <div class="shell">
@@ -24,7 +24,7 @@
       <div class="topbar-brand">
         <div class="brand-mark" aria-hidden="true">⚔</div>
         <div class="brand-text">
-          <h1>北歐神話：諾倫放置 · 配點、DPS 與魔物終結塔</h1>
+          <h1>P文字冒險Q · 配點、DPS 與魔物終結塔</h1>
           <p id="role" class="brand-sub">正在準備模擬工作室…</p>
         </div>
       </div>
@@ -937,20 +937,21 @@
               <details id="single-tools-details" class="monster-subpanel">
                 <summary class="drawer-summary">
                   <span class="drawer-title-group">
-                    <strong>單發傷害實測工具（技能單下／怪物招式承傷）</strong>
+                    <strong>傷害測試 · 技能、普攻與角色承傷</strong>
                     <span id="single-tools-badge" class="drawer-badge">200 次抽樣</span>
                   </span>
                 </summary>
                 <div class="monster-subpanel-body single-tools-body">
                   <div class="single-hit-box">
                     <div class="single-hit-head">
-                      <strong>技能／普攻單下傷害模擬</strong>
-                      <span class="hint">依目前裝備、Buff、目標怪物／木樁與覆寫設定，抽樣 200 次計算單發區間</span>
+                      <strong>每次施放或普攻的傷害</strong>
+                      <span class="hint">依目前裝備、Buff、目標怪物／木樁與覆寫設定，抽樣 200 次。</span>
+                      <span id="bowling-help" class="hint" hidden>怪物互擊會加總同一目標的兩段傷害。兩段分別判定，落空的一段算 0。</span>
                     </div>
                     <div class="single-hit-controls">
                       <label class="field"><span>測試招式</span><select id="single-hit-skill"><option value="__normal__">角色普攻</option></select></label>
                       <label class="field"><span>技能等級</span><select id="single-hit-level" disabled></select></label>
-                      <button id="single-hit-run" class="btn btn-outline" type="button">測單下傷害（200 次）</button>
+                      <button id="single-hit-run" class="btn btn-outline" type="button">測試傷害（200 次）</button>
                     </div>
                     <div id="single-hit-result" class="single-hit-result" hidden></div>
                   </div>
@@ -1308,7 +1309,7 @@
         <a href="../privacy.html">隱私權政策</a>
         <a href="https://github.com/mark09012003/ro-idle-mvp-config-generator" target="_blank" rel="noopener">GitHub</a>
       </div>
-      <span>北歐神話：諾倫放置開源工具站 · v20261210-rec37</span>
+      <span>P文字冒險Q · 模擬引擎 76a5343c9</span>
     </footer>
   </div>
 </body>

@@ -1,6 +1,6 @@
-import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=20261206-2";
+import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-1";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=20261214-p734";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -5892,6 +5892,7 @@ function fillLevels() {
 
 function fillSingleHitLevels() {
   const skillId = $("single-hit-skill")?.value;
+  $("bowling-help").hidden = skillId !== "KN_BOWLINGBASH";
   const lvEl = $("single-hit-level");
   if (!lvEl) return;
   if (!skillId || skillId === "__normal__") {
@@ -5996,7 +5997,7 @@ async function runSingleHitTest() {
   const runBtn = $("single-hit-run");
   if (runBtn) runBtn.disabled = true;
   resultBox.hidden = false;
-  resultBox.textContent = "單下傷害抽樣計算中…";
+  resultBox.textContent = "單次傷害抽樣計算中…";
   try {
     const res = await engine("testSkill", {
       monsterId,
@@ -6026,7 +6027,7 @@ async function runSingleHitTest() {
       return box;
     };
     metrics.append(
-      mk("命中均傷（含 Miss 期望）", `${format(res.avgHitDamage)}（${format(res.avgDamage)}）`),
+      mk(res.skill === "KN_BOWLINGBASH" ? "兩段合計均傷（含落空期望）" : "命中均傷（含 Miss 期望）", `${format(res.avgHitDamage)}（${format(res.avgDamage)}）`),
       mk("一般命中區間", res.normal ? `${fmtRange(res.normal)}（${res.normal.count} 次）` : "—"),
       mk(`爆擊傷害區間（${critPct}%）`, res.critical ? `${fmtRange(res.critical)}（${res.critical.count} 次）` : "—"),
       mk(
@@ -6042,22 +6043,48 @@ async function runSingleHitTest() {
     const headInfo = `${res.skill === "__normal__" ? res.skillName : `${res.skillName} Lv.${res.level}`} → ${res.monsterName}` +
       (p ? `（DEF ${format(p.def)}／MDEF ${format(p.mdef)} · 屬性 ×${format(p.modifier / 100)} · 卡片 ×${format(p.cardRate)}）` : "") +
       ` · 抽樣 ${res.attempts} 次（命中 ${res.hits}／未命中 ${res.misses}${res.blocked ? `／格擋 ${res.blocked}` : ""}）`;
-    const rollsText = res.sampleRolls?.length
+    const rollsText = res.skill !== "KN_BOWLINGBASH" && res.sampleRolls?.length
       ? `前 ${res.sampleRolls.length} 次實測：` + res.sampleRolls.map(r => {
           if (r.miss) return "Miss";
           return `${r.crit ? "[爆]" : r.doubleAttack ? "[二刀]" : ""}${format(r.damage)}`;
         }).join("、")
       : "";
     meta.textContent = [headInfo, rollsText].filter(Boolean).join(" ｜ ");
-    resultBox.replaceChildren(metrics, meta);
+    if (res.skill === "KN_BOWLINGBASH") {
+      const details = document.createElement("details");
+      details.className = "bowling-rolls";
+      const summary = document.createElement("summary");
+      summary.textContent = "查看前 10 次傷害明細 · 第一段 ＋ 第二段 ＝ 合計";
+      const rows = document.createElement("ol");
+      for (const roll of res.sampleRolls) {
+        const row = document.createElement("li");
+        row.textContent = (roll.parts || [roll.damage]).map(v => v ? format(v) : "Miss").join(" ＋ ") + " ＝ " + format(roll.damage);
+        rows.append(row);
+      }
+      details.append(summary, rows);
+      meta.textContent = headInfo;
+      resultBox.replaceChildren(metrics, meta, details);
+    } else {
+      resultBox.replaceChildren(metrics, meta);
+    }
   } catch (error) {
-    if (ver === singleHitTestVersion) resultBox.textContent = `單下傷害測試失敗：${error.message}`;
+    if (ver === singleHitTestVersion) resultBox.textContent = `單次傷害測試失敗：${error.message}`;
   } finally {
     if (runBtn) runBtn.disabled = false;
   }
 }
 
-if ($("single-hit-skill")) $("single-hit-skill").onchange = fillSingleHitLevels;
+function resetHitResult() {
+  singleHitTestVersion++;
+  $("single-hit-result").hidden = true;
+}
+$("single-hit-skill").addEventListener("change", () => {
+  fillSingleHitLevels();
+  resetHitResult();
+});
+for (const id of ["single-hit-level", "monster"]) {
+  $(id).addEventListener("change", resetHitResult);
+}
 if ($("single-hit-run")) $("single-hit-run").onclick = () => { void runSingleHitTest(); };
 for (const id of ["infinite-sp", "keep-all-buffs", "override-crit", "override-aspd", "override-hit"]) {
   const el = $(id);
@@ -7331,7 +7358,7 @@ async function copyCompareSummary() {
   if (!compareRecords.length) return;
   const baseline = compareRecords.find(r => r.id === compareBaselineId) ?? compareRecords[0];
   const lines = [
-    `【北歐神話：諾倫放置 · 裝備 DPS 比較】（基準：${baseline.label}）`,
+    `【P文字冒險Q · 裝備 DPS 比較】（基準：${baseline.label}）`,
     ...compareRecords.map((rec, i) => {
       const diff = rec.dps - baseline.dps;
       const pct = baseline.dps > 0 ? (diff / baseline.dps) * 100 : 0;

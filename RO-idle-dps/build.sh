@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-source_root=ro-idle-client-src-62674f05d
+source_root=ro-idle-client-src-76a5343c9
 build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
-curl -fsSL "https://ro-idle.app/source/$source_root.tar.gz" -o "$build_dir/client.tar.gz"
+curl -fsSL "https://playpq.com/source/$source_root.tar.gz" -o "$build_dir/client.tar.gz"
 tar -xzf "$build_dir/client.tar.gz" -C "$build_dir"
 cp simulator.ts "$build_dir/$source_root/dps-entry.ts"
 cp tower-sim.ts "$build_dir/$source_root/tower-sim.ts"

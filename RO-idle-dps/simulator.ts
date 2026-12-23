@@ -1255,6 +1255,34 @@ function restoreLockedBuffs(state: GameState, locked: ActiveBuff[]) {
   }
 }
 
+type CombatEvent = Parameters<Parameters<typeof processAt>[1]>[0];
+type BowlingHit = Extract<CombatEvent, {type: "skillHit"}>;
+
+// The engine resolves two independent rolls consecutively per target.
+// Keep simulation HP and RNG untouched. Only group events for reporting.
+function processAttackResults(state: Parameters<typeof processAt>[0], emit: (event: CombatEvent & {parts?: number[]}) => void) {
+  let first: BowlingHit | undefined;
+  processAt(state, event => {
+    if (event.type !== "skillHit" || event.skill !== "KN_BOWLINGBASH") {
+      emit(event);
+      return;
+    }
+    if (first && first.uid === event.uid) {
+      const a = first;
+      first = undefined;
+      emit({...event, result: a.damage > 0 ? a.result : event.result,
+        crit: Boolean(a.crit || event.crit), damage: a.damage + event.damage,
+        parts: [a.damage, event.damage]});
+      return;
+    }
+    if (first) emit(first);
+    // A killing first hit prevents the second roll.
+    first = event.hpLeft > 0 ? event : undefined;
+    if (!first) emit(event);
+  });
+  if (first) emit(first);
+}
+
 export function testPlayerSkill(
   snapshot: GameSnapshot,
   options: {monsterId: number; skill: string; level?: number; scenario?: Scenario; samples?: number; seed?: number}
@@ -1279,7 +1307,7 @@ export function testPlayerSkill(
   let totalDamage = 0;
   let hits = 0, misses = 0, blocked = 0, doubleProcs = 0;
   let castMs = 0, delayMs = 0, cooldownMs = 0, castSamples = 0;
-  const sampleRolls: {damage: number; crit: boolean; miss: boolean; doubleAttack: boolean}[] = [];
+  const sampleRolls: {damage: number; parts?: number[]; crit: boolean; miss: boolean; doubleAttack: boolean}[] = [];
   let panelInfo: {element: string; modifier: number; cardRate: number; hit: number; crit: number; aspd: number; def: number; mdef: number} | null = null;
 
   for (let i = 0; i < samples; i++) {
@@ -1321,7 +1349,7 @@ export function testPlayerSkill(
       const next = nextEventTime(state);
       if (!Number.isFinite(next) || next > 30000 || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
       moveTime(state, Math.max(state.time, next));
-      processAt(state, event => {
+      processAttackResults(state, event => {
         if (resolved) return;
         if (!isNormal && event.type === "skillCast" && event.skill === options.skill) {
           castMs += event.castMs ?? 0;
@@ -1355,13 +1383,13 @@ export function testPlayerSkill(
             totalDamage += event.damage;
             if (isCrit) critRange = {min: critRange ? Math.min(critRange.min, event.damage) : event.damage, max: critRange ? Math.max(critRange.max, event.damage) : event.damage, count: (critRange?.count ?? 0) + 1};
             else normalRange = {min: normalRange ? Math.min(normalRange.min, event.damage) : event.damage, max: normalRange ? Math.max(normalRange.max, event.damage) : event.damage, count: (normalRange?.count ?? 0) + 1};
-            if (sampleRolls.length < 10) sampleRolls.push({damage: event.damage, crit: isCrit, miss: false, doubleAttack: false});
+            if (sampleRolls.length < 10) sampleRolls.push({parts: event.parts, damage: event.damage, crit: isCrit, miss: false, doubleAttack: false});
           } else if (event.result === "guard") {
             blocked++;
-            if (sampleRolls.length < 10) sampleRolls.push({damage: 0, crit: false, miss: true, doubleAttack: false});
+            if (sampleRolls.length < 10) sampleRolls.push({parts: event.parts, damage: 0, crit: false, miss: true, doubleAttack: false});
           } else {
             misses++;
-            if (sampleRolls.length < 10) sampleRolls.push({damage: 0, crit: false, miss: true, doubleAttack: false});
+            if (sampleRolls.length < 10) sampleRolls.push({parts: event.parts, damage: 0, crit: false, miss: true, doubleAttack: false});
           }
           resolved = true;
         }
@@ -2361,7 +2389,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         }
         continue;
       }
-      processAt(state, event => {
+      processAttackResults(state, event => {
         if (event.type === "skillCast") {
           const entry = line(event.skill);
           entry.casts++;
@@ -2450,7 +2478,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
             const split = hands ? ` · 右手 ${hands.right}＋左手 ${hands.left}${event.damage !== hands.right + hands.left ? "（防禦技能結算前）" : ""}` : "";
             const breaker = event.type === "skillHit" ? (event as typeof event & BreakerDetails).breaker : undefined;
             const breakerSplit = breaker ? ` · 物理 ${breaker.physical}${breaker.missed ? "（未命中）" : ""}＋INT ${breaker.intelligence}` : "";
-            record(`${name} · ${critical ? "爆擊 " : ""}造成 ${event.damage} 傷害${split}${breakerSplit}${effective}`, "player");
+            record(`${name} · ${critical ? "爆擊 " : ""}造成 ${event.damage} 傷害${event.parts ? "（" + event.parts.join("＋") + "）" : ""}${split}${breakerSplit}${effective}`, "player");
           } else {
             const prior = summonHp.get(event.uid);
             if (prior === undefined) return;

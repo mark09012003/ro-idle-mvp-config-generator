@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "北歐神話：諾倫放置 · 單怪 DPS 試算",
-  "version": "1.16.3",
+  "name": "P文字冒險Q · 單怪 DPS 試算",
+  "version": "1.16.4",
   "description": "讀取目前角色資料，在本機試算對指定怪物的 DPS。",
   "permissions": ["activeTab", "scripting"],
   "background": { "service_worker": "background.js" },
