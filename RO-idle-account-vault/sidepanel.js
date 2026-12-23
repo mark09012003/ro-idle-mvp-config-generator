@@ -2376,13 +2376,13 @@ async function readGameCharacterConfigInTab(charId, expectedName, forStudio = fa
       return { ok: false, error: `角色不符（目前伺服器回傳「${liveName}」，非「${expectedName}」），請重新整理後再試。` };
     }
     if (forStudio) {
-      const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet} = snapshot;
+      const {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet, boostMs} = snapshot;
       if (!liveName || !config || !Array.isArray(inventory) || !equipment ||
           (character.id != null && String(character.id) !== String(charId))) {
         return {ok: false, error: "角色資料不完整或角色 ID 不符，請重新整理帳號櫃。"};
       }
       // Match Studio's bookmarklet, without including the account or response envelope.
-      const snap = {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet};
+      const snap = {character, inventory, equipment, buffs, ailments, cart, config, mapId, heldItems, pet, boostMs};
       let towerMissing = false;
       try {
         const tower = await fetch("/api/tower/settings/" + encodeURIComponent(charId), {

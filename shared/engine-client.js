@@ -1,6 +1,6 @@
 // Shared RO Idle Engine Worker Client + Zero-DPS Diagnostics (Batch 4: 4-1, 4-2, 4-7)
 
-export const SITE_ASSET_VERSION = "pq-76a5343c9-1";
+export const SITE_ASSET_VERSION = "pq-76a5343c9-2";
 export const EXPECTED_ENGINE_VERSION = "7504a3159-rec35";
 
 const NO_SNAPSHOT_ACTIONS = new Set([

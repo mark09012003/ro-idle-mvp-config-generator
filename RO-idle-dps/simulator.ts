@@ -743,6 +743,9 @@ function setup(snapshot: GameSnapshot, options: Options, seed: number) {
     nextUid: Math.max(0, ...snapshot.inventory.map(item => item.uid)) + 1};
   state.equipment = {...snapshot.equipment};
   const lockedSlots = applyEquipOverrides(state, snapshot, options.scenario?.equipOverrides);
+  // Account food timers are separate from ordinary buffs. The engine applies
+  // the stronger food per stat and decrements these timers during combat.
+  if (snapshot.boostMs) state.boosts = structuredClone(snapshot.boostMs);
   state.buffs = initialBuffs(snapshot, options.scenario);
   state.ailments = Object.fromEntries((snapshot.ailments ?? []).map(ailment =>
     [ailment.id, {until: ailment.remainingMs, lv: ailment.lv ?? 1}]));
