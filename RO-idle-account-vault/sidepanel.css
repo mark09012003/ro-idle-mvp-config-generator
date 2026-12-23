@@ -1145,17 +1145,6 @@ body {
 }
 #list.session-switching .char-studio-btn,
 .row:not(.active) .char-studio-btn { display: none; }
-.char-row-actions .btn.char-studio-btn {
-  width: 30px;
-  min-width: 0;
-  height: 20px;
-  min-height: 0;
-  line-height: 18px;
-  font-size: 11px;
-  color: var(--accent);
-  font-weight: 600;
-  padding: 0 !important;
-}
 .char-qc-btn {
   flex: 0 0 auto;
   min-width: 24px;

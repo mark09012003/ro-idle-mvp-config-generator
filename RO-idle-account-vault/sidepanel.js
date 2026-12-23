@@ -1161,10 +1161,10 @@ function renderCharacterList(profile) {
       rowBtns.push(el("button", {
         class: "btn tiny char-qc-btn char-studio-btn",
         type: "button",
-        title: `將「${charName}」的角色資料匯入 Studio 新分頁`,
+        title: `將「${charName}」的角色資料匯入 Studio 試算 DPS`,
         "aria-label": `匯入 Studio ${charName}`,
         onClick: guard(() => openCharacterStudio(profile.id, character.id, charName)),
-      }, ["DPS"]));
+      }, ["⚔︎"]));
     }
     if (isLiveAcctProfile && character.id != null && globalThis.QuickConfigUI) {
       rowBtns.push(el("button", {
