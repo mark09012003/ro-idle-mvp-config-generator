@@ -1661,6 +1661,33 @@ body {
   background: #fdecec;
   color: var(--danger);
 }
+.qc-clip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1px solid #b9d4ee;
+  border-radius: 7px;
+  background: #f2f8ff;
+}
+.qc-clip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.qc-clip-meta {
+  font-size: 11px;
+  color: var(--dim);
+}
+.qc-batch-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.qc-batch-actions-row > .btn {
+  flex: 1 1 auto;
+}
 .qc-batch-list {
   display: flex;
   flex-direction: column;

@@ -3326,13 +3326,17 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
   } finally {
     sessionBusy = false;
     listEl.classList.remove("session-switching");
-    if (!fastSwitched) await refresh().catch(() => {});
+    await refresh().catch(() => {});
   }
   return { summary: `整隊${actionLabel}完成（${targetProfiles.length} 帳）`, results: allResults };
 }
 
 const quickConfigController = globalThis.QuickConfigUI
   ? globalThis.QuickConfigUI.createQuickConfigController({
+      getCurrentAccount: () => ({
+        id: state.current?.accountId != null ? String(state.current.accountId) : "",
+        name: cleanLabel(state.current?.account, 64) || "",
+      }),
       getLiveCharacters: () => liveApplyCharacters(),
       getVaultTeams: () => ({
         teams: orderedTeams(),

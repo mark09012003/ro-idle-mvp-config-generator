@@ -1297,6 +1297,97 @@
     });
   }
 
+  function buildSyncClipboardPayload(opts = {}) {
+    const mode = opts.mode === "delta" ? "delta" : "sections";
+    const meta = {
+      version: 1,
+      mode,
+      savedAt: Number(opts.savedAt) || Date.now(),
+      sourceAccountId: String(opts.sourceAccountId || ""),
+      sourceAccountName: String(opts.sourceAccountName || ""),
+      sourceCharName: String(opts.sourceCharName || ""),
+      label: String(opts.label || ""),
+    };
+    if (mode === "delta") {
+      const baseConfig = ensureDraftShape(opts.baseConfig || {});
+      const editedConfig = ensureDraftShape(opts.editedConfig || {});
+      const diff = diffConfigPaths(baseConfig, editedConfig);
+      if (!diff.dirtyCount) return null;
+      return {
+        ...meta,
+        changeBadges: Array.isArray(opts.changeBadges) && opts.changeBadges.length
+          ? opts.changeBadges.map(String)
+          : describeConfigDiff(baseConfig, editedConfig),
+        baseConfig,
+        editedConfig,
+      };
+    }
+    const sectionIds = expandSectionIds(opts.sectionIds);
+    if (!sectionIds.length) return null;
+    const prunedSource = mergeSectionKeys({}, opts.sourceConfig || {}, sectionIds);
+    const sectionLabels = sectionIds.map((id) => SYNC_SECTIONS.find((s) => s.id === id)?.label || id);
+    return {
+      ...meta,
+      sectionIds,
+      sectionLabels,
+      sourceConfig: prunedSource,
+    };
+  }
+
+  function validateSyncClipboard(raw) {
+    if (!isPlainObject(raw)) return null;
+    if (raw.mode === "delta") {
+      if (!isPlainObject(raw.baseConfig) || !isPlainObject(raw.editedConfig)) return null;
+      return {
+        version: 1,
+        mode: "delta",
+        savedAt: Number(raw.savedAt) || 0,
+        sourceAccountId: String(raw.sourceAccountId || ""),
+        sourceAccountName: String(raw.sourceAccountName || ""),
+        sourceCharName: String(raw.sourceCharName || ""),
+        label: String(raw.label || "最近修改的差異"),
+        changeBadges: Array.isArray(raw.changeBadges) ? raw.changeBadges.map(String) : [],
+        baseConfig: clone(raw.baseConfig),
+        editedConfig: clone(raw.editedConfig),
+      };
+    }
+    if (raw.mode === "sections") {
+      const sectionIds = expandSectionIds(raw.sectionIds);
+      if (!sectionIds.length || !isPlainObject(raw.sourceConfig)) return null;
+      return {
+        version: 1,
+        mode: "sections",
+        savedAt: Number(raw.savedAt) || 0,
+        sourceAccountId: String(raw.sourceAccountId || ""),
+        sourceAccountName: String(raw.sourceAccountName || ""),
+        sourceCharName: String(raw.sourceCharName || ""),
+        label: String(raw.label || `已選 ${sectionIds.length} 個區塊`),
+        sectionIds,
+        sectionLabels: Array.isArray(raw.sectionLabels) && raw.sectionLabels.length
+          ? raw.sectionLabels.map(String)
+          : sectionIds.map((id) => SYNC_SECTIONS.find((s) => s.id === id)?.label || id),
+        sourceConfig: clone(raw.sourceConfig),
+      };
+    }
+    return null;
+  }
+
+  function buildClipboardApplyPlan(clipboard, targetEntries, syncMode = "active") {
+    const clip = validateSyncClipboard(clipboard);
+    if (!clip) {
+      return (Array.isArray(targetEntries) ? targetEntries : []).map((entry) => ({
+        charId: entry?.charId,
+        charName: entry?.charName || "",
+        commands: [],
+        skippedReason: "記憶內容無效",
+      }));
+    }
+    if (clip.mode === "delta") {
+      return buildDeltaBatchSyncPlan(clip.baseConfig, clip.editedConfig, targetEntries, syncMode);
+    }
+    return buildBatchSyncPlan(clip.sourceConfig, targetEntries, clip.sectionIds, syncMode);
+  }
+
   function formatIdDeltaBadge(baseArr, editedArr, unit = "項") {
     const bSet = new Set(uniqueIds(baseArr));
     const eSet = new Set(uniqueIds(editedArr));
@@ -2994,6 +3085,9 @@
     buildSaveCommands,
     buildBatchSyncPlan,
     buildDeltaBatchSyncPlan,
+    buildSyncClipboardPayload,
+    validateSyncClipboard,
+    buildClipboardApplyPlan,
     toggleIdInList,
     upsertRestockRule,
     removeRestockRule,

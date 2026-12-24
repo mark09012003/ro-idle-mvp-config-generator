@@ -117,7 +117,7 @@
         log: "",
       },
       batchOpen: false,
-      batchMode: "delta", // delta | preset | custom
+      batchMode: "delta", // delta | preset | custom | clipboard
       batchPreset: "current_tab",
       batchApplySelf: true,
       batchChars: new Set(),
@@ -125,6 +125,8 @@
       batchSyncMode: "active",
       batchBusy: false,
       batchLog: "",
+      clipChars: new Set(),
+      syncClipboard: null,
       clearOpen: false,
       clearScope: "self", // self | batch
       clearChars: new Set(),
@@ -138,6 +140,42 @@
     };
 
     const WORLD_STAGE_STORAGE_KEY = "pq_live_world_switches_v1";
+    const SYNC_CLIPBOARD_STORAGE_KEY = "pq_cross_account_sync_clip_v1";
+
+    async function loadSyncClipboard() {
+      if (root.chrome?.storage?.local?.get) {
+        try {
+          const got = await root.chrome.storage.local.get(SYNC_CLIPBOARD_STORAGE_KEY);
+          qstate.syncClipboard = M.validateSyncClipboard(got?.[SYNC_CLIPBOARD_STORAGE_KEY]);
+          return qstate.syncClipboard;
+        } catch {}
+      }
+      return qstate.syncClipboard;
+    }
+
+    async function persistSyncClipboard(payload) {
+      qstate.syncClipboard = payload ? M.validateSyncClipboard(payload) : null;
+      if (root.chrome?.storage?.local) {
+        try {
+          if (qstate.syncClipboard) {
+            await root.chrome.storage.local.set({ [SYNC_CLIPBOARD_STORAGE_KEY]: qstate.syncClipboard });
+          } else {
+            await root.chrome.storage.local.remove(SYNC_CLIPBOARD_STORAGE_KEY);
+          }
+        } catch {}
+      }
+      render();
+    }
+
+    if (root.chrome?.storage?.onChanged) {
+      root.chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && Object.prototype.hasOwnProperty.call(changes, SYNC_CLIPBOARD_STORAGE_KEY)) {
+          qstate.syncClipboard = M.validateSyncClipboard(changes[SYNC_CLIPBOARD_STORAGE_KEY]?.newValue);
+          if (qstate.open) render();
+        }
+      });
+    }
+    void loadSyncClipboard();
 
     async function detectLiveWorldSwitches(force = false) {
       if (qstate.detectingStage) return catalogs.worldSwitches;
@@ -593,7 +631,8 @@
     }
 
     function openBatchPanel(preferredMode = "") {
-      const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
+      const allChars = liveCharacters();
+      const others = allChars.filter((c) => String(c.id) !== String(qstate.charId));
       qstate.batchOpen = true;
       qstate.clearOpen = false;
       qstate.teamOps.open = false;
@@ -601,9 +640,24 @@
       if (qstate.batchChars.size === 0) {
         others.forEach((c) => qstate.batchChars.add(String(c.id)));
       }
+      // Refresh clipboard target checkboxes to current account characters (default all, including self)
+      const curIds = new Set(allChars.map((c) => String(c.id)));
+      const validClip = [...qstate.clipChars].filter((id) => curIds.has(id));
+      qstate.clipChars = new Set(validClip.length ? validClip : [...curIds]);
+
       const delta = getActiveDeltaChange();
+      const acct = bridge.getCurrentAccount ? bridge.getCurrentAccount() : { id: "", name: "" };
+      const clip = qstate.syncClipboard;
+      const clipFromOtherAccount = Boolean(
+        clip
+        && ((clip.sourceAccountId && acct.id && clip.sourceAccountId !== acct.id)
+          || (clip.sourceAccountName && acct.name && clip.sourceAccountName !== acct.name))
+      );
+
       if (preferredMode) {
         qstate.batchMode = preferredMode;
+      } else if (clip && (!delta || clipFromOtherAccount || others.length === 0)) {
+        qstate.batchMode = "clipboard";
       } else {
         qstate.batchMode = delta ? "delta" : "preset";
       }
@@ -613,6 +667,148 @@
       render();
       const bodyEl = container?.querySelector(".qc-body");
       if (bodyEl) bodyEl.scrollTop = 0;
+    }
+
+    async function rememberCurrentSyncForCrossAccount() {
+      if (!qstate.draft) return;
+      const mode = qstate.batchMode || "delta";
+      const acct = bridge.getCurrentAccount ? bridge.getCurrentAccount() : { id: "", name: "" };
+      const mapNameOnly = (mid) => catalogs.mapById.get(mid)?.name || mid;
+      let payload = null;
+      if (mode === "delta") {
+        const delta = getActiveDeltaChange();
+        if (!delta) {
+          qstate.batchLog = "目前沒有可記憶的修改差異，請先修改設定，或切到「常用組合／自訂區塊」記憶。";
+          render();
+          return;
+        }
+        const badges = M.describeConfigDiff(delta.baseConfig, delta.editedConfig, { mapLabel: mapNameOnly });
+        payload = M.buildSyncClipboardPayload({
+          mode: "delta",
+          sourceAccountId: acct.id,
+          sourceAccountName: acct.name,
+          sourceCharName: qstate.charName,
+          label: `剛改的差異（${badges.length} 項）`,
+          changeBadges: badges,
+          baseConfig: delta.baseConfig,
+          editedConfig: delta.editedConfig,
+        });
+      } else if (mode === "preset") {
+        const sectionIds = M.getSyncPresetSections(qstate.batchPreset, qstate.tab);
+        const tabLabel = M.TAB_SECTION_MAP?.[qstate.tab]?.label || "目前頁籤";
+        const activePreset = (M.SYNC_PRESETS || []).find((p) => p.id === qstate.batchPreset);
+        const label = activePreset?.id === "current_tab" ? `目前分頁：${tabLabel}` : (activePreset?.label || "常用組合");
+        payload = M.buildSyncClipboardPayload({
+          mode: "sections",
+          sourceAccountId: acct.id,
+          sourceAccountName: acct.name,
+          sourceCharName: qstate.charName,
+          label,
+          sectionIds,
+          sourceConfig: qstate.draft,
+        });
+      } else if (mode === "custom") {
+        const sectionIds = [...qstate.batchSections];
+        if (!sectionIds.length) {
+          qstate.batchLog = "請先勾選至少 1 個要記憶的自訂子區塊。";
+          render();
+          return;
+        }
+        payload = M.buildSyncClipboardPayload({
+          mode: "sections",
+          sourceAccountId: acct.id,
+          sourceAccountName: acct.name,
+          sourceCharName: qstate.charName,
+          label: `自訂 ${sectionIds.length} 個區塊`,
+          sectionIds,
+          sourceConfig: qstate.draft,
+        });
+      }
+      if (!payload) {
+        qstate.batchLog = "找不到可記憶的設定內容。";
+        render();
+        return;
+      }
+      await persistSyncClipboard(payload);
+      qstate.batchLog = `✓ 已記住「${payload.label}」— 換帳號後打開「⇄ 同步 → 📌 跨帳號」即可一鍵套用！`;
+      if (bridge.onToast) bridge.onToast(`已記住跨帳號設定：${payload.label}`);
+      render();
+    }
+
+    async function runClipboardApply() {
+      if (qstate.batchBusy || !qstate.syncClipboard) return;
+      const allChars = liveCharacters();
+      const targetIds = [...qstate.clipChars].filter((id) => allChars.some((c) => String(c.id) === String(id)));
+      if (!targetIds.length) {
+        qstate.batchLog = "請先勾選至少 1 隻目標角色。";
+        render();
+        return;
+      }
+
+      qstate.batchBusy = true;
+      qstate.batchLog = `正在套用已記憶設定至 ${targetIds.length} 隻角色…`;
+      render();
+      try {
+        const entries = [];
+        for (const cid of targetIds) {
+          const ch = allChars.find((c) => String(c.id) === String(cid));
+          const cname = ch?.name || cid;
+          if (String(cid) === String(qstate.charId) && qstate.snapshot) {
+            entries.push({ charId: String(cid), charName: cname, snapshot: qstate.snapshot });
+          } else {
+            qstate.batchLog = `讀取「${cname}」設定中…`;
+            render();
+            const snap = await bridge.readCharacter(String(cid), cname);
+            entries.push({ charId: String(cid), charName: cname, snapshot: snap?.ok ? snap : null });
+          }
+        }
+        const plans = M.buildClipboardApplyPlan(qstate.syncClipboard, entries, qstate.batchSyncMode);
+        const results = [];
+        for (const plan of plans) {
+          if (plan.skippedReason || !plan.commands.length) {
+            results.push(`— ${plan.charName}（${plan.skippedReason || "無變更"}）`);
+            continue;
+          }
+          qstate.batchLog = `套用至「${plan.charName}」中…`;
+          render();
+          let ok = true;
+          let errMsg = "";
+          for (let i = 0; i < plan.commands.length; i += 1) {
+            const cmd = plan.commands[i];
+            const r = await bridge.sendCommand(plan.charId, cmd);
+            if (!r || !r.ok) { ok = false; errMsg = r?.error || "寫入失敗"; break; }
+            if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 110));
+          }
+          if (ok) {
+            results.push(`✓ ${plan.charName}`);
+            if (String(plan.charId) === String(qstate.charId) && qstate.snapshot) {
+              const updatedLive = plan.commands[0]?.config;
+              if (updatedLive) {
+                qstate.snapshot = {
+                  ...qstate.snapshot,
+                  config: M.clone(updatedLive),
+                  profiles: (qstate.snapshot.profiles || []).map((p) => {
+                    const saved = plan.commands.find((c) => c.type === "profileSave" && c.name === p.name);
+                    return saved ? { ...p, config: M.clone(saved.config) } : p;
+                  }),
+                };
+                const normalized = M.ensureDraftShape(updatedLive);
+                qstate.baseConfig = M.clone(normalized);
+                qstate.draft = M.clone(normalized);
+              }
+            }
+          } else {
+            results.push(`✕ ${plan.charName}（${errMsg}）`);
+          }
+        }
+        qstate.batchLog = `${results.join(" · ")}（記憶仍保留，可繼續切其他帳號套用）`;
+        if (bridge.onToast) bridge.onToast(`跨帳號套用完成（${targetIds.length} 隻）`);
+      } catch (err) {
+        qstate.batchLog = `套用失敗：${err?.message || String(err)}`;
+      } finally {
+        qstate.batchBusy = false;
+        render();
+      }
     }
 
     async function runBatchSync() {
@@ -1169,12 +1365,14 @@
         },
       }, ["⚡ 全隊"]);
 
-      const otherCount = chars.filter((c) => String(c.id) !== String(qstate.charId)).length;
+      const hasClip = Boolean(qstate.syncClipboard);
       const batchBtn = el("button", {
         class: `btn tiny ${qstate.batchOpen ? "primary" : ""}`,
         type: "button",
-        disabled: qstate.busy || qstate.loadingChar || !qstate.draft || otherCount === 0,
-        title: "把設定同步給同帳號其他角色（自動偵測剛改的項目或一鍵選常用組合）",
+        disabled: qstate.busy || qstate.loadingChar || !qstate.draft,
+        title: hasClip
+          ? `已有記憶的跨帳號設定（${qstate.syncClipboard.label}），點擊開啟套用或同步`
+          : "把設定同步給同帳號其他角色，或先記憶起來換帳號後再套用",
         onClick: () => {
           if (qstate.batchOpen) {
             qstate.batchOpen = false;
@@ -1183,7 +1381,7 @@
             openBatchPanel();
           }
         },
-      }, ["⇄ 同步"]);
+      }, [hasClip ? "⇄ 同步📌" : "⇄ 同步"]);
 
       const clearBtn = el("button", {
         class: `btn tiny ${qstate.clearOpen ? "danger" : ""}`,
@@ -1366,58 +1564,91 @@
       ));
     }
 
+    function formatRelativeTime(ts) {
+      if (!ts) return "";
+      const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (sec < 60) return "剛剛";
+      const min = Math.floor(sec / 60);
+      if (min < 60) return `${min} 分鐘前`;
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return `${hr} 小時前`;
+      return `${Math.floor(hr / 24)} 天前`;
+    }
+
     function buildBatchPanel() {
       if (!qstate.batchOpen || !qstate.draft) return null;
-      const others = liveCharacters().filter((c) => String(c.id) !== String(qstate.charId));
+      const allChars = liveCharacters();
+      const others = allChars.filter((c) => String(c.id) !== String(qstate.charId));
       const delta = getActiveDeltaChange();
       const dirtySectionsSet = new Set(delta?.diff?.changedSections || []);
       const mapNameOnly = (mid) => catalogs.mapById.get(mid)?.name || mid;
       const changeBadges = delta ? M.describeConfigDiff(delta.baseConfig, delta.editedConfig, { mapLabel: mapNameOnly }) : [];
-      const selectedCharCount = others.filter((c) => qstate.batchChars.has(String(c.id))).length;
+      const clip = qstate.syncClipboard;
+      const isClipboardMode = qstate.batchMode === "clipboard";
+      const targetPool = isClipboardMode ? allChars : others;
+      const targetSet = isClipboardMode ? qstate.clipChars : qstate.batchChars;
+      const selectedCharCount = targetPool.filter((c) => targetSet.has(String(c.id))).length;
 
       const modeTabs = el("div", { class: "qc-subtabs", role: "tablist" }, [
         ["delta", delta ? `✨ 剛改的 (${changeBadges.length})` : "✨ 剛改的"],
         ["preset", "📦 常用組合"],
         ["custom", "⚙ 自訂區塊"],
+        ["clipboard", clip ? "📌 跨帳號 ●" : "📌 跨帳號"],
       ].map(([mId, lbl]) => el("button", {
         type: "button",
         class: `qc-subtab${qstate.batchMode === mId ? " is-active" : ""}`,
         role: "tab",
         "aria-selected": String(qstate.batchMode === mId),
         disabled: qstate.batchBusy,
-        onClick: () => { qstate.batchMode = mId; qstate.batchLog = ""; render(); },
+        onClick: () => {
+          qstate.batchMode = mId;
+          qstate.batchLog = "";
+          if (mId === "clipboard") {
+            const curIds = new Set(allChars.map((c) => String(c.id)));
+            const valid = [...qstate.clipChars].filter((id) => curIds.has(id));
+            if (!valid.length) qstate.clipChars = new Set([...curIds]);
+          }
+          render();
+        },
       }, [lbl])));
 
-      const charChecks = el("div", { class: "qc-batch-list" }, others.map((c) => {
-        const cid = String(c.id);
-        const job = characterJob(c);
-        return el("label", { class: "qc-check" }, [
-          el("input", {
-            type: "checkbox",
-            checked: qstate.batchChars.has(cid),
-            disabled: qstate.batchBusy,
-            onChange: (e) => {
-              if (e.target.checked) qstate.batchChars.add(cid);
-              else qstate.batchChars.delete(cid);
-              render();
-            },
-          }),
-          el("span", { class: "qc-sync-name" }, [`${c.running ? "● " : "○ "}${c.name}`]),
-          job ? el("span", { class: "qc-sync-job" }, [job]) : null,
-        ]);
-      }));
+      const charChecks = targetPool.length
+        ? el("div", { class: "qc-batch-list" }, targetPool.map((c) => {
+            const cid = String(c.id);
+            const isSelf = cid === String(qstate.charId);
+            const job = characterJob(c);
+            return el("label", { class: "qc-check" }, [
+              el("input", {
+                type: "checkbox",
+                checked: targetSet.has(cid),
+                disabled: qstate.batchBusy,
+                onChange: (e) => {
+                  if (e.target.checked) targetSet.add(cid);
+                  else targetSet.delete(cid);
+                  render();
+                },
+              }),
+              el("span", { class: "qc-sync-name" }, [`${c.running ? "● " : "○ "}${c.name}${isClipboardMode && isSelf ? "（本角）" : ""}`]),
+              job ? el("span", { class: "qc-sync-job" }, [job]) : null,
+            ]);
+          }))
+        : el("p", { class: "qc-hint", style: "margin:0" }, ["目前帳號沒有其他角色；可直接按下方「📌 記住（跨帳號用）」，換帳號後再套用。"]);
 
       const targetHeader = el("div", { class: "qc-row" }, [
-        el("strong", { style: "font-size:11.5px" }, [`目標角色（已選 ${selectedCharCount}/${others.length}）`]),
-        el("div", { class: "qc-row-wrap" }, [
-          el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { others.forEach((c) => qstate.batchChars.add(String(c.id))); render(); } }, ["全選"]),
-          el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { qstate.batchChars.clear(); render(); } }, ["全不選"]),
-        ]),
+        el("strong", { style: "font-size:11.5px" }, [`目標角色（已選 ${selectedCharCount}/${targetPool.length}）`]),
+        targetPool.length
+          ? el("div", { class: "qc-row-wrap" }, [
+              el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { targetPool.forEach((c) => targetSet.add(String(c.id))); render(); } }, ["全選"]),
+              el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { targetSet.clear(); render(); } }, ["全不選"]),
+            ])
+          : null,
       ]);
 
       let modeBody = null;
       let actionBtnLabel = `開始同步（${selectedCharCount} 隻）`;
       let actionDisabled = qstate.batchBusy || selectedCharCount === 0;
+      let canRemember = true;
+      let rememberLabel = "📌 記住（跨帳號用）";
 
       if (qstate.batchMode === "delta") {
         if (delta && changeBadges.length) {
@@ -1427,16 +1658,17 @@
           modeBody = el("div", { class: "qc-sync-summary" }, [
             el("p", { class: "qc-hint", style: "margin:0;color:var(--title);font-weight:600" }, [sourceHint]),
             el("div", { class: "qc-sync-chips" }, changeBadges.map((txt) => el("span", { class: "qc-pill-tag" }, [txt]))),
-            delta.kind === "unsaved"
+            delta.kind === "unsaved" && others.length > 0
               ? makeCheckboxRow(`連同目前角色「${qstate.charName}」一起套用`, qstate.batchApplySelf, (v) => { qstate.batchApplySelf = v; render(); })
               : null,
           ]);
           actionBtnLabel = delta.kind === "unsaved" && qstate.batchApplySelf
             ? `套用本角並同步給 ${selectedCharCount} 隻角色`
             : `只同步剛改的項目給 ${selectedCharCount} 隻角色`;
+          rememberLabel = "📌 記住變更（跨帳號用）";
         } else {
           modeBody = el("div", { class: "qc-sync-summary is-empty" }, [
-            el("p", { class: "qc-hint", style: "margin:0" }, ["目前還沒改動任何設定。你可以直接改完再點「⇄ 同步其他角」，或切到「常用組合」直接複製整套設定。"]),
+            el("p", { class: "qc-hint", style: "margin:0" }, ["目前還沒改動任何設定。你可以直接改完再點「⇄ 同步」，或切到「常用組合」直接複製／記憶整套設定。"]),
             el("button", {
               type: "button",
               class: "btn tiny primary",
@@ -1444,6 +1676,7 @@
             }, ["切到 📦 常用組合"]),
           ]);
           actionDisabled = true;
+          canRemember = false;
           actionBtnLabel = "尚無可同步的變更";
         }
       } else if (qstate.batchMode === "preset") {
@@ -1467,7 +1700,8 @@
           ]);
         }));
         actionBtnLabel = `同步「${activePresetTitle}」給 ${selectedCharCount} 隻角色`;
-      } else {
+        rememberLabel = "📌 記住此組合（跨帳號用）";
+      } else if (qstate.batchMode === "custom") {
         const secChecks = el("div", { class: "qc-sel-pills" }, M.SYNC_SECTIONS.map((sec) => {
           const active = qstate.batchSections.has(sec.id);
           const isDirty = dirtySectionsSet.has(sec.id);
@@ -1497,7 +1731,55 @@
           secChecks,
         ]);
         actionBtnLabel = `同步已選 ${qstate.batchSections.size} 區塊給 ${selectedCharCount} 隻角色`;
-        if (qstate.batchSections.size === 0) actionDisabled = true;
+        rememberLabel = `📌 記住 ${qstate.batchSections.size} 區塊（跨帳號用）`;
+        if (qstate.batchSections.size === 0) {
+          actionDisabled = true;
+          canRemember = false;
+        }
+      } else {
+        // clipboard mode: cross-account apply
+        canRemember = false;
+        if (clip) {
+          const fromParts = [];
+          if (clip.sourceCharName) fromParts.push(clip.sourceCharName);
+          if (clip.sourceAccountName) fromParts.push(clip.sourceAccountName);
+          const ageTxt = formatRelativeTime(clip.savedAt);
+          const badges = clip.mode === "delta" ? (clip.changeBadges || []) : (clip.sectionLabels || []);
+          const modeTag = clip.mode === "delta" ? "僅套用差異（不覆蓋他角其他設定）" : "覆蓋所選區塊";
+          modeBody = el("div", { class: "qc-clip-card" }, [
+            el("div", { class: "qc-clip-head" }, [
+              el("strong", { style: "font-size:12px" }, [`📌 ${clip.label}`]),
+              el("button", {
+                type: "button",
+                class: "btn tiny danger",
+                disabled: qstate.batchBusy,
+                onClick: async () => {
+                  await persistSyncClipboard(null);
+                  qstate.batchLog = "已清除跨帳號記憶設定。";
+                  render();
+                },
+              }, ["清除記憶"]),
+            ]),
+            el("div", { class: "qc-clip-meta" }, [
+              `來源：${fromParts.join(" · ") || "已記憶設定"}${ageTxt ? `（${ageTxt}）` : ""}｜${modeTag}`,
+            ]),
+            badges.length
+              ? el("div", { class: "qc-sync-chips" }, badges.map((txt) => el("span", { class: "qc-pill-tag" }, [txt])))
+              : null,
+          ]);
+          actionBtnLabel = `📋 套用已記憶設定給 ${selectedCharCount} 隻角色`;
+        } else {
+          modeBody = el("div", { class: "qc-sync-summary is-empty" }, [
+            el("p", { class: "qc-hint", style: "margin:0" }, [
+              "尚未記憶跨帳號設定。先在任一帳號的「剛改的／常用組合／自訂區塊」點「📌 記住（跨帳號用）」，切到其他帳號後再回來這裡一鍵套用。",
+            ]),
+            el("div", { class: "qc-row-wrap" }, [
+              el("button", { type: "button", class: "btn tiny primary", onClick: () => { qstate.batchMode = delta ? "delta" : "preset"; render(); } }, ["前往選擇要記憶的設定"]),
+            ]),
+          ]);
+          actionDisabled = true;
+          actionBtnLabel = "尚無已記憶設定";
+        }
       }
 
       const modeSel = makeSelect([
@@ -1507,17 +1789,42 @@
         ["all", "同步覆寫全部配置檔"],
       ], qstate.batchSyncMode, (v) => { qstate.batchSyncMode = v; });
 
+      const actionsRow = isClipboardMode
+        ? el("button", {
+            class: "btn tiny primary",
+            type: "button",
+            disabled: actionDisabled,
+            onClick: runClipboardApply,
+          }, [qstate.batchBusy ? "套用中…" : actionBtnLabel])
+        : el("div", { class: "qc-batch-actions-row" }, [
+            el("button", {
+              class: "btn tiny",
+              type: "button",
+              disabled: qstate.batchBusy || !canRemember,
+              title: "記住目前選擇的變更／區塊，切換到其他帳號（含 Google 帳號）後再到「📌 跨帳號」一鍵套用",
+              onClick: rememberCurrentSyncForCrossAccount,
+            }, [rememberLabel]),
+            others.length > 0
+              ? el("button", {
+                  class: "btn tiny primary",
+                  type: "button",
+                  disabled: actionDisabled,
+                  onClick: runBatchSync,
+                }, [qstate.batchBusy ? "同步中…" : actionBtnLabel])
+              : null,
+          ]);
+
       return el("section", { class: "qc-batch-panel" }, [
         el("div", { class: "qc-card-title" }, [
-          "⇄ 同步設定給其他角色",
+          isClipboardMode ? "📌 跨帳號套用已記憶設定" : "⇄ 同步設定（同帳號／跨帳號）",
           el("button", { class: "qc-ico-btn", type: "button", onClick: () => { qstate.batchOpen = false; render(); } }, ["×"]),
         ]),
         modeTabs,
         modeBody,
-        targetHeader,
-        charChecks,
-        el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]),
-        el("button", { class: "btn tiny primary", type: "button", disabled: actionDisabled, onClick: runBatchSync }, [qstate.batchBusy ? "同步中…" : actionBtnLabel]),
+        (!isClipboardMode || clip) ? targetHeader : null,
+        (!isClipboardMode || clip) ? charChecks : null,
+        (!isClipboardMode || clip) ? el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]) : null,
+        actionsRow,
         qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
       ]);
     }
@@ -3187,15 +3494,13 @@
         ]),
         el("div", { class: "qc-savebar-actions" }, [
           el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: () => { qstate.draft = M.clone(qstate.baseConfig); render(); } }, ["還原"]),
-          otherCount > 0
-            ? el("button", {
-                class: "btn tiny",
-                type: "button",
-                disabled: qstate.busy,
-                title: "不用選區塊，直接把這次改動同步給同帳號其他角色",
-                onClick: () => openBatchPanel("delta"),
-              }, ["⇄ 同步其他角"])
-            : null,
+          el("button", {
+            class: "btn tiny",
+            type: "button",
+            disabled: qstate.busy,
+            title: "同步給同帳號其他角色，或記住這次改動、換帳號後再套用",
+            onClick: () => openBatchPanel("delta"),
+          }, [otherCount > 0 ? "⇄ 同步／跨帳" : "📌 記住跨帳"]),
           el("button", { class: "btn tiny primary", type: "button", disabled: qstate.busy, onClick: applyDraftChanges }, [qstate.busy ? "寫入中…" : `套用設定（${diff.dirtyCount}）`]),
         ]),
       ]);

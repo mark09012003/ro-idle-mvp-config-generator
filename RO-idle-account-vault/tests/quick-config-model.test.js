@@ -943,3 +943,71 @@ test("listConfiguredMapOverrides, clearMapOverrideSection, and clearAllMapOverri
   assert.equal(clearedLoot, 2);
   assert.deepEqual(M.listConfiguredMapOverrides(cfg).map((x) => x.mapId), ["gef_dun02"]);
 });
+
+test("cross-account sync clipboard supports both delta and sections modes across accounts", () => {
+  const baseA = M.ensureDraftShape({
+    autoDiscard: [909],
+    autoSell: [915],
+    skills: [{ skill: "KN_BOWLINGBASH", lv: 10, use: "attack", percent: 15 }],
+  });
+  const editedA = M.ensureDraftShape({
+    autoDiscard: [909, 935],
+    autoSell: [915],
+    skills: [{ skill: "KN_BOWLINGBASH", lv: 10, use: "attack", percent: 15 }],
+  });
+
+  // 1. Delta clipboard remembered from Account A
+  const deltaClip = M.buildSyncClipboardPayload({
+    mode: "delta",
+    sourceAccountId: "acctA",
+    sourceAccountName: "帳號A",
+    sourceCharName: "騎士A",
+    baseConfig: baseA,
+    editedConfig: editedA,
+  });
+  assert.ok(deltaClip);
+  assert.equal(deltaClip.mode, "delta");
+  assert.ok(deltaClip.changeBadges.some((b) => b.includes("丟棄清單")));
+
+  // Switch to Account B (different character, own discard 7001 and own skills)
+  const snapB = {
+    activeProfile: "01",
+    config: M.ensureDraftShape({
+      lockMap: "pay_dun04",
+      autoDiscard: [7001],
+      skills: [{ skill: "AC_DOUBLE", lv: 10, use: "attack", percent: 10 }],
+    }),
+    profiles: [{ name: "01", config: { lockMap: "pay_dun04", autoDiscard: [7001] } }],
+  };
+  const deltaPlans = M.buildClipboardApplyPlan(
+    deltaClip,
+    [{ charId: "b1", charName: "弓手B", snapshot: snapB }],
+    "active"
+  );
+  assert.equal(deltaPlans.length, 1);
+  assert.equal(deltaPlans[0].skippedReason, "");
+  assert.deepEqual(deltaPlans[0].commands[0].config.autoDiscard, [7001, 935]);
+  assert.equal(deltaPlans[0].commands[0].config.skills[0].skill, "AC_DOUBLE");
+  assert.deepEqual(deltaPlans[0].commands[1].config.autoDiscard, [7001, 935]);
+
+  // 2. Sections clipboard only stores chosen section keys and preserves target's other sections
+  const secClip = M.buildSyncClipboardPayload({
+    mode: "sections",
+    sourceAccountId: "acctA",
+    sourceAccountName: "帳號A",
+    sourceCharName: "騎士A",
+    label: "回城賣出",
+    sectionIds: ["items.sell"],
+    sourceConfig: editedA,
+  });
+  assert.ok(secClip);
+  assert.deepEqual(Object.keys(secClip.sourceConfig), ["autoSell"]);
+  const secPlans = M.buildClipboardApplyPlan(
+    secClip,
+    [{ charId: "b1", charName: "弓手B", snapshot: snapB }],
+    "live"
+  );
+  assert.deepEqual(secPlans[0].commands[0].config.autoSell, [915]);
+  assert.deepEqual(secPlans[0].commands[0].config.autoDiscard, [7001]);
+  assert.equal(secPlans[0].commands[0].config.lockMap, "pay_dun04");
+});
