@@ -1,0 +1,819 @@
+(() => {
+  const EXEMPT_SKILLS = new Set([
+    "NPC_ANTIMAGIC", "NPC_CRITICALWOUND", "NPC_DRAGONFEAR", "NPC_EARTHQUAKE",
+    "NPC_HELLJUDGEMENT", "NPC_PULSESTRIKE", "NPC_SLOWCAST", "NPC_STONESKIN",
+    "NPC_WIDEBLEEDING", "NPC_WIDECURSE", "NPC_WIDESILENCE",
+  ]);
+  const EXEMPT_MONSTERS = new Set([1304, 1311, 1829, 1830]);
+
+  function parseRegionRulesFromGameplay(gameplaySrc) {
+    const rules = [];
+    if (typeof gameplaySrc !== "string" || !gameplaySrc) return rules;
+    const arrMatch = gameplaySrc.match(/\[(\{name:[`'"]([^`'"]+)[`'"],match:\/([^/]+)\/\}(?:,\{name:[`'"][^`'"]+[`'"],match:\/[^/]+\/\})+)\]/);
+    if (!arrMatch) return rules;
+    const itemRe = /\{name:[`'"]([^`'"]+)[`'"],match:\/([^/]+)\/\}/g;
+    let m;
+    while ((m = itemRe.exec(arrMatch[1])) !== null) {
+      try {
+        rules.push([m[1], new RegExp(m[2])]);
+      } catch {}
+    }
+    return rules;
+  }
+
+  function regionOfMap(mapId, regionRules = []) {
+    const id = String(mapId || "");
+    for (const [name, re] of regionRules) {
+      if (re.test(id)) return name;
+    }
+    return "其他";
+  }
+
+  /**
+   * Exact deterministic FNV-1a + Murmur finalizer used by playpq.com when a
+   * local resource pack does not unlock an entity's name.
+   */
+  function hashMask(key) {
+    const str = String(key);
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    }
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return "#" + ((h ^ (h >>> 16)) >>> 0).toString(36).toUpperCase().padStart(7, "0");
+  }
+
+  // --- Pure, eval-free recursive-descent JS data-literal parser ---
+  // Strictly parses static literals (objects, arrays, strings, numbers, booleans,
+  // null/undefined, JSON.parse("...")) with zero code execution (MV3 CSP compliant).
+  function parseJsLiteral(src, startIdx = 0) {
+    const len = src.length;
+    let i = startIdx;
+
+    function skipWs() {
+      while (i < len) {
+        const c = src.charCodeAt(i);
+        if (c === 32 || c === 9 || c === 10 || c === 13 || c === 0xfeff) {
+          i++;
+        } else if (c === 47 && src.charCodeAt(i + 1) === 47) {
+          i += 2;
+          while (i < len && src.charCodeAt(i) !== 10) i++;
+        } else if (c === 47 && src.charCodeAt(i + 1) === 42) {
+          i += 2;
+          while (i < len && !(src.charCodeAt(i) === 42 && src.charCodeAt(i + 1) === 47)) i++;
+          i += 2;
+        } else {
+          break;
+        }
+      }
+    }
+
+    function readString(quote) {
+      i++; // opening quote
+      let out = "";
+      let chunkStart = i;
+      while (i < len) {
+        const ch = src[i];
+        if (ch === quote) {
+          if (i > chunkStart) out += src.slice(chunkStart, i);
+          i++;
+          return out;
+        }
+        if (ch === "\\") {
+          if (i > chunkStart) out += src.slice(chunkStart, i);
+          i++;
+          const esc = src[i++];
+          if (esc === "n") out += "\n";
+          else if (esc === "r") out += "\r";
+          else if (esc === "t") out += "\t";
+          else if (esc === "b") out += "\b";
+          else if (esc === "f") out += "\f";
+          else if (esc === "v") out += "\v";
+          else if (esc === "0") out += "\0";
+          else if (esc === "x") {
+            out += String.fromCharCode(parseInt(src.slice(i, i + 2), 16));
+            i += 2;
+          } else if (esc === "u") {
+            if (src[i] === "{") {
+              const close = src.indexOf("}", i + 1);
+              out += String.fromCodePoint(parseInt(src.slice(i + 1, close), 16));
+              i = close + 1;
+            } else {
+              out += String.fromCharCode(parseInt(src.slice(i, i + 4), 16));
+              i += 4;
+            }
+          } else if (esc === "\r") {
+            if (src[i] === "\n") i++;
+          } else if (esc === "\n") {
+            // line continuation
+          } else {
+            out += esc;
+          }
+          chunkStart = i;
+        } else {
+          i++;
+        }
+      }
+      throw new SyntaxError("Unterminated string literal");
+    }
+
+    function readNumber() {
+      const start = i;
+      if (src[i] === "-" || src[i] === "+") i++;
+      if (src[i] === "0" && (src[i + 1] === "x" || src[i + 1] === "X")) {
+        i += 2;
+        while (i < len && /[0-9a-fA-F]/.test(src[i])) i++;
+        return Number(src.slice(start, i));
+      }
+      while (i < len && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) i++;
+      if (src[i] === ".") {
+        i++;
+        while (i < len && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) i++;
+      }
+      if (src[i] === "e" || src[i] === "E") {
+        i++;
+        if (src[i] === "+" || src[i] === "-") i++;
+        while (i < len && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) i++;
+      }
+      const raw = src.slice(start, i);
+      const num = Number(raw);
+      if (Number.isNaN(num)) throw new SyntaxError("Invalid number: " + raw);
+      return num;
+    }
+
+    function readIdent() {
+      const start = i;
+      while (i < len) {
+        const c = src.charCodeAt(i);
+        const ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36 || c > 127;
+        if (!ok) break;
+        i++;
+      }
+      return src.slice(start, i);
+    }
+
+    function readValue() {
+      skipWs();
+      if (i >= len) throw new SyntaxError("Unexpected end of input");
+      const ch = src[i];
+      if (ch === "{") return readObject();
+      if (ch === "[") return readArray();
+      if (ch === "\"" || ch === "'" || ch === "`") {
+        const str = readString(ch);
+        if (src.startsWith(".split(", i)) {
+          i += 7;
+          skipWs();
+          const delim = readValue();
+          skipWs();
+          if (src[i] !== ")") throw new SyntaxError("Expected ')' after .split");
+          i++;
+          return str.split(String(delim));
+        }
+        return str;
+      }
+      if (ch === "!") {
+        i++;
+        const operand = readValue();
+        return !operand;
+      }
+      if (ch === "-" || ch === "+" || ch === "." || (ch >= "0" && ch <= "9")) {
+        if (src.startsWith("Infinity", i + (ch === "-" || ch === "+" ? 1 : 0))) {
+          const sign = ch === "-" ? -1 : 1;
+          i += (ch === "-" || ch === "+" ? 1 : 0) + 8;
+          return sign * Infinity;
+        }
+        return readNumber();
+      }
+      if (src.startsWith("JSON.parse(", i)) {
+        i += 11;
+        skipWs();
+        const jsonStr = readValue();
+        skipWs();
+        if (src[i] !== ")") throw new SyntaxError("Expected ')' after JSON.parse");
+        i++;
+        return JSON.parse(jsonStr);
+      }
+      if (src.startsWith("void", i) && !/[A-Za-z0-9_$]/.test(src[i + 4] || "")) {
+        i += 4;
+        readValue();
+        return undefined;
+      }
+      const id = readIdent();
+      if (id === "true") return true;
+      if (id === "false") return false;
+      if (id === "null") return null;
+      if (id === "undefined") return undefined;
+      if (id === "Infinity") return Infinity;
+      if (id === "NaN") return NaN;
+      throw new SyntaxError("Unexpected token '" + id + "' at " + i);
+    }
+
+    function readArray() {
+      i++; // '['
+      const arr = [];
+      skipWs();
+      while (i < len && src[i] !== "]") {
+        if (src[i] === ",") {
+          arr.push(undefined);
+          i++;
+          skipWs();
+          continue;
+        }
+        arr.push(readValue());
+        skipWs();
+        if (src[i] === ",") {
+          i++;
+          skipWs();
+        } else {
+          break;
+        }
+      }
+      if (src[i] !== "]") throw new SyntaxError("Expected ']' at " + i);
+      i++;
+      return arr;
+    }
+
+    function readObject() {
+      i++; // '{'
+      const obj = {};
+      skipWs();
+      while (i < len && src[i] !== "}") {
+        let key;
+        const ch = src[i];
+        if (ch === "\"" || ch === "'" || ch === "`") {
+          key = readString(ch);
+        } else if (ch >= "0" && ch <= "9") {
+          key = String(readNumber());
+        } else {
+          key = readIdent();
+          if (!key) throw new SyntaxError("Expected property key at " + i);
+        }
+        skipWs();
+        if (src[i] !== ":") throw new SyntaxError("Expected ':' after key '" + key + "' at " + i);
+        i++;
+        const val = readValue();
+        obj[key] = val;
+        skipWs();
+        if (src[i] === ",") {
+          i++;
+          skipWs();
+        } else {
+          break;
+        }
+      }
+      if (src[i] !== "}") throw new SyntaxError("Expected '}' at " + i);
+      i++;
+      return obj;
+    }
+
+    const value = readValue();
+    return { value, end: i };
+  }
+
+  function findTopLevelKeyIndex(packSrc, targetKey) {
+    const start = packSrc.indexOf("var e={");
+    if (start < 0) return -1;
+    let i = start + 6;
+    const len = packSrc.length;
+    let depth = 0;
+    let inStr = false;
+    let strCh = "";
+    let esc = false;
+    const prefix = targetKey + ":";
+    for (; i < len; i++) {
+      const ch = packSrc[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === strCh) inStr = false;
+        continue;
+      }
+      if (ch === "`" || ch === "\"" || ch === "'") {
+        inStr = true;
+        strCh = ch;
+        continue;
+      }
+      if (ch === "{" || ch === "[") {
+        depth++;
+        continue;
+      }
+      if (ch === "}" || ch === "]") {
+        depth--;
+        if (depth === 0) break;
+        continue;
+      }
+      if (depth === 1 && (packSrc[i - 1] === "{" || packSrc[i - 1] === ",")) {
+        if (packSrc.startsWith(prefix, i)) {
+          return i + prefix.length;
+        }
+      }
+    }
+    return -1;
+  }
+
+  function parsePackAsset(packSrc) {
+    const readKey = (key, fallback) => {
+      const idx = findTopLevelKeyIndex(packSrc, key);
+      if (idx < 0) return fallback;
+      return parseJsLiteral(packSrc, idx).value;
+    };
+    const items = readKey("items", []);
+    const monsters = readKey("monsters", []);
+    const maps = readKey("maps", []);
+    const skills = readKey("skills", []);
+    const shops = readKey("shops", []);
+    const refine = readKey("refine", {});
+    const refineServices = readKey("refineServices", {});
+    return { items, monsters, maps, skills, shops, refine, refineServices };
+  }
+
+  function parseWatchManifestFromIndex(indexSrc) {
+    if (typeof indexSrc !== "string") return {};
+    const marker = indexSrc.indexOf("playpq-watch-v1");
+    if (marker < 0) return {};
+    const searchFrom = Math.max(0, marker - 4000);
+    const atlasIdx = indexSrc.indexOf("{atlas:{", searchFrom);
+    if (atlasIdx < 0 || atlasIdx > marker) return {};
+    try {
+      const parsed = parseJsLiteral(indexSrc, atlasIdx).value;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function parsePetStatusAndBuffLabels(petSrc) {
+    const statuses = {};
+    const buffs = {};
+    if (typeof petSrc !== "string" || !petSrc) return { statuses, buffs };
+
+    // Extract status label map(s) containing known status keys (e.g. aeterna, adrenaline, assumptio)
+    for (const anchor of ["adrenaline:", "aeterna:"]) {
+      let pos = -1;
+      while ((pos = petSrc.indexOf(anchor, pos + 1)) !== -1) {
+        const brace = petSrc.lastIndexOf("{", pos);
+        if (brace < 0 || pos - brace > 2000) continue;
+        try {
+          const obj = parseJsLiteral(petSrc, brace).value;
+          if (obj && typeof obj === "object") {
+            for (const [k, v] of Object.entries(obj)) {
+              if (typeof v === "string" && v.length > 0 && v.length <= 40) {
+                statuses[k] = v;
+              }
+            }
+          }
+        } catch {}
+      }
+    }
+
+    // Extract food/consumable buff definitions (e.g. vitFood3:{id:`vitFood3`,name:`...`})
+    const buffRe = /([A-Za-z0-9_]+):\{id:[`'"]\1[`'"],name:[`'"]([^`'"]+)[`'"]/g;
+    let bm;
+    while ((bm = buffRe.exec(petSrc)) !== null) {
+      if (bm[2] && bm[2].length <= 40) buffs[bm[1]] = bm[2];
+    }
+    return { statuses, buffs };
+  }
+
+  function extractAssetFilenamesFromIndex(indexHtml, indexSrc) {
+    const indexMatch = typeof indexHtml === "string"
+      ? indexHtml.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/)
+      : null;
+    const indexFile = indexMatch ? indexMatch[1] : "";
+    const packMatch = typeof indexSrc === "string"
+      ? indexSrc.match(/pack-[A-Za-z0-9_-]+\.js/)
+      : null;
+    const petMatch = typeof indexSrc === "string"
+      ? indexSrc.match(/pet-[A-Za-z0-9_-]+\.js/)
+      : null;
+    const gameplayMatch = typeof indexSrc === "string"
+      ? indexSrc.match(/gameplay-[A-Za-z0-9_-]+\.js/)
+      : null;
+    return {
+      indexFile,
+      packFile: packMatch ? packMatch[0] : "",
+      petFile: petMatch ? petMatch[0] : "",
+      gameplayFile: gameplayMatch ? gameplayMatch[0] : "",
+    };
+  }
+
+  /**
+   * Mirrors playpq.com's exact resource-pack name unlocking logic.
+   * When `unlockedPaths` has no matching asset, names resolve to `#XXXXXXX` hash codes.
+   */
+  function createNameResolver(pack, unlockedPaths) {
+    const has = path => Boolean(unlockedPaths && typeof unlockedPaths.has === "function" && unlockedPaths.has(path));
+    const itemMask = new Map();
+    const monsterMask = new Map();
+    const skillMask = new Map();
+    const mapMask = new Map();
+
+    const items = Array.isArray(pack.items) ? pack.items : [];
+    const monsters = Array.isArray(pack.monsters) ? pack.monsters : [];
+    const skills = Array.isArray(pack.skills) ? pack.skills : [];
+    const maps = Array.isArray(pack.maps) ? pack.maps : [];
+
+    for (const it of items) {
+      if (!has(`client/item/${it.id}.png`)) {
+        itemMask.set(it.id, hashMask(`item/${it.id}`));
+      }
+    }
+    for (const m of monsters) {
+      if (!has(`client/monster/${m.id}.png`)) {
+        monsterMask.set(m.id, hashMask(`monster/${m.id}`));
+      }
+    }
+    for (const s of skills) {
+      if (!has(`client/skill/${s.id}.png`)) {
+        skillMask.set(s.id, hashMask(`skill/${s.id}`));
+      }
+    }
+    for (const mp of maps) {
+      if (!has(`client/map/${mp.id}.png`) && !has(`client/backdrop/map/${mp.id}.jpg`)) {
+        mapMask.set(mp.id, hashMask(`map/${mp.id}`));
+      }
+    }
+
+    const canClearExempt = (list, mask, exempt) => (
+      mask.size > 0 &&
+      list.some(e => !exempt.has(e.id)) &&
+      [...mask.keys()].every(id => exempt.has(id))
+    );
+    if (canClearExempt(skills, skillMask, EXEMPT_SKILLS)) skillMask.clear();
+    if (canClearExempt(monsters, monsterMask, EXEMPT_MONSTERS)) monsterMask.clear();
+
+    const hideRegions = mapMask.size > 0;
+    const hideStatuses = skillMask.size > 0;
+
+    return {
+      itemName(it) {
+        if (!it) return "";
+        return itemMask.get(it.id) ?? String(it.name ?? it.id);
+      },
+      itemNameById(id, fallback = "") {
+        return itemMask.get(id) ?? (fallback || hashMask(`item/${id}`));
+      },
+      monsterName(m) {
+        if (!m) return "";
+        return monsterMask.get(m.id) ?? String(m.name ?? m.id);
+      },
+      skillName(s) {
+        if (!s) return "";
+        return skillMask.get(s.id) ?? String(s.name ?? s.id);
+      },
+      skillNameById(id, fallback = "") {
+        return skillMask.get(id) ?? (fallback || hashMask(`skill/${id}`));
+      },
+      mapName(mp) {
+        if (!mp) return "";
+        return mapMask.get(mp.id) ?? String(mp.name ?? mp.id);
+      },
+      regionName(region) {
+        return hideRegions ? hashMask(`region/${region}`) : region;
+      },
+      statusName(id, raw) {
+        return hideStatuses ? hashMask(`status/${id}`) : raw;
+      },
+      buffName(id, raw) {
+        if (skillMask.has(id)) return skillMask.get(id);
+        return hideStatuses ? hashMask(`buff/${id}`) : raw;
+      },
+      stats: {
+        patched: Boolean(unlockedPaths && unlockedPaths.size > 0),
+        unlockedCount: unlockedPaths ? unlockedPaths.size : 0,
+        maskedItems: itemMask.size,
+        maskedMonsters: monsterMask.size,
+        maskedSkills: skillMask.size,
+        maskedMaps: mapMask.size,
+      },
+    };
+  }
+
+  function classifyItemTag(it) {
+    if (it.category === "consumable") {
+      const eff = it.effect;
+      if (eff && typeof eff === "object") {
+        if (eff.healHp && eff.healSp) return "hpsp";
+        if (eff.healHp) return "hp";
+        if (eff.healSp) return "sp";
+        if (eff.buff) return "buff";
+      }
+      return "consumable";
+    }
+    return String(it.category || "etc");
+  }
+
+  function buildAllCatalogs(pack, petLabels = { statuses: {}, buffs: {} }, unlockedPaths = null, regionRules = []) {
+    const resolver = createNameResolver(pack, unlockedPaths);
+    const items = Array.isArray(pack.items) ? pack.items : [];
+    const monsters = Array.isArray(pack.monsters) ? pack.monsters : [];
+    const maps = Array.isArray(pack.maps) ? pack.maps : [];
+    const skills = Array.isArray(pack.skills) ? pack.skills : [];
+    const shops = Array.isArray(pack.shops) ? pack.shops : [];
+    const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
+    const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+
+    const itemById = new Map(items.map(it => [it.id, it]));
+    const mobById = new Map(monsters.map(m => [m.id, m]));
+
+    // 1. roCatalog & mapDrops & marketTowns & dropCatalog.maps
+    const roCatalog = [];
+    const mapDrops = {};
+    const marketTowns = {};
+    const dropCatalogMaps = [];
+
+    const sortedMaps = [...maps].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    for (const m of sortedMaps) {
+      const mDisplayName = resolver.mapName(m);
+      if (m.type === "town") {
+        marketTowns[m.id] = mDisplayName;
+        continue;
+      }
+      const monMap = new Map();
+      for (const sp of (m.spawns || [])) {
+        const mob = mobById.get(sp.monsterId);
+        if (!mob || monMap.has(mob.id)) continue;
+        monMap.set(mob.id, {
+          id: mob.id,
+          name: resolver.monsterName(mob),
+          kind: mob.boss === "mvp" ? "mvp" : mob.boss === "boss" ? "boss" : "normal",
+        });
+      }
+      for (const tm of (m.timed || [])) {
+        const mob = mobById.get(tm.monsterId);
+        if (!mob) continue;
+        const resp = [Math.round((tm.respawnMs || 0) / 1000), Math.round((tm.varianceMs || 0) / 1000)];
+        if (!monMap.has(mob.id)) {
+          monMap.set(mob.id, {
+            id: mob.id,
+            name: resolver.monsterName(mob),
+            kind: mob.boss === "mvp" ? "mvp" : mob.boss === "boss" ? "boss" : "normal",
+            respawn: resp,
+          });
+        } else {
+          const entry = monMap.get(mob.id);
+          if (!entry.respawn) entry.respawn = resp;
+          else {
+            entry.additionalRespawns = entry.additionalRespawns || [];
+            entry.additionalRespawns.push(resp);
+          }
+        }
+      }
+      const monList = [...monMap.values()];
+      roCatalog.push({
+        id: m.id,
+        name: mDisplayName,
+        monsters: monList,
+        region: resolver.regionName(regionOfMap(m.id, regionRules)),
+      });
+      dropCatalogMaps.push([m.id, mDisplayName, monList.map(x => x.id)]);
+
+      const cardRates = new Map();
+      const normRates = new Map();
+      for (const mobEntry of monList) {
+        const mob = mobById.get(mobEntry.id);
+        if (!mob) continue;
+        if (mob.card && mob.card.itemId) {
+          cardRates.set(mob.card.itemId, Math.max(cardRates.get(mob.card.itemId) || 0, mob.card.rate || 1));
+        }
+        for (const d of [...(mob.drops || []), ...(mob.mvpDrops || [])]) {
+          if (!d || !d.itemId) continue;
+          normRates.set(d.itemId, Math.max(normRates.get(d.itemId) || 0, d.rate || 0));
+        }
+      }
+      const cards = [...cardRates.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id, r]) => [id, r, 1]);
+      const norms = [...normRates.entries()].filter(([id]) => !cardRates.has(id)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id, r]) => [id, r, 0]);
+      mapDrops[m.id] = [...cards, ...norms];
+    }
+
+    // 2. monsterLabels & monsterMeta & dropCatalog.monsters
+    const monsterLabels = {};
+    const monsterMeta = {};
+    const dropCatalogMonsters = {};
+    for (const mob of monsters) {
+      const name = resolver.monsterName(mob);
+      const idStr = String(mob.id);
+      monsterLabels[idStr] = name;
+      monsterMeta[idStr] = [name, mob.lv || 1, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      const bossCode = mob.boss === "mvp" ? 2 : mob.boss === "boss" ? 1 : 0;
+      const aggro = mob.behavior === "aggressive" ? 1 : 0;
+      const drops = [];
+      for (const d of (mob.drops || [])) drops.push([d.itemId, d.rate || 0, 0]);
+      if (mob.card && mob.card.itemId) drops.push([mob.card.itemId, mob.card.rate || 1, 1]);
+      for (const d of (mob.mvpDrops || [])) drops.push([d.itemId, d.rate || 0, 2]);
+      dropCatalogMonsters[idStr] = [
+        name, mob.lv || 1, bossCode, aggro,
+        mob.element || "neutral", mob.race || "formless", mob.size || "medium",
+        drops,
+      ];
+    }
+
+    // 3. skillLabels
+    const skillLabels = {};
+    for (const s of skills) {
+      skillLabels[s.id] = resolver.skillName(s);
+    }
+
+    // 4. itemLabels, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
+    const itemLabels = [];
+    const dropCatalogItems = {};
+    const logItems = {};
+    const marketSlots = {};
+    const marketWeights = {};
+    const mailNoTradeIds = [];
+    const mailNonStackableIds = [];
+    const mailCategories = {};
+    const mailNames = {};
+
+    const jobSetIndexByKey = new Map();
+    const jobSets = [];
+    const equipReqItems = {};
+
+    const toolWeapon = {};
+    const toolArmor = {};
+    const toolWeaponIds = [];
+    const toolWeights = {};
+    const toolUnsellableIds = [];
+
+    for (const it of items) {
+      const idStr = String(it.id);
+      const displayName = resolver.itemName(it);
+      const tag = classifyItemTag(it);
+      itemLabels.push([it.id, displayName, tag]);
+      logItems[idStr] = displayName;
+      dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0];
+
+      const w = Number(it.weight) || 0;
+      marketWeights[idStr] = w;
+      toolWeights[idStr] = w;
+      mailCategories[idStr] = it.category || "etc";
+      mailNames[idStr] = displayName;
+      if (it.noTrade) mailNoTradeIds.push(it.id);
+      if (it.category === "equipment" || it.stackable === false) mailNonStackableIds.push(it.id);
+      if (it.noSell || it.sell === 0) toolUnsellableIds.push(it.id);
+
+      if (it.category === "equipment") {
+        if (typeof it.cardSlots === "number") {
+          marketSlots[idStr] = it.cardSlots;
+        }
+        let jobIdx = -1;
+        if (Array.isArray(it.jobs)) {
+          const sorted = [...it.jobs].sort();
+          const key = sorted.join(",");
+          if (!jobSetIndexByKey.has(key)) {
+            jobSetIndexByKey.set(key, jobSets.length);
+            jobSets.push(sorted);
+          }
+          jobIdx = jobSetIndexByKey.get(key);
+        }
+        const eqLv = Number(it.equipLevel) || 0;
+        equipReqItems[idStr] = it.weaponType ? [eqLv, jobIdx, it.weaponType] : [eqLv, jobIdx];
+
+        if (it.refineable) {
+          const isWeapon = Array.isArray(it.slots) && it.slots.includes("weapon") && Number(it.weaponLevel) > 0;
+          if (isWeapon) {
+            toolWeapon[idStr] = [displayName, Number(it.weaponLevel), eqLv, Array.isArray(it.jobs) ? it.jobs : "all"];
+            toolWeaponIds.push(it.id);
+          } else {
+            toolArmor[idStr] = [displayName, "armor", eqLv, Array.isArray(it.jobs) ? it.jobs : "all"];
+          }
+        }
+      }
+    }
+    toolWeaponIds.sort((a, b) => a - b);
+
+    // 5. Refine steps, metalShop, arrowShops
+    const toolSteps = {};
+    if (refine.weapon && typeof refine.weapon === "object") {
+      for (const [lv, list] of Object.entries(refine.weapon)) {
+        if (!Array.isArray(list)) continue;
+        toolSteps[lv] = list.map(step => [
+          step.material,
+          resolver.itemNameById(step.material, step.materialName || String(step.material)),
+          step.rate,
+          step.price,
+        ]);
+      }
+    }
+    if (Array.isArray(refine.armor)) {
+      toolSteps.armor = refine.armor.map(step => [
+        step.material,
+        resolver.itemNameById(step.material, step.materialName || String(step.material)),
+        step.rate,
+        step.price,
+      ]);
+    }
+
+    let metalShop = null;
+    const arrowGeneral = {};
+    const arrowTowns = {};
+    for (const sh of shops) {
+      const shItems = Array.isArray(sh.items) ? sh.items : [];
+      const has1010 = shItems.find(x => x.itemId === 1010);
+      const has1011 = shItems.find(x => x.itemId === 1011);
+      if (!metalShop && has1010 && has1011) {
+        metalShop = {
+          town: sh.town,
+          shop: sh.id,
+          name: sh.name,
+          prices: { "1010": has1010.price, "1011": has1011.price },
+        };
+      }
+      for (const entry of shItems) {
+        const it = itemById.get(entry.itemId);
+        if (!it || it.category !== "ammo") continue;
+        const name = resolver.itemName(it);
+        if (entry.itemId === 1750 || entry.itemId === 1751) {
+          if (!arrowGeneral[String(entry.itemId)]) {
+            arrowGeneral[String(entry.itemId)] = { name, price: entry.price };
+          }
+        } else if (sh.town) {
+          arrowTowns[sh.town] = arrowTowns[sh.town] || {};
+          if (!arrowTowns[sh.town][String(entry.itemId)]) {
+            arrowTowns[sh.town][String(entry.itemId)] = { shop: sh.id, name, price: entry.price };
+          }
+        }
+      }
+    }
+
+    // 6. logEventLabels (skills, statuses, buffs, items)
+    const logStatuses = {};
+    for (const [k, raw] of Object.entries(petLabels?.statuses || {})) {
+      logStatuses[k] = resolver.statusName(k, raw);
+    }
+    const logBuffs = {};
+    for (const [k, raw] of Object.entries(petLabels?.buffs || {})) {
+      logBuffs[k] = resolver.buffName(k, raw);
+    }
+    for (const s of skills) {
+      if (s.kind === "self" || s.kind === "support" || s.kind === "song" || s.kind === "ensemble" || s.kind === "buff") {
+        logBuffs[s.id] = resolver.skillName(s);
+      }
+    }
+
+    return {
+      meta: resolver.stats,
+      roCatalog,
+      mapDrops,
+      monsterLabels,
+      monsterMeta,
+      skillLabels,
+      itemLabels,
+      logEventLabels: {
+        skills: skillLabels,
+        statuses: logStatuses,
+        buffs: logBuffs,
+        items: logItems,
+      },
+      dropCatalog: {
+        v: 1,
+        maps: dropCatalogMaps,
+        monsters: dropCatalogMonsters,
+        items: dropCatalogItems,
+      },
+      equipReq: {
+        jobSets,
+        items: equipReqItems,
+      },
+      toolsCatalog: {
+        weapon: toolWeapon,
+        steps: toolSteps,
+        armor: toolArmor,
+        refineTowns: Object.keys(refineServices),
+        weaponIds: toolWeaponIds,
+        weights: toolWeights,
+        metalShop,
+        unsellableIds: toolUnsellableIds,
+        arrowShops: { general: arrowGeneral, towns: arrowTowns },
+      },
+      mailItems: {
+        noTradeIds: mailNoTradeIds,
+        nonStackableIds: mailNonStackableIds,
+        categories: mailCategories,
+        names: mailNames,
+      },
+      marketSlots,
+      marketTowns,
+      marketWeights,
+    };
+  }
+
+  const api = {
+    hashMask,
+    parseRegionRulesFromGameplay,
+    regionOfMap,
+    parseJsLiteral,
+    parsePackAsset,
+    parseWatchManifestFromIndex,
+    parsePetStatusAndBuffLabels,
+    extractAssetFilenamesFromIndex,
+    createNameResolver,
+    buildAllCatalogs,
+  };
+
+  globalThis.CatalogCache = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})();

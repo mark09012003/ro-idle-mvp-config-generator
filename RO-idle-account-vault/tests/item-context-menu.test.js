@@ -226,7 +226,29 @@ test("single discard identifies individual copies and excludes protected equipme
 });
 
 test("resolve every same-name catalog variant by slot count without guessing an ID", () => {
-  const idx = Ctx.buildItemLookupIndex(require("../item-labels.json"), require("../data/ro-drop-catalog.json"));
+  const sampleLabels = [
+    [1104, "圓月刀", "equipment"],
+    [1105, "圓月刀", "equipment"],
+    [1123, "海東劍", "equipment"],
+    [1128, "海東劍", "equipment"],
+    [1230, "破甲短錐", "equipment"],
+  ];
+  const sampleDropCat = {
+    items: {
+      1104: ["圓月刀", "equipment", 500, 70],
+      1105: ["圓月刀", "equipment", 500, 70],
+      1123: ["海東劍", "equipment", 1000, 90],
+      1128: ["海東劍", "equipment", 1000, 90],
+      1230: ["破甲短錐", "equipment", 1000, 50],
+    },
+  };
+  const idx = Ctx.buildItemLookupIndex(sampleLabels, sampleDropCat);
+  idx.byId.get(1104).cardSlots = 3;
+  idx.byId.get(1105).cardSlots = 4;
+  idx.byId.get(1123).cardSlots = 1;
+  idx.byId.get(1128).cardSlots = 2;
+  idx.byId.get(1230).cardSlots = 0;
+
   for (const [name, ids] of idx.exactByName) {
     if (ids.size < 2) continue;
     assert.equal(Ctx.matchItemNameFromText(name, idx).id, undefined, name);
@@ -279,7 +301,9 @@ test("equipment and cards use individual locks without changing another variant"
 });
 
 test("storage 海東劍 favorites use only the chosen slot variant", () => {
-  const idx = Ctx.buildItemLookupIndex(require("../item-labels.json"), require("../data/ro-drop-catalog.json"));
+  const idx = Ctx.buildItemLookupIndex([[1123, "海東劍", "equipment"], [1128, "海東劍", "equipment"]], null);
+  idx.byId.get(1123).cardSlots = 1;
+  idx.byId.get(1128).cardSlots = 2;
   for (const [text, id] of [["海東劍 [1]", 1123], ["+7 海東劍 [2]", 1128], ["海東劍 ［２］", 1128], ["海東劍 之力量 [2]", 1128]]) {
     const hit = Ctx.matchItemNameFromText(text, idx);
     assert.deepEqual(Ctx.protectionActions(hit, {})[0].body, { op: "fav", ids: [id], on: true });

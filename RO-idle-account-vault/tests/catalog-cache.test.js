@@ -1,0 +1,132 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const CC = require("../catalog-cache.js");
+
+const SAMPLE_PACK_SRC = `
+var e={version:1,items:[
+  {id:501,name:\`Item501\`,weight:7,buy:50,sell:25,category:\`consumable\`,effect:{healHp:[45,65]}},
+  {id:1010,name:\`Metal1\`,weight:10,buy:200,sell:100,category:\`material\`},
+  {id:1011,name:\`Metal2\`,weight:10,buy:1000,sell:500,category:\`material\`},
+  {id:1104,name:\`Blade\`,weight:70,buy:1000,sell:500,category:\`equipment\`,slots:[\`weapon\`],weaponType:\`1hSword\`,weaponLevel:1,equipLevel:2,jobs:\`swordman.knight\`.split(\`.\`),cardSlots:3,refineable:!0},
+  {id:2101,name:\`Shield\`,weight:30,buy:500,sell:250,category:\`equipment\`,slots:[\`shield\`],equipLevel:1,jobs:\`all\`,cardSlots:0,refineable:!0},
+  {id:1750,name:\`Arrow0\`,weight:.1,buy:1,sell:0,category:\`ammo\`},
+  {id:4001,name:\`CardA\`,weight:1,buy:20,sell:10,category:\`card\`,noTrade:!0}
+],monsters:[
+  {id:1002,name:\`MobA\`,lv:1,behavior:\`passive\`,element:\`water\`,race:\`plant\`,size:\`medium\`,drops:[{itemId:501,rate:7e3}],card:{itemId:4001,rate:1}},
+  {id:1304,name:\`MobExempt\`,lv:55,behavior:\`aggressive\`,element:\`poison\`,race:\`insect\`,size:\`large\`,drops:[]},
+  {id:1115,name:\`BossA\`,lv:65,boss:\`mvp\`,behavior:\`aggressive\`,element:\`fire\`,race:\`brute\`,size:\`large\`,drops:[{itemId:1010,rate:2300}],mvpDrops:[{itemId:1011,rate:5e3}]}
+],maps:[
+  {id:\`town_a\`,name:\`TownA\`,type:\`town\`,spawns:[]},
+  {id:\`gld_dun01\`,name:\`GuildDun1\`,type:\`dungeon\`,spawns:[{monsterId:1002,count:10},{monsterId:1304,count:5}],timed:[{monsterId:1115,count:1,respawnMs:288e5,varianceMs:6e5}]}
+],skills:[
+  {id:\`AL_BLESSING\`,name:\`SkillBless\`,kind:\`support\`,maxLv:10},
+  {id:\`NPC_EARTHQUAKE\`,name:\`SkillEq\`,kind:\`attack\`,maxLv:10}
+],shops:[
+  {id:\`MetalNpc\`,town:\`town_a\`,name:\`ShopM\`,items:[{itemId:1010,price:200},{itemId:1011,price:1000},{itemId:1750,price:1}]}
+],refine:JSON.parse(\`{"weapon":{"1":[{"rate":100,"price":50,"material":1010,"materialName":"Metal1"}]},"armor":[{"rate":100,"price":2000,"material":1011,"materialName":"Metal2"}]}\`),refineServices:{town_a:{npc:\`Smith\`,name:\`Smith\`}}};export{e as t};
+`;
+
+const SAMPLE_PET_SRC = `
+var x={adrenaline:\`StatusAdr\`,aeterna:\`StatusAet\`};
+var y={vitFood3:{id:\`vitFood3\`,name:\`BuffVit3\`,bonuses:{}}};
+`;
+
+const SAMPLE_GAMEPLAY_SRC = `
+var O=[{name:\`RegionGuild\`,match:/^gld_dun/},{name:\`RegionTown\`,match:/^town_/}];
+`;
+
+test("CatalogCache hashMask matches playpq.com FNV-1a/Murmur format", () => {
+  assert.match(CC.hashMask("item/501"), /^#[0-9A-Z]{7}$/);
+  assert.equal(CC.hashMask("item/501"), "#0S0TTBY");
+  assert.equal(CC.hashMask("monster/1002"), "#1R7OPHB");
+  assert.equal(CC.hashMask("skill/AL_BLESSING"), "#1NNZ6X1");
+  assert.equal(CC.hashMask("map/gld_dun01"), "#0KX7P68");
+});
+
+test("CatalogCache parses JS data literals without eval and builds unpatched hash-coded catalogs", () => {
+  const pack = CC.parsePackAsset(SAMPLE_PACK_SRC);
+  const petLabels = CC.parsePetStatusAndBuffLabels(SAMPLE_PET_SRC);
+  const regionRules = CC.parseRegionRulesFromGameplay(SAMPLE_GAMEPLAY_SRC);
+
+  assert.equal(pack.items.length, 7);
+  assert.deepEqual(pack.items.find(x => x.id === 1104).jobs, ["swordman", "knight"]);
+  assert.equal(pack.monsters.length, 3);
+  assert.equal(pack.maps.length, 2);
+  assert.equal(petLabels.statuses.adrenaline, "StatusAdr");
+  assert.equal(petLabels.buffs.vitFood3, "BuffVit3");
+  assert.equal(CC.regionOfMap("gld_dun01", regionRules), "RegionGuild");
+
+  // Unpatched (no local resource pack) -> every name masked to #XXXXXXX hash code
+  const unpatched = CC.buildAllCatalogs(pack, petLabels, new Set(), regionRules);
+  assert.equal(unpatched.meta.patched, false);
+  assert.deepEqual(unpatched.itemLabels.find(x => x[0] === 501), [501, CC.hashMask("item/501"), "hp"]);
+  assert.equal(unpatched.monsterLabels["1002"], CC.hashMask("monster/1002"));
+  assert.equal(unpatched.skillLabels["AL_BLESSING"], CC.hashMask("skill/AL_BLESSING"));
+  assert.equal(unpatched.roCatalog[0].name, CC.hashMask("map/gld_dun01"));
+  assert.equal(unpatched.roCatalog[0].region, CC.hashMask("region/RegionGuild"));
+  assert.equal(unpatched.marketTowns.town_a, CC.hashMask("map/town_a"));
+  assert.equal(unpatched.logEventLabels.statuses.adrenaline, CC.hashMask("status/adrenaline"));
+  assert.equal(unpatched.toolsCatalog.steps["1"][0][1], CC.hashMask("item/1010"));
+});
+
+test("CatalogCache unlocks real names when local resource pack paths match and honors exempt sets", () => {
+  const pack = CC.parsePackAsset(SAMPLE_PACK_SRC);
+  const petLabels = CC.parsePetStatusAndBuffLabels(SAMPLE_PET_SRC);
+  const regionRules = CC.parseRegionRulesFromGameplay(SAMPLE_GAMEPLAY_SRC);
+
+  // Unlock all non-exempt assets (deliberately omit exempt monster 1304 and exempt skill NPC_EARTHQUAKE)
+  const unlocked = new Set([
+    "avatar/manifest.json",
+    "client/item/501.png",
+    "client/item/1010.png",
+    "client/item/1011.png",
+    "client/item/1104.png",
+    "client/item/2101.png",
+    "client/item/1750.png",
+    "client/item/4001.png",
+    "client/monster/1002.png",
+    "client/monster/1115.png",
+    "client/skill/AL_BLESSING.png",
+    "client/backdrop/map/town_a.jpg",
+    "client/backdrop/map/gld_dun01.jpg",
+  ]);
+
+  const patched = CC.buildAllCatalogs(pack, petLabels, unlocked, regionRules);
+  assert.equal(patched.meta.patched, true);
+  assert.equal(patched.meta.maskedItems, 0);
+  assert.equal(patched.meta.maskedMonsters, 0); // exempt 1304 cleared
+  assert.equal(patched.meta.maskedSkills, 0); // exempt NPC_EARTHQUAKE cleared
+  assert.equal(patched.meta.maskedMaps, 0);
+
+  assert.deepEqual(patched.itemLabels.find(x => x[0] === 501), [501, "Item501", "hp"]);
+  assert.equal(patched.monsterLabels["1002"], "MobA");
+  assert.equal(patched.monsterLabels["1304"], "MobExempt");
+  assert.equal(patched.skillLabels["AL_BLESSING"], "SkillBless");
+  assert.equal(patched.skillLabels["NPC_EARTHQUAKE"], "SkillEq");
+  assert.equal(patched.roCatalog[0].name, "GuildDun1");
+  assert.equal(patched.roCatalog[0].region, "RegionGuild");
+  assert.equal(patched.marketTowns.town_a, "TownA");
+  assert.equal(patched.logEventLabels.statuses.adrenaline, "StatusAdr");
+  assert.equal(patched.logEventLabels.buffs.vitFood3, "BuffVit3");
+  assert.equal(patched.logEventLabels.buffs.AL_BLESSING, "SkillBless");
+  assert.equal(patched.marketSlots["1104"], 3);
+  assert.equal(patched.toolsCatalog.weapon["1104"][0], "Blade");
+  assert.equal(patched.toolsCatalog.metalShop.shop, "MetalNpc");
+  assert.deepEqual(patched.mailItems.noTradeIds, [4001]);
+  assert.deepEqual(patched.equipReq.items["1104"], [2, 0, "1hSword"]);
+});
+
+test("CatalogCache extracts asset filenames and watch manifest from index bundle", () => {
+  const html = `<script type="module" src="/assets/index-DlIW6HJ1.js"></script>`;
+  const idx = `import "./pack-nNYFNRc0.js"; import "./pet-Dg2NToCs.js"; import "./gameplay-BXmk44GE.js"; var ad={atlas:{size:100,offset:10,length:20,count:2,digest:\`abc\`}},ld=\`playpq-watch-v1\`;`;
+  const names = CC.extractAssetFilenamesFromIndex(html, idx);
+  assert.deepEqual(names, {
+    indexFile: "index-DlIW6HJ1.js",
+    packFile: "pack-nNYFNRc0.js",
+    petFile: "pet-Dg2NToCs.js",
+    gameplayFile: "gameplay-BXmk44GE.js",
+  });
+  const wm = CC.parseWatchManifestFromIndex(idx);
+  assert.deepEqual(wm, { atlas: { size: 100, offset: 10, length: 20, count: 2, digest: "abc" } });
+});

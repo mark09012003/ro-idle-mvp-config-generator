@@ -406,7 +406,7 @@ async function gameRequest(path, payload) {
           throw new Error("請回到原本的遊戲分頁。");
         }
         const classicName = [...document.querySelectorAll(".xp-title .caption")]
-          .map(caption => caption.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
+          .map(caption => caption.textContent.trim().match(/^P文字冒險Q - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
           .find(Boolean);
         const nameNode = document.querySelector(
           '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]',
@@ -2773,13 +2773,18 @@ async function initialize(preserve = false) {
     }
     renderKeepAwakeButton();
     if (!isPreview) syncKeepAwakeTimer(true);
-    [catalog, marketSlots, marketTowns, marketWeights, mailItems] = await Promise.all(
-      ["catalog.json", "market-slots.json", "market-towns.json", "market-weights.json", "mail-items.json"].map(async path => {
-        const response = await fetch(path, {signal: AbortSignal.timeout(10000)});
-        if (!response.ok) throw new Error(`無法載入工具資料（${path}），請重新載入擴充。`);
-        return response.json();
-      }),
-    );
+    const catReply = await chrome.runtime.sendMessage({
+      type: "ro-vault:get-catalogs",
+      keys: ["toolsCatalog", "marketSlots", "marketTowns", "marketWeights", "mailItems"],
+    });
+    if (!catReply?.ok || !catReply.catalogs?.toolsCatalog) {
+      throw new Error(catReply?.error || "無法載入遊戲資料快取，請先開啟 playpq.com 後按更新。");
+    }
+    catalog = catReply.catalogs.toolsCatalog;
+    marketSlots = catReply.catalogs.marketSlots || {};
+    marketTowns = catReply.catalogs.marketTowns || {};
+    marketWeights = catReply.catalogs.marketWeights || {};
+    mailItems = catReply.catalogs.mailItems || {noTradeIds: [], nonStackableIds: [], categories: {}, names: {}};
     setRefineSupplyDisabled(false);
     await loadGear(preserve);
   } catch (error) {

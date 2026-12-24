@@ -1,5 +1,168 @@
-importScripts("logs-model.js", "logs-db.js");
-importScripts("lib.js");
+importScripts("logs-model.js", "logs-db.js", "catalog-cache.js", "lib.js");
+
+const CATALOG_META_KEY = "pq_cat_meta_v1";
+const CATALOG_PACK_STATE_KEY = "pq_resource_pack_state_v1";
+const CATALOG_SLICE_PREFIX = "pq_cat_slice_";
+const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
+const CATALOG_SLICE_NAMES = [
+  "roCatalog", "mapDrops", "monsterLabels", "monsterMeta", "skillLabels",
+  "itemLabels", "logEventLabels", "dropCatalog", "equipReq", "toolsCatalog",
+  "mailItems", "marketSlots", "marketTowns", "marketWeights",
+];
+let catalogSyncInFlight = null;
+let lastPackSyncTriggerAt = 0;
+
+async function readResourcePackFromOpenTabs(watchManifest = {}) {
+  try {
+    const tabs = await chrome.tabs.query({ url: "https://playpq.com/*" });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      try {
+        const res = await chrome.tabs.sendMessage(tab.id, {
+          type: "ro-vault:read-resource-pack",
+          watchManifest,
+        });
+        if (res?.ok && typeof res.packSig === "string" && Array.isArray(res.paths)) {
+          const state = { packSig: res.packSig, paths: res.paths, updatedAt: Date.now() };
+          await chrome.storage.local.set({ [CATALOG_PACK_STATE_KEY]: state }).catch(() => {});
+          return state;
+        }
+      } catch {}
+    }
+  } catch {}
+  try {
+    const stored = await chrome.storage.local.get(CATALOG_PACK_STATE_KEY);
+    const saved = stored?.[CATALOG_PACK_STATE_KEY];
+    if (saved && typeof saved.packSig === "string" && Array.isArray(saved.paths)) {
+      return saved;
+    }
+  } catch {}
+  return { packSig: "none", paths: [], updatedAt: 0 };
+}
+
+async function readCatalogSlicesFromStorage(keys) {
+  const validKeys = (Array.isArray(keys) && keys.length ? keys : CATALOG_SLICE_NAMES)
+    .filter(k => CATALOG_SLICE_NAMES.includes(k));
+  const storageKeys = validKeys.map(k => CATALOG_SLICE_PREFIX + k);
+  const raw = await chrome.storage.local.get(storageKeys);
+  const out = {};
+  for (const k of validKeys) {
+    out[k] = raw[CATALOG_SLICE_PREFIX + k];
+  }
+  return out;
+}
+
+async function syncRuntimeCatalogs(forceRefresh = false) {
+  if (catalogSyncInFlight) return catalogSyncInFlight;
+  catalogSyncInFlight = (async () => {
+    const stored = await chrome.storage.local.get([CATALOG_META_KEY, CATALOG_PACK_STATE_KEY]);
+    const prevMeta = stored?.[CATALOG_META_KEY] || null;
+    const savedPackState = stored?.[CATALOG_PACK_STATE_KEY] || null;
+
+    if (
+      !forceRefresh &&
+      prevMeta &&
+      prevMeta.builtAt &&
+      Date.now() - (prevMeta.checkedAt || 0) < CATALOG_CHECK_TTL_MS &&
+      (!savedPackState || savedPackState.packSig === prevMeta.packSig)
+    ) {
+      return prevMeta;
+    }
+
+    try {
+      const htmlRes = await fetch("https://playpq.com/", { cache: "no-store" });
+      if (!htmlRes.ok) throw new Error("無法連線至 playpq.com");
+      const indexHtml = await htmlRes.text();
+      const firstPass = CatalogCache.extractAssetFilenamesFromIndex(indexHtml, "");
+      if (!firstPass.indexFile) throw new Error("找不到前端主程式入口");
+
+      const indexRes = await fetch(`https://playpq.com/assets/${firstPass.indexFile}`, { cache: "default" });
+      if (!indexRes.ok) throw new Error("無法讀取前端索引檔");
+      const indexSrc = await indexRes.text();
+      const assets = CatalogCache.extractAssetFilenamesFromIndex(indexHtml, indexSrc);
+      if (!assets.packFile) throw new Error("找不到遊戲資料包");
+      const watchManifest = CatalogCache.parseWatchManifestFromIndex(indexSrc);
+
+      const packState = await readResourcePackFromOpenTabs(watchManifest);
+      const assetKey = [assets.packFile, assets.petFile, assets.gameplayFile, packState.packSig].join("|");
+
+      if (!forceRefresh && prevMeta?.assetKey === assetKey && prevMeta.builtAt) {
+        const refreshedMeta = { ...prevMeta, checkedAt: Date.now(), watchManifest };
+        await chrome.storage.local.set({ [CATALOG_META_KEY]: refreshedMeta });
+        return refreshedMeta;
+      }
+
+      const [packText, petText, gameplayText] = await Promise.all([
+        fetch(`https://playpq.com/assets/${assets.packFile}`, { cache: "default" }).then(r => {
+          if (!r.ok) throw new Error("無法讀取遊戲資料包");
+          return r.text();
+        }),
+        assets.petFile
+          ? fetch(`https://playpq.com/assets/${assets.petFile}`, { cache: "default" }).then(r => r.ok ? r.text() : "").catch(() => "")
+          : Promise.resolve(""),
+        assets.gameplayFile
+          ? fetch(`https://playpq.com/assets/${assets.gameplayFile}`, { cache: "default" }).then(r => r.ok ? r.text() : "").catch(() => "")
+          : Promise.resolve(""),
+      ]);
+
+      const parsedPack = CatalogCache.parsePackAsset(packText);
+      const petLabels = CatalogCache.parsePetStatusAndBuffLabels(petText);
+      const regionRules = CatalogCache.parseRegionRulesFromGameplay(gameplayText);
+      const unlockedPaths = new Set(packState.paths || []);
+      const built = CatalogCache.buildAllCatalogs(parsedPack, petLabels, unlockedPaths, regionRules);
+
+      const nextMeta = {
+        assetKey,
+        packFile: assets.packFile,
+        petFile: assets.petFile,
+        gameplayFile: assets.gameplayFile,
+        watchManifest,
+        packSig: packState.packSig,
+        checkedAt: Date.now(),
+        builtAt: Date.now(),
+        stats: built.meta,
+      };
+      const toStore = { [CATALOG_META_KEY]: nextMeta };
+      for (const k of CATALOG_SLICE_NAMES) {
+        toStore[CATALOG_SLICE_PREFIX + k] = built[k];
+      }
+      await chrome.storage.local.set(toStore);
+      return nextMeta;
+    } catch (error) {
+      if (prevMeta?.builtAt) return prevMeta;
+      throw error;
+    }
+  })().finally(() => {
+    catalogSyncInFlight = null;
+  });
+  return catalogSyncInFlight;
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return;
+  if (message?.type === "ro-vault:get-catalogs") {
+    const keys = Array.isArray(message.keys) ? message.keys : CATALOG_SLICE_NAMES;
+    syncRuntimeCatalogs(message.forceRefresh === true)
+      .then(async meta => {
+        const catalogs = await readCatalogSlicesFromStorage(keys);
+        reply({ ok: true, catalogs, meta });
+      })
+      .catch(error => reply({ ok: false, error: error?.message || String(error) }));
+    return true;
+  }
+  if (message?.type === "ro-vault:request-pack-sync") {
+    const now = Date.now();
+    if (now - lastPackSyncTriggerAt < 5000) {
+      reply({ ok: true, skipped: true });
+      return;
+    }
+    lastPackSyncTriggerAt = now;
+    syncRuntimeCatalogs(true)
+      .then(meta => reply({ ok: true, meta }))
+      .catch(() => reply({ ok: false }));
+    return true;
+  }
+});
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -66,7 +229,7 @@ function readPageSnapshot() {
     }
     const caption = document.querySelector(".xp-title .caption");
     const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
-    const playing = captionText.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+    const playing = captionText.match(/^P文字冒險Q - \[([^\]]+)\]/);
     return {
       localStorageData,
       sessionStorageData,
@@ -423,7 +586,7 @@ async function currentGameCharacter(message, sender) {
     target: {tabId: tab.id},
     func: () => {
       const caption = document.querySelector(".xp-title .caption")?.textContent || "";
-      const match = caption.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+      const match = caption.match(/^P文字冒險Q - \[([^\]]+)\]/);
       return match ? match[1].trim() : null;
     }
   });
@@ -460,7 +623,7 @@ async function currentMvpStatus(message, sender) {
     args: [character.key.slice(3), character.character],
     func: async (id, name) => {
       const caption = document.querySelector(".xp-title .caption")?.textContent || "";
-      if (caption.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/)?.[1].trim() !== name) return null;
+      if (caption.match(/^P文字冒險Q - \[([^\]]+)\]/)?.[1].trim() !== name) return null;
       const response = await fetch("/api/characters/" + encodeURIComponent(id) + "?deferCatchup=1", {
         credentials: "same-origin",
         signal: AbortSignal.timeout(7000),

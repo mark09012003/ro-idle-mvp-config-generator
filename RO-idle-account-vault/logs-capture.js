@@ -22,7 +22,7 @@
   }
   function identity() {
     const caption = document.querySelector(".xp-title .caption")?.textContent || "";
-    const match = caption.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+    const match = caption.match(/^P文字冒險Q - \[([^\]]+)\]/);
     return {account: sessionStorage.getItem("ro-ext:loginName") || "", character: match ? match[1] : ""};
   }
   function characterKey(row) {

@@ -678,25 +678,29 @@
     }
   });
 
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.pq_cat_meta_v1) {
+        lookupIndex = null;
+        dropCatalogCache = null;
+        equipReqCache = null;
+        catalogLoading = null;
+      }
+    });
+  }
+
   async function ensureIndex() {
     if (lookupIndex) return lookupIndex;
     if (catalogLoading) return catalogLoading;
     catalogLoading = (async () => {
-      const fetchExtJson = async (relPath, fallback) => {
-        try {
-          const url = chrome.runtime.getURL(relPath);
-          const r = await fetch(url);
-          if (!r.ok) return fallback;
-          return await r.json();
-        } catch {
-          return fallback;
-        }
-      };
-      const [labels, dc, eqReq] = await Promise.all([
-        fetchExtJson("item-labels.json", []),
-        fetchExtJson("data/ro-drop-catalog.json", null),
-        fetchExtJson("data/ro-equip-req.json", null),
-      ]);
+      const res = await chrome.runtime.sendMessage({
+        type: "ro-vault:get-catalogs",
+        keys: ["itemLabels", "dropCatalog", "equipReq"],
+      }).catch(() => null);
+      const data = res?.ok && res.catalogs ? res.catalogs : {};
+      const labels = Array.isArray(data.itemLabels) ? data.itemLabels : [];
+      const dc = data.dropCatalog && typeof data.dropCatalog === "object" ? data.dropCatalog : null;
+      const eqReq = data.equipReq && typeof data.equipReq === "object" ? data.equipReq : null;
       dropCatalogCache = dc;
       equipReqCache = eqReq;
       lookupIndex = buildItemLookupIndex(labels, dc);
@@ -716,7 +720,7 @@
 
   function detectCurrentCharName() {
     const classicName = [...document.querySelectorAll(".xp-title .caption")]
-      .map((caption) => caption.textContent.trim().match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
+      .map((caption) => caption.textContent.trim().match(/^P文字冒險Q - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
       .find(Boolean);
     if (classicName) return classicName;
     const nameNode = document.querySelector(

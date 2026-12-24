@@ -371,9 +371,16 @@ function formatDisplayLineText(row) {
   const raw = (row?.text || "").replace(/^\[\d{1,2}:\d{2}:\d{2}\]\s*/, "");
   return CombatLogs.translateMonsterIds(CombatLogs.translateSkillCodes(raw, logEventLabels), monsterNamesMap);
 }
-const logEventLabelsReady = fetch("log-event-labels.json")
-  .then(response => response.ok ? response.json() : {})
-  .then(labels => {
+const runtimeLogCatalogsReady = (typeof chrome !== "undefined" && chrome.runtime?.sendMessage
+  ? chrome.runtime.sendMessage({
+      type: "ro-vault:get-catalogs",
+      keys: ["logEventLabels", "roCatalog", "monsterLabels"],
+    }).then(res => (res?.ok && res.catalogs ? res.catalogs : {})).catch(() => ({}))
+  : Promise.resolve({}));
+
+const logEventLabelsReady = runtimeLogCatalogsReady
+  .then(data => {
+    const labels = data.logEventLabels && typeof data.logEventLabels === "object" ? data.logEventLabels : {};
     logEventLabels = labels;
     logEventLabelsVersion++;
     if (displayedRows.length) renderLogRows(displayedRows);
@@ -909,11 +916,11 @@ for (const [value, label] of Object.entries(CombatLogs.categories)) {
 }
 mvpOnlyEl.onchange = () => load(true);
 
-const logCatalogReady = fetch("ro-catalog.json")
-  .then(response => response.ok ? response.json() : [])
+const logCatalogReady = runtimeLogCatalogsReady
+  .then(data => (Array.isArray(data.roCatalog) ? data.roCatalog : []))
   .catch(() => []);
-const monsterLabelsReady = fetch("monster-labels.json")
-  .then(response => response.ok ? response.json() : {})
+const monsterLabelsReady = runtimeLogCatalogsReady
+  .then(data => (data.monsterLabels && typeof data.monsterLabels === "object" ? data.monsterLabels : {}))
   .catch(() => ({}));
 const monsterNamesReady = logCatalogReady
   .then(async maps => {

@@ -239,29 +239,31 @@
       return catalogs.worldSwitches;
     }
 
+    if (root.chrome?.storage?.onChanged) {
+      root.chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.pq_cat_meta_v1) {
+          catalogs.loaded = false;
+          catalogs.loading = null;
+        }
+      });
+    }
+
     async function ensureCatalogs() {
       if (catalogs.loaded) return;
       if (catalogs.loading) return catalogs.loading;
       catalogs.loading = (async () => {
-        const loadJson = async (name, fallback) => {
-          try {
-            const url = root.chrome?.runtime?.getURL ? root.chrome.runtime.getURL(name) : name;
-            const res = await fetch(url);
-            if (!res.ok) return fallback;
-            return await res.json();
-          } catch {
-            return fallback;
-          }
-        };
-        const [maps, mapDrops, dropCatalog, items, monstersObj, monsterMetaObj, skills] = await Promise.all([
-          loadJson("ro-catalog.json", []),
-          loadJson("map-drops.json", {}),
-          loadJson("data/ro-drop-catalog.json", null),
-          loadJson("item-labels.json", []),
-          loadJson("monster-labels.json", {}),
-          loadJson("monster-meta.json", {}),
-          loadJson("skill-labels.json", {}),
-        ]);
+        const res = await root.chrome?.runtime?.sendMessage?.({
+          type: "ro-vault:get-catalogs",
+          keys: ["roCatalog", "mapDrops", "dropCatalog", "itemLabels", "monsterLabels", "monsterMeta", "skillLabels"],
+        }).catch(() => null);
+        const data = res?.ok && res.catalogs ? res.catalogs : {};
+        const maps = Array.isArray(data.roCatalog) ? data.roCatalog : [];
+        const mapDrops = data.mapDrops && typeof data.mapDrops === "object" ? data.mapDrops : {};
+        const dropCatalog = data.dropCatalog && typeof data.dropCatalog === "object" ? data.dropCatalog : null;
+        const items = Array.isArray(data.itemLabels) ? data.itemLabels : [];
+        const monstersObj = data.monsterLabels && typeof data.monsterLabels === "object" ? data.monsterLabels : {};
+        const monsterMetaObj = data.monsterMeta && typeof data.monsterMeta === "object" ? data.monsterMeta : {};
+        const skills = data.skillLabels && typeof data.skillLabels === "object" ? data.skillLabels : {};
         catalogs.maps = Array.isArray(maps) ? maps : [];
         catalogs.mapById = new Map(catalogs.maps.map((m) => [m.id, m]));
         catalogs.mapDrops = mapDrops && typeof mapDrops === "object" ? mapDrops : {};
@@ -333,7 +335,7 @@
     function itemName(id) {
       const entry = catalogs.itemById.get(Number(id));
       if (entry) return entry.name;
-      const pet = M.petSupply(qstate.snapshot?.petMob);
+      const pet = M.petSupply(qstate.snapshot?.petMob, catalogs);
       return pet?.id === Number(id) ? pet.label : `#${id}`;
     }
 
@@ -3095,7 +3097,7 @@
       const mergedAll = M.listMergedSupplyRules(d);
       const configuredIds = new Set(mergedAll.map((r) => r.itemId));
       const arrowRules = mergedAll.filter((r) => isArrowOrQuiver(r.itemId));
-      const pet = M.petSupply(qstate.snapshot?.petMob);
+      const pet = M.petSupply(qstate.snapshot?.petMob, catalogs);
       const petRule = pet && mergedAll.find(r => r.itemId === pet.id);
       const generalRules = mergedAll.filter((r) => !isArrowOrQuiver(r.itemId) && r.itemId !== pet?.id);
       const SOURCE_BTNS = [["townBuy", "商店"], ["restock", "倉庫"], ["both", "雙補"]];

@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
 
 require("../logs-model.js");
-const monsterLabels = require("../monster-labels.json");
-
-assert.ok(Object.keys(monsterLabels).length >= 500, "完整怪物名稱表不應只包含少數手動別名");
-assert.equal(monsterLabels[1605], "迷幻之王");
+const monsterLabels = {
+  1159: "皮里恩",
+  1364: "風靈龜",
+  1594: "水靈龜",
+  1605: "迷幻之王",
+};
 
 const text = (seq, category, value = "畫面文字") => ({
   id: "text-" + value,
@@ -35,13 +37,13 @@ const event = (id, seq, type) => ({
 assert.equal(CombatLogs.mvpIndexRelevant(event("attack", 400, "playerAttack")), true);
 assert.equal(CombatLogs.mvpIndexRelevant(event("mob-skill", 400, "mobSkill")), true);
 assert.equal(CombatLogs.mvpIndexRelevant(event("buff", 400, "buffStart")), false);
-assert.equal(CombatLogs.translateSkillCodes("黃金蟲 使用 NPC_SUMMONSLAVE Lv.10。"), "黃金蟲 使用 召喚隨從 Lv.10。");
+assert.equal(CombatLogs.translateSkillCodes("黃金蟲 使用 NPC_SUMMONSLAVE Lv.10。", {skills: {NPC_SUMMONSLAVE: "召喚隨從"}}), "黃金蟲 使用 召喚隨從 Lv.10。");
 assert.equal(CombatLogs.translateSkillCodes("使用 NPC_UNKNOWN_ATTACK"), "使用 怪物技能「UNKNOWN ATTACK」");
-assert.equal(CombatLogs.translateMonsterIds("怪物 #1364 離開戰鬥。"), "風靈龜 離開戰鬥。");
+assert.equal(CombatLogs.translateMonsterIds("怪物 #1364 離開戰鬥。", new Map([[1364, "風靈龜"]])), "風靈龜 離開戰鬥。");
 assert.equal(CombatLogs.translateMonsterIds("怪物 #9999 離開戰鬥。", new Map([[9999, "測試怪物"]])), "測試怪物 離開戰鬥。");
 
 {
-  const labels = {skills: {PR_LEXAETERNA: "天使之怒"}};
+  const labels = {skills: {PR_LEXAETERNA: "天使之怒", NPC_STONESKIN: "鋼筋鐵骨"}};
   const battle = {monsterId: 1477, monsterName: "古埃及王"};
   const describe = body => CombatLogs.describeArchivedEvent({data: {body}}, new Map(), labels, battle);
   assert.equal(describe({type: "monsterAttack", monsterId: 1477, damage: 0}), "古埃及王 的攻擊 · 0 點傷害。");
@@ -181,7 +183,20 @@ assert.equal(CombatLogs.translateMonsterIds("怪物 #9999 離開戰鬥。", new 
 
 // Complete NPC skills, statuses, buffs, items, rich MVP descriptions, and role classification
 {
-  const fullLabels = require("../log-event-labels.json");
+  const fullLabels = {
+    skills: {
+      NPC_HELLJUDGEMENT: "死亡天譴",
+      NPC_FIREBREATH: "火焰吐息",
+      NPC_DARKTHUNDER: "暗黑雷鳴",
+      NPC_EARTHQUAKE: "地震連繫",
+      NPC_SUMMONSLAVE: "召喚手下",
+      AL_HEAL: "治癒術",
+      RG_CLOSECONFINE: "緊閉牢籠",
+    },
+    statuses: { agiup: "加速", stun: "暈眩" },
+    buffs: { nativeIncAtkRate: "聖音：ATK +100%" },
+    items: { 900110: "無限天地樹果實" },
+  };
   assert.equal(fullLabels.skills.NPC_HELLJUDGEMENT, "死亡天譴");
   assert.equal(fullLabels.skills.NPC_FIREBREATH, "火焰吐息");
   assert.equal(fullLabels.skills.NPC_DARKTHUNDER, "暗黑雷鳴");

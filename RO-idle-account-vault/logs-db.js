@@ -580,13 +580,31 @@ globalThis.VaultLogs = {
 
   function archiveNames() {
     if (!catalogNames) {
-      catalogNames = Promise.all([
-        fetch("ro-catalog.json").then(response => response.ok ? response.json() : []),
-        fetch("monster-labels.json").then(response => response.ok ? response.json() : {}),
-      ])
+      const loadFromStorage = async () => {
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          const raw = await chrome.storage.local.get(["pq_cat_slice_roCatalog", "pq_cat_slice_monsterLabels"]).catch(() => ({}));
+          const maps = Array.isArray(raw?.pq_cat_slice_roCatalog) ? raw.pq_cat_slice_roCatalog : [];
+          const labels = raw?.pq_cat_slice_monsterLabels && typeof raw.pq_cat_slice_monsterLabels === "object" ? raw.pq_cat_slice_monsterLabels : {};
+          if (maps.length || Object.keys(labels).length) return [maps, labels];
+        }
+        if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+          const res = await chrome.runtime.sendMessage({
+            type: "ro-vault:get-catalogs",
+            keys: ["roCatalog", "monsterLabels"],
+          }).catch(() => null);
+          if (res?.ok && res.catalogs) {
+            return [
+              Array.isArray(res.catalogs.roCatalog) ? res.catalogs.roCatalog : [],
+              res.catalogs.monsterLabels && typeof res.catalogs.monsterLabels === "object" ? res.catalogs.monsterLabels : {},
+            ];
+          }
+        }
+        return [[], {}];
+      };
+      catalogNames = loadFromStorage()
         .then(([maps, labels]) => new Map([
           ...Object.entries(labels).map(([id, name]) => [Number(id), name]),
-          ...maps.flatMap(map => map.monsters.map(monster => [Number(monster.id), monster.name])),
+          ...maps.flatMap(map => (map.monsters || []).map(monster => [Number(monster.id), monster.name])),
         ]))
         .catch(() => new Map());
     }

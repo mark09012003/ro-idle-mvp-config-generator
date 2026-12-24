@@ -203,7 +203,7 @@ export function planNextRefineWave(view, storage, remainingPlans, supplyOption, 
       }
       if (stillNeeded > 0) {
         if (supply.buyShopMetals && npcMetalPrice(view, catalog, id) != null && catalog?.metalShop?.town !== snapshot.mapId) {
-          throw new Error(`材料不足，缺少 ${name} ×${stillNeeded}。請到普隆德拉自動向金屬商人購買。`);
+          throw new Error(`材料不足，缺少 ${name} ×${stillNeeded}。請到精練城鎮自動向金屬商人購買。`);
         }
         if (supply.buyVendingMaterials) {
           throw new Error(`材料不足，缺少 ${name} ×${stillNeeded}。請設定「${name}」的攤位可接受單價上限。`);
@@ -371,7 +371,7 @@ export function batchPlan(view, storage, equipment, supplyOption, catalog) {
     if (remaining > 0) {
       if (supply.buyShopMetals && npcMetalPrice(view, catalog, material.id) != null &&
           catalog?.metalShop?.town !== view.snapshot.mapId) {
-        throw new Error(`材料不足，缺少 ${material.name} ×${remaining}。請到普隆德拉自動向金屬商人購買。`);
+        throw new Error(`材料不足，缺少 ${material.name} ×${remaining}。請到精練城鎮自動向金屬商人購買。`);
       }
       if (supply.buyVendingMaterials) {
         throw new Error(`材料不足，缺少 ${material.name} ×${remaining}。請設定「${material.name}」的攤位可接受單價上限。`);

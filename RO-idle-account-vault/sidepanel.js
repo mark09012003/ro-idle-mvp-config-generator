@@ -201,7 +201,7 @@ async function readPageSnapshot() {
     const captions = document.querySelectorAll(".xp-title .caption");
     for (const caption of captions) {
       const text = caption && caption.textContent ? caption.textContent.trim() : "";
-      const match = text.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+      const match = text.match(/^P文字冒險Q - \[([^\]]+)\]/);
       if (match && match[1]) return match[1].trim().slice(0, 24);
     }
     const avatar = document.querySelector(".ui2-avatar [aria-label]");
@@ -255,7 +255,7 @@ async function enterSavedCharacter(rawTargetName) {
     const captions = document.querySelectorAll(".xp-title .caption");
     for (const caption of captions) {
       const text = clean(caption && caption.textContent);
-      const match = text.match(/^(?:RO放置仙境|北歐神話[:：]諾倫放置|P文字冒險Q) - \[([^\]]+)\]/);
+      const match = text.match(/^P文字冒險Q - \[([^\]]+)\]/);
       if (match && match[1]) return clean(match[1]);
     }
     const avatar = document.querySelector(".ui2-avatar [aria-label]");

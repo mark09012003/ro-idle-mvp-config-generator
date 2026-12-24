@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 test("market filters same-name equipment by slot count and respects explicit zero", async () => {
   const {marketPlan} = await import("../tools/market.mjs");
-  const slots = require("../tools/market-slots.json");
+  const slots = {"1104": 3, "1105": 4};
   const items = [1104, 1105].map(itemId => ({itemId, name: "圓月刀", price: 100, qty: 1, cartUid: itemId}));
   const shops = [{mapId: "town", vendorId: 2, items}];
   const heldItems = items.map(({itemId}) => ({id: itemId, category: "equipment"}));
@@ -29,7 +29,17 @@ test("mail skips equipped and unidentifiable stacks", async () => {
 
 test("skill refinement excludes equipped weapons with string equipment IDs", async () => {
   const {equipmentPlan} = await import("../tools/refine.mjs");
-  const catalog = require("../tools/catalog.json");
+  const catalog = {
+    weapon: {"1301": ["短斧", 1, 1, "all"]},
+    armor: {},
+    steps: {"1": Array.from({length: 10}, () => [1010, "強化金屬1", 100, 50])},
+    refineTowns: ["prontera"],
+    weaponIds: [1301],
+    weights: {"1010": 10, "1301": 60},
+    metalShop: {town: "prontera", shop: "Vurewell", name: "金屬商人", prices: {"1010": 200, "1011": 1000}},
+    unsellableIds: [],
+    arrowShops: {general: {}, towns: {}},
+  };
   const item = {uid: 7, itemId: 1301, refine: 4, qty: 1};
   const character = {job: "whitesmith", jobLv: 60, skills: {WS_WEAPONREFINE: 10}};
   const view = {running: false, snapshot: {character, equipment: {weapon: "7"}}};

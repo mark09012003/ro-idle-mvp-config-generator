@@ -1,25 +1,7 @@
 
 globalThis.CombatLogs = {
-  monsterAliases: new Map([
-    [1364, "風靈龜"], [1594, "水靈龜"], [1600, "火焰龜"], [1601, "果樹龜"], [1602, "岩石龜"],
-  ]),
-  skillAliases: {
-    NPC_SUMMONSLAVE: "召喚隨從",
-    NPC_CALLSLAVE: "召回隨從",
-    NPC_SUMMONMONSTER: "召喚魔物",
-    NPC_POWERUP: "力量提升",
-    NPC_AGIUP: "敏捷提升",
-    NPC_SELFDESTRUCTION: "自爆",
-    NPC_CRITICALSLASH: "致命攻擊",
-    NPC_DARKBREATH: "黑暗吐息",
-    NPC_DARKBLESSING: "黑暗祝福",
-    NPC_BARRIER: "防護罩",
-    NPC_REBIRTH: "重生",
-    NPC_EARTHQUAKE: "地震連繫",
-    NPC_PULSESTRIKE: "脈震衝撞",
-    NPC_STONESKIN: "鋼筋鐵骨",
-    NPC_WIDESILENCE: "廣範圍沉默",
-  },
+  monsterAliases: new Map(),
+  skillAliases: {},
   mvpIndexTypes: new Set([
     "found", "ambush", "targetSwitch", "playerAttack", "monsterAttack", "skillHit", "monsterSkill", "mobSkill",
     "devoted", "devotionHit", "kill", "mvp", "worldMvp", "death", "stop", "mapChange", "teleport", "arrive",

@@ -895,11 +895,18 @@ test("clearConfigSections, summarizeClearSections, and buildBatchClearPlan reset
 test("pet supply detects food and selects a supported source without duplicating rules", () => {
   assert.equal(M.petSupply(null), null);
   assert.equal(M.petSupply(999999), null);
-  const wanderer = M.petSupply("1208");
-  assert.equal(wanderer.label, "靈魂酒");
+  const catalogs = {
+    monsterById: new Map([[1208, "Mob1208"], [1002, "Mob1002"]]),
+    itemById: new Map([[7824, { name: "Food7824" }], [531, { name: "Food531" }]]),
+  };
+  const wanderer = M.petSupply("1208", catalogs);
+  assert.equal(wanderer.name, "Mob1208");
+  assert.equal(wanderer.label, "Food7824");
   assert.equal(wanderer.id, 7824);
   assert.equal(wanderer.source, "townBuy");
   const poring = M.petSupply(1002);
+  assert.equal(poring.name, "#1002");
+  assert.equal(poring.label, "#531");
   assert.equal(poring.id, 531);
   assert.equal(poring.source, "restock");
   const cfg = M.ensureDraftShape({});
