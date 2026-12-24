@@ -17,8 +17,94 @@
   const WATCH_3D_MIN_APPROACH_MS = 380;
   const WATCH_3D_MAX_APPROACH_MS = 850;
   const WATCH_3D_FALLBACK_APPROACH_MS = 420;
+  const WATCH_ACTIVE_LOOKAHEAD_MS = 2500;
+  const WATCH_STALE_MOB_MS = 6500;
   const activeStreamControllers = new Set();
   let lastStage3DProbeAt = 0;
+  let pendingMobCleanup = {clearAll: false, targetCount: null, partyKills: []};
+
+  function resetPendingMobCleanup() {
+    pendingMobCleanup = {clearAll: false, targetCount: null, partyKills: []};
+  }
+
+  function hasPendingMobCleanup() {
+    return pendingMobCleanup.clearAll || pendingMobCleanup.targetCount !== null || pendingMobCleanup.partyKills.length > 0;
+  }
+
+  function consumePendingMobCleanup() {
+    if (!hasPendingMobCleanup()) return null;
+    const snap = pendingMobCleanup;
+    resetPendingMobCleanup();
+    return snap;
+  }
+
+  function collectFutureAliveUids() {
+    const combined = new Set();
+    for (const ctrl of activeStreamControllers) {
+      if (ctrl.closed || !ctrl.pacer || typeof ctrl.pacer.peekActiveMobUids !== "function") continue;
+      for (const uid of ctrl.pacer.peekActiveMobUids(WATCH_ACTIVE_LOOKAHEAD_MS)) {
+        combined.add(uid);
+      }
+    }
+    return combined;
+  }
+
+  function findWatch2DState() {
+    try {
+      const root = document.querySelector('[aria-label="觀看模式：角色目前的戰鬥"]');
+      if (!root) return null;
+      const fiberKey = Object.keys(root).find(key => key.startsWith("__reactFiber"));
+      let fiber = fiberKey ? root[fiberKey] : null;
+      for (let depth = 0; fiber && depth < 8; depth++, fiber = fiber.return) {
+        let hook = fiber.memoizedState;
+        for (let h = 0; hook && h < 20; h++, hook = hook.next) {
+          const val = hook.memoizedState?.value ?? hook.memoizedState;
+          if (
+            val &&
+            typeof val === "object" &&
+            Array.isArray(val.mobs) &&
+            Array.isArray(val.floaters) &&
+            val.me &&
+            typeof val.me === "object"
+          ) {
+            return val;
+          }
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function noteDeliveredEventsForCleanup(rawEvents) {
+    const extractor = globalThis.WatchSmoothPacer?.extractCleanupSignals;
+    if (typeof extractor !== "function") return;
+    const sig = extractor(rawEvents);
+    if (!sig) return;
+    if (sig.clearAll) pendingMobCleanup.clearAll = true;
+    if (sig.targetCount !== null) {
+      pendingMobCleanup.targetCount = pendingMobCleanup.targetCount === null
+        ? sig.targetCount
+        : Math.min(pendingMobCleanup.targetCount, sig.targetCount);
+    }
+    if (sig.partyKills.length > 0) {
+      pendingMobCleanup.partyKills.push(...sig.partyKills);
+      if (pendingMobCleanup.partyKills.length > 24) {
+        pendingMobCleanup.partyKills.splice(0, pendingMobCleanup.partyKills.length - 24);
+      }
+    }
+    // If 2D watch stage is mounted (no 3D stage), reconcile immediately on 2D state
+    if (!document.querySelector('[data-watch-stage="3d"]')) {
+      const state2d = findWatch2DState();
+      const reconciler = globalThis.WatchSmoothPacer?.reconcileWatchMobs;
+      if (state2d && typeof reconciler === "function") {
+        reconciler(state2d.mobs, consumePendingMobCleanup(), {
+          now: performance.now(),
+          futureAliveUids: collectFutureAliveUids(),
+          staleMs: WATCH_STALE_MOB_MS,
+        });
+      }
+    }
+  }
 
   function readLocalSmoothFlag() {
     try {
@@ -165,7 +251,6 @@
   }
 
   function ensureWatchStage3DPatched(force = false) {
-    if (!watchSmoothEnabled) return;
     const now = performance.now();
     if (!force && now - lastStage3DProbeAt < 400) return;
     lastStage3DProbeAt = now;
@@ -180,7 +265,25 @@
     let lastPatchedNow = -1;
 
     function buildPatchedState(state, frameNow) {
-      if (!watchSmoothEnabled || !state || !Array.isArray(state.mobs)) {
+      if (!state || !Array.isArray(state.mobs)) {
+        if (preSpawns.size) preSpawns.clear();
+        return state;
+      }
+
+      // Always reconcile stuck teammate-killed / stale lured mobs (works in both smooth & normal modes)
+      const reconciler = globalThis.WatchSmoothPacer?.reconcileWatchMobs;
+      if (typeof reconciler === "function") {
+        const signals = consumePendingMobCleanup();
+        if (signals || state.mobs.length > 0) {
+          reconciler(state.mobs, signals, {
+            now: frameNow,
+            futureAliveUids: collectFutureAliveUids(),
+            staleMs: WATCH_STALE_MOB_MS,
+          });
+        }
+      }
+
+      if (!watchSmoothEnabled) {
         if (preSpawns.size) preSpawns.clear();
         return state;
       }
@@ -312,6 +415,7 @@
         });
         if (typeof listener === "function") listener.call(stream, synthetic);
         else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(synthetic);
+        noteDeliveredEventsForCleanup(eventsBatch);
       },
       stopTimers() {
         if (ctrl.rafId) {
@@ -362,8 +466,15 @@
         ctrl.lastEventId = rawEvent.lastEventId || "";
         if (!ctrl.pacer || !watchSmoothEnabled || document.hidden) {
           ctrl.flush();
+          ensureWatchStage3DPatched(false);
           if (typeof listener === "function") listener.call(stream, rawEvent);
           else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(rawEvent);
+          try {
+            const passthroughParsed = JSON.parse(rawEvent.data);
+            if (Array.isArray(passthroughParsed) && passthroughParsed.length > 0) {
+              noteDeliveredEventsForCleanup(passthroughParsed);
+            }
+          } catch {}
           return;
         }
         if (!speedAlignedForEnable) {
@@ -401,6 +512,7 @@
         ctrl.closed = true;
         ctrl.stopTimers();
         if (ctrl.pacer) ctrl.pacer.reset();
+        resetPendingMobCleanup();
         activeStreamControllers.delete(ctrl);
       },
     };

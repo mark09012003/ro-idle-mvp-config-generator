@@ -14,7 +14,12 @@
   const MAX_GAP_PRESERVE_MS = 900;
   const NATIVE_SPAWN_TYPES = new Set(["found", "ambush"]);
   const INSTANT_MOB_TYPES = new Set(["targetSwitch", "playerAttack", "skillHit", "monsterAttack"]);
+  const ACTIVE_MOB_TYPES = new Set([
+    "found", "ambush", "targetSwitch", "playerAttack", "skillHit",
+    "monsterAttack", "homunAttack", "homunHit", "kill", "statusStart",
+  ]);
   const SCENE_BREAK_TYPES = new Set(["mapChange", "teleport", "death", "stop", "respawn"]);
+  const CC_STATUS_SET = new Set(["freeze", "stone", "sleep", "stun"]);
 
   function extractEventTime(ev) {
     if (!ev || typeof ev !== "object") return null;
@@ -145,6 +150,29 @@
         }
       }
       return result;
+    }
+
+    /**
+     * Collects monster UIDs guaranteed to still be alive within the next `lookaheadMs`
+     * of buffered simulation events, so party-kill / stale cleanup never prematurely
+     * marks an active mob as dead.
+     */
+    peekActiveMobUids(lookaheadMs = 2500) {
+      const active = new Set();
+      if (!this.enabled || this.queue.length === 0 || this.playheadTs === null) return active;
+      const horizon = this.playheadTs + Math.max(0, Number(lookaheadMs) || 0);
+      for (const tick of this.queue) {
+        if (tick.ts !== null && tick.ts > horizon) break;
+        for (const ev of tick.events) {
+          const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+          if (!body || typeof body !== "object") continue;
+          if (SCENE_BREAK_TYPES.has(body.type)) return active;
+          if (ACTIVE_MOB_TYPES.has(body.type) && typeof body.uid === "number" && Number.isFinite(body.uid)) {
+            active.add(body.uid);
+          }
+        }
+      }
+      return active;
     }
 
     /**
@@ -354,10 +382,130 @@
     }
   }
 
+  /**
+   * Extracts mob-cleanup hints from a delivered SSE batch for lurer/party scenarios
+   * where teammates kill a mob so this character does not receive a direct `kill` event.
+   */
+  function extractCleanupSignals(rawEvents) {
+    if (!Array.isArray(rawEvents) || rawEvents.length === 0) return null;
+    let clearAll = false;
+    let targetCount = null;
+    const partyKills = [];
+
+    // Index same-batch party drops by (ts, by) so exp(party, by) can match exact monsterId when present
+    const dropByKey = new Map();
+    for (const ev of rawEvents) {
+      const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+      if (!body || typeof body !== "object") continue;
+      if (body.type === "drop" && body.party && body.by && typeof body.monsterId === "number") {
+        const key = `${extractEventTime(ev) ?? ""}|${body.by}`;
+        if (!dropByKey.has(key)) dropByKey.set(key, body.monsterId);
+      }
+    }
+
+    for (const ev of rawEvents) {
+      const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+      if (!body || typeof body !== "object") continue;
+      if (body.type === "searching") {
+        clearAll = true;
+      } else if (body.type === "luring" && typeof body.count === "number" && Number.isFinite(body.count)) {
+        const cnt = Math.max(0, Math.floor(body.count));
+        targetCount = targetCount === null ? cnt : Math.min(targetCount, cnt);
+      } else if (body.type === "exp" && body.party === true && typeof body.by === "string" && body.by.length > 0) {
+        const key = `${extractEventTime(ev) ?? ""}|${body.by}`;
+        const monsterId = typeof body.monsterId === "number"
+          ? body.monsterId
+          : (dropByKey.get(key) ?? null);
+        partyKills.push({ monsterId });
+      }
+    }
+
+    if (!clearAll && targetCount === null && partyKills.length === 0) return null;
+    return { clearAll, targetCount, partyKills };
+  }
+
+  /**
+   * Marks stale or teammate-killed ghost mobs in Watch Mode (`OO.s.mobs`) as dying so they
+   * play their death animation and disappear cleanly instead of lingering for 20 seconds.
+   */
+  function reconcileWatchMobs(mobs, signals, options = {}) {
+    if (!Array.isArray(mobs) || mobs.length === 0) return [];
+    const now = Number.isFinite(options.now) ? options.now : 0;
+    const futureAliveUids = options.futureAliveUids instanceof Set ? options.futureAliveUids : new Set();
+    const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 6500;
+    const killed = [];
+
+    const isProtected = mob => {
+      if (!mob || mob.dying) return true;
+      if (futureAliveUids.has(mob.uid)) return true;
+      const since = Number(mob.since) || 0;
+      if (mob.anim === "move" && now - since < 250) return true;
+      return false;
+    };
+
+    const isStatusLocked = mob => Array.isArray(mob.status) && mob.status.some(s => CC_STATUS_SET.has(s));
+
+    const lastActivity = mob => Math.max(
+      Number(mob.seen) || 0,
+      Number(mob.since) || 0,
+      (Number(mob.since) || 0) + (Number(mob.arriveMs) || 0)
+    );
+
+    const markDead = mob => {
+      mob.dying = true;
+      mob.anim = "die";
+      mob.since = now;
+      mob.hp = 0;
+      killed.push(mob.uid);
+    };
+
+    if (signals?.clearAll) {
+      for (const mob of mobs) {
+        if (!isProtected(mob)) markDead(mob);
+      }
+    }
+
+    if (Array.isArray(signals?.partyKills) && signals.partyKills.length > 0) {
+      for (const pk of signals.partyKills) {
+        let candidates = mobs.filter(m => !isProtected(m));
+        if (pk && typeof pk.monsterId === "number") {
+          candidates = candidates.filter(m => m.monsterId === pk.monsterId);
+        }
+        if (candidates.length === 0) continue;
+        candidates.sort((a, b) => lastActivity(a) - lastActivity(b));
+        markDead(candidates[0]);
+      }
+    }
+
+    if (signals && typeof signals.targetCount === "number" && Number.isFinite(signals.targetCount)) {
+      let aliveCount = mobs.filter(m => m && !m.dying).length;
+      while (aliveCount > signals.targetCount) {
+        const candidates = mobs
+          .filter(m => !isProtected(m) && (now - lastActivity(m)) >= 500)
+          .sort((a, b) => lastActivity(a) - lastActivity(b));
+        if (candidates.length === 0) break;
+        markDead(candidates[0]);
+        aliveCount -= 1;
+      }
+    }
+
+    // Safety net: prune silent ghost mobs much faster than playpq's 20s timeout
+    for (const mob of mobs) {
+      if (isProtected(mob) || isStatusLocked(mob)) continue;
+      if (now - lastActivity(mob) > staleMs) {
+        markDead(mob);
+      }
+    }
+
+    return killed;
+  }
+
   const api = {
     extractEventTime,
     isSilentCandidate,
     groupIntoAtomicTicks,
+    extractCleanupSignals,
+    reconcileWatchMobs,
     TimelinePacer,
   };
 

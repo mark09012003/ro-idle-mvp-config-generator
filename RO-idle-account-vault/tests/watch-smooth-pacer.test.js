@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 
 const {
   groupIntoAtomicTicks,
+  extractCleanupSignals,
+  reconcileWatchMobs,
   TimelinePacer,
 } = require("../watch-smooth-pacer.js");
 
@@ -171,4 +173,64 @@ test("TimelinePacer.peekUpcomingMobSpawns finds upcoming assist mobs, skips nati
   assert.deepEqual(near, [
     { uid: 300, monsterId: 1117, leadMs: 500 },
   ]);
+});
+
+test("reconcileWatchMobs clears teammate-killed lured mobs while protecting future-active and CC'd mobs", () => {
+  // 1. Party exp + drop matches exact monsterId and respects futureAliveUids
+  const sig = extractCleanupSignals([
+    makeEv(10, 5000, "drop", { party: true, by: "神射隊友", monsterId: 1117, itemId: 909 }),
+    makeEv(11, 5000, "exp", { party: true, by: "神射隊友", base: 1200, job: 800 }),
+  ]);
+  assert.deepEqual(sig, {
+    clearAll: false,
+    targetCount: null,
+    partyKills: [{ monsterId: 1117 }],
+  });
+
+  const mobs = [
+    { uid: 1, monsterId: 1117, seen: 2000, since: 1000, anim: "attack" }, // dead ghost (oldest, not in futureAlive)
+    { uid: 2, monsterId: 1117, seen: 2200, since: 1000, anim: "attack" }, // still alive in lookahead!
+    { uid: 3, monsterId: 1163, seen: 1500, since: 1000, anim: "attack" }, // different monsterId
+  ];
+  const killed1 = reconcileWatchMobs(mobs, sig, {
+    now: 5000,
+    futureAliveUids: new Set([2]),
+    staleMs: 6500,
+  });
+  assert.deepEqual(killed1, [1]);
+  assert.equal(mobs[0].dying, true);
+  assert.equal(mobs[0].anim, "die");
+  assert.equal(mobs[1].dying, undefined);
+  assert.equal(mobs[2].dying, undefined);
+
+  // 2. luring(count: 1) prunes oldest excess mob while keeping the active one
+  const lureSig = extractCleanupSignals([makeEv(12, 5500, "luring", { count: 1, goal: 5 })]);
+  const killed2 = reconcileWatchMobs(mobs, lureSig, {
+    now: 5500,
+    futureAliveUids: new Set([2]),
+    staleMs: 6500,
+  });
+  assert.deepEqual(killed2, [3]);
+  assert.equal(mobs[2].dying, true);
+  assert.equal(mobs[1].dying, undefined);
+
+  // 3. searching clears remaining non-protected mobs
+  const searchSig = extractCleanupSignals([makeEv(13, 6000, "searching")]);
+  const killed3 = reconcileWatchMobs(mobs, searchSig, {
+    now: 6000,
+    futureAliveUids: new Set(),
+    staleMs: 6500,
+  });
+  assert.deepEqual(killed3, [2]);
+  assert.equal(mobs[1].dying, true);
+
+  // 4. Stale ghost safety net clears silent mob after 6.5s but preserves frozen/stoned CC'd mob
+  const staleMobs = [
+    { uid: 10, monsterId: 1117, seen: 1000, since: 1000, anim: "stand" },
+    { uid: 11, monsterId: 1117, seen: 1000, since: 1000, anim: "stand", status: ["freeze"] },
+  ];
+  const killedStale = reconcileWatchMobs(staleMobs, null, { now: 8000, staleMs: 6500 });
+  assert.deepEqual(killedStale, [10]);
+  assert.equal(staleMobs[0].dying, true);
+  assert.equal(staleMobs[1].dying, undefined);
 });
