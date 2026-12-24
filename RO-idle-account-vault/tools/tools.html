@@ -14,7 +14,7 @@
     <header class="tool-header">
       <div class="brand">
         <h1>PQ小助手 工具</h1>
-        <span class="version-pill">v1.24.0</span>
+        <span class="version-pill">v1.24.1</span>
       </div>
       <div class="header-actions">
         <button id="keep-awake" class="btn-pill" type="button" hidden title="懸浮視窗開啟時定時模擬滑鼠滑動，避免頁面進入休息">● 防休息</button>
@@ -277,6 +277,31 @@
             </div>
           </fieldset>
           <p class="helper-text">規則：8 副牌每局重洗、莊家軟 17 必拿（H17）、無分牌／保險／投降、贏錢抽 5% 手續費。若已有未打完的牌局會先自動打完再繼續。</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>累計贏與里程碑</h2>
+            <span id="bj-points" class="badge-soft">點數：—</span>
+          </div>
+          <div class="bj-milestone-head">
+            <span>帳號累計贏：<b id="bj-total-won">—</b></span>
+            <span class="bj-session-won">本輪累計贏：<b id="bj-session-won">+0</b></span>
+          </div>
+          <div class="bj-goal">
+            <div class="bj-goal-row">
+              <span>🃏 MVP 王卡（每 50 億）</span>
+              <span id="bj-goal-card-text" class="bj-goal-meta">讀取中…</span>
+            </div>
+            <div class="bj-goal-track"><i id="bj-goal-card-bar" style="width:0%"></i></div>
+          </div>
+          <div class="bj-goal">
+            <div class="bj-goal-row">
+              <span>💎 高濃縮礦（每 20 億）</span>
+              <span id="bj-goal-ore-text" class="bj-goal-meta">讀取中…</span>
+            </div>
+            <div class="bj-goal-track"><i id="bj-goal-ore-bar" style="width:0%"></i></div>
+          </div>
         </div>
 
         <div class="card">

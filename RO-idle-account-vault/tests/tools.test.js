@@ -90,4 +90,16 @@ test("blackjack H17 basic strategy, hand totals, settlement summary, and auto-st
   // Pref sanitization
   const prefs = sanitizeBlackjackPrefs({bet: 999, hands: 5, strategy: "invalid", delayMs: 50});
   assert.deepEqual(prefs, {bet: 10000, hands: 1, strategy: "basic", delayMs: 300, maxRounds: 50, stopProfit: 0, stopLoss: 0});
+
+  // Milestone projection across threshold crossing
+  const m = BJ.computeMilestoneProgress({
+    won: 1900000000,
+    card: {per: 5e9, left: 0, toNext: 3100000000, weekUsed: 0, weekLimit: 1},
+    ore: {per: 2e9, left: 0, toNext: 100000000, dayUsed: 0, dayLimit: 1},
+  }, 150000000);
+  assert.equal(m.won, 2050000000);
+  assert.equal(m.ore.left, 1);
+  assert.equal(m.ore.toNext, 1950000000);
+  assert.equal(m.card.left, 0);
+  assert.equal(m.card.toNext, 2950000000);
 });

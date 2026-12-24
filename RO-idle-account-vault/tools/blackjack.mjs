@@ -202,3 +202,43 @@ export function formatChipsShort(n) {
   if (abs >= 1e4) return `${sign}${(abs / 1e4).toFixed(2).replace(/\.?0+$/, "")}萬`;
   return val.toLocaleString();
 }
+
+export function computeMilestoneProgress(milestones, localAddedWon = 0) {
+  if (!milestones || typeof milestones !== "object") return null;
+  const delta = Math.max(0, Math.floor(Number(localAddedWon) || 0));
+  const baseWon = Math.max(0, Number(milestones.won) || 0);
+  const won = baseWon + delta;
+  const project = (track, defaultPer) => {
+    const per = Math.max(1, Number(track?.per) || defaultPer);
+    const baseLeft = Math.max(0, Number(track?.left) || 0);
+    const baseToNext = Math.max(1, Number(track?.toNext) || per);
+    let left = baseLeft;
+    let toNext = baseToNext;
+    if (delta > 0) {
+      if (delta >= baseToNext) {
+        const rem = delta - baseToNext;
+        left = baseLeft + 1 + Math.floor(rem / per);
+        const mod = rem % per;
+        toNext = mod === 0 ? per : per - mod;
+      } else {
+        toNext = baseToNext - delta;
+      }
+    }
+    const progress = Math.max(0, per - toNext);
+    const pct = Math.min(100, Math.max(0, (progress / per) * 100));
+    return {
+      per,
+      left,
+      toNext,
+      progress,
+      pct,
+      used: Number(track?.weekUsed ?? track?.dayUsed ?? 0),
+      limit: Number(track?.weekLimit ?? track?.dayLimit ?? 1),
+    };
+  };
+  return {
+    won,
+    card: project(milestones.card, 5e9),
+    ore: project(milestones.ore, 2e9),
+  };
+}

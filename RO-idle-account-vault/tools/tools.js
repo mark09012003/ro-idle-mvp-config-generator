@@ -1,6 +1,7 @@
 import {
   buildDealBets,
   checkAutoStop,
+  computeMilestoneProgress,
   decideBlackjackAction,
   formatCard,
   formatChipsShort,
@@ -92,6 +93,13 @@ const bjLogEl = $("bj-log");
 const bjStatRounds = $("bj-stat-rounds");
 const bjStatWpl = $("bj-stat-wpl");
 const bjStatNet = $("bj-stat-net");
+const bjPointsEl = $("bj-points");
+const bjTotalWonEl = $("bj-total-won");
+const bjSessionWonEl = $("bj-session-won");
+const bjGoalCardText = $("bj-goal-card-text");
+const bjGoalCardBar = $("bj-goal-card-bar");
+const bjGoalOreText = $("bj-goal-ore-text");
+const bjGoalOreBar = $("bj-goal-ore-bar");
 const results = $("results");
 function status(message, scope = "global") {
   const line = $("status");
@@ -110,8 +118,11 @@ let mailMetaRoleId = null;
 let mailCancelled = false;
 let bjState = null;
 let bjBalance = null;
+let bjPoints = null;
+let bjMilestones = null;
+let bjAddedWonSinceSync = 0;
 let bjStopMode = ""; // "" | "after_round" | "immediate"
-let bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0};
+let bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0};
 let bjLogs = [];
 const BJ_MAX_LOG_ROWS = 12;
 const marketAutoStoreKey = storageKeys.marketAutoStore;
@@ -355,6 +366,21 @@ function previewGameRequest(path, payload) {
   }
   if (path.endsWith("/mail")) return { friends: [], fee: 1000, maxItems: 5, maxNote: 200 };
   if (path.endsWith("/blackjack")) return { blackjack: { current: null, hands: [] }, chipBalance: 500000 };
+  if (path.endsWith("/chips")) {
+    return {
+      chips: {
+        chips: 500000,
+        points: {
+          balance: 12000,
+          milestones: {
+            won: 1650000000,
+            card: { per: 5e9, left: 0, toNext: 3350000000, weekUsed: 0, weekLimit: 1 },
+            ore: { per: 2e9, left: 0, toNext: 350000000, dayUsed: 0, dayLimit: 1 },
+          },
+        },
+      },
+    };
+  }
   if (path.startsWith("/api/vending?")) return { shops: [] };
   if (path.startsWith("/api/characters/1")) {
     return JSON.parse(JSON.stringify({ characterId: 1, running: previewToolsState.running, snapshot: previewToolsState.snapshot }));
@@ -2279,11 +2305,48 @@ function loadBlackjackPrefs() {
   bjStopLoss.value = String(prefs.stopLoss);
 }
 
+function renderBlackjackMilestones() {
+  if (bjPointsEl) {
+    bjPointsEl.textContent = Number.isFinite(bjPoints)
+      ? `點數：${bjPoints.toLocaleString()}`
+      : "點數：—";
+  }
+  if (bjSessionWonEl) {
+    bjSessionWonEl.textContent = `+${formatChipsShort(bjStats.won || 0)}`;
+  }
+  const prog = computeMilestoneProgress(bjMilestones, bjAddedWonSinceSync);
+  if (!prog) {
+    if (bjTotalWonEl) bjTotalWonEl.textContent = "—";
+    if (bjGoalCardText) { bjGoalCardText.textContent = "—"; bjGoalCardText.classList.remove("is-ready"); }
+    if (bjGoalCardBar) bjGoalCardBar.style.width = "0%";
+    if (bjGoalOreText) { bjGoalOreText.textContent = "—"; bjGoalOreText.classList.remove("is-ready"); }
+    if (bjGoalOreBar) bjGoalOreBar.style.width = "0%";
+    return;
+  }
+  if (bjTotalWonEl) {
+    bjTotalWonEl.textContent = `${formatChipsShort(prog.won)}（${prog.won.toLocaleString()}）`;
+  }
+  if (bjGoalCardText && bjGoalCardBar) {
+    const c = prog.card;
+    const capTxt = c.used >= c.limit ? "本週已抽" : `可抽 ${c.left} 次`;
+    bjGoalCardText.textContent = `${c.pct.toFixed(1)}% · ${capTxt} · 差 ${formatChipsShort(c.toNext)}`;
+    bjGoalCardText.classList.toggle("is-ready", c.left > 0 && c.used < c.limit);
+    bjGoalCardBar.style.width = `${c.pct.toFixed(1)}%`;
+  }
+  if (bjGoalOreText && bjGoalOreBar) {
+    const o = prog.ore;
+    const capTxt = o.used >= o.limit ? "今日已領" : `可領 ${o.left} 顆`;
+    bjGoalOreText.textContent = `${o.pct.toFixed(1)}% · ${capTxt} · 差 ${formatChipsShort(o.toNext)}`;
+    bjGoalOreText.classList.toggle("is-ready", o.left > 0 && o.used < o.limit);
+    bjGoalOreBar.style.width = `${o.pct.toFixed(1)}%`;
+  }
+}
+
 function renderBlackjackStats() {
   if (!bjBalanceEl) return;
   bjBalanceEl.textContent = Number.isFinite(bjBalance)
     ? `籌碼：${formatChipsShort(bjBalance)}（${bjBalance.toLocaleString()}）`
-    : "籌碼：開局後顯示";
+    : "籌碼：—";
   if (bjStatRounds) bjStatRounds.textContent = String(bjStats.rounds);
   if (bjStatWpl) bjStatWpl.textContent = `${bjStats.wins} / ${bjStats.blackjacks} / ${bjStats.pushes} / ${bjStats.losses}`;
   if (bjStatNet) {
@@ -2291,6 +2354,7 @@ function renderBlackjackStats() {
     bjStatNet.textContent = `${sign}${formatChipsShort(bjStats.net)}`;
     bjStatNet.className = bjStats.net > 0 ? "bj-net-pos" : bjStats.net < 0 ? "bj-net-neg" : "";
   }
+  renderBlackjackMilestones();
   if (bjLogEl) {
     bjLogEl.replaceChildren(...bjLogs.map(item => {
       const div = document.createElement("div");
@@ -2299,6 +2363,23 @@ function renderBlackjackStats() {
       return div;
     }));
   }
+}
+
+async function syncBlackjackChips(roleId = activeRole?.id) {
+  if (!roleId) return;
+  try {
+    const data = await gameRequest(`/api/characters/${roleId}/chips`);
+    const info = data?.chips;
+    if (info && typeof info === "object") {
+      if (typeof info.chips === "number") bjBalance = info.chips;
+      if (typeof info.points?.balance === "number") bjPoints = info.points.balance;
+      if (info.points?.milestones && typeof info.points.milestones === "object") {
+        bjMilestones = info.points.milestones;
+        bjAddedWonSinceSync = 0;
+      }
+      renderBlackjackStats();
+    }
+  } catch {}
 }
 
 function pushBlackjackLog(text, net) {
@@ -2311,7 +2392,10 @@ function pushBlackjackLog(text, net) {
 async function ensureBlackjackState() {
   if (!activeRole || !bjTableEl) return null;
   try {
-    const data = await gameRequest(`/api/characters/${activeRole.id}/blackjack`);
+    const [data] = await Promise.all([
+      gameRequest(`/api/characters/${activeRole.id}/blackjack`),
+      syncBlackjackChips(activeRole.id),
+    ]);
     if (typeof data?.chipBalance === "number") bjBalance = data.chipBalance;
     else if (typeof data?.chips === "number") bjBalance = data.chips;
     bjState = normalizeBlackjackState(data?.blackjack);
@@ -2338,6 +2422,7 @@ async function sendBlackjackCommand(roleId, command) {
       const payload = {commandId: crypto.randomUUID(), command};
       const reply = await gameRequest(`/api/characters/${roleId}/commands`, payload);
       if (typeof reply?.chipBalance === "number") bjBalance = reply.chipBalance;
+      if (typeof reply?.casinoPoints === "number") bjPoints = reply.casinoPoints;
       if (reply?.blackjack) bjState = normalizeBlackjackState(reply.blackjack);
       return reply;
     } catch (error) {
@@ -2356,12 +2441,15 @@ async function sendBlackjackCommand(roleId, command) {
 
 function recordSettledBlackjackRound(hand) {
   const sum = summarizeSettledHand(hand);
+  const wonGain = Math.max(0, sum.net);
   bjStats.rounds += 1;
   bjStats.wins += sum.wins;
   bjStats.blackjacks += sum.blackjacks;
   bjStats.pushes += sum.pushes;
   bjStats.losses += sum.losses;
   bjStats.net += sum.net;
+  bjStats.won = (bjStats.won || 0) + wonGain;
+  if (wonGain > 0) bjAddedWonSinceSync += wonGain;
   const dealerText = formatHand(hand.dealer);
   const seatsText = (hand.seats || []).map((s, idx) => {
     const outLabel = {blackjack: "BJ", win: "勝", push: "平", lose: "敗"}[s.outcome] ?? s.outcome ?? "";
@@ -2425,7 +2513,10 @@ async function runBlackjackAuto() {
         const settled = (bjState.current?.id === trackedHandId && bjState.current.done)
           ? bjState.current
           : (bjState.hands || []).find(h => h.id === trackedHandId) || bjState.hands?.[0];
-        if (settled) recordSettledBlackjackRound(settled);
+        if (settled) {
+          recordSettledBlackjackRound(settled);
+          if (bjStats.rounds % 10 === 0) void syncBlackjackChips(roleId);
+        }
         trackedHandId = null;
       }
 
@@ -2492,6 +2583,7 @@ async function runBlackjackAuto() {
     if (!needsRefresh) {
       updateMode(true);
       renderMailItems(true);
+      void syncBlackjackChips(roleId);
     }
     renderBlackjackStats();
   }
@@ -2518,7 +2610,7 @@ if (bjStop) {
 }
 if (bjResetStats) {
   bjResetStats.onclick = () => {
-    bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0};
+    bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0};
     bjLogs = [];
     renderBlackjackStats();
   };
