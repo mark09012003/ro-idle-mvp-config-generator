@@ -40,15 +40,20 @@ body.is-embed .tool-header {
   font-size: 10.5px;
   padding: 1px 5px;
 }
-.tool-tabs.tool-tabs-3 {
+.tool-tabs.tool-tabs-3,
+.tool-tabs.tool-tabs-4 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
 }
-.tool-tabs.tool-tabs-3 [role="tab"] {
+.tool-tabs.tool-tabs-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tool-tabs.tool-tabs-3 [role="tab"],
+.tool-tabs.tool-tabs-4 [role="tab"] {
   min-width: 0;
-  padding: 5px 4px;
+  padding: 5px 3px;
   font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
@@ -130,9 +135,12 @@ body, button, input, select, textarea {
 #role-town { grid-column: 1; grid-row: 1; justify-self: start; background: none; border: 0; padding-left: 0; }
 #role-zeny { grid-column: 2; grid-row: 1; justify-self: end; }
 
-.tool-tabs.tool-tabs-3 { border-radius: 10px; background: var(--surface-3); padding: 4px; }
-.tool-tabs.tool-tabs-3 [role="tab"] { font-size: 13px; padding: 7px 2px; }
-.tool-tabs.tool-tabs-3 [aria-selected="true"] { background: var(--accent); color: var(--surface); }
+.tool-tabs.tool-tabs-3,
+.tool-tabs.tool-tabs-4 { border-radius: 10px; background: var(--surface-3); padding: 4px; }
+.tool-tabs.tool-tabs-3 [role="tab"],
+.tool-tabs.tool-tabs-4 [role="tab"] { font-size: 12.5px; padding: 7px 2px; }
+.tool-tabs.tool-tabs-3 [aria-selected="true"],
+.tool-tabs.tool-tabs-4 [aria-selected="true"] { background: var(--accent); color: var(--surface); }
 .tool-panel, .app-main { min-width: 0; }
 .field-label, .helper-text, .count-pill, .check-inline, .check-row, .footer-status, .accordion summary, .callout { font-size: 12.5px; line-height: 1.55; }
 .field input, .field select, .market-limits select, .market-limits input, .mail-filters select, .mail-filters input, .equipment-filters input, .equipment-filters select { font-size: 13px; padding: 6px 7px; min-height: 34px; }
@@ -158,3 +166,47 @@ body, button, input, select, textarea {
 }
 
 .mail-qty-input[aria-invalid="true"] { border-color: var(--danger); background: var(--danger-soft); }
+
+/* Blackjack Auto-Play */
+.bj-guards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.bj-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12px;
+  margin: 4px 0 6px;
+}
+.bj-stat b {
+  font-variant-numeric: tabular-nums;
+}
+.bj-net-pos { color: #2b8a3e; }
+.bj-net-neg { color: var(--danger); }
+.bj-log {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 150px;
+  overflow-y: auto;
+  font-size: 11.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.bj-log:empty { display: none; }
+.bj-log-row {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.bj-log-row.is-win { border-left: 3px solid #2b8a3e; }
+.bj-log-row.is-lose { border-left: 3px solid var(--danger); }
+.bj-log-row.is-push { border-left: 3px solid var(--muted); }
+@media(max-width: 360px) {
+  .bj-guards { grid-template-columns: 1fr 1fr; }
+  .bj-guards > :first-child { grid-column: 1 / -1; }
+}

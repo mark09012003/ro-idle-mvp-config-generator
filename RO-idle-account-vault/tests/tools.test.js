@@ -38,3 +38,56 @@ test("skill refinement excludes equipped weapons with string equipment IDs", asy
   view.snapshot.equipment = {};
   assert.ok(plan());
 });
+
+test("blackjack H17 basic strategy, hand totals, settlement summary, and auto-stop guards", async () => {
+  const BJ = await import("../tools/blackjack.mjs");
+  const {sanitizeBlackjackPrefs} = await import("../tools/settings.mjs");
+
+  // Card encoding: 0=A♠, 1=2♠, 5=6♠, 6=7♠, 7=8♠, 9=10♠, 12=K♠
+  assert.equal(BJ.formatCard(0), "A♠");
+  assert.equal(BJ.formatCard(12), "K♠");
+  assert.deepEqual(BJ.handTotal([0, 6]), {total: 18, soft: true}); // A + 7 = soft 18
+  assert.deepEqual(BJ.handTotal([0, 6, 9]), {total: 18, soft: false}); // A + 7 + 10 = hard 18
+
+  // Hard 11 vs dealer 6 -> double if balance sufficient, else hit
+  assert.equal(BJ.decideBlackjackAction({cards: [4, 5], bet: 10000}, 5, {strategy: "basic", balance: 50000}).action, "double");
+  assert.equal(BJ.decideBlackjackAction({cards: [4, 5], bet: 10000}, 5, {strategy: "basic", balance: 5000}).action, "hit");
+  assert.equal(BJ.decideBlackjackAction({cards: [4, 5], bet: 10000}, 5, {strategy: "basic_no_double", balance: 50000}).action, "hit");
+
+  // Hard 16 vs dealer 6 -> stand; vs dealer 10 -> hit
+  assert.equal(BJ.decideBlackjackAction({cards: [9, 5], bet: 10000}, 5, {strategy: "basic"}).action, "stand");
+  assert.equal(BJ.decideBlackjackAction({cards: [9, 5], bet: 10000}, 9, {strategy: "basic"}).action, "hit");
+
+  // Soft 18 (A+7): vs 6 -> double (stand if no double); vs 7 -> stand; vs 9 -> hit
+  assert.equal(BJ.decideBlackjackAction({cards: [0, 6], bet: 10000}, 5, {strategy: "basic", balance: 50000}).action, "double");
+  assert.equal(BJ.decideBlackjackAction({cards: [0, 6], bet: 10000}, 5, {strategy: "basic_no_double", balance: 50000}).action, "stand");
+  assert.equal(BJ.decideBlackjackAction({cards: [0, 6], bet: 10000}, 6, {strategy: "basic", balance: 50000}).action, "stand");
+  assert.equal(BJ.decideBlackjackAction({cards: [0, 6], bet: 10000}, 8, {strategy: "basic", balance: 50000}).action, "hit");
+
+  // Settled multi-seat summary accounts for doubled bet and 5% fee payout
+  const sum = BJ.summarizeSettledHand({
+    dealer: [9, 7],
+    seats: [
+      {bet: 10000, doubled: true, cards: [4, 5, 9], outcome: "win", payout: 39000, fee: 1000},
+      {bet: 10000, doubled: false, cards: [0, 9], outcome: "blackjack", payout: 21400, fee: 600},
+      {bet: 10000, doubled: false, cards: [9, 5, 9], outcome: "lose", payout: 0, fee: 0},
+    ],
+  });
+  assert.equal(sum.wagered, 40000);
+  assert.equal(sum.payout, 60400);
+  assert.equal(sum.net, 20400);
+  assert.equal(sum.wins, 1);
+  assert.equal(sum.blackjacks, 1);
+  assert.equal(sum.losses, 1);
+
+  // Stop guards
+  assert.equal(BJ.checkAutoStop({roundsPlayed: 50, maxRounds: 50}).stop, true);
+  assert.equal(BJ.checkAutoStop({netChips: 500000, stopProfit: 500000}).stop, true);
+  assert.equal(BJ.checkAutoStop({netChips: -500000, stopLoss: 500000}).stop, true);
+  assert.equal(BJ.checkAutoStop({balance: 5000, neededBet: 10000}).stop, true);
+  assert.equal(BJ.checkAutoStop({roundsPlayed: 1, maxRounds: 50, balance: 50000, neededBet: 10000}).stop, false);
+
+  // Pref sanitization
+  const prefs = sanitizeBlackjackPrefs({bet: 999, hands: 5, strategy: "invalid", delayMs: 50});
+  assert.deepEqual(prefs, {bet: 10000, hands: 1, strategy: "basic", delayMs: 300, maxRounds: 50, stopProfit: 0, stopLoss: 0});
+});

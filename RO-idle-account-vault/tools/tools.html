@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
-  <title>PQ小助手 · 實用工具（精練・攤位・寄信）</title>
+  <title>PQ小助手 · 實用工具（精練・攤位・寄信・21點）</title>
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="tools.css">
   <script defer src="tools-bootstrap.js"></script>
@@ -14,7 +14,7 @@
     <header class="tool-header">
       <div class="brand">
         <h1>PQ小助手 工具</h1>
-        <span class="version-pill">v1.23.31</span>
+        <span class="version-pill">v1.24.0</span>
       </div>
       <div class="header-actions">
         <button id="keep-awake" class="btn-pill" type="button" hidden title="懸浮視窗開啟時定時模擬滑鼠滑動，避免頁面進入休息">● 防休息</button>
@@ -36,10 +36,11 @@
       </div>
     </div>
 
-    <nav id="tool-tabs" class="tool-tabs tool-tabs-3" role="tablist" aria-label="工具分類">
-      <button id="tab-refine" type="button" role="tab" aria-controls="panel-refine" aria-selected="true">🔨 裝備精練</button>
-      <button id="tab-market" type="button" role="tab" aria-controls="panel-market" aria-selected="false" tabindex="-1">🛒 攤位購買</button>
-      <button id="tab-mail" type="button" role="tab" aria-controls="panel-mail" aria-selected="false" tabindex="-1">✉ 快速寄信</button>
+    <nav id="tool-tabs" class="tool-tabs tool-tabs-4" role="tablist" aria-label="工具分類">
+      <button id="tab-refine" type="button" role="tab" aria-controls="panel-refine" aria-selected="true">🔨 精練</button>
+      <button id="tab-market" type="button" role="tab" aria-controls="panel-market" aria-selected="false" tabindex="-1">🛒 攤位</button>
+      <button id="tab-mail" type="button" role="tab" aria-controls="panel-mail" aria-selected="false" tabindex="-1">✉ 寄信</button>
+      <button id="tab-blackjack" type="button" role="tab" aria-controls="panel-blackjack" aria-selected="false" tabindex="-1">🃏 21點</button>
     </nav>
 
     <main class="app-main">
@@ -217,6 +218,84 @@
         <div class="actions actions-split">
           <button id="mail-start" class="btn-primary" type="button" disabled>寄出已選物品</button>
           <button id="mail-stop" class="btn-danger" type="button" disabled>停止寄信</button>
+        </div>
+      </section>
+
+      <section id="panel-blackjack" class="tool-panel" role="tabpanel" aria-labelledby="tab-blackjack" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>自動 21 點（娛樂城）</h2>
+            <span id="bj-balance" class="badge-soft">籌碼：—</span>
+          </div>
+          <fieldset id="bj-fields" class="bare-fieldset" disabled>
+            <div class="field-grid-2">
+              <label class="field">
+                <span class="field-label">每門押注</span>
+                <select id="bj-bet">
+                  <option value="10000">1 萬籌碼</option>
+                  <option value="100000">10 萬籌碼</option>
+                  <option value="1000000">100 萬籌碼</option>
+                  <option value="5000000">500 萬籌碼</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">同時押幾門</span>
+                <select id="bj-hands">
+                  <option value="1">1 門</option>
+                  <option value="2">2 門</option>
+                  <option value="3">3 門</option>
+                </select>
+              </label>
+            </div>
+            <div class="field-grid-2">
+              <label class="field">
+                <span class="field-label">打法策略</span>
+                <select id="bj-strategy">
+                  <option value="basic">基本策略（H17 含加倍）</option>
+                  <option value="basic_no_double">穩健基本策略（不加倍）</option>
+                  <option value="conservative">保守策略（硬15+ 停牌）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">動作間隔（毫秒）</span>
+                <input id="bj-delay" type="number" min="300" max="5000" step="100" value="600">
+              </label>
+            </div>
+            <div class="bj-guards">
+              <label class="field">
+                <span class="field-label">最多局數（0=不限）</span>
+                <input id="bj-max-rounds" type="number" min="0" max="100000" step="1" value="50">
+              </label>
+              <label class="field">
+                <span class="field-label">停利籌碼（0=不限）</span>
+                <input id="bj-stop-profit" type="number" min="0" step="10000" value="0" placeholder="0">
+              </label>
+              <label class="field">
+                <span class="field-label">停損籌碼（0=不限）</span>
+                <input id="bj-stop-loss" type="number" min="0" step="10000" value="0" placeholder="0">
+              </label>
+            </div>
+          </fieldset>
+          <p class="helper-text">規則：8 副牌每局重洗、莊家軟 17 必拿（H17）、無分牌／保險／投降、贏錢抽 5% 手續費。若已有未打完的牌局會先自動打完再繼續。</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>即時戰況</h2>
+            <button id="bj-reset-stats" class="btn-ghost btn-sm" type="button">歸零統計</button>
+          </div>
+          <div id="bj-stats" class="bj-stats">
+            <span class="bj-stat">局數：<b id="bj-stat-rounds">0</b></span>
+            <span class="bj-stat">勝／BJ／平／敗：<b id="bj-stat-wpl">0 / 0 / 0 / 0</b></span>
+            <span class="bj-stat">淨損益：<b id="bj-stat-net">0</b></span>
+          </div>
+          <p id="bj-table" class="callout callout-info">尚未開始，點擊下方「開始自動 21 點」。</p>
+          <div id="bj-log" class="bj-log" aria-live="polite"></div>
+        </div>
+
+        <div class="actions actions-split">
+          <button id="bj-start" class="btn-primary" type="button" disabled>開始自動 21 點</button>
+          <button id="bj-stop" class="btn-danger" type="button" disabled>本局後停止</button>
         </div>
       </section>
     </main>

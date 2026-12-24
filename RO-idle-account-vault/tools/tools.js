@@ -1,4 +1,14 @@
 import {
+  buildDealBets,
+  checkAutoStop,
+  decideBlackjackAction,
+  formatCard,
+  formatChipsShort,
+  formatHand,
+  normalizeBlackjackState,
+  summarizeSettledHand,
+} from "./blackjack.mjs";
+import {
   DEFAULT_MAX_MAIL_ITEMS,
   formatMailItemName,
   isStackableMailItem,
@@ -11,7 +21,7 @@ import {
 } from "./mail.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
 import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLocation, equipmentPlan, groupWaveForRefineTo, guardedCommand, matchesEquipment, nextRefineCommand, nextRefineToCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel} from "./refine.mjs";
-import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
+import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeBlackjackPrefs, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
 const host = "https://playpq.com";
@@ -65,6 +75,23 @@ const mailItemsEl = $("mail-items");
 const mailStart = $("mail-start");
 const mailStop = $("mail-stop");
 const mailResults = $("mail-results");
+const bjFields = $("bj-fields");
+const bjBalanceEl = $("bj-balance");
+const bjBet = $("bj-bet");
+const bjHands = $("bj-hands");
+const bjStrategy = $("bj-strategy");
+const bjDelay = $("bj-delay");
+const bjMaxRounds = $("bj-max-rounds");
+const bjStopProfit = $("bj-stop-profit");
+const bjStopLoss = $("bj-stop-loss");
+const bjStart = $("bj-start");
+const bjStop = $("bj-stop");
+const bjResetStats = $("bj-reset-stats");
+const bjTableEl = $("bj-table");
+const bjLogEl = $("bj-log");
+const bjStatRounds = $("bj-stat-rounds");
+const bjStatWpl = $("bj-stat-wpl");
+const bjStatNet = $("bj-stat-net");
 const results = $("results");
 function status(message, scope = "global") {
   const line = $("status");
@@ -81,6 +108,12 @@ let mailMeta = null;
 let mailStorageFees = null;
 let mailMetaRoleId = null;
 let mailCancelled = false;
+let bjState = null;
+let bjBalance = null;
+let bjStopMode = ""; // "" | "after_round" | "immediate"
+let bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0};
+let bjLogs = [];
+const BJ_MAX_LOG_ROWS = 12;
 const marketAutoStoreKey = storageKeys.marketAutoStore;
 const marketStoreAfterKey = storageKeys.marketStoreAfter;
 const refineSupplyKey = storageKeys.refineSupply;
@@ -321,6 +354,7 @@ function previewGameRequest(path, payload) {
     return { characters: previewToolsState.characters, activeName: previewToolsState.activeName };
   }
   if (path.endsWith("/mail")) return { friends: [], fee: 1000, maxItems: 5, maxNote: 200 };
+  if (path.endsWith("/blackjack")) return { blackjack: { current: null, hands: [] }, chipBalance: 500000 };
   if (path.startsWith("/api/vending?")) return { shops: [] };
   if (path.startsWith("/api/characters/1")) {
     return JSON.parse(JSON.stringify({ characterId: 1, running: previewToolsState.running, snapshot: previewToolsState.snapshot }));
@@ -676,6 +710,8 @@ async function loadGear(preserve = false, quiet = false) {
     if (!preserve) mode.value = canUseSkill ? "weapon" : "weapon-npc";
     if (mode.value === "weapon" && !canUseSkill) mode.value = "weapon-npc";
     mode.disabled = $("market-fields").disabled = false;
+    if (bjFields) bjFields.disabled = false;
+    if (bjStart) bjStart.disabled = false;
     needsRefresh = false;
     updateMode(preserve);
     renderMailItems(preserve);
@@ -684,10 +720,13 @@ async function loadGear(preserve = false, quiet = false) {
       mailItemsEl.scrollTop = scroll[1];
     }
     if (!$("panel-mail").hidden) void ensureMailMeta();
+    if ($("panel-blackjack") && !$("panel-blackjack").hidden) void ensureBlackjackState();
   } catch (error) {
     if (version !== loadVersion || busy) return;
     needsRefresh = true;
     mode.disabled = target.disabled = $("market-fields").disabled = start.disabled = mailStart.disabled = true;
+    if (bjFields) bjFields.disabled = true;
+    if (bjStart) bjStart.disabled = true;
     clearToolPreview();
     if (quiet && activeRole && view) {
       gear.disabled = mailGear.disabled = true;
@@ -2203,7 +2242,289 @@ function activateToolTab(active, focus = false) {
   if (active.id === "tab-mail" && !busy && !needsRefresh) {
     void ensureMailMeta();
   }
+  if (active.id === "tab-blackjack" && !busy && !needsRefresh) {
+    void ensureBlackjackState();
+  }
 }
+
+function readBlackjackPrefsFromUi() {
+  return sanitizeBlackjackPrefs({
+    bet: Number(bjBet?.value),
+    hands: Number(bjHands?.value),
+    strategy: bjStrategy?.value,
+    delayMs: Number(bjDelay?.value),
+    maxRounds: Number(bjMaxRounds?.value),
+    stopProfit: Number(bjStopProfit?.value),
+    stopLoss: Number(bjStopLoss?.value),
+  });
+}
+
+function saveBlackjackPrefs() {
+  try {
+    localStorage.setItem(storageKeys.blackjackPrefs, JSON.stringify(readBlackjackPrefsFromUi()));
+  } catch {}
+}
+
+function loadBlackjackPrefs() {
+  if (!bjBet) return;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(storageKeys.blackjackPrefs) ?? "null"); } catch {}
+  const prefs = sanitizeBlackjackPrefs(saved);
+  bjBet.value = String(prefs.bet);
+  bjHands.value = String(prefs.hands);
+  bjStrategy.value = prefs.strategy;
+  bjDelay.value = String(prefs.delayMs);
+  bjMaxRounds.value = String(prefs.maxRounds);
+  bjStopProfit.value = String(prefs.stopProfit);
+  bjStopLoss.value = String(prefs.stopLoss);
+}
+
+function renderBlackjackStats() {
+  if (!bjBalanceEl) return;
+  bjBalanceEl.textContent = Number.isFinite(bjBalance)
+    ? `籌碼：${formatChipsShort(bjBalance)}（${bjBalance.toLocaleString()}）`
+    : "籌碼：開局後顯示";
+  if (bjStatRounds) bjStatRounds.textContent = String(bjStats.rounds);
+  if (bjStatWpl) bjStatWpl.textContent = `${bjStats.wins} / ${bjStats.blackjacks} / ${bjStats.pushes} / ${bjStats.losses}`;
+  if (bjStatNet) {
+    const sign = bjStats.net > 0 ? "+" : "";
+    bjStatNet.textContent = `${sign}${formatChipsShort(bjStats.net)}`;
+    bjStatNet.className = bjStats.net > 0 ? "bj-net-pos" : bjStats.net < 0 ? "bj-net-neg" : "";
+  }
+  if (bjLogEl) {
+    bjLogEl.replaceChildren(...bjLogs.map(item => {
+      const div = document.createElement("div");
+      div.className = `bj-log-row ${item.cls}`;
+      div.textContent = item.text;
+      return div;
+    }));
+  }
+}
+
+function pushBlackjackLog(text, net) {
+  const cls = net > 0 ? "is-win" : net < 0 ? "is-lose" : "is-push";
+  bjLogs.unshift({text, cls});
+  if (bjLogs.length > BJ_MAX_LOG_ROWS) bjLogs.length = BJ_MAX_LOG_ROWS;
+  renderBlackjackStats();
+}
+
+async function ensureBlackjackState() {
+  if (!activeRole || !bjTableEl) return null;
+  try {
+    const data = await gameRequest(`/api/characters/${activeRole.id}/blackjack`);
+    if (typeof data?.chipBalance === "number") bjBalance = data.chipBalance;
+    else if (typeof data?.chips === "number") bjBalance = data.chips;
+    bjState = normalizeBlackjackState(data?.blackjack);
+    renderBlackjackStats();
+    if (bjState.current && !bjState.current.done) {
+      const seat = bjState.current.seats[bjState.current.turn];
+      const up = bjState.current.dealer?.[0];
+      bjTableEl.textContent = `偵測到未打完的牌局（莊明牌 ${formatCard(up)}｜第 ${bjState.current.turn + 1} 門 ${formatHand(seat?.cards)}），按「開始自動 21 點」會先接續打完。`;
+    } else if (!busy) {
+      bjTableEl.textContent = "準備就緒，點擊下方「開始自動 21 點」即自動發牌並依策略操作。";
+    }
+    return bjState;
+  } catch (error) {
+    if (bjTableEl && !busy) bjTableEl.textContent = `讀取 21 點狀態失敗：${error.message}`;
+    return null;
+  }
+}
+
+const bjSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function sendBlackjackCommand(roleId, command) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const payload = {commandId: crypto.randomUUID(), command};
+      const reply = await gameRequest(`/api/characters/${roleId}/commands`, payload);
+      if (typeof reply?.chipBalance === "number") bjBalance = reply.chipBalance;
+      if (reply?.blackjack) bjState = normalizeBlackjackState(reply.blackjack);
+      return reply;
+    } catch (error) {
+      const msg = String(error?.message || "");
+      const retryable = [429, 502, 503, 504].includes(error?.status)
+        || /忙碌|稍後|catchup|RATE_LIMITED|SERVER_BUSY|BUSY/i.test(msg);
+      if (attempt < 3 && retryable && bjStopMode !== "immediate") {
+        await bjSleep(800 * (attempt + 1));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error("伺服器忙碌，重試後仍未成功。");
+}
+
+function recordSettledBlackjackRound(hand) {
+  const sum = summarizeSettledHand(hand);
+  bjStats.rounds += 1;
+  bjStats.wins += sum.wins;
+  bjStats.blackjacks += sum.blackjacks;
+  bjStats.pushes += sum.pushes;
+  bjStats.losses += sum.losses;
+  bjStats.net += sum.net;
+  const dealerText = formatHand(hand.dealer);
+  const seatsText = (hand.seats || []).map((s, idx) => {
+    const outLabel = {blackjack: "BJ", win: "勝", push: "平", lose: "敗"}[s.outcome] ?? s.outcome ?? "";
+    const prefix = hand.seats.length > 1 ? `門${idx + 1}:` : "";
+    return `${prefix}${formatHand(s.cards)}${s.doubled ? "×2" : ""}[${outLabel}]`;
+  }).join(" / ");
+  const netSign = sum.net > 0 ? "+" : "";
+  pushBlackjackLog(`#${bjStats.rounds} 莊${dealerText} vs ${seatsText} → ${netSign}${formatChipsShort(sum.net)}`, sum.net);
+  return sum;
+}
+
+async function runBlackjackAuto() {
+  if (busy || !activeRole || needsRefresh) return;
+  saveBlackjackPrefs();
+  const prefs = readBlackjackPrefsFromUi();
+  const roleId = activeRole.id;
+  busy = true;
+  bjStopMode = "";
+  bjStart.disabled = true;
+  bjStop.disabled = false;
+  bjStop.textContent = "本局後停止";
+  bjFields.disabled = true;
+  mode.disabled = target.disabled = gear.disabled = start.disabled = mailStart.disabled = $("market-fields").disabled = true;
+  refresh.disabled = true;
+  status("自動 21 點執行中…", "blackjack");
+
+  const actionNames = {hit: "要牌", stand: "停牌", double: "加倍"};
+  let stopReason = "";
+  let trackedHandId = null;
+
+  try {
+    await ensureBlackjackState();
+    if (!bjState) throw new Error("無法讀取 21 點牌局狀態。");
+
+    while (bjStopMode !== "immediate") {
+      // 1. If there is an active unfinished round, play it to completion
+      if (bjState.current && !bjState.current.done) {
+        const cur = bjState.current;
+        trackedHandId = cur.id;
+        const seat = cur.seats[cur.turn];
+        if (!seat || seat.done) {
+          await ensureBlackjackState();
+          continue;
+        }
+        const dealerUp = cur.dealer?.[0];
+        const decision = decideBlackjackAction(seat, dealerUp, {
+          strategy: prefs.strategy,
+          balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        });
+        const seatLabel = cur.seats.length > 1 ? `第 ${cur.turn + 1} 門 ` : "";
+        bjTableEl.textContent = `進行中｜莊明牌 ${formatCard(dealerUp)}｜${seatLabel}${formatHand(seat.cards)} → ${actionNames[decision.action]}（${decision.reason}）`;
+        await bjSleep(prefs.delayMs);
+        if (bjStopMode === "immediate") break;
+        await sendBlackjackCommand(roleId, {type: "blackjackAct", hand: cur.id, action: decision.action});
+        renderBlackjackStats();
+        continue;
+      }
+
+      // 2. If a round we were tracking just finished, record its result
+      if (trackedHandId != null) {
+        const settled = (bjState.current?.id === trackedHandId && bjState.current.done)
+          ? bjState.current
+          : (bjState.hands || []).find(h => h.id === trackedHandId) || bjState.hands?.[0];
+        if (settled) recordSettledBlackjackRound(settled);
+        trackedHandId = null;
+      }
+
+      // 3. Check user stop or profit/loss/round/balance stop guards
+      if (bjStopMode === "after_round") {
+        stopReason = "已於本局結束後停止。";
+        break;
+      }
+      const bets = buildDealBets(prefs.bet, prefs.hands);
+      const neededBet = bets.reduce((a, b) => a + b, 0);
+      const guardCheck = checkAutoStop({
+        roundsPlayed: bjStats.rounds,
+        maxRounds: prefs.maxRounds,
+        netChips: bjStats.net,
+        stopProfit: prefs.stopProfit,
+        stopLoss: prefs.stopLoss,
+        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        neededBet,
+      });
+      if (guardCheck.stop) {
+        stopReason = guardCheck.reason;
+        break;
+      }
+
+      // 4. Deal a new round
+      bjTableEl.textContent = `發牌中（第 ${bjStats.rounds + 1} 局，押 ${bets.length} 門 × ${formatChipsShort(prefs.bet)}）…`;
+      await bjSleep(prefs.delayMs);
+      if (bjStopMode === "immediate") break;
+      const prevLatestId = bjState.hands?.[0]?.id ?? null;
+      await sendBlackjackCommand(roleId, {type: "blackjackDeal", bets});
+      renderBlackjackStats();
+
+      if (bjState.current && !bjState.current.done) {
+        trackedHandId = bjState.current.id;
+      } else if (bjState.current?.done) {
+        trackedHandId = bjState.current.id;
+      } else if (bjState.hands?.[0] && bjState.hands[0].id !== prevLatestId) {
+        // Immediate natural Blackjack settlement returned straight in hands[0]
+        trackedHandId = bjState.hands[0].id;
+      } else {
+        await ensureBlackjackState();
+        if (bjState?.current) trackedHandId = bjState.current.id;
+      }
+    }
+
+    if (!stopReason && bjStopMode === "immediate") {
+      stopReason = "已強制停止（若牌局尚未結束，可隨時再按開始接續打完）。";
+    }
+    bjTableEl.textContent = stopReason || "自動 21 點已結束。";
+    status(stopReason || "自動 21 點已結束。", "blackjack");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    bjTableEl.textContent = `已停止：${msg}`;
+    status(`自動 21 點中斷：${msg}`, "blackjack");
+  } finally {
+    busy = false;
+    bjStopMode = "";
+    bjStop.disabled = true;
+    bjStop.textContent = "本局後停止";
+    refresh.disabled = false;
+    if (bjFields) bjFields.disabled = needsRefresh;
+    if (bjStart) bjStart.disabled = needsRefresh;
+    mode.disabled = $("market-fields").disabled = needsRefresh;
+    if (!needsRefresh) {
+      updateMode(true);
+      renderMailItems(true);
+    }
+    renderBlackjackStats();
+  }
+}
+
+if (bjFields) {
+  bjFields.oninput = saveBlackjackPrefs;
+  bjFields.onchange = saveBlackjackPrefs;
+}
+if (bjStart) bjStart.onclick = runBlackjackAuto;
+if (bjStop) {
+  bjStop.onclick = () => {
+    if (!busy) return;
+    if (bjStopMode === "after_round") {
+      bjStopMode = "immediate";
+      bjStop.disabled = true;
+      bjStop.textContent = "停止中…";
+    } else {
+      bjStopMode = "after_round";
+      bjStop.textContent = "立即強制停止";
+      status("已排程於本局打完後停止（再按一次可強制立即停止）", "blackjack");
+    }
+  };
+}
+if (bjResetStats) {
+  bjResetStats.onclick = () => {
+    bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0};
+    bjLogs = [];
+    renderBlackjackStats();
+  };
+}
+loadBlackjackPrefs();
+renderBlackjackStats();
 
 try {
   const savedTabId = localStorage.getItem(storageKeys.activeTab);
@@ -2281,6 +2602,7 @@ $("settings-import").onclick = async () => {
     updateRefineSupplyVisibility();
     loadMarketPrefs();
     loadMailPrefs();
+    loadBlackjackPrefs();
     const savedTab = tabs.find(tab => tab.id === imported.activeTab);
     if (savedTab) activateToolTab(savedTab);
     $("settings-status").textContent = "已匯入並套用所有設定。";
@@ -2317,6 +2639,8 @@ async function syncTools(force = false) {
     needsRefresh = true;
     mode.disabled = target.disabled = gear.disabled = start.disabled = mailGear.disabled =
       mailStart.disabled = $("market-fields").disabled = true;
+    if (bjFields) bjFields.disabled = true;
+    if (bjStart) bjStart.disabled = true;
     character.textContent = "等待遊戲分頁…";
     status("請開啟遊戲並進入角色，工具將自動同步。");
   } finally {

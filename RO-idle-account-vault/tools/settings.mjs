@@ -9,11 +9,12 @@ export const storageKeys = {
   marketLastQuery: "market-last-query-v1",
   marketPresets: "market-presets-v1",
   mailPrefs: "mail-prefs-v1",
+  blackjackPrefs: "blackjack-prefs-v1",
   handoffOptions: "handoff-options-v1",
 };
 
 const validThemes = new Set(["", "light", "dark"]);
-const validTabs = new Set(["tab-refine", "tab-market", "tab-mail", "tab-growth", "tab-handoff"]);
+const validTabs = new Set(["tab-refine", "tab-market", "tab-mail", "tab-blackjack", "tab-growth", "tab-handoff"]);
 const validLocations = new Set(["", "bag", "worn", "storage"]);
 const validHoles = new Set(["any", "non-equip", "0", "1", "2", "3", "4"]);
 
@@ -52,6 +53,27 @@ export function sanitizeMailPrefs(raw) {
     to: typeof raw?.to === "string" ? raw.to.slice(0, 40) : "",
     note: typeof raw?.note === "string" ? raw.note.slice(0, 200) : "",
     ...(raw?.includeStorage === true ? {includeStorage: true} : {}),
+  };
+}
+
+const validBjBets = new Set([10000, 100000, 1000000, 5000000]);
+const validBjStrategies = new Set(["basic", "basic_no_double", "conservative"]);
+
+export function sanitizeBlackjackPrefs(raw) {
+  const bet = Number(raw?.bet);
+  const hands = Number(raw?.hands);
+  const delayMs = Number(raw?.delayMs);
+  const maxRounds = Number(raw?.maxRounds);
+  const stopProfit = Number(raw?.stopProfit);
+  const stopLoss = Number(raw?.stopLoss);
+  return {
+    bet: validBjBets.has(bet) ? bet : 10000,
+    hands: Number.isInteger(hands) && hands >= 1 && hands <= 3 ? hands : 1,
+    strategy: validBjStrategies.has(raw?.strategy) ? raw.strategy : "basic",
+    delayMs: Number.isFinite(delayMs) ? Math.min(5000, Math.max(300, Math.round(delayMs))) : 600,
+    maxRounds: Number.isInteger(maxRounds) && maxRounds >= 0 && maxRounds <= 100000 ? maxRounds : 50,
+    stopProfit: Number.isSafeInteger(stopProfit) && stopProfit >= 0 ? stopProfit : 0,
+    stopLoss: Number.isSafeInteger(stopLoss) && stopLoss >= 0 ? stopLoss : 0,
   };
 }
 
@@ -127,6 +149,7 @@ export function exportAllSettings(store) {
     marketLastQuery: sanitizeMarketQuery(readJson(store, storageKeys.marketLastQuery)),
     marketPresets: (Array.isArray(presetsRaw) ? presetsRaw : []).map(sanitizeMarketPreset).filter(Boolean),
     mailPrefs: sanitizeMailPrefs(readJson(store, storageKeys.mailPrefs)),
+    blackjackPrefs: sanitizeBlackjackPrefs(readJson(store, storageKeys.blackjackPrefs)),
     handoffOptions: sanitizeHandoffOptions(readJson(store, storageKeys.handoffOptions)),
   };
 }
@@ -171,6 +194,9 @@ export function importAllSettings(jsonText, store) {
     .slice(0, 30);
   store.setItem(storageKeys.marketPresets, JSON.stringify(presets));
   store.setItem(storageKeys.mailPrefs, JSON.stringify(sanitizeMailPrefs(parsed.mailPrefs)));
+  if (parsed.blackjackPrefs) {
+    store.setItem(storageKeys.blackjackPrefs, JSON.stringify(sanitizeBlackjackPrefs(parsed.blackjackPrefs)));
+  }
   store.setItem(storageKeys.handoffOptions, JSON.stringify(sanitizeHandoffOptions(parsed.handoffOptions)));
   return exportAllSettings(store);
 }
