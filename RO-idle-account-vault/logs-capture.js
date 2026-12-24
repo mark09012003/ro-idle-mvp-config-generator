@@ -3,9 +3,12 @@
   if (previous?.version === "1.12.1" && previous.valid()) return;
   previous?.stop();
   const runtime = chrome.runtime;
+  const MAX_QUEUE_SIZE = 500;
+  const MAX_LIVE_ROWS = 200;
   const queue = [];
   let stopped = false;
   let flushing = false;
+  let viewerOpen = true;
   let retryTimer;
   let lastSavedAt = 0;
   let lastError = "";
@@ -28,12 +31,15 @@
     return "unknown";
   }
   function pushLive(row) {
+    if (!viewerOpen) return;
     liveRows.push(row);
+    if (liveRows.length > MAX_LIVE_ROWS) liveRows.splice(0, liveRows.length - MAX_LIVE_ROWS);
     if (livePushScheduled) return;
     livePushScheduled = true;
     queueMicrotask(() => {
       livePushScheduled = false;
       const rows = liveRows.splice(0);
+      if (!viewerOpen || !rows.length) return;
       runtime.sendMessage({type: "ro-vault:logs-received", rows}).catch(() => {});
     });
   }
@@ -41,6 +47,7 @@
     const entry = {...identity(), receivedAt: Date.now(), ...row};
     entry.characterKey = characterKey(entry);
     queue.push(entry);
+    if (queue.length > MAX_QUEUE_SIZE) queue.splice(0, queue.length - MAX_QUEUE_SIZE);
     pushLive(entry);
     if (queue.length >= 100) flush();
   }
@@ -51,6 +58,7 @@
     try {
       const result = await runtime.sendMessage({type: "ro-vault:save-logs", rows});
       if (!result?.ok) throw new Error(result?.error || "LOG 保存失敗");
+      if (typeof result.viewerOpen === "boolean") viewerOpen = result.viewerOpen;
       queue.splice(0, rows.length);
       if (result.saved > 0) lastSavedAt = Date.now();
       lastError = "";
@@ -97,6 +105,11 @@
     }
   }
   function statusListener(message, sender, reply) {
+    if (message?.type === "ro-vault:log-viewer-state") {
+      viewerOpen = message.open === true;
+      if (!viewerOpen) liveRows.length = 0;
+      return;
+    }
     if (message?.type !== "ro-vault:capture-status") return;
     reply({pending: queue.length, lastSavedAt, error: lastError, recorderVersion: "1.12.1"});
   }

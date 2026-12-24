@@ -435,7 +435,16 @@
       qstate.batchOpen = false;
       qstate.clearOpen = false;
       qstate.teamOps.open = false;
-      if (container) container.hidden = true;
+      qstate.snapshot = null;
+      qstate.baseConfig = null;
+      qstate.draft = null;
+      qstate.lastSavedChange = null;
+      for (const timer of msgTimers.values()) clearTimeout(timer);
+      msgTimers.clear();
+      if (container) {
+        container.hidden = true;
+        container.replaceChildren();
+      }
       if (vaultView) vaultView.hidden = false;
       if (mainCaption) mainCaption.hidden = false;
       if (bridge.onClose) bridge.onClose();

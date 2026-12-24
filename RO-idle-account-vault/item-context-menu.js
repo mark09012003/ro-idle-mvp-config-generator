@@ -583,19 +583,68 @@
   const CACHE_CHARS_TTL_MS = 60000;
   const CACHE_GUARD_TTL_MS = 60000;
   const CACHE_SNAP_FRESH_MS = 5000;
+  const CACHE_SNAP_MAX_AGE_MS = 60000;
+  const MAX_SNAP_CACHE = 2;
+  const IDLE_RELEASE_MS = 180000;
+  const HIDDEN_RELEASE_MS = 60000;
   let charsCache = null; // { list, withParty, at }
   let guardCache = null; // { guard, at }
   const snapCacheById = new Map(); // charId -> { snap, at }
   const charIdByName = new Map(); // name -> charId
   const inflightSnap = new Map(); // charId -> Promise
+  let idleReleaseTimer = 0;
+
+  function pruneSnapCache(now = Date.now()) {
+    for (const [cid, entry] of snapCacheById) {
+      if (!entry || now - entry.at > CACHE_SNAP_MAX_AGE_MS) snapCacheById.delete(cid);
+    }
+    while (snapCacheById.size > MAX_SNAP_CACHE) {
+      const oldestKey = snapCacheById.keys().next().value;
+      if (oldestKey === undefined) break;
+      snapCacheById.delete(oldestKey);
+    }
+  }
+
+  function releaseIdleCaches(includeCatalog = false) {
+    if (menuEl || busy) {
+      scheduleIdleRelease(IDLE_RELEASE_MS, includeCatalog);
+      return;
+    }
+    charsCache = null;
+    guardCache = null;
+    snapCacheById.clear();
+    if (includeCatalog) {
+      lookupIndex = null;
+      dropCatalogCache = null;
+      equipReqCache = null;
+      catalogLoading = null;
+    }
+  }
+
+  function scheduleIdleRelease(delayMs = IDLE_RELEASE_MS, includeCatalog = false) {
+    clearTimeout(idleReleaseTimer);
+    idleReleaseTimer = setTimeout(() => releaseIdleCaches(includeCatalog), delayMs);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      scheduleIdleRelease(HIDDEN_RELEASE_MS, true);
+    } else {
+      scheduleIdleRelease(IDLE_RELEASE_MS, false);
+      if (!lookupIndex) void ensureIndex();
+    }
+  });
 
   function recordLiveSnapshot(charId, snap, verified = false) {
     if (!snap || typeof snap !== "object") return;
     const cid = String(charId || snap.character?.id || "");
     if (!cid || (snap.character?.id != null && String(snap.character.id) !== cid)) return;
+    pruneSnapCache();
     // Partial stream events must never replace a full response or renew its TTL.
     if (verified) {
+      snapCacheById.delete(cid);
       snapCacheById.set(cid, { snap, at: Date.now() });
+      pruneSnapCache();
     } else if (hasItemConfig(snap, cid)) {
       const prev = snapCacheById.get(cid);
       if (prev && JSON.stringify(prev.snap.config) !== JSON.stringify(snap.config)) {
@@ -651,13 +700,16 @@
       dropCatalogCache = dc;
       equipReqCache = eqReq;
       lookupIndex = buildItemLookupIndex(labels, dc);
+      scheduleIdleRelease(document.hidden ? HIDDEN_RELEASE_MS : IDLE_RELEASE_MS, document.hidden);
       return lookupIndex;
     })();
     return catalogLoading;
   }
 
-  // Preload catalog immediately at document_idle and request cached live snapshot from logs-stream.js
-  void ensureIndex();
+  // Only preload catalog when tab is actually visible; background tabs stay zero-footprint until used
+  if (!document.hidden) {
+    void ensureIndex();
+  }
   try {
     window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
   } catch {}
@@ -1568,6 +1620,7 @@
 
   document.addEventListener("contextmenu", (e) => {
     if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    scheduleIdleRelease(IDLE_RELEASE_MS);
     if (!lookupIndex) {
       void ensureIndex();
       return;
@@ -1582,6 +1635,7 @@
   }, true);
 
   document.addEventListener("mousedown", (e) => {
+    if (e.button === 2 && !lookupIndex) void ensureIndex();
     if (menuEl && !menuEl.contains(e.target)) closeMenu();
   }, true);
   document.addEventListener("keydown", (e) => {

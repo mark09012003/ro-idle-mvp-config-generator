@@ -209,9 +209,21 @@ async function publishLogViewerPresence(force = false) {
   ));
 }
 
+function notifyLogViewerOpenState(open) {
+  chrome.tabs.query({url: AccountVault.SITE + "*"}).then(tabs => {
+    for (const tab of tabs) {
+      if (tab.id != null) {
+        chrome.tabs.sendMessage(tab.id, {type: "ro-vault:log-viewer-state", open}).catch(() => {});
+      }
+    }
+  }).catch(() => {});
+}
+
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== "ro-vault-log-viewer" || port.sender?.id !== chrome.runtime.id) return;
+  const wasEmpty = logViewerPorts.size === 0;
   logViewerPorts.set(port, false);
+  if (wasEmpty) notifyLogViewerOpenState(true);
   port.onMessage.addListener(message => {
     if (message?.type !== "visibility") return;
     logViewerPorts.set(port, message.visible === true);
@@ -219,6 +231,7 @@ chrome.runtime.onConnect.addListener(port => {
   });
   port.onDisconnect.addListener(() => {
     logViewerPorts.delete(port);
+    if (logViewerPorts.size === 0) notifyLogViewerOpenState(false);
     publishLogViewerPresence().catch(() => {});
   });
 });
@@ -303,22 +316,61 @@ chrome.alarms.get(activityAlarm).then(alarm => {
   if (!backgroundPresenceEnabled || !alarm || alarm.scheduledTime - Date.now() > 60000) return schedulePointerActivity();
 }).catch(() => {});
 
+let cachedProfileCharIndex = null;
+
+function buildProfileCharIndex(profiles) {
+  const byId = new Map();
+  const byName = new Map();
+  for (const profile of (Array.isArray(profiles) ? profiles : [])) {
+    const account = profile?.account || "";
+    for (const character of (profile?.characters || [])) {
+      if (!character) continue;
+      const entry = {
+        id: character.id != null ? String(character.id) : "",
+        name: character.name || "",
+        account,
+      };
+      if (entry.id) {
+        if (!byId.has(entry.id)) byId.set(entry.id, []);
+        byId.get(entry.id).push(entry);
+      }
+      if (entry.name) {
+        if (!byName.has(entry.name)) byName.set(entry.name, []);
+        byName.get(entry.name).push(entry);
+      }
+    }
+  }
+  return { byId, byName };
+}
+
+async function getProfileCharIndex() {
+  if (cachedProfileCharIndex) return cachedProfileCharIndex;
+  const stored = await chrome.storage.local.get({profiles: []});
+  cachedProfileCharIndex = buildProfileCharIndex(stored.profiles);
+  return cachedProfileCharIndex;
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.profiles) cachedProfileCharIndex = null;
+});
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type !== "ro-vault:save-logs") return;
   if (!sender.tab || !sender.url?.startsWith(AccountVault.SITE) || !Array.isArray(message.rows) || message.rows.length > 100) return;
   const rows = message.rows.filter(row => row && typeof row.id === "string" && row.id.length < 300 && typeof row.text === "string" && row.text.length <= 2000000 && Number.isFinite(row.receivedAt));
-  chrome.storage.local.get({profiles: []}).then(stored => {
+  getProfileCharIndex().then(index => {
     for (const row of rows) {
-      const matches = stored.profiles.flatMap(profile => (profile.characters || []).map(character => ({character, profile}))).filter(item =>
-        row.characterId ? String(item.character.id) === String(row.characterId) : row.character && item.character.name === row.character);
+      const matches = row.characterId
+        ? (index.byId.get(String(row.characterId)) || [])
+        : (row.character ? (index.byName.get(row.character) || []) : []);
       if (matches.length === 1) {
-        row.characterId = String(matches[0].character.id);
-        row.character = matches[0].character.name;
-        row.account = matches[0].profile.account || row.account || "";
+        row.characterId = matches[0].id;
+        row.character = matches[0].name;
+        row.account = matches[0].account || row.account || "";
       }
     }
     return VaultLogs.save(rows);
-  }).then(saved => reply({ok: true, saved})).catch(error => reply({ok: false, error: error.message}));
+  }).then(saved => reply({ok: true, saved, viewerOpen: logViewerPorts.size > 0})).catch(error => reply({ok: false, error: error.message}));
   return true;
 });
 

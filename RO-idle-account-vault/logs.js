@@ -321,8 +321,17 @@ let mvpHistoryScrollTop = 0;
 const playbackEl = document.querySelector("#line-playback");
 const playbackSpeedEl = document.querySelector("#playback-speed");
 
+function pruneRevealedLogIds(rows) {
+  if (revealedLogIds.size === 0) return;
+  const active = new Set((Array.isArray(rows) ? rows : displayedRows).map(row => row.id));
+  for (const id of revealedLogIds) {
+    if (!active.has(id)) revealedLogIds.delete(id);
+  }
+}
+
 function startLinePlayback() {
   clearInterval(playbackTimer);
+  pruneRevealedLogIds(displayedRows);
   const pending = [...rowsEl.querySelectorAll(".saved-log")].filter(line => !revealedLogIds.has(line.dataset.recordId));
   for (const line of pending) line.hidden = playbackEl.checked;
   for (const section of rowsEl.querySelectorAll(".mvp-battle")) {

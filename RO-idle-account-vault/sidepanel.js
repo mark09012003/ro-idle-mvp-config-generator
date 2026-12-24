@@ -1533,7 +1533,8 @@ function render() {
   renderList();
 }
 
-let refreshLock = Promise.resolve();
+let refreshInFlight = null;
+let refreshQueued = false;
 let playingHold = "";
 let playingHoldTimer = 0;
 let playingWatchTimer = 0;
@@ -1553,8 +1554,8 @@ function holdPlaying(name) {
       clearInterval(playingWatchTimer);
       return;
     }
-    refresh().catch(() => {});
-  }, 1500);
+    if (!refreshInFlight) refresh().catch(() => {});
+  }, 2500);
   playingHoldTimer = setTimeout(() => {
     playingHold = "";
     clearInterval(playingWatchTimer);
@@ -1581,8 +1582,22 @@ function clearPlayingHold() {
 }
 
 async function refresh() {
-  const run = refreshLock.then(() => refreshBody());
-  refreshLock = run.catch(() => {});
+  if (refreshInFlight) {
+    refreshQueued = true;
+    return refreshInFlight;
+  }
+  const run = (async () => {
+    try {
+      await refreshBody();
+    } finally {
+      refreshInFlight = null;
+      if (refreshQueued) {
+        refreshQueued = false;
+        void refresh().catch(() => {});
+      }
+    }
+  })();
+  refreshInFlight = run;
   return run;
 }
 
@@ -3396,8 +3411,11 @@ function notifyToolsRefresh() {
   }
 }
 
+let toolsUnloadTimer = 0;
+
 function openToolsView(initialTab = "") {
   if (!toolsViewEl || !toolsFrameEl) return;
+  clearTimeout(toolsUnloadTimer);
   if (qcViewEl) qcViewEl.hidden = true;
   if (vaultViewEl) vaultViewEl.hidden = true;
   if (mainCaptionEl) mainCaptionEl.hidden = true;
@@ -3425,6 +3443,15 @@ function closeToolsView() {
   toolsViewEl.hidden = true;
   if (mainCaptionEl) mainCaptionEl.hidden = false;
   if (vaultViewEl) vaultViewEl.hidden = false;
+  clearTimeout(toolsUnloadTimer);
+  if (toolsFrameLoaded && toolsFrameEl) {
+    toolsUnloadTimer = setTimeout(() => {
+      if (toolsViewEl?.hidden && toolsFrameEl) {
+        toolsFrameLoaded = false;
+        toolsFrameEl.src = "about:blank";
+      }
+    }, 60000);
+  }
   if (!preview) refresh().catch(() => {});
 }
 

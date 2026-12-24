@@ -6,12 +6,26 @@
   let latestSnapshotMsg = null;
   let latestGuardMsg = null;
   let latestCharsMsg = null;
+  let lastSseSnapAt = 0;
+  let hiddenReleaseTimer = 0;
+  const SSE_SNAP_THROTTLE_MS = 2000;
   function forward(message) {
     if (message.type === "snapshot") latestSnapshotMsg = message;
     else if (message.type === "guard") latestGuardMsg = message;
     else if (message.type === "characters") latestCharsMsg = message;
     window.postMessage({source: "ro-vault-log-stream", ...message}, location.origin);
   }
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(hiddenReleaseTimer);
+    if (document.hidden) {
+      hiddenReleaseTimer = setTimeout(() => {
+        if (document.hidden) {
+          latestSnapshotMsg = null;
+          latestCharsMsg = null;
+        }
+      }, 60000);
+    }
+  });
   window.addEventListener("message", event => {
     if (event.source !== window || event.origin !== location.origin) return;
     if (event.data?.source !== "ro-vault-ctx-req" || event.data?.type !== "sync") return;
@@ -36,6 +50,10 @@
           stream.addEventListener("events", event => eventReply(match[1], event.data || "", "SSE", event.lastEventId || ""));
           stream.addEventListener("snapshot", event => {
             try {
+              if (document.hidden) return;
+              const now = Date.now();
+              if (now - lastSseSnapAt < SSE_SNAP_THROTTLE_MS) return;
+              lastSseSnapAt = now;
               if (typeof event.data === "string" && event.data.length <= 2000000) {
                 const parsed = JSON.parse(event.data);
                 const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
@@ -146,10 +164,24 @@
   }
   new MutationObserver(records => {
     for (const record of records) {
-      if (record.type === "characterData") capture(record.target.parentElement?.closest(".log-line"));
-      else {
-        capture(record.target instanceof Element ? record.target.closest(".log-line") : null);
-        for (const node of record.addedNodes) capture(node);
+      if (record.type === "characterData") {
+        const line = record.target.parentElement?.closest?.(".log-line");
+        if (line) capture(line);
+      } else {
+        const targetEl = record.target instanceof Element ? record.target : null;
+        if (targetEl && targetEl.closest('.log-window[role="log"]')) {
+          const nearLine = targetEl.closest(".log-line");
+          if (nearLine) capture(nearLine);
+          for (const node of record.addedNodes) {
+            if (node instanceof Element) capture(node);
+          }
+        } else {
+          for (const node of record.addedNodes) {
+            if (node instanceof Element && (node.matches('.log-window[role="log"], .log-line') || node.querySelector?.('.log-window[role="log"]'))) {
+              capture(node);
+            }
+          }
+        }
       }
     }
   }).observe(document, {subtree: true, childList: true, characterData: true});
