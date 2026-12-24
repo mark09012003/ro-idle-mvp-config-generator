@@ -1730,6 +1730,94 @@
       ]);
     }
 
+    function buildMapOverridesQuickBar(d, activeMapId, mode, onPickMap, onMsg) {
+      const items = M.listConfiguredMapOverrides ? M.listConfiguredMapOverrides(d) : [];
+      if (!items.length) return null;
+      const isMonsters = mode === "monsters";
+      const primaryItems = items.filter((it) => (isMonsters ? it.hasMonsters : it.hasLoot));
+      const secondaryItems = items.filter((it) => !(isMonsters ? it.hasMonsters : it.hasLoot));
+      const ordered = [...primaryItems, ...secondaryItems];
+      const titleText = primaryItems.length
+        ? (isMonsters ? `已設單圖怪控（${primaryItems.length} 張）` : `已設單圖掉落（${primaryItems.length} 張）`)
+        : `已佔用單圖覆寫（${items.length} 張）`;
+
+      const clearAllLabel = primaryItems.length
+        ? (isMonsters ? "清除全部怪控" : "清除全部掉落")
+        : "清除全部單圖";
+
+      const chips = ordered.map((it) => {
+        const name = catalogs.mapById.get(it.mapId)?.name || it.mapId;
+        const isCurrent = it.mapId === activeMapId;
+        const isPrimary = isMonsters ? it.hasMonsters : it.hasLoot;
+        const tags = [];
+        if (it.hasMonsters) tags.push(`怪${it.monsterCount}`);
+        if (it.hasLoot) tags.push(`掉${it.lootCount || ""}`);
+        const clearSection = isPrimary ? mode : "all";
+        const clearTitle = isPrimary
+          ? (isMonsters
+              ? (it.hasLoot ? `清除「${name}」單圖怪控（保留掉落覆寫）` : `清除「${name}」單圖怪控`)
+              : (it.hasMonsters ? `清除「${name}」單圖掉落（保留怪控覆寫）` : `清除「${name}」單圖掉落`))
+          : `移除「${name}」單圖覆寫`;
+        return el("span", {
+          class: `qc-ov-chip${isCurrent ? " is-current" : ""}${!isPrimary ? " is-secondary" : ""}`,
+        }, [
+          el("button", {
+            type: "button",
+            class: "qc-ov-chip-go",
+            title: `點擊切到「${name}」（${it.mapId}）`,
+            onClick: () => onPickMap(it.mapId),
+          }, [name, tags.length ? el("span", { class: "qc-ov-chip-meta" }, [tags.join("・")]) : null]),
+          el("button", {
+            type: "button",
+            class: "qc-ov-chip-x",
+            title: clearTitle,
+            "aria-label": clearTitle,
+            onClick: (e) => {
+              e.stopPropagation();
+              let res = null;
+              updateDraft((cfg) => { res = M.clearMapOverrideSection(cfg, it.mapId, clearSection); }, false);
+              if (res && res.ok === false && res.reason === "limit_reached") {
+                onMsg("單圖覆寫已滿 12 筆，無法拆出共用群組，請改用「清除全部」或先釋出舊圖", "error");
+              } else {
+                const suffix = isPrimary
+                  ? (isMonsters
+                      ? (it.hasLoot ? "單圖怪控（已保留掉落）" : "單圖怪控")
+                      : (it.hasMonsters ? "單圖掉落（已保留怪控）" : "單圖掉落"))
+                  : "單圖覆寫";
+                onMsg(`✓ 已清除「${name}」${suffix}`, "ok");
+              }
+              render();
+            },
+          }, ["×"]),
+        ]);
+      });
+
+      return el("div", { class: "qc-ov-bar" }, [
+        el("div", { class: "qc-row" }, [
+          el("span", { class: "qc-ov-bar-title" }, [titleText]),
+          el("button", {
+            type: "button",
+            class: "qc-mc-batch-btn is-danger",
+            onClick: () => {
+              const targetSection = primaryItems.length ? mode : "all";
+              const count = primaryItems.length || items.length;
+              const desc = targetSection === "monsters"
+                ? `全部 ${count} 張地圖的單圖怪物控制（會保留單圖掉落覆寫）`
+                : targetSection === "loot"
+                  ? `全部 ${count} 張地圖的單圖掉落覆寫（會保留單圖怪控）`
+                  : `全部 ${count} 張單一地圖覆寫`;
+              if (!window.confirm(`確定清除${desc}？`)) return;
+              let cleared = 0;
+              updateDraft((cfg) => { cleared = M.clearAllMapOverrideSections(cfg, targetSection); }, false);
+              onMsg(`✓ 已清除 ${cleared} 張地圖的${targetSection === "monsters" ? "單圖怪控" : targetSection === "loot" ? "單圖掉落" : "單圖覆寫"}`, "ok");
+              render();
+            },
+          }, [clearAllLabel]),
+        ]),
+        el("div", { class: "qc-ov-chips" }, chips),
+      ]);
+    }
+
     // ========================================================================
     // TAB 1: Compact Map + Collapsible Rotation/Targets + Single-Map Monster Control
     // ========================================================================
@@ -2088,6 +2176,14 @@
         (_mid, lbl) => { setMcMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
       ) : null;
 
+      const mcOvBar = isMapScope ? buildMapOverridesQuickBar(
+        d,
+        activeMapId,
+        "monsters",
+        (mid) => { mc.mapId = mid; mc.msg = ""; render(); },
+        (txt, tone) => setMcMsg(txt, tone)
+      ) : null;
+
       const monCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, ["怪物控制面板", countPill]),
         el("div", { class: "qc-mc-scope" }, [
@@ -2095,6 +2191,7 @@
           el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { mc.scope = "global"; mc.msg = ""; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域怪物控制`]),
         ]),
         buildSmartMapPicker(activeMapId, (mid) => { mc.mapId = mid; mc.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        mcOvBar,
         mcCapBox,
         el("div", { class: "qc-mc-filter-row" }, [
           el("input", { type: "search", class: "qc-search", placeholder: "搜尋怪物名稱或 ID…", value: mc.query, onInput: (e) => { mc.query = e.target.value; rebuildMcList(); } }),
@@ -2600,6 +2697,14 @@
         (_mid, lbl) => { setLootMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
       ) : null;
 
+      const lootOvBar = isMapScope ? buildMapOverridesQuickBar(
+        d,
+        activeMapId,
+        "loot",
+        (mid) => { lt.mapId = mid; lt.source = "map"; lt.msg = ""; render(); },
+        (txt, tone) => setLootMsg(txt, tone)
+      ) : null;
+
       const catOpts = Object.entries(M.ITEM_CAT_LABELS || { all: "全部分類" });
       const lootCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, ["掉落物管理", dropShownEl]),
@@ -2608,6 +2713,7 @@
           el("button", { type: "button", class: `qc-mc-scope-btn${!isMapScope ? " is-active" : ""}`, onClick: () => { lt.scope = "global"; lt.msg = ""; render(); } }, [`${!isMapScope ? "◉" : "○"} 全域設定`]),
         ]),
         buildSmartMapPicker(activeMapId, (mid) => { lt.mapId = mid; lt.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
+        lootOvBar,
         dropStatsEl,
         discardWarnEl,
         lootCapBox,

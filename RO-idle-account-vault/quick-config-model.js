@@ -1808,6 +1808,97 @@
     return true;
   }
 
+  function listConfiguredMapOverrides(cfg) {
+    const list = Array.isArray(cfg?.mapOverrides) ? cfg.mapOverrides : [];
+    const seen = new Set();
+    const out = [];
+    for (const entry of list) {
+      if (!entry || !Array.isArray(entry.maps)) continue;
+      const monsterCount = Array.isArray(entry.monsterRules) ? entry.monsterRules.length : 0;
+      const lootCount = (Array.isArray(entry.rarePickup) ? entry.rarePickup.length : 0)
+        + (Array.isArray(entry.lootPriority?.items) ? entry.lootPriority.items.length : 0)
+        + (Array.isArray(entry.lootFilter?.items) ? entry.lootFilter.items.length : 0)
+        + (entry.lootPriority?.rare ? 1 : 0)
+        + (entry.lootFilter?.skipRare ? 1 : 0);
+      const hasLoot = Boolean(entry.lootFilter || entry.lootPriority || (Array.isArray(entry.rarePickup) && entry.rarePickup.length));
+      const hasMonsters = monsterCount > 0;
+      if (!hasMonsters && !hasLoot) continue;
+      for (const mapId of entry.maps) {
+        const mid = String(mapId || "").trim();
+        if (!mid || seen.has(mid)) continue;
+        seen.add(mid);
+        out.push({ mapId: mid, monsterCount, lootCount, hasMonsters, hasLoot });
+      }
+    }
+    return out;
+  }
+
+  function clearMapOverrideSection(cfg, mapId, section = "all") {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return { ok: false, reason: "missing" };
+    if (section === "all") {
+      return { ok: removeMapOverrideForMap(cfg, mid) };
+    }
+    if (section === "loot") {
+      return patchMapOverrideLoot(cfg, mid, (entry) => {
+        delete entry.lootFilter;
+        delete entry.lootPriority;
+        delete entry.rarePickup;
+      });
+    }
+    // section === "monsters"
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (idx < 0) return { ok: true };
+    const entry = cfg.mapOverrides[idx];
+    if (entry.maps.length > 1) {
+      const probe = clone(entry);
+      probe.maps = [mid];
+      delete probe.monsterRules;
+      if (!hasMapOverrideContent(probe)) {
+        entry.maps = entry.maps.filter((m) => m !== mid);
+        return { ok: true };
+      }
+      if (cfg.mapOverrides.length >= 12) return { ok: false, reason: "limit_reached" };
+      entry.maps = entry.maps.filter((m) => m !== mid);
+      cfg.mapOverrides.splice(idx + 1, 0, probe);
+      return { ok: true };
+    }
+    delete entry.monsterRules;
+    if (!hasMapOverrideContent(entry)) cfg.mapOverrides.splice(idx, 1);
+    return { ok: true };
+  }
+
+  function clearAllMapOverrideSections(cfg, section = "all") {
+    if (!Array.isArray(cfg?.mapOverrides) || !cfg.mapOverrides.length) return 0;
+    const before = listConfiguredMapOverrides(cfg);
+    if (section === "all") {
+      cfg.mapOverrides = [];
+      return before.length;
+    }
+    let clearedMaps = 0;
+    const next = [];
+    for (const entry of cfg.mapOverrides) {
+      if (!entry || !Array.isArray(entry.maps)) continue;
+      const copy = clone(entry);
+      if (section === "monsters") {
+        if (Array.isArray(copy.monsterRules) && copy.monsterRules.length) {
+          clearedMaps += copy.maps.length;
+          delete copy.monsterRules;
+        }
+      } else if (section === "loot") {
+        if (copy.lootFilter || copy.lootPriority || (Array.isArray(copy.rarePickup) && copy.rarePickup.length)) {
+          clearedMaps += copy.maps.length;
+          delete copy.lootFilter;
+          delete copy.lootPriority;
+          delete copy.rarePickup;
+        }
+      }
+      if (hasMapOverrideContent(copy)) next.push(copy);
+    }
+    cfg.mapOverrides = next;
+    return clearedMaps;
+  }
+
   function ensureMapRotation(cfg) {
     if (!isPlainObject(cfg.mapRotation)) {
       cfg.mapRotation = {
@@ -2936,6 +3027,9 @@
     getMapOverrideEntry,
     patchMapOverrideLoot,
     removeMapOverrideForMap,
+    listConfiguredMapOverrides,
+    clearMapOverrideSection,
+    clearAllMapOverrideSections,
     buildSkillPresetForCharacter,
     ensureMapRotation,
     addRotationStop,

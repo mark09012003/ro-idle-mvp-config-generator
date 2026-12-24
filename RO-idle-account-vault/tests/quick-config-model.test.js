@@ -911,3 +911,35 @@ test("pet supply detects food and selects a supported source without duplicating
   assert.equal(rules[0].qty, 30);
   assert.equal(rules[0].source, "both");
 });
+
+test("listConfiguredMapOverrides, clearMapOverrideSection, and clearAllMapOverrideSections work cleanly", () => {
+  const cfg = M.ensureDraftShape({
+    mapOverrides: [
+      { maps: ["gl_knt02"], monsterRules: [{ monsterId: 1219, action: "priority" }], rarePickup: [4142] },
+      { maps: ["pay_dun04", "gef_dun02"], monsterRules: [{ monsterId: 1150, escape: "sight" }] },
+      { maps: ["prt_fild08"], lootFilter: { mode: "except", items: [909, 914] } },
+    ],
+  });
+
+  const listed = M.listConfiguredMapOverrides(cfg);
+  assert.deepEqual(listed.map((x) => x.mapId), ["gl_knt02", "pay_dun04", "gef_dun02", "prt_fild08"]);
+  assert.equal(listed[0].hasMonsters, true);
+  assert.equal(listed[0].hasLoot, true);
+  assert.equal(listed[3].hasMonsters, false);
+  assert.equal(listed[3].lootCount, 2);
+
+  // Clear monsters on gl_knt02 -> preserves its rarePickup
+  assert.equal(M.clearMapOverrideSection(cfg, "gl_knt02", "monsters").ok, true);
+  assert.equal(M.getMapOverrideMonsterRules(cfg, "gl_knt02").length, 0);
+  assert.deepEqual(M.getMapOverrideEntry(cfg, "gl_knt02").rarePickup, [4142]);
+
+  // Clear monsters on pay_dun04 (grouped with gef_dun02) -> removes pay_dun04 only, keeps gef_dun02
+  assert.equal(M.clearMapOverrideSection(cfg, "pay_dun04", "monsters").ok, true);
+  assert.equal(M.getMapOverrideEntry(cfg, "pay_dun04"), null);
+  assert.equal(M.getMapOverrideMonsterRules(cfg, "gef_dun02").length, 1);
+
+  // Clear all loot overrides -> removes gl_knt02 & prt_fild08 completely, preserves gef_dun02 monsterRules
+  const clearedLoot = M.clearAllMapOverrideSections(cfg, "loot");
+  assert.equal(clearedLoot, 2);
+  assert.deepEqual(M.listConfiguredMapOverrides(cfg).map((x) => x.mapId), ["gef_dun02"]);
+});
