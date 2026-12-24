@@ -2510,9 +2510,9 @@ async function runBlackjackAuto() {
 
       // 2. If a round we were tracking just finished, record its result
       if (trackedHandId != null) {
-        const settled = (bjState.current?.id === trackedHandId && bjState.current.done)
-          ? bjState.current
-          : (bjState.hands || []).find(h => h.id === trackedHandId) || bjState.hands?.[0];
+        const settled = (bjState.hands || []).find(h => h.id === trackedHandId)
+          || (bjState.current?.id === trackedHandId && bjState.current.done ? bjState.current : null)
+          || bjState.hands?.[0];
         if (settled) {
           recordSettledBlackjackRound(settled);
           if (bjStats.rounds % 10 === 0) void syncBlackjackChips(roleId);

@@ -64,11 +64,15 @@ test("blackjack H17 basic strategy, hand totals, settlement summary, and auto-st
   assert.equal(BJ.decideBlackjackAction({cards: [0, 6], bet: 10000}, 6, {strategy: "basic", balance: 50000}).action, "stand");
   assert.equal(BJ.decideBlackjackAction({cards: [0, 6], bet: 10000}, 8, {strategy: "basic", balance: 50000}).action, "hit");
 
-  // Settled multi-seat summary accounts for doubled bet and 5% fee payout
+  // Settled multi-seat history (`hands[]`) already includes doubled bet in `seat.bet` & top-level `hand.bet`
   const sum = BJ.summarizeSettledHand({
+    id: 101,
+    bet: 40000,
+    payout: 60400,
+    fee: 1600,
     dealer: [9, 7],
     seats: [
-      {bet: 10000, doubled: true, cards: [4, 5, 9], outcome: "win", payout: 39000, fee: 1000},
+      {bet: 20000, doubled: true, cards: [4, 5, 9], outcome: "win", payout: 39000, fee: 1000},
       {bet: 10000, doubled: false, cards: [0, 9], outcome: "blackjack", payout: 21400, fee: 600},
       {bet: 10000, doubled: false, cards: [9, 5, 9], outcome: "lose", payout: 0, fee: 0},
     ],
@@ -79,6 +83,29 @@ test("blackjack H17 basic strategy, hand totals, settlement summary, and auto-st
   assert.equal(sum.wins, 1);
   assert.equal(sum.blackjacks, 1);
   assert.equal(sum.losses, 1);
+
+  // Single doubled win in history: bet 100萬 doubled -> seat.bet=200萬, payout=390萬 -> net=+190萬 (NOT -10萬!)
+  const dblWin = BJ.summarizeSettledHand({
+    id: 102,
+    bet: 2000000,
+    payout: 3900000,
+    fee: 100000,
+    dealer: [9, 6, 9],
+    seats: [{bet: 2000000, doubled: true, cards: [4, 5, 9], outcome: "win", payout: 3900000, fee: 100000}],
+  });
+  assert.equal(dblWin.wagered, 2000000);
+  assert.equal(dblWin.net, 1900000);
+
+  // Legacy single-hand history entry (no seats array, no done flag) still preserves outcome/payout/doubled bet
+  const legacyState = BJ.normalizeBlackjackState({
+    current: null,
+    hands: [{id: 103, bet: 2000000, doubled: true, player: [4, 5, 9], dealer: [9, 6, 9], outcome: "win", payout: 3900000, fee: 100000}],
+  });
+  const legacySum = BJ.summarizeSettledHand(legacyState.hands[0]);
+  assert.equal(legacySum.wagered, 2000000);
+  assert.equal(legacySum.net, 1900000);
+  assert.equal(legacySum.wins, 1);
+  assert.equal(legacySum.losses, 0);
 
   // Stop guards
   assert.equal(BJ.checkAutoStop({roundsPlayed: 50, maxRounds: 50}).stop, true);

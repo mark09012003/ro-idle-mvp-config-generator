@@ -38,9 +38,10 @@ export function formatHand(cards) {
   return `${list.map(formatCard).join(" ")} (${label})`;
 }
 
-export function normalizeHand(hand) {
+export function normalizeHand(hand, isHistory = false) {
   if (!hand || typeof hand !== "object") return null;
   if (Array.isArray(hand.seats)) return hand;
+  const settled = isHistory || Boolean(hand.done) || hand.outcome !== undefined;
   return {
     ...hand,
     seats: [{
@@ -48,16 +49,16 @@ export function normalizeHand(hand) {
       cards: Array.isArray(hand.player) ? hand.player : [],
       doubled: Boolean(hand.doubled),
       done: Boolean(hand.done),
-      ...(hand.done ? { outcome: hand.outcome ?? "lose", payout: Number(hand.payout) || 0, fee: Number(hand.fee) || 0 } : {}),
+      ...(settled ? { outcome: hand.outcome ?? "lose", payout: Number(hand.payout) || 0, fee: Number(hand.fee) || 0 } : {}),
     }],
-    turn: hand.done ? 1 : 0,
+    turn: settled ? 1 : 0,
   };
 }
 
 export function normalizeBlackjackState(raw) {
   if (!raw || typeof raw !== "object") return { current: null, hands: [] };
-  const current = raw.current ? normalizeHand(raw.current) : null;
-  const hands = Array.isArray(raw.hands) ? raw.hands.map(normalizeHand).filter(Boolean) : [];
+  const current = raw.current ? normalizeHand(raw.current, false) : null;
+  const hands = Array.isArray(raw.hands) ? raw.hands.map(h => normalizeHand(h, true)).filter(Boolean) : [];
   return { ...raw, current, hands };
 }
 
@@ -148,25 +149,33 @@ export function summarizeSettledHand(rawHand) {
   if (!hand) {
     return { wagered: 0, payout: 0, fee: 0, net: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0 };
   }
-  let wagered = 0;
-  let payout = 0;
-  let fee = 0;
+  const hasTopTotals = typeof hand.bet === "number" && typeof hand.payout === "number" && hand.done !== true;
+  let seatWagered = 0;
+  let seatPayout = 0;
+  let seatFee = 0;
   let wins = 0;
   let blackjacks = 0;
   let pushes = 0;
   let losses = 0;
   for (const s of (hand.seats || [])) {
-    const bet = (Number(s.bet) || 0) * (s.doubled ? 2 : 1);
+    // In server history (`hands[]`), `s.bet` already includes the doubled amount;
+    // only an in-progress/done `current` object stores pre-double base bet on `s.bet`.
+    const bet = hand.done === true
+      ? (Number(s.bet) || 0) * (s.doubled ? 2 : 1)
+      : (Number(s.bet) || 0);
     const pay = Number(s.payout) || 0;
     const f = Number(s.fee) || 0;
-    wagered += bet;
-    payout += pay;
-    fee += f;
+    seatWagered += bet;
+    seatPayout += pay;
+    seatFee += f;
     if (s.outcome === "blackjack") blackjacks += 1;
     else if (s.outcome === "win") wins += 1;
     else if (s.outcome === "push") pushes += 1;
     else losses += 1;
   }
+  const wagered = hasTopTotals ? Number(hand.bet) : seatWagered;
+  const payout = hasTopTotals ? Number(hand.payout) : seatPayout;
+  const fee = hasTopTotals && typeof hand.fee === "number" ? Number(hand.fee) : seatFee;
   return { wagered, payout, fee, net: payout - wagered, wins, blackjacks, pushes, losses };
 }
 
