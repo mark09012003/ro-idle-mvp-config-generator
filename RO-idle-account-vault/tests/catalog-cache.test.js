@@ -111,6 +111,8 @@ test("CatalogCache unlocks real names when local resource pack paths match and h
   assert.equal(patched.logEventLabels.buffs.vitFood3, "BuffVit3");
   assert.equal(patched.logEventLabels.buffs.AL_BLESSING, "SkillBless");
   assert.equal(patched.marketSlots["1104"], 3);
+  assert.equal(patched.dropCatalog.items["1104"][4], 3);
+  assert.equal(patched.dropCatalog.items["2101"][4], 0);
   assert.equal(patched.toolsCatalog.weapon["1104"][0], "Blade");
   assert.equal(patched.toolsCatalog.metalShop.shop, "MetalNpc");
   assert.deepEqual(patched.mailItems.noTradeIds, [4001]);
@@ -129,4 +131,15 @@ test("CatalogCache extracts asset filenames and watch manifest from index bundle
   });
   const wm = CC.parseWatchManifestFromIndex(idx);
   assert.deepEqual(wm, { atlas: { size: 100, offset: 10, length: 20, count: 2, digest: "abc" } });
+});
+
+test("legacy drop rows resolve same-name axes by slots without overriding explicit zero", () => {
+  const ctx = require("../item-context-menu.js");
+  const items = {1351: ["巨斧", "equipment", 0, 0], 1352: ["巨斧", "equipment", 0, 0], 2101: ["盾", "equipment", 0, 0, 0]};
+  CC.restoreDropSlots(items, {1351: 3, 1352: 4, 2101: 2});
+  assert.equal(items[2101][4], 0);
+  const index = ctx.buildItemLookupIndex([], {items});
+  assert.equal(ctx.matchItemNameFromText("巨斧 [4] ×1", index).id, 1352);
+  assert.equal(ctx.matchItemNameFromText("巨斧 [3] ×1", index).id, 1351);
+  assert.equal(ctx.matchItemNameFromText("巨斧", index).variants.length, 2);
 });

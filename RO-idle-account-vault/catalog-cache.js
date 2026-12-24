@@ -642,7 +642,7 @@
       const tag = classifyItemTag(it);
       itemLabels.push([it.id, displayName, tag]);
       logItems[idStr] = displayName;
-      dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0];
+      dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0, Number(it.cardSlots) || 0];
 
       const w = Number(it.weight) || 0;
       marketWeights[idStr] = w;
@@ -799,7 +799,16 @@
     };
   }
 
+  // v1.25.0 stored slot counts only in the market slice.
+  function restoreDropSlots(items, marketSlots) {
+    for (const [id, slots] of Object.entries(marketSlots || {})) {
+      const row = items?.[id];
+      if (Array.isArray(row) && row[4] == null) row[4] = Number(slots) || 0;
+    }
+  }
+
   const api = {
+    restoreDropSlots,
     hashMask,
     parseRegionRulesFromGameplay,
     regionOfMap,

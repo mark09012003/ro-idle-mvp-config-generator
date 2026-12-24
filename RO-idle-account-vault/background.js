@@ -44,10 +44,16 @@ async function readCatalogSlicesFromStorage(keys) {
   const validKeys = (Array.isArray(keys) && keys.length ? keys : CATALOG_SLICE_NAMES)
     .filter(k => CATALOG_SLICE_NAMES.includes(k));
   const storageKeys = validKeys.map(k => CATALOG_SLICE_PREFIX + k);
+  if (validKeys.includes("dropCatalog") && !validKeys.includes("marketSlots")) {
+    storageKeys.push(CATALOG_SLICE_PREFIX + "marketSlots");
+  }
   const raw = await chrome.storage.local.get(storageKeys);
   const out = {};
   for (const k of validKeys) {
     out[k] = raw[CATALOG_SLICE_PREFIX + k];
+  }
+  if (out.dropCatalog?.items) {
+    CatalogCache.restoreDropSlots(out.dropCatalog.items, raw[CATALOG_SLICE_PREFIX + "marketSlots"]);
   }
   return out;
 }
