@@ -273,6 +273,25 @@ test("enterSavedCharacter handles empty target name and fallback move aria-label
   assert.equal(list._lis[0]._primaryBtn._clicked, 1);
 });
 
+test("enterSavedCharacter detects logged-out login screen and missing character for fast-path fallback", async () => {
+  const loginDoc = makeDoc(() => ({
+    querySelector: (sel) => (sel === 'input[type="password"]' ? makeEl({ tag: "input" }) : null),
+    querySelectorAll: () => [],
+  }));
+  const loginRes = await compileStandalone(loginDoc)("騎士");
+  assert.equal(loginRes.ok, false);
+  assert.equal(loginRes.loggedOut, true);
+
+  const otherList = makeSelectList([{ name: "別帳號角色" }]);
+  const missDoc = makeDoc(() => ({
+    querySelector: (sel) => (sel === 'ul[aria-label="角色列表"]' ? otherList : null),
+    querySelectorAll: () => [],
+  }));
+  const missRes = await compileStandalone(missDoc)("騎士");
+  assert.equal(missRes.ok, false);
+  assert.equal(missRes.notFound, true);
+});
+
 test("Studio passes a complete selected snapshot through its gzip fragment only", async () => {
   const inventory = Array.from({length: 220}, (_, uid) => ({uid, itemId: 1201, cards: [4001]}));
   const snapshot = {character: {name: "騎士", id: 42}, inventory, equipment: {}, config: {}, boostMs: {str: 60000}, pet: {name: "波利"}};

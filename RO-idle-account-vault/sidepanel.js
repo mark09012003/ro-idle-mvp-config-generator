@@ -312,16 +312,19 @@ async function enterSavedCharacter(rawTargetName) {
     const sel = findCharItem(target);
     if (sel.onSelect) {
       if (sel.found) {
-        if (sel.disabled) return { ok: false, reason: sel.reason };
+        if (sel.disabled) return { ok: false, disabled: true, reason: sel.reason };
         sel.button.click();
         return { ok: true, switched: true, name: target };
       }
       if (!selectSeenAt) selectSeenAt = Date.now();
       if (sel.itemCount > 0 && Date.now() - selectSeenAt >= 800) {
-        return { ok: false, reason: `選角畫面找不到「${target}」。` };
+        return { ok: false, notFound: true, reason: `選角畫面找不到「${target}」。` };
       }
       await sleep(120);
       continue;
+    }
+    if (document.querySelector('input[type="password"]')) {
+      return { ok: false, loggedOut: true, reason: "目前尚未登入遊戲。" };
     }
     if (!clickedLeave) {
       if (readCurrentPlayingName() === target) {
@@ -1964,8 +1967,48 @@ async function changeSession(profile, team = "", options = {}) {
   }
   sessionBusy = true;
   listEl.classList.add("session-switching");
+  let fastSwitched = false;
   try {
     await navigator.locks.request("playpq-session", async () => {
+      // Fast path: if sidepanel already knows we are logged into this exact account,
+      // switch character immediately without waiting for an upfront full refresh().
+      // Falls back automatically to full refresh() if the page logged out or switched account.
+      const cachedSameAccount = Boolean(
+        profile
+        && targetCharName
+        && state.current?.loggedIn
+        && state.current.accountId != null
+        && String(state.current.accountId) === String(profile.accountId)
+      );
+      if (cachedSameAccount) {
+        const { tabs: fastTabs, tab: fastTab } = await findBestGameTab();
+        const fastActive = fastTab || fastTabs.find((t) => t.active);
+        const fastStore = (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(fastActive?.id));
+        if (fastTab && fastStore && !fastActive.incognito) {
+          await focusGameTab(fastTab);
+          setToast(`正在切換到「${targetCharName}」…`);
+          const result = await enterCharacterInTab(fastTab.id, targetCharName);
+          if (result?.alreadyPlaying) {
+            fastSwitched = true;
+            if (!cleanLabel(state.current?.activeCharacterName, 24)) holdPlaying(targetCharName);
+            return setToast(`已在「${targetCharName}」遊戲畫面。`);
+          }
+          if (result?.ok) {
+            fastSwitched = true;
+            holdPlaying(targetCharName);
+            notifyToolsRefresh();
+            setToast(`已切換到「${targetCharName}」。`);
+            setTimeout(() => refresh().catch(() => {}), 800);
+            return;
+          }
+          if (result?.disabled) {
+            fastSwitched = true;
+            return setToast(result.reason || "這個角色目前無法進入。");
+          }
+          // notFound / loggedOut / timeout -> fall through to verified full refresh()
+        }
+      }
+
       await refresh();
       const { tabs, tab } = await findBestGameTab();
       const active = tab || tabs.find((t) => t.active);
@@ -2073,7 +2116,8 @@ async function changeSession(profile, team = "", options = {}) {
     });
   } finally {
     sessionBusy = false;
-    await refresh().catch(() => {});
+    listEl.classList.remove("session-switching");
+    if (!fastSwitched) await refresh().catch(() => {});
   }
 }
 
@@ -3281,7 +3325,8 @@ async function runTeamProfileOperation({ scope, teamName, action, profileName, o
     });
   } finally {
     sessionBusy = false;
-    await refresh().catch(() => {});
+    listEl.classList.remove("session-switching");
+    if (!fastSwitched) await refresh().catch(() => {});
   }
   return { summary: `整隊${actionLabel}完成（${targetProfiles.length} 帳）`, results: allResults };
 }
