@@ -12,6 +12,9 @@
   const DISCONTINUITY_FWD_MS = 30000;
   const SHORT_IDLE_GAP_MS = 1500;
   const MAX_GAP_PRESERVE_MS = 900;
+  const NATIVE_SPAWN_TYPES = new Set(["found", "ambush"]);
+  const INSTANT_MOB_TYPES = new Set(["targetSwitch", "playerAttack", "skillHit", "monsterAttack"]);
+  const SCENE_BREAK_TYPES = new Set(["mapChange", "teleport", "death", "stop", "respawn"]);
 
   function extractEventTime(ev) {
     if (!ev || typeof ev !== "object") return null;
@@ -102,6 +105,46 @@
 
     hasPending() {
       return this.queue.length > 0;
+    }
+
+    /**
+     * Looks ahead up to `lookaheadMs` in the buffered simulation timeline for monsters
+     * that will first appear without a native `found`/`ambush` walk-in (e.g. assisting
+     * teammates via `targetSwitch`, `playerAttack`, `skillHit`, or `monsterAttack`).
+     * Stops scanning at scene transitions (`mapChange`/`teleport`/`death`/`stop`/`respawn`).
+     */
+    peekUpcomingMobSpawns(lookaheadMs = 850) {
+      if (!this.enabled || this.queue.length === 0 || this.playheadTs === null) return [];
+      const horizon = this.playheadTs + Math.max(0, Number(lookaheadMs) || 0);
+      const nativeUids = new Set();
+      const seenUids = new Set();
+      const result = [];
+      for (const tick of this.queue) {
+        if (tick.ts !== null && tick.ts > horizon) break;
+        const leadMs = tick.ts !== null ? Math.max(0, tick.ts - this.playheadTs) : 0;
+        for (const ev of tick.events) {
+          const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+          if (!body || typeof body !== "object") continue;
+          if (SCENE_BREAK_TYPES.has(body.type)) return result;
+          const uid = body.uid;
+          if (typeof uid !== "number" || !Number.isFinite(uid)) continue;
+          if (NATIVE_SPAWN_TYPES.has(body.type)) {
+            nativeUids.add(uid);
+            continue;
+          }
+          if (
+            INSTANT_MOB_TYPES.has(body.type) &&
+            typeof body.monsterId === "number" &&
+            Number.isFinite(body.monsterId) &&
+            !nativeUids.has(uid) &&
+            !seenUids.has(uid)
+          ) {
+            seenUids.add(uid);
+            result.push({ uid, monsterId: body.monsterId, leadMs });
+          }
+        }
+      }
+      return result;
     }
 
     /**

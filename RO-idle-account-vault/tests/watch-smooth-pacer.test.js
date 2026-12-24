@@ -142,3 +142,33 @@ test("TimelinePacer flushes cleanly when disabled and drops queue on reset", () 
   assert.equal(pacer.hasPending(), false);
   assert.deepEqual(pacer.flushAll(), []);
 });
+
+test("TimelinePacer.peekUpcomingMobSpawns finds upcoming assist mobs, skips native found/ambush, and stops at scene breaks", () => {
+  const pacer = new TimelinePacer({ enabled: true });
+  pacer.enqueue([
+    makeEv(1, 1000, "searching"),
+    // uid 200 has native found -> must NOT be pre-spawned
+    makeEv(2, 1200, "found", { uid: 200, monsterId: 1002, approachMs: 600 }),
+    makeEv(3, 1400, "playerAttack", { uid: 200, monsterId: 1002, damage: 150 }),
+    // uid 300 appears directly via targetSwitch (assisting teammate) -> MUST be returned
+    makeEv(4, 1500, "targetSwitch", { uid: 300, monsterId: 1117, assist: true }),
+    // uid 301 appears directly via skillHit AOE -> MUST be returned
+    makeEv(5, 1650, "skillHit", { uid: 301, monsterId: 1117, skill: "WZ_STORMGUST", damage: 500 }),
+    // scene break -> anything after teleport must NOT pre-spawn on the old map
+    makeEv(6, 1700, "teleport", { mapId: "prontera" }),
+    makeEv(7, 1750, "playerAttack", { uid: 400, monsterId: 1007, damage: 100 }),
+  ], 1000);
+
+  // seq=1 emitted immediately at playheadTs=1000; lookahead 850ms covers up to 1850ms
+  const upcoming = pacer.peekUpcomingMobSpawns(850);
+  assert.deepEqual(upcoming, [
+    { uid: 300, monsterId: 1117, leadMs: 500 },
+    { uid: 301, monsterId: 1117, leadMs: 650 },
+  ]);
+
+  // Narrower lookahead (550ms) only returns uid 300
+  const near = pacer.peekUpcomingMobSpawns(550);
+  assert.deepEqual(near, [
+    { uid: 300, monsterId: 1117, leadMs: 500 },
+  ]);
+});

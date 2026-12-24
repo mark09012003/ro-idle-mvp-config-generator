@@ -13,7 +13,12 @@
   const WATCH_SMOOTH_LS_KEY = "ro-vault:watch-smooth";
   const WATCH_SMOOTH_PREV_SPEED_KEY = "ro-vault:watch-smooth-prev-speed";
   const GAME_DISPLAY_LS_KEY = "ro-idle:display";
+  const WATCH_3D_LOOKAHEAD_MS = 850;
+  const WATCH_3D_MIN_APPROACH_MS = 380;
+  const WATCH_3D_MAX_APPROACH_MS = 850;
+  const WATCH_3D_FALLBACK_APPROACH_MS = 420;
   const activeStreamControllers = new Set();
+  let lastStage3DProbeAt = 0;
 
   function readLocalSmoothFlag() {
     try {
@@ -123,6 +128,149 @@
     }
   }
 
+  function findWatchStage3DController() {
+    try {
+      const root = document.querySelector('[data-watch-stage="3d"]');
+      if (!root) return null;
+      const fiberKey = Object.keys(root).find(key => key.startsWith("__reactFiber"));
+      let fiber = fiberKey ? root[fiberKey] : null;
+      for (let depth = 0; fiber && depth < 8; depth++, fiber = fiber.return) {
+        let hook = fiber.memoizedState;
+        for (let h = 0; hook && h < 25; h++, hook = hook.next) {
+          const cur = hook.memoizedState?.current;
+          if (
+            cur &&
+            typeof cur === "object" &&
+            cur.plans instanceof Map &&
+            cur.dead instanceof Map &&
+            typeof cur.sync === "function" &&
+            typeof cur.frame === "function"
+          ) {
+            return cur;
+          }
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function collectLookaheadMobSpawns() {
+    const out = [];
+    for (const ctrl of activeStreamControllers) {
+      if (ctrl.closed || !ctrl.pacer || typeof ctrl.pacer.peekUpcomingMobSpawns !== "function") continue;
+      const items = ctrl.pacer.peekUpcomingMobSpawns(WATCH_3D_LOOKAHEAD_MS);
+      for (const item of items) out.push(item);
+    }
+    return out;
+  }
+
+  function ensureWatchStage3DPatched(force = false) {
+    if (!watchSmoothEnabled) return;
+    const now = performance.now();
+    if (!force && now - lastStage3DProbeAt < 400) return;
+    lastStage3DProbeAt = now;
+    const stageCtrl = findWatchStage3DController();
+    if (!stageCtrl || stageCtrl.__roVaultWalkInPatched) return;
+
+    stageCtrl.__roVaultWalkInPatched = true;
+    const origSync = stageCtrl.sync;
+    const origFrame = stageCtrl.frame;
+    const preSpawns = new Map();
+    let lastPatched = null;
+    let lastPatchedNow = -1;
+
+    function buildPatchedState(state, frameNow) {
+      if (!watchSmoothEnabled || !state || !Array.isArray(state.mobs)) {
+        if (preSpawns.size) preSpawns.clear();
+        return state;
+      }
+      const realUids = new Set();
+      let modified = false;
+      const mobs = state.mobs.map(mob => {
+        realUids.add(mob.uid);
+        if (
+          !stageCtrl.plans.has(mob.uid) &&
+          !stageCtrl.dead.has(mob.uid) &&
+          !mob.dying &&
+          mob.approachMs === undefined &&
+          mob.distance === undefined
+        ) {
+          modified = true;
+          return {
+            ...mob,
+            approachMs: WATCH_3D_FALLBACK_APPROACH_MS,
+            distance: 3,
+            ambush: true,
+          };
+        }
+        return mob;
+      });
+
+      for (const [uid, entry] of preSpawns.entries()) {
+        if (realUids.has(uid) || stageCtrl.dead.has(uid) || frameNow > entry.arriveAt + 1200) {
+          preSpawns.delete(uid);
+        }
+      }
+
+      const upcoming = collectLookaheadMobSpawns();
+      for (const item of upcoming) {
+        const {uid, monsterId, leadMs} = item;
+        if (
+          realUids.has(uid) ||
+          stageCtrl.plans.has(uid) ||
+          stageCtrl.dead.has(uid) ||
+          preSpawns.has(uid)
+        ) {
+          continue;
+        }
+        const approachMs = Math.round(
+          Math.min(WATCH_3D_MAX_APPROACH_MS, Math.max(WATCH_3D_MIN_APPROACH_MS, leadMs))
+        );
+        const distance = Math.max(3, Math.min(6, Math.round(approachMs / 170) + 1));
+        preSpawns.set(uid, {
+          uid,
+          monsterId,
+          startedAt: frameNow,
+          arriveAt: frameNow + approachMs,
+          approachMs,
+          distance,
+        });
+      }
+
+      if (!modified && preSpawns.size === 0) return state;
+
+      for (const entry of preSpawns.values()) {
+        mobs.push({
+          uid: entry.uid,
+          monsterId: entry.monsterId,
+          slot: 0,
+          hp: null,
+          anim: "move",
+          since: entry.startedAt,
+          arriveMs: entry.approachMs,
+          seen: frameNow,
+          approachMs: entry.approachMs,
+          distance: entry.distance,
+          ambush: true,
+        });
+      }
+      return {...state, mobs};
+    }
+
+    stageCtrl.sync = function(state, frameNow) {
+      const patched = buildPatchedState(state, frameNow);
+      lastPatched = patched;
+      lastPatchedNow = frameNow;
+      return origSync.call(this, patched, frameNow);
+    };
+    stageCtrl.frame = function(state, frameNow) {
+      const targetState = watchSmoothEnabled && lastPatched && lastPatchedNow === frameNow
+        ? lastPatched
+        : state;
+      return origFrame.call(this, targetState, frameNow);
+    };
+  }
+
   function setWatchSmoothEnabled(next) {
     const normalized = next !== false;
     try {
@@ -141,6 +289,7 @@
       syncGameTextSpeed(false, false);
     } else {
       syncGameTextSpeed(true, false);
+      ensureWatchStage3DPatched(true);
     }
   }
 
@@ -183,6 +332,7 @@
           ctrl.flush();
           return;
         }
+        ensureWatchStage3DPatched(false);
         const due = ctrl.pacer.step(performance.now());
         for (const batch of due) ctrl.deliver(batch);
         if (ctrl.pacer.hasPending() && !ctrl.closed) {
@@ -219,6 +369,7 @@
         if (!speedAlignedForEnable) {
           syncGameTextSpeed(true, false);
         }
+        ensureWatchStage3DPatched(false);
         let parsed;
         try {
           parsed = JSON.parse(rawEvent.data);
