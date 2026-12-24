@@ -1,12 +1,30 @@
 (() => {
   if (globalThis.__roBackgroundPresenceBridge) return;
   globalThis.__roBackgroundPresenceBridge = true;
+  const WATCH_SMOOTH_KEY = "pq_watch_smooth_v1";
+
   function publish(enabled) {
     window.postMessage({source: "ro-vault:background-presence-setting", enabled}, location.origin);
   }
+  function publishWatchSmooth(enabled) {
+    window.postMessage({source: "ro-vault:watch-smooth-setting", enabled: enabled !== false}, location.origin);
+  }
+
   chrome.runtime.onMessage.addListener(message => {
     if (message?.type === "ro-vault:background-presence") publish(message.enabled === true);
+    if (message?.type === "ro-vault:watch-smooth") publishWatchSmooth(message.enabled !== false);
   });
   chrome.runtime.sendMessage({type: "ro-vault:background-presence-status"})
     .then(result => publish(result?.enabled === true)).catch(() => publish(false));
+
+  if (chrome.storage?.local) {
+    chrome.storage.local.get({[WATCH_SMOOTH_KEY]: true})
+      .then(stored => publishWatchSmooth(stored?.[WATCH_SMOOTH_KEY] !== false))
+      .catch(() => publishWatchSmooth(true));
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area === "local" && changes[WATCH_SMOOTH_KEY]) {
+        publishWatchSmooth(changes[WATCH_SMOOTH_KEY].newValue !== false);
+      }
+    });
+  }
 })();

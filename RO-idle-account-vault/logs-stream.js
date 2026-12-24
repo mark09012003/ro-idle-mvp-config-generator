@@ -1,4 +1,3 @@
-
 (() => {
   if (window.__roVaultLogStreamActive) return;
   window.__roVaultLogStreamActive = true;
@@ -9,6 +8,255 @@
   let lastSseSnapAt = 0;
   let hiddenReleaseTimer = 0;
   const SSE_SNAP_THROTTLE_MS = 2000;
+
+  // --- Smooth Watch Playback (real-time simTime jitter-buffered SSE pacing) ---
+  const WATCH_SMOOTH_LS_KEY = "ro-vault:watch-smooth";
+  const WATCH_SMOOTH_PREV_SPEED_KEY = "ro-vault:watch-smooth-prev-speed";
+  const GAME_DISPLAY_LS_KEY = "ro-idle:display";
+  const activeStreamControllers = new Set();
+
+  function readLocalSmoothFlag() {
+    try {
+      const raw = localStorage.getItem(WATCH_SMOOTH_LS_KEY);
+      if (raw === "0") return false;
+      if (raw === "1") return true;
+    } catch {}
+    return true;
+  }
+
+  let watchSmoothEnabled = readLocalSmoothFlag();
+  let speedAlignedForEnable = false;
+
+  function readDisplayPrefs() {
+    try {
+      const raw = localStorage.getItem(GAME_DISPLAY_LS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeDisplayTextSpeed(nextSpeed) {
+    try {
+      const prefs = readDisplayPrefs();
+      if (prefs.textSpeed === nextSpeed) return;
+      prefs.textSpeed = nextSpeed;
+      localStorage.setItem(GAME_DISPLAY_LS_KEY, JSON.stringify(prefs));
+    } catch {}
+  }
+
+  function findGameDisplayStore() {
+    try {
+      const logEl = document.querySelector('.log-window[role="log"]');
+      if (!logEl) return null;
+      const fiberKey = Object.keys(logEl).find(key => key.startsWith("__reactFiber"));
+      let fiber = fiberKey ? logEl[fiberKey] : null;
+      for (let depth = 0; fiber && depth < 16; depth++, fiber = fiber.return) {
+        let hook = fiber.memoizedState;
+        for (let h = 0; hook && h < 30; h++, hook = hook.next) {
+          const ms = hook.memoizedState;
+          const candidates = [ms, ms?.value];
+          for (const c of candidates) {
+            if (
+              c &&
+              typeof c === "object" &&
+              typeof c.textSpeed === "string" &&
+              typeof c.set === "function" &&
+              "displayLines" in c
+            ) {
+              return c;
+            }
+          }
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function syncGameTextSpeed(enabled, allowBootPatch = false) {
+    try {
+      if (enabled) {
+        const store = findGameDisplayStore();
+        if (store) {
+          if (store.textSpeed !== "instant") {
+            if (!localStorage.getItem(WATCH_SMOOTH_PREV_SPEED_KEY)) {
+              localStorage.setItem(WATCH_SMOOTH_PREV_SPEED_KEY, store.textSpeed);
+            }
+            store.set({textSpeed: "instant"});
+          }
+          speedAlignedForEnable = true;
+          return;
+        }
+        if (allowBootPatch) {
+          const prefs = readDisplayPrefs();
+          const cur = prefs.textSpeed || "fast";
+          if (cur !== "instant") {
+            if (!localStorage.getItem(WATCH_SMOOTH_PREV_SPEED_KEY)) {
+              localStorage.setItem(WATCH_SMOOTH_PREV_SPEED_KEY, cur);
+            }
+            writeDisplayTextSpeed("instant");
+          }
+        }
+      } else {
+        speedAlignedForEnable = false;
+        const prev = localStorage.getItem(WATCH_SMOOTH_PREV_SPEED_KEY);
+        if (prev === "fast" || prev === "normal") {
+          const store = findGameDisplayStore();
+          if (store) store.set({textSpeed: prev});
+          else writeDisplayTextSpeed(prev);
+        }
+        localStorage.removeItem(WATCH_SMOOTH_PREV_SPEED_KEY);
+      }
+    } catch {}
+  }
+
+  // Align localStorage before playpq boots when smooth watch is already enabled
+  if (watchSmoothEnabled) {
+    syncGameTextSpeed(true, true);
+  }
+
+  function flushAllStreamControllers() {
+    for (const ctrl of activeStreamControllers) {
+      ctrl.flush();
+    }
+  }
+
+  function setWatchSmoothEnabled(next) {
+    const normalized = next !== false;
+    try {
+      localStorage.setItem(WATCH_SMOOTH_LS_KEY, normalized ? "1" : "0");
+    } catch {}
+    if (watchSmoothEnabled === normalized) {
+      if (normalized && !speedAlignedForEnable) syncGameTextSpeed(true, false);
+      return;
+    }
+    watchSmoothEnabled = normalized;
+    for (const ctrl of activeStreamControllers) {
+      ctrl.pacer.enabled = normalized;
+    }
+    if (!normalized) {
+      flushAllStreamControllers();
+      syncGameTextSpeed(false, false);
+    } else {
+      syncGameTextSpeed(true, false);
+    }
+  }
+
+  function createStreamPacerController(stream, listener) {
+    const PacerClass = globalThis.WatchSmoothPacer?.TimelinePacer;
+    const pacer = PacerClass ? new PacerClass({enabled: watchSmoothEnabled}) : null;
+    const ctrl = {
+      pacer,
+      closed: false,
+      rafId: 0,
+      fallbackTimer: 0,
+      lastOrigin: location.origin,
+      lastEventId: "",
+      deliver(eventsBatch) {
+        if (ctrl.closed || !eventsBatch || !eventsBatch.length) return;
+        const synthetic = new MessageEvent("events", {
+          data: JSON.stringify(eventsBatch),
+          origin: ctrl.lastOrigin || location.origin,
+          lastEventId: ctrl.lastEventId || "",
+        });
+        if (typeof listener === "function") listener.call(stream, synthetic);
+        else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(synthetic);
+      },
+      stopTimers() {
+        if (ctrl.rafId) {
+          cancelAnimationFrame(ctrl.rafId);
+          ctrl.rafId = 0;
+        }
+        if (ctrl.fallbackTimer) {
+          clearTimeout(ctrl.fallbackTimer);
+          ctrl.fallbackTimer = 0;
+        }
+      },
+      tick() {
+        if (ctrl.closed || !ctrl.pacer) {
+          ctrl.stopTimers();
+          return;
+        }
+        if (!watchSmoothEnabled || document.hidden) {
+          ctrl.flush();
+          return;
+        }
+        const due = ctrl.pacer.step(performance.now());
+        for (const batch of due) ctrl.deliver(batch);
+        if (ctrl.pacer.hasPending() && !ctrl.closed) {
+          ctrl.schedule();
+        } else {
+          ctrl.stopTimers();
+        }
+      },
+      schedule() {
+        if (ctrl.closed || !ctrl.pacer || !ctrl.pacer.hasPending()) return;
+        if (!ctrl.rafId) {
+          ctrl.rafId = requestAnimationFrame(() => {
+            ctrl.rafId = 0;
+            ctrl.tick();
+          });
+        }
+        if (!ctrl.fallbackTimer) {
+          ctrl.fallbackTimer = setTimeout(() => {
+            ctrl.fallbackTimer = 0;
+            ctrl.tick();
+          }, 250);
+        }
+      },
+      onRawEvent(rawEvent) {
+        if (ctrl.closed) return;
+        ctrl.lastOrigin = rawEvent.origin || location.origin;
+        ctrl.lastEventId = rawEvent.lastEventId || "";
+        if (!ctrl.pacer || !watchSmoothEnabled || document.hidden) {
+          ctrl.flush();
+          if (typeof listener === "function") listener.call(stream, rawEvent);
+          else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(rawEvent);
+          return;
+        }
+        if (!speedAlignedForEnable) {
+          syncGameTextSpeed(true, false);
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawEvent.data);
+        } catch {
+          if (typeof listener === "function") listener.call(stream, rawEvent);
+          else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(rawEvent);
+          return;
+        }
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+          if (typeof listener === "function") listener.call(stream, rawEvent);
+          else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(rawEvent);
+          return;
+        }
+        const immediate = ctrl.pacer.enqueue(parsed, performance.now());
+        for (const batch of immediate) ctrl.deliver(batch);
+        if (ctrl.pacer.hasPending()) {
+          ctrl.schedule();
+        } else {
+          ctrl.stopTimers();
+        }
+      },
+      flush() {
+        ctrl.stopTimers();
+        if (ctrl.closed || !ctrl.pacer) return;
+        const combined = ctrl.pacer.flushAll();
+        if (combined.length) ctrl.deliver(combined);
+      },
+      close() {
+        ctrl.closed = true;
+        ctrl.stopTimers();
+        if (ctrl.pacer) ctrl.pacer.reset();
+        activeStreamControllers.delete(ctrl);
+      },
+    };
+    activeStreamControllers.add(ctrl);
+    return ctrl;
+  }
+
   function forward(message) {
     if (message.type === "snapshot") latestSnapshotMsg = message;
     else if (message.type === "guard") latestGuardMsg = message;
@@ -18,6 +266,7 @@
   document.addEventListener("visibilitychange", () => {
     clearTimeout(hiddenReleaseTimer);
     if (document.hidden) {
+      flushAllStreamControllers();
       hiddenReleaseTimer = setTimeout(() => {
         if (document.hidden) {
           latestSnapshotMsg = null;
@@ -28,6 +277,10 @@
   });
   window.addEventListener("message", event => {
     if (event.source !== window || event.origin !== location.origin) return;
+    if (event.data?.source === "ro-vault:watch-smooth-setting") {
+      setWatchSmoothEnabled(event.data.enabled !== false);
+      return;
+    }
     if (event.data?.source !== "ro-vault-ctx-req" || event.data?.type !== "sync") return;
     if (latestCharsMsg) window.postMessage({source: "ro-vault-log-stream", ...latestCharsMsg}, location.origin);
     if (latestGuardMsg) window.postMessage({source: "ro-vault-log-stream", ...latestGuardMsg}, location.origin);
@@ -39,6 +292,10 @@
     forward({type: "events", characterId: id, data, transport, lastEventId});
   }
   const NativeEventSource = window.EventSource;
+  const nativeAddEventListener = NativeEventSource.prototype.addEventListener;
+  const nativeRemoveEventListener = NativeEventSource.prototype.removeEventListener;
+  const nativeClose = NativeEventSource.prototype.close;
+
   window.EventSource = new Proxy(NativeEventSource, {
     construct(target, args, newTarget) {
       const stream = Reflect.construct(target, args, newTarget);
@@ -47,8 +304,9 @@
         const match = url.pathname.match(/^\/api\/characters\/([^/]+)\/stream$/);
         if (url.origin === location.origin && match) {
           characterId = match[1];
-          stream.addEventListener("events", event => eventReply(match[1], event.data || "", "SSE", event.lastEventId || ""));
-          stream.addEventListener("snapshot", event => {
+          // Extension's own log capture always listens directly on the native stream (unpaced)
+          nativeAddEventListener.call(stream, "events", event => eventReply(match[1], event.data || "", "SSE", event.lastEventId || ""));
+          nativeAddEventListener.call(stream, "snapshot", event => {
             try {
               if (document.hidden) return;
               const now = Date.now();
@@ -63,6 +321,35 @@
               }
             } catch (error) {}
           });
+
+          // Pace the game's own "events" listener smoothly along real simulation time
+          const listenerControllers = new Map();
+          stream.addEventListener = function(type, listener, options) {
+            if (type === "events" && (typeof listener === "function" || (listener && typeof listener.handleEvent === "function"))) {
+              if (listenerControllers.has(listener)) return;
+              const ctrl = createStreamPacerController(stream, listener);
+              const wrapped = event => ctrl.onRawEvent(event);
+              listenerControllers.set(listener, {ctrl, wrapped});
+              return nativeAddEventListener.call(this, type, wrapped, options);
+            }
+            return nativeAddEventListener.call(this, type, listener, options);
+          };
+          stream.removeEventListener = function(type, listener, options) {
+            if (type === "events" && listenerControllers.has(listener)) {
+              const entry = listenerControllers.get(listener);
+              listenerControllers.delete(listener);
+              entry.ctrl.close();
+              return nativeRemoveEventListener.call(this, type, entry.wrapped, options);
+            }
+            return nativeRemoveEventListener.call(this, type, listener, options);
+          };
+          stream.close = function() {
+            for (const entry of listenerControllers.values()) {
+              entry.ctrl.close();
+            }
+            listenerControllers.clear();
+            return nativeClose.call(this);
+          };
         }
       } catch (error) {}
       return stream;

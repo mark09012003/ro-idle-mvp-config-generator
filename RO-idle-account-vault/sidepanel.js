@@ -2249,6 +2249,26 @@ if (!preview && globalThis.chrome && chrome.tabs) {
 refresh().catch((error) => setToast(error.message || String(error)));
 
 
+const watchSmoothInput = document.querySelector("#watch-smooth");
+if (watchSmoothInput && !preview) {
+  const WATCH_SMOOTH_KEY = "pq_watch_smooth_v1";
+  chrome.storage.local.get({ [WATCH_SMOOTH_KEY]: true }).then(stored => {
+    watchSmoothInput.checked = stored[WATCH_SMOOTH_KEY] !== false;
+  }).catch(() => {});
+  watchSmoothInput.addEventListener("change", async () => {
+    const enabled = watchSmoothInput.checked;
+    try {
+      await chrome.storage.local.set({ [WATCH_SMOOTH_KEY]: enabled });
+      setToast(enabled
+        ? "已開啟平滑觀看：將依戰鬥真實時間軸平滑播放（即時生效）。"
+        : "已關閉平滑觀看：已還原原本播放節奏與文字速度。");
+    } catch (error) {
+      watchSmoothInput.checked = !enabled;
+      setToast(error.message);
+    }
+  });
+}
+
 const pointerActivityInput = document.querySelector("#pointer-activity");
 if (pointerActivityInput && !pointerActivityInput.closest("[hidden]") && !preview) {
   chrome.storage.local.get({ pointerActivityEnabled: true }).then(stored => {
