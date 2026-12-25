@@ -8,8 +8,8 @@ import {
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-76a5343c9-11";
-import { createSkillFxEngine } from "./skill-fx.js?v=pq-76a5343c9-11";
+} from "./resource-pack.js?v=pq-76a5343c9-12";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-76a5343c9-12";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -1491,7 +1491,25 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       const effectiveKind = pKind === "attack" && assets.avatar.swing === "attack3" ? "attack3" : pKind;
       const g = pickAnimFrame(assets.avatar.bodyAnim, effectiveKind, elapsed, pKind === "dead");
       if (g) {
-        const scale = 1.45;
+        const layersToDraw = [];
+        const addAnimLayer = (img, anim, isBody) => {
+          if (!img || !anim) return;
+          const r = isBody ? g : pickAnimFrame(anim, effectiveKind, elapsed, pKind === "dead");
+          if (!r || r[2] <= 0 || r[3] <= 0) return;
+          const anchorDx = !isBody && (r[6] || r[7]) ? (g[6] - r[6]) : 0;
+          const anchorDy = !isBody && (r[6] || r[7]) ? (g[7] - r[7]) : 0;
+          layersToDraw.push({ img, sx: r[0], sy: r[1], w: r[2], h: r[3], left: r[4] + anchorDx, top: r[5] + anchorDy });
+        };
+        addAnimLayer(assets.avatar.bodyImg, assets.avatar.bodyAnim, true);
+        addAnimLayer(assets.avatar.headImg, assets.avatar.headAnim, false);
+        for (const acc of assets.avatar.accLayers || []) addAnimLayer(acc.img, acc.anim, false);
+        addAnimLayer(assets.avatar.weaponImg, assets.avatar.weaponAnim, false);
+        addAnimLayer(assets.avatar.trailImg, assets.avatar.trailAnim, false);
+        let minTop = -90;
+        for (const l of layersToDraw) if (l.top < minTop) minTop = l.top;
+        for (const l of assets.avatar.fxFront || []) if (l.top < minTop) minTop = l.top;
+        const maxHeadroom = PLAYER_Y - 14;
+        const scale = Math.min(1.45, maxHeadroom / Math.max(1, -minTop));
         ctx.imageSmoothingEnabled = false;
         if (pKind === "hit") ctx.filter = "brightness(1.6)";
         // playpq battle sprites already face right (toward the monster on the right)
@@ -1499,21 +1517,9 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         for (const l of assets.avatar.fxBehind || []) {
           ctx.drawImage(l.img, l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
         }
-        const drawLayer = (img, anim, isBody) => {
-          if (!img || !anim) return;
-          const r = isBody ? g : pickAnimFrame(anim, effectiveKind, elapsed, pKind === "dead");
-          if (!r || r[2] <= 0 || r[3] <= 0) return;
-          const anchorDx = !isBody && (r[6] || r[7]) ? (g[6] - r[6]) : 0;
-          const anchorDy = !isBody && (r[6] || r[7]) ? (g[7] - r[7]) : 0;
-          ctx.drawImage(img, r[0], r[1], r[2], r[3], r[4] + anchorDx, r[5] + anchorDy, r[2], r[3]);
-        };
-        drawLayer(assets.avatar.bodyImg, assets.avatar.bodyAnim, true);
-        drawLayer(assets.avatar.headImg, assets.avatar.headAnim, false);
-        for (const acc of assets.avatar.accLayers || []) {
-          drawLayer(acc.img, acc.anim, false);
+        for (const l of layersToDraw) {
+          ctx.drawImage(l.img, l.sx, l.sy, l.w, l.h, l.left, l.top, l.w, l.h);
         }
-        drawLayer(assets.avatar.weaponImg, assets.avatar.weaponAnim, false);
-        drawLayer(assets.avatar.trailImg, assets.avatar.trailAnim, false);
         for (const l of assets.avatar.fxFront || []) {
           ctx.drawImage(l.img, l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
         }
@@ -1538,7 +1544,9 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         ctx.ellipse(0, 2, 32 + Math.sin(now / 90) * 3, 10, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
-      const scale = 1.5;
+      let minTop = -90;
+      for (const layer of assets.avatar.layers) if (layer.top < minTop) minTop = layer.top;
+      const scale = Math.min(1.5, (PLAYER_Y - 14) / Math.max(1, -minTop));
       ctx.imageSmoothingEnabled = false;
       if (pKind === "hit") ctx.filter = "brightness(1.6)";
       ctx.scale(scale, scale);
@@ -1997,7 +2005,7 @@ export function createBuildAvatarController(containerEl, { onRequestImportPack, 
   if (!containerEl) return null;
 
   const W = 240;
-  const H = 140;
+  const H = 168;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
 
   containerEl.innerHTML = "";
@@ -2174,18 +2182,42 @@ export function createBuildAvatarController(containerEl, { onRequestImportPack, 
     const baseX = W / 2;
     const baseY = H - 20;
 
+    const computeAutoFit = (rects, maxScale = 1.42) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const r of rects) {
+        if (r.left < minX) minX = r.left;
+        if (r.top < minY) minY = r.top;
+        if (r.left + r.w > maxX) maxX = r.left + r.w;
+        if (r.top + r.h > maxY) maxY = r.top + r.h;
+      }
+      if (!Number.isFinite(minX)) return { scale: maxScale, ox: baseX, oy: baseY, footY: baseY };
+      const padX = 12;
+      const padTop = 10;
+      const padBottom = 14;
+      const bw = Math.max(1, maxX - minX);
+      const bh = Math.max(1, maxY - minY);
+      const scale = Math.min(maxScale, (W - padX * 2) / bw, (H - padTop - padBottom) / bh);
+      const cxLocal = (minX + maxX) / 2;
+      const ox = W / 2 - cxLocal * scale;
+      const oy = H - padBottom - maxY * scale;
+      return { scale, ox, oy, footY: H - padBottom };
+    };
+
     if (standingAv?.layers && standingImgs) {
       const ready = standingAv.layers.map((l, idx) => ({ ...l, img: standingImgs[idx] })).filter((l) => l.img);
       if (ready.length) {
+        const fit = computeAutoFit(ready, 1.42);
         ctx.fillStyle = "rgba(15, 23, 42, 0.36)";
         ctx.beginPath();
-        ctx.ellipse(baseX, baseY + 3, 28, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(fit.ox, fit.footY - 2, Math.max(20, 26 * fit.scale), 7, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.save();
-        ctx.translate(baseX, baseY);
+        ctx.translate(fit.ox, fit.oy);
         ctx.imageSmoothingEnabled = false;
-        const sc = 1.42;
-        ctx.scale(sc, sc);
+        ctx.scale(fit.scale, fit.scale);
         for (const l of ready) {
           ctx.drawImage(l.img, l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
         }
@@ -2203,32 +2235,37 @@ export function createBuildAvatarController(containerEl, { onRequestImportPack, 
       };
       const g = pickStand(battleAv.bodyAnim);
       if (g) {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.36)";
-        ctx.beginPath();
-        ctx.ellipse(baseX, baseY + 3, 28, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.save();
-        ctx.translate(baseX, baseY);
-        ctx.imageSmoothingEnabled = false;
-        ctx.scale(1.38, 1.38);
+        const drawList = [];
         battleAv.fxBehind?.forEach((l, idx) => {
-          if (fxBehindImgs[idx]) ctx.drawImage(fxBehindImgs[idx], l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
+          if (fxBehindImgs[idx]) drawList.push({ img: fxBehindImgs[idx], sx: l.sx, sy: 0, w: l.w, h: l.h, left: l.left, top: l.top });
         });
-        const drawL = (img, anim, isBody) => {
+        const pushL = (img, anim, isBody) => {
           if (!img || !anim) return;
           const r = isBody ? g : pickStand(anim);
           if (!r || r[2] <= 0 || r[3] <= 0) return;
           const dx = !isBody && (r[6] || r[7]) ? (g[6] - r[6]) : 0;
           const dy = !isBody && (r[6] || r[7]) ? (g[7] - r[7]) : 0;
-          ctx.drawImage(img, r[0], r[1], r[2], r[3], r[4] + dx, r[5] + dy, r[2], r[3]);
+          drawList.push({ img, sx: r[0], sy: r[1], w: r[2], h: r[3], left: r[4] + dx, top: r[5] + dy });
         };
-        drawL(bodyImg, battleAv.bodyAnim, true);
-        drawL(headImg, battleAv.headAnim, false);
-        battleAv.accLayers?.forEach((acc, idx) => drawL(accImgs[idx], acc.anim, false));
-        drawL(weaponImg, battleAv.weaponAnim, false);
+        pushL(bodyImg, battleAv.bodyAnim, true);
+        pushL(headImg, battleAv.headAnim, false);
+        battleAv.accLayers?.forEach((acc, idx) => pushL(accImgs[idx], acc.anim, false));
+        pushL(weaponImg, battleAv.weaponAnim, false);
         battleAv.fxFront?.forEach((l, idx) => {
-          if (fxFrontImgs[idx]) ctx.drawImage(fxFrontImgs[idx], l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
+          if (fxFrontImgs[idx]) drawList.push({ img: fxFrontImgs[idx], sx: l.sx, sy: 0, w: l.w, h: l.h, left: l.left, top: l.top });
         });
+        const fit = computeAutoFit(drawList, 1.38);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.36)";
+        ctx.beginPath();
+        ctx.ellipse(fit.ox, fit.footY - 2, Math.max(20, 26 * fit.scale), 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(fit.ox, fit.oy);
+        ctx.imageSmoothingEnabled = false;
+        ctx.scale(fit.scale, fit.scale);
+        for (const l of drawList) {
+          ctx.drawImage(l.img, l.sx, l.sy, l.w, l.h, l.left, l.top, l.w, l.h);
+        }
         ctx.restore();
         ctx.restore();
         return;
