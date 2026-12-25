@@ -1,27 +1,64 @@
-/* ── Character Page 2-Column Balanced Layout & Dashboard ─────────────────── */
+/* ── Character Page Container-Aware Layout & Dashboard ──────────────────── */
 .pq-char-grid {
   align-items: start;
+  min-width: 0;
 }
 
-@media (min-width: 1020px) {
-  .pq-char-grid {
-    display: grid !important;
-    grid-template-columns: minmax(420px, 0.96fr) minmax(420px, 1.04fr) !important;
-    gap: 10px !important;
-    align-items: start !important;
-  }
+.pq-char-grid > .xp-group {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
 
-  .pq-char-grid > .pq-char-primary-equip {
-    grid-column: 1 !important;
-  }
+.pq-char-primary-equip > div {
+  max-width: 100% !important;
+  min-width: 0;
+  box-sizing: border-box;
+}
 
-  .pq-char-grid > .pq-char-panel {
-    grid-column: 2 !important;
-  }
+.pq-char-primary-equip .xp-sunken {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+
+/* Stack cleanly as 1 column whenever container < 960px (e.g. UI2 + sidepanel) */
+.pq-char-grid:not(.is-wide) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 10px !important;
+}
+
+.pq-char-grid:not(.is-wide) > .pq-char-primary-equip,
+.pq-char-grid:not(.is-wide) > .pq-char-panel {
+  grid-column: 1 !important;
+}
+
+/* Switch to side-by-side 2 columns only when container itself is >= 960px */
+.pq-char-grid.is-wide {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr) !important;
+  gap: 10px !important;
+  align-items: start !important;
+}
+
+.pq-char-grid.is-wide > .pq-char-primary-equip {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+}
+
+.pq-char-grid.is-wide > .pq-char-panel {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
 }
 
 .pq-char-panel {
+  container-type: inline-size;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .pq-char-legend {
@@ -51,17 +88,19 @@
   gap: 8px;
   margin-top: 6px;
   font-size: 12px;
+  min-width: 0;
 }
 
 /* ── Top: Radar Chart + Core Vital/EXP/Weight Bars ──────────────────────── */
 .pq-char-top-grid {
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
+  grid-template-columns: 196px minmax(0, 1fr);
   gap: 8px;
   align-items: stretch;
+  min-width: 0;
 }
 
-@media (max-width: 560px) {
+@container (max-width: 460px) {
   .pq-char-top-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -74,11 +113,12 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
+  min-width: 0;
 }
 
 .pq-char-radar-svg {
   width: 100%;
-  max-width: 196px;
+  max-width: 190px;
   height: auto;
   display: block;
 }
@@ -157,12 +197,14 @@
   flex-direction: column;
   justify-content: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .pq-char-bar-item {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .pq-char-bar-head {
@@ -175,11 +217,13 @@
 
 .pq-char-bar-lbl {
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .pq-char-bar-val {
   font-variant-numeric: tabular-nums;
   opacity: 0.92;
+  text-align: right;
 }
 
 .pq-char-bar-track {
@@ -215,6 +259,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .pq-char-alloc-head {
@@ -248,12 +293,13 @@
 
 .pq-char-stat-row {
   display: grid;
-  grid-template-columns: 34px minmax(88px, 1fr) auto 40px;
+  grid-template-columns: 32px minmax(78px, 1fr) auto 38px;
   align-items: center;
   gap: 5px;
   padding: 3px 5px;
   border-radius: 5px;
   background: rgba(148, 163, 184, 0.06);
+  min-width: 0;
 }
 
 .pq-char-stat-row.is-changed {
@@ -382,6 +428,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .pq-char-det-head {
@@ -403,10 +450,10 @@
   gap: 4px 8px;
 }
 
-@media (max-width: 440px) {
+@container (max-width: 410px) {
   .pq-char-kv-grid { grid-template-columns: minmax(0, 1fr); }
   .pq-char-stat-row {
-    grid-template-columns: 30px minmax(72px, 1fr) auto;
+    grid-template-columns: 30px minmax(64px, 1fr) auto;
   }
   .pq-char-stat-cost { display: none; }
 }
@@ -420,6 +467,7 @@
   border-radius: 4px;
   background: rgba(148, 163, 184, 0.08);
   font-size: 11px;
+  min-width: 0;
 }
 
 .pq-char-kv-k {
@@ -431,6 +479,8 @@
   font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pq-char-atk-note {

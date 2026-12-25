@@ -404,6 +404,8 @@
   let enhancing = false;
   let committing = false;
   let scheduleTimer = 0;
+  let observedGrid = null;
+  let gridResizeObserver = null;
   let draftCharKey = "";
   let statDraftAdds = {};
   let confirmArmed = false;
@@ -724,17 +726,38 @@
     }
   }
 
+  function syncGridWidthClass(grid) {
+    if (!grid || !grid.isConnected) return;
+    const w = grid.clientWidth || grid.getBoundingClientRect?.().width || 0;
+    grid.classList.toggle("is-wide", w >= 960);
+  }
+
+  function observeGridWidth(grid) {
+    syncGridWidthClass(grid);
+    if (observedGrid === grid) return;
+    if (gridResizeObserver) {
+      try { gridResizeObserver.disconnect(); } catch {}
+      gridResizeObserver = null;
+    }
+    observedGrid = grid;
+    if (typeof ResizeObserver === "function") {
+      gridResizeObserver = new ResizeObserver(() => syncGridWidthClass(grid));
+      gridResizeObserver.observe(grid);
+    }
+  }
+
   function renderCharacterDashboard(info) {
     const { grid, primaryGroup, isEquipWindow } = info;
     grid.classList.add("pq-char-grid");
     if (isEquipWindow) primaryGroup.classList.add("pq-char-primary-equip");
+    observeGridWidth(grid);
 
     let panel = grid.querySelector(':scope > .pq-char-panel[data-pq-char="panel"]');
     if (!panel) {
       panel = document.createElement("div");
       panel.className = "xp-group pq-char-panel";
       panel.dataset.pqChar = "panel";
-      grid.append(panel);
+      primaryGroup.insertAdjacentElement("afterend", panel);
     }
 
     if (!liveSnapshot?.character) {
