@@ -598,6 +598,8 @@
   let skillDetailsCache = null;
   let catalogLoading = null;
   let liveSnapshot = null;
+  let liveCharId = null;
+  const charIdByName = new Map();
   let lastSnapSig = "";
   let snapshotFetchInflight = null;
   let currentGraph = null;
@@ -685,18 +687,37 @@
     return document.querySelector(".cz-brand-sub")?.textContent?.trim() || "";
   }
 
+  async function resolveActiveCharId() {
+    const curName = detectCurrentCharName() || String(liveSnapshot?.character?.name || "").trim();
+    if (liveCharId && (!curName || !liveSnapshot?.character?.name || liveSnapshot.character.name === curName)) {
+      return String(liveCharId);
+    }
+    if (curName && charIdByName.has(curName)) {
+      liveCharId = String(charIdByName.get(curName));
+      return liveCharId;
+    }
+    const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return liveCharId ? String(liveCharId) : null;
+    const data = await res.json();
+    const chars = Array.isArray(data?.characters) ? data.characters : [];
+    for (const ch of chars) {
+      if (ch && ch.id != null && ch.name) charIdByName.set(String(ch.name), String(ch.id));
+    }
+    const hit = (curName && chars.find((c) => c && c.name === curName)) || chars[0];
+    if (hit && hit.id != null) {
+      liveCharId = String(hit.id);
+      return liveCharId;
+    }
+    return liveCharId ? String(liveCharId) : null;
+  }
+
   async function ensureFallbackSnapshot() {
-    if (liveSnapshot?.character?.skills || snapshotFetchInflight) return;
+    if ((liveSnapshot?.character?.skills && liveCharId) || snapshotFetchInflight) return;
     snapshotFetchInflight = (async () => {
       try {
-        const curName = detectCurrentCharName();
-        const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
-        if (!res.ok) return;
-        const data = await res.json();
-        const chars = Array.isArray(data?.characters) ? data.characters : [];
-        const hit = (curName && chars.find((c) => c && c.name === curName)) || chars[0];
-        if (!hit || hit.id == null) return;
-        const sRes = await fetch(`/api/characters/${encodeURIComponent(hit.id)}?deferCatchup=1`, {
+        const cid = await resolveActiveCharId();
+        if (!cid || liveSnapshot?.character?.skills) return;
+        const sRes = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
           credentials: "same-origin",
           signal: AbortSignal.timeout(10000),
         });
@@ -704,6 +725,7 @@
         const sData = await sRes.json();
         if (sData?.snapshot?.character && !liveSnapshot) {
           liveSnapshot = sData.snapshot;
+          liveCharId = String(cid);
           scheduleEnhance();
         }
       } catch {}
@@ -814,15 +836,24 @@
     if (event.source !== window || event.origin !== window.location.origin) return;
     const msg = event.data;
     if (!msg || msg.source !== "ro-vault-log-stream") return;
+    if (msg.type === "characters" && Array.isArray(msg.characters)) {
+      for (const ch of msg.characters) {
+        if (ch && ch.id != null && ch.name) charIdByName.set(String(ch.name), String(ch.id));
+      }
+      return;
+    }
     if (msg.type === "snapshot" && msg.snapshot && msg.snapshot.character) {
       const ch = msg.snapshot.character;
-      const nextSig = JSON.stringify([ch.id, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+      const incomingId = msg.characterId ?? ch.id ?? null;
+      const nextId = incomingId != null ? String(incomingId) : liveCharId;
+      if (nextId && ch.name) charIdByName.set(String(ch.name), nextId);
+      const nextSig = JSON.stringify([nextId, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
       if (nextSig === lastSnapSig) return;
-      const prevId = liveSnapshot?.character?.id;
-      const nextId = ch.id;
+      const prevId = liveCharId;
       const prevSkillsJson = liveSnapshot ? JSON.stringify(liveSnapshot.character.skills || {}) : "";
       const nextSkillsJson = JSON.stringify(ch.skills || {});
       liveSnapshot = msg.snapshot;
+      if (nextId) liveCharId = nextId;
       lastSnapSig = nextSig;
       if (prevId != null && nextId != null && String(prevId) !== String(nextId)) {
         observedLevelsByChar.clear();
@@ -842,7 +873,7 @@
   } catch {}
 
   function getCharKey() {
-    return String(liveSnapshot?.character?.id || "dom");
+    return String(liveCharId || liveSnapshot?.character?.id || "dom");
   }
 
   function getObservedLevelsMap() {
@@ -1257,12 +1288,8 @@
     commitError = "";
     await enhanceVisiblePanel();
     try {
-      let charId = liveSnapshot?.character?.id;
-      if (charId == null) {
-        await ensureFallbackSnapshot();
-        charId = liveSnapshot?.character?.id;
-      }
-      if (charId == null) throw new Error("無法確認目前角色 ID，請稍後再試");
+      const charId = await resolveActiveCharId();
+      if (!charId) throw new Error("無法確認目前角色 ID，請稍後再試");
 
       const commandId = globalThis.crypto?.randomUUID
         ? globalThis.crypto.randomUUID()
@@ -1286,8 +1313,9 @@
       }
       if (body?.snapshot?.character) {
         liveSnapshot = body.snapshot;
+        liveCharId = String(charId);
         const ch = body.snapshot.character;
-        lastSnapSig = JSON.stringify([ch.id, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+        lastSnapSig = JSON.stringify([liveCharId, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
       }
       localPreviewList = [];
       commitError = "";
