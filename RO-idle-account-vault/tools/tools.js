@@ -41,14 +41,18 @@ import {
   resolveCardLabels,
 } from "./item-grouping.mjs";
 import {
+  buildMailClaimCommand,
   DEFAULT_MAX_MAIL_ITEMS,
   formatMailItemName,
+  formatMailSummaryItems,
   isStackableMailItem,
+  listClaimableMails,
   listMailableItems,
   listMailableStorageItems,
   matchWithdrawnForMail,
   planNextStorageMailWave,
   simulateFullMailPlan,
+  validateMailClaimPrereqs,
   verifyMailBatchSent,
 } from "./mail.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
@@ -107,6 +111,16 @@ const mailItemsEl = $("mail-items");
 const mailStart = $("mail-start");
 const mailStop = $("mail-stop");
 const mailResults = $("mail-results");
+const mailInboxBadge = $("mail-inbox-badge");
+const mailInboxRefresh = $("mail-inbox-refresh");
+const mailInboxList = $("mail-inbox-list");
+const mailClaimReturnableRow = $("mail-claim-returnable-row");
+const mailClaimReturnable = $("mail-claim-returnable");
+const mailClaimReturnableLabel = $("mail-claim-returnable-label");
+const mailAutoClaim = $("mail-auto-claim");
+const mailClaimStatus = $("mail-claim-status");
+const mailClaimAllBtn = $("mail-claim-all");
+const mailClaimStopBtn = $("mail-claim-stop");
 const bjFields = $("bj-fields");
 const bjBalanceEl = $("bj-balance");
 const bjBet = $("bj-bet");
@@ -169,6 +183,11 @@ let mailMeta = null;
 let mailStorageFees = null;
 let mailMetaRoleId = null;
 let mailCancelled = false;
+let mailClaimRunning = false;
+let mailClaimCancelled = false;
+let mailAutoClaimTimer = null;
+let mailAutoClaimRoleId = null;
+let mailAutoClaimBusy = false;
 let bjState = null;
 let diceState = null;
 let slotState = null;
@@ -556,13 +575,71 @@ const previewToolsState = {
       { sid: 9003, itemId: 926, refine: 0, cards: [], qty: 200 },
     ],
   },
+  mail: {
+    fee: 1000,
+    maxItems: 5,
+    maxNote: 200,
+    ttlDays: 7,
+    inbox: [
+      {
+        id: "m-101",
+        from: "倉庫小幫手",
+        note: "本日打到的礦石",
+        createdMs: Date.now() - 120000,
+        expiresMs: Date.now() + 7 * 86400000,
+        items: [
+          { sid: 1, itemId: 984, qty: 50, refine: 0, cards: [] },
+          { sid: 2, itemId: 985, qty: 30, refine: 0, cards: [] },
+        ],
+      },
+      {
+        id: "m-102",
+        from: "隊友A",
+        note: "幫你留的武器",
+        createdMs: Date.now() - 60000,
+        expiresMs: Date.now() + 7 * 86400000,
+        items: [
+          { sid: 3, itemId: 1301, qty: 1, refine: 4, cards: [4069] },
+        ],
+      },
+    ],
+    sent: [
+      {
+        id: "m-201",
+        to: "好友B",
+        note: "退回測試",
+        returnable: true,
+        expiresMs: Date.now() - 1000,
+        items: [{ sid: 4, itemId: 717, qty: 20, refine: 0, cards: [] }],
+      },
+    ],
+  },
 };
 
 function previewGameRequest(path, payload) {
   if (path === "/api/characters") {
     return { characters: previewToolsState.characters, activeName: previewToolsState.activeName };
   }
-  if (path.endsWith("/mail")) return { friends: [], fee: 1000, maxItems: 5, maxNote: 200 };
+  if (path.endsWith("/mail")) return JSON.parse(JSON.stringify(previewToolsState.mail));
+  if (path.endsWith("/commands") && payload?.command?.type === "mailClaim") {
+    const id = payload.command.id;
+    const claimed = previewToolsState.mail.inbox.find(m => m.id === id)
+      || previewToolsState.mail.sent.find(m => m.id === id && m.returnable);
+    previewToolsState.mail.inbox = previewToolsState.mail.inbox.filter(m => m.id !== id);
+    previewToolsState.mail.sent = previewToolsState.mail.sent.filter(m => m.id !== id);
+    if (claimed) {
+      let nextSid = 9100 + previewToolsState.storage.items.length;
+      for (const it of claimed.items) {
+        previewToolsState.storage.items.push({ ...it, sid: ++nextSid });
+      }
+    }
+    return {
+      ok: true,
+      view: JSON.parse(JSON.stringify({ characterId: 1, running: previewToolsState.running, commandRevision: 1, snapshot: previewToolsState.snapshot })),
+      mail: JSON.parse(JSON.stringify(previewToolsState.mail)),
+      storage: JSON.parse(JSON.stringify(previewToolsState.storage)),
+    };
+  }
   if (path.endsWith("/blackjack")) return { blackjack: { current: null, hands: [] }, chipBalance: 50000000 };
   if (path.endsWith("/dice")) {
     const now = Date.now();
@@ -614,7 +691,7 @@ function previewGameRequest(path, payload) {
   }
   if (path.startsWith("/api/vending?")) return { shops: [] };
   if (path.startsWith("/api/characters/1")) {
-    return JSON.parse(JSON.stringify({ characterId: 1, running: previewToolsState.running, snapshot: previewToolsState.snapshot }));
+    return JSON.parse(JSON.stringify({ characterId: 1, running: previewToolsState.running, commandRevision: 1, snapshot: previewToolsState.snapshot }));
   }
   if (path === "/api/storage") {
     return { storage: JSON.parse(JSON.stringify(previewToolsState.storage)) };
@@ -2104,6 +2181,7 @@ async function ensureMailMeta(force = false) {
   const needBox = force || !mailStorageFees || (mailIncludeStorage.checked && !storage);
   if (!force && mailMeta && mailMetaRoleId === activeRole.id && !needBox) {
     updateMailPlan();
+    renderMailInbox();
     return;
   }
   const roleId = activeRole.id;
@@ -2125,9 +2203,280 @@ async function ensureMailMeta(force = false) {
     }
     if (mailIncludeStorage.checked) renderMailItems(true);
     else updateMailPlan();
+    renderMailInbox();
   } catch {
     updateMailPlan();
+    renderMailInbox();
   }
+}
+
+function stopMailAutoClaim(note = "") {
+  if (mailAutoClaimTimer) {
+    clearInterval(mailAutoClaimTimer);
+    mailAutoClaimTimer = null;
+  }
+  mailAutoClaimRoleId = null;
+  if (mailAutoClaim) mailAutoClaim.checked = false;
+  if (note && mailClaimStatus) {
+    mailClaimStatus.hidden = false;
+    mailClaimStatus.classList.remove("callout-running");
+    mailClaimStatus.textContent = note;
+  }
+  renderMailInbox();
+}
+
+function renderMailInbox() {
+  if (!mailInboxBadge || !mailClaimAllBtn) return;
+  if (mailAutoClaim?.checked && activeRole?.id != null && mailAutoClaimRoleId != null && activeRole.id !== mailAutoClaimRoleId) {
+    stopMailAutoClaim("角色已切換，已自動關閉持續收信。");
+    return;
+  }
+  if (!view || !activeRole) {
+    mailInboxBadge.textContent = "尚未讀取";
+    mailInboxList.replaceChildren();
+    mailInboxList.hidden = true;
+    mailClaimReturnableRow.hidden = true;
+    mailInboxRefresh.disabled = true;
+    mailAutoClaim.disabled = true;
+    mailClaimAllBtn.disabled = true;
+    mailClaimAllBtn.textContent = "📥 全部收進倉庫";
+    mailClaimStopBtn.disabled = !mailClaimRunning && !mailAutoClaim.checked;
+    return;
+  }
+  if (!mailMeta || mailMetaRoleId !== activeRole.id) {
+    mailInboxBadge.textContent = "讀取中…";
+    mailInboxList.replaceChildren();
+    mailInboxList.hidden = true;
+    mailClaimReturnableRow.hidden = true;
+    mailInboxRefresh.disabled = busy || needsRefresh;
+    mailAutoClaim.disabled = needsRefresh;
+    mailClaimAllBtn.disabled = true;
+    mailClaimAllBtn.textContent = "📥 全部收進倉庫";
+    mailClaimStopBtn.disabled = !mailClaimRunning && !mailAutoClaim.checked;
+    return;
+  }
+
+  const info = listClaimableMails(mailMeta, { includeReturnable: mailClaimReturnable.checked });
+  const badgeParts = [`收到 ${info.inboxCount} 封`];
+  if (info.returnableCount > 0) badgeParts.push(`可取回 ${info.returnableCount}`);
+  mailInboxBadge.textContent = info.inboxCount === 0 && info.returnableCount === 0
+    ? "收信箱空"
+    : badgeParts.join(" · ");
+
+  mailClaimReturnableRow.hidden = info.returnableCount === 0;
+  if (info.returnableCount > 0) {
+    mailClaimReturnableLabel.textContent = `同時取回已退回／過期的寄出信件（${info.returnableCount} 封）`;
+  } else if (mailClaimReturnable.checked) {
+    mailClaimReturnable.checked = false;
+  }
+
+  const names = mailItems?.names ?? {};
+  mailInboxList.replaceChildren(...info.mails.map(mail => {
+    const li = document.createElement("li");
+    li.className = `mail-inbox-row${mail.kind === "returned" ? " is-returned" : ""}`;
+    const top = document.createElement("div");
+    top.className = "mail-inbox-top";
+    const fromSpan = document.createElement("span");
+    fromSpan.className = "mail-inbox-from";
+    fromSpan.textContent = mail.kind === "returned"
+      ? `↩ 退回／過期（給 ${mail.to || "對方"}）`
+      : `✉ ${mail.from || "好友"}`;
+    const cntSpan = document.createElement("span");
+    cntSpan.className = "item-tag tag-src";
+    cntSpan.textContent = `${mail.items.length} 項`;
+    top.append(fromSpan, cntSpan);
+
+    const itemsSpan = document.createElement("div");
+    itemsSpan.className = "mail-inbox-items";
+    itemsSpan.textContent = formatMailSummaryItems(mail.items, names, marketSlots).join("、");
+    li.append(top, itemsSpan);
+
+    if (mail.note) {
+      const noteSpan = document.createElement("div");
+      noteSpan.className = "mail-inbox-note";
+      noteSpan.textContent = `「${mail.note}」`;
+      li.append(noteSpan);
+    }
+    return li;
+  }));
+  mailInboxList.hidden = info.mails.length === 0;
+
+  const storageFee = mailStorageFees?.[view.snapshot.mapId];
+  const inKafraTown = mailStorageFees ? Number.isFinite(storageFee) : true;
+  const alive = view.snapshot.activity !== "dead";
+  mailInboxRefresh.disabled = busy || needsRefresh;
+  mailAutoClaim.disabled = needsRefresh;
+  mailClaimAllBtn.textContent = info.mails.length > 0
+    ? `📥 收進倉庫 (${info.mails.length})`
+    : "📥 全部收進倉庫";
+  mailClaimAllBtn.disabled = busy || needsRefresh || info.mails.length === 0 || !inKafraTown || !alive;
+  mailClaimStopBtn.disabled = !mailClaimRunning && !mailAutoClaim.checked;
+}
+
+async function runMailClaimToStorage({ silent = false } = {}) {
+  if (busy || needsRefresh || !activeRole || !view) return;
+  const role = activeRole;
+  clearMarketPreview();
+  busy = $("market-fields").disabled = true;
+  mailClaimRunning = true;
+  mailClaimCancelled = false;
+  refresh.disabled = mailGear.disabled = mailStart.disabled = mailTo.disabled = mailNote.disabled =
+    mailIncludeStorage.disabled = mailInboxRefresh.disabled = mailClaimAllBtn.disabled = true;
+  mailClaimStopBtn.disabled = false;
+
+  let claimedMails = 0;
+  let claimedItems = 0;
+  let claimedQty = 0;
+  let totalTarget = 0;
+
+  const setClaimProgress = (running, text) => {
+    mailClaimStatus.hidden = false;
+    mailClaimStatus.classList.toggle("callout-running", running);
+    mailClaimStatus.textContent = text;
+  };
+
+  try {
+    await verifyActiveRole(role);
+    if (!silent) status("正在檢查收信箱與城鎮倉庫服務…", "mail");
+    const [freshView, freshMail, freshStorage] = await Promise.all([
+      gameRequest(`/api/characters/${role.id}?deferCatchup=1`),
+      gameRequest(`/api/characters/${role.id}/mail`),
+      mailStorageFees ? Promise.resolve(storage) : getStorage(),
+    ]);
+    let currentView = checkView(freshView, role.id);
+    view = currentView;
+    renderRoleMeta(currentView);
+    mailMeta = freshMail;
+    mailMetaRoleId = role.id;
+    if (freshStorage) {
+      storage = freshStorage;
+      if (freshStorage.fees) mailStorageFees = freshStorage.fees;
+    }
+
+    const storageFee = mailStorageFees?.[currentView.snapshot.mapId];
+    validateMailClaimPrereqs(currentView.snapshot, storageFee);
+
+    const queueInfo = listClaimableMails(mailMeta, { includeReturnable: mailClaimReturnable.checked });
+    totalTarget = queueInfo.mails.length;
+    renderMailInbox();
+    if (!totalTarget) {
+      if (!silent) {
+        setClaimProgress(false, "目前收信箱沒有可領取的信件。");
+        status("收信箱沒有可領取的信件。", "mail");
+      }
+      return;
+    }
+
+    for (const mail of queueInfo.mails) {
+      if (mailClaimCancelled) break;
+      const idx = claimedMails + 1;
+      const fromText = mail.kind === "returned" ? `退回信件（給 ${mail.to}）` : `${mail.from} 寄來的信`;
+      setClaimProgress(true, `正在收信進倉庫（${idx}／${totalTarget} 封）：${fromText}…`);
+      status(`正在領取第 ${idx}／${totalTarget} 封信到倉庫…`, "mail");
+
+      const cmd = buildMailClaimCommand(mail.id, { toStorage: true });
+      const reply = await gameRequest(
+        `/api/characters/${role.id}/commands`,
+        guardedCommand(currentView, cmd),
+      );
+      if (reply.view) {
+        currentView = checkView(reply.view, role.id);
+        view = currentView;
+        renderRoleMeta(currentView);
+      }
+      if (reply.mail) {
+        mailMeta = reply.mail;
+        mailMetaRoleId = role.id;
+      }
+      if (reply.storage?.items) {
+        storage = reply.storage;
+        if (reply.storage.fees) mailStorageFees = reply.storage.fees;
+      }
+      claimedMails += 1;
+      claimedItems += mail.items.length;
+      for (const it of mail.items) claimedQty += Math.max(0, Number(it?.qty) || 0);
+      renderMailInbox();
+
+      if (idx < totalTarget && !mailClaimCancelled) {
+        await new Promise(resolve => setTimeout(resolve, isPreview ? 20 : 220));
+      }
+    }
+
+    const doneText = mailClaimCancelled
+      ? `已停止收信：共收進倉庫 ${claimedMails}／${totalTarget} 封（${claimedItems} 項、合計 ${claimedQty.toLocaleString()} 個）。`
+      : `已完成收信到倉庫：共 ${claimedMails} 封（${claimedItems} 項、合計 ${claimedQty.toLocaleString()} 個，免倉庫費）。`;
+    setClaimProgress(false, doneText);
+    status(doneText, "mail");
+
+    if (claimedMails > 0) {
+      if (mailIncludeStorage.checked || storageWeapons.checked || storageMaterials.checked) {
+        storage = await getStorage().catch(() => storage);
+      }
+      renderMailItems(true);
+      renderEquipment(true);
+    }
+  } catch (error) {
+    const errText = claimedMails > 0
+      ? `收信中斷（已收 ${claimedMails}／${totalTarget} 封）：${error.message}`
+      : `收信失敗：${error.message}`;
+    setClaimProgress(false, errText);
+    status(errText, "mail");
+    if (mailAutoClaim.checked) {
+      stopMailAutoClaim(`${errText}（已暫停持續自動收信）`);
+    }
+  } finally {
+    busy = $("market-fields").disabled = false;
+    mailClaimRunning = false;
+    refresh.disabled = mailTo.disabled = mailNote.disabled = mailIncludeStorage.disabled = false;
+    mailGear.disabled = needsRefresh || !mailList.length;
+    updateMailPlan();
+    renderMailInbox();
+  }
+}
+
+async function pollMailAutoClaim() {
+  if (mailAutoClaimBusy || !mailAutoClaim?.checked) return;
+  if (busy || needsRefresh || !activeRole || !view) return;
+  if (mailAutoClaimRoleId != null && activeRole.id !== mailAutoClaimRoleId) {
+    stopMailAutoClaim("角色已切換，已自動關閉持續收信。");
+    return;
+  }
+  mailAutoClaimBusy = true;
+  try {
+    const roleId = activeRole.id;
+    const freshMail = await gameRequest(`/api/characters/${roleId}/mail`);
+    if (!mailAutoClaim.checked || activeRole?.id !== roleId || busy) return;
+    mailMeta = freshMail;
+    mailMetaRoleId = roleId;
+    renderMailInbox();
+    const info = listClaimableMails(mailMeta, { includeReturnable: mailClaimReturnable.checked });
+    if (info.mails.length > 0) {
+      await runMailClaimToStorage({ silent: true });
+    }
+  } catch {
+    // Ignore transient poll hiccups; next tick will retry
+  } finally {
+    mailAutoClaimBusy = false;
+  }
+}
+
+function syncMailAutoClaimTimer() {
+  if (mailAutoClaimTimer) {
+    clearInterval(mailAutoClaimTimer);
+    mailAutoClaimTimer = null;
+  }
+  if (!mailAutoClaim?.checked) {
+    mailAutoClaimRoleId = null;
+    renderMailInbox();
+    return;
+  }
+  mailAutoClaimRoleId = activeRole?.id ?? null;
+  mailClaimStatus.hidden = false;
+  mailClaimStatus.classList.remove("callout-running");
+  mailClaimStatus.textContent = "已開啟持續自動收信：每 10 秒檢查收信箱，有新信自動領進倉庫。";
+  renderMailInbox();
+  mailAutoClaimTimer = setInterval(() => void pollMailAutoClaim(), 10000);
+  void pollMailAutoClaim();
 }
 
 function formatMailSkippedSummary(skipped) {
@@ -2475,6 +2824,7 @@ function renderMailItems(preserve = false) {
   mailItemsEl.replaceChildren(frag);
   mailGear.disabled = busy || needsRefresh || !mailList.length;
   applyMailFilter();
+  renderMailInbox();
   void hydrateItemIcons(iconIds);
 }
 
@@ -2789,6 +3139,24 @@ mailStop.onclick = () => {
   mailStop.disabled = true;
   status("正在停止寄信，等待目前這封完成…", "mail");
 };
+if (mailInboxRefresh) {
+  mailInboxRefresh.onclick = () => void ensureMailMeta(true);
+}
+if (mailClaimReturnable) {
+  mailClaimReturnable.onchange = () => renderMailInbox();
+}
+if (mailClaimAllBtn) {
+  mailClaimAllBtn.onclick = () => void runMailClaimToStorage({ silent: false });
+}
+if (mailClaimStopBtn) {
+  mailClaimStopBtn.onclick = () => {
+    mailClaimCancelled = true;
+    stopMailAutoClaim(mailClaimRunning ? "正在停止收信，等待目前這封完成…" : "已停止持續自動收信。");
+  };
+}
+if (mailAutoClaim) {
+  mailAutoClaim.onchange = () => syncMailAutoClaimTimer();
+}
 marketPresetSelect.onchange = () => {
   const id = marketPresetSelect.value;
   marketPresetDelete.disabled = !id;

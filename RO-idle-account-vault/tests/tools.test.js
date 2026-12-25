@@ -228,3 +228,43 @@ test("casino modules: dice, slot, mary, crown helpers, efficiency metrics, and s
   assert.equal(imported.casinoPrefs.activeGame, "slot");
   assert.equal(imported.casinoPrefs.dice.strategy, "alternate");
 });
+
+test("mail auto-claim helpers list inbox/returnable mails, validate Kafra town prereqs, and build toStorage command", async () => {
+  const Mail = await import("../tools/mail.mjs");
+  const meta = {
+    inbox: [
+      { id: "m1", from: "好友A", note: "礦石", items: [{ sid: 1, itemId: 984, qty: 50 }] },
+      { id: "m2", from: "好友B", items: [{ sid: 2, itemId: 1301, qty: 1, refine: 4, cards: [4069] }] },
+    ],
+    sent: [
+      { id: "m3", to: "好友C", returnable: false, items: [{ sid: 3, itemId: 985, qty: 10 }] },
+      { id: "m4", to: "好友D", returnable: true, items: [{ sid: 4, itemId: 717, qty: 20 }] },
+    ],
+  };
+
+  const onlyInbox = Mail.listClaimableMails(meta, { includeReturnable: false });
+  assert.equal(onlyInbox.inboxCount, 2);
+  assert.equal(onlyInbox.returnableCount, 1);
+  assert.deepEqual(onlyInbox.mails.map(m => m.id), ["m1", "m2"]);
+  assert.equal(onlyInbox.totalItems, 2);
+  assert.equal(onlyInbox.totalQty, 51);
+
+  const withRet = Mail.listClaimableMails(meta, { includeReturnable: true });
+  assert.deepEqual(withRet.mails.map(m => m.id), ["m1", "m2", "m4"]);
+  assert.equal(withRet.totalQty, 71);
+
+  assert.deepEqual(Mail.buildMailClaimCommand("m1", { toStorage: true }), { type: "mailClaim", id: "m1", toStorage: true });
+  assert.deepEqual(Mail.buildMailClaimCommand("m2", { toStorage: false }), { type: "mailClaim", id: "m2" });
+  assert.throws(() => Mail.buildMailClaimCommand(""), /無效/);
+
+  assert.doesNotThrow(() => Mail.validateMailClaimPrereqs({ activity: "idle", mapId: "prontera" }, 1000));
+  assert.throws(() => Mail.validateMailClaimPrereqs({ activity: "dead", mapId: "prontera" }, 1000), /死亡/);
+  assert.throws(() => Mail.validateMailClaimPrereqs({ activity: "idle", mapId: "gl_knt02" }, undefined), /卡普拉/);
+
+  const summary = Mail.formatMailSummaryItems(
+    meta.inbox[1].items,
+    { 1301: "斧頭" },
+    { 1301: 3 },
+  );
+  assert.deepEqual(summary, ["+4 斧頭（已插卡）［3洞］"]);
+});

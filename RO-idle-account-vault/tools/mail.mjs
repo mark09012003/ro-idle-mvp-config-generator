@@ -503,3 +503,78 @@ export function verifyMailBatchSent(beforeInventory, afterInventory, sentItems) 
     }
   }
 }
+
+export function listClaimableMails(mailMeta, {includeReturnable = false} = {}) {
+  const rawInbox = Array.isArray(mailMeta?.inbox) ? mailMeta.inbox : [];
+  const rawSent = Array.isArray(mailMeta?.sent) ? mailMeta.sent : [];
+  const inbox = rawInbox
+    .filter(m => m && m.id != null && Array.isArray(m.items) && m.items.length > 0)
+    .map(m => ({
+      id: m.id,
+      kind: "inbox",
+      from: String(m.from ?? ""),
+      note: String(m.note ?? ""),
+      items: m.items,
+      createdMs: m.createdMs ?? 0,
+      expiresMs: m.expiresMs ?? 0,
+    }));
+  const returnable = rawSent
+    .filter(m => m && m.id != null && m.returnable === true && Array.isArray(m.items) && m.items.length > 0)
+    .map(m => ({
+      id: m.id,
+      kind: "returned",
+      to: String(m.to ?? ""),
+      note: String(m.note ?? ""),
+      items: m.items,
+      createdMs: m.createdMs ?? 0,
+      expiresMs: m.expiresMs ?? 0,
+    }));
+  const mails = includeReturnable ? [...inbox, ...returnable] : inbox;
+  let totalItems = 0;
+  let totalQty = 0;
+  for (const m of mails) {
+    totalItems += m.items.length;
+    for (const it of m.items) totalQty += Math.max(0, Number(it?.qty) || 0);
+  }
+  return {
+    mails,
+    inboxCount: inbox.length,
+    returnableCount: returnable.length,
+    totalItems,
+    totalQty,
+  };
+}
+
+export function validateMailClaimPrereqs(snapshot, storageFee) {
+  if (!snapshot) {
+    throw new Error("尚未讀取角色狀態，無法收信。");
+  }
+  if (snapshot.activity === "dead") {
+    throw new Error("角色目前處於死亡狀態，無法收信。");
+  }
+  if (!Number.isFinite(storageFee)) {
+    throw new Error("目前城鎮沒有卡普拉倉庫服務，請先移動到有卡普拉的城鎮再收信。");
+  }
+}
+
+export function buildMailClaimCommand(mailId, {toStorage = true} = {}) {
+  if (mailId === undefined || mailId === null || mailId === "") {
+    throw new Error("無效的信件編號。");
+  }
+  return {
+    type: "mailClaim",
+    id: mailId,
+    ...(toStorage ? {toStorage: true} : {}),
+  };
+}
+
+export function formatMailSummaryItems(items, namesMap = {}, slotsMap = {}) {
+  return (Array.isArray(items) ? items : []).map(item => {
+    const base = formatMailItemName(item, namesMap);
+    const slots = slotsMap?.[item.itemId];
+    const slotText = Number.isInteger(slots) ? `［${slots}洞］` : "";
+    const qty = Number(item.qty) || 1;
+    return `${base}${slotText}${qty > 1 ? ` ×${qty.toLocaleString()}` : ""}`;
+  });
+}
+

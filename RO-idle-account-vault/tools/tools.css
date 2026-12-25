@@ -540,3 +540,74 @@ body, button, input, select, textarea {
   color: #f9a8d4;
 }
 
+/* ==========================================================================
+   v1.28.2 Mail Auto-Claim to Storage Card
+   ========================================================================== */
+.mail-inbox-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+#mail-inbox-refresh {
+  min-width: 26px;
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+.mail-inbox-list {
+  list-style: none;
+  margin: 4px 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.mail-inbox-list[hidden] {
+  display: none !important;
+}
+.mail-inbox-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 7px;
+  background: var(--surface-2, #f7f9fc);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.mail-inbox-row.is-returned {
+  border-left: 3px solid #d97706;
+}
+.mail-inbox-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.mail-inbox-from {
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-inbox-items {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.mail-inbox-note {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+#mail-claim-status {
+  margin-block: 6px;
+}
+
+
