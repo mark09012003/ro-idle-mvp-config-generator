@@ -190,6 +190,29 @@ test("already playing detection works for Classic, UI2 desktop, and UI2 narrow",
     alreadyPlaying: true,
     name: "P鐵匠Q",
   });
+
+  // Casino screen (.cz-brand-sub)
+  const casinoDoc = makeDoc(() => ({
+    querySelector: (sel) => (sel === ".cz-brand-sub" ? makeEl({ text: "P娛樂角Q" }) : null),
+    querySelectorAll: () => [],
+  }));
+  assert.deepEqual(await compileStandalone(casinoDoc)("P娛樂角Q"), {
+    ok: true,
+    alreadyPlaying: true,
+    name: "P娛樂角Q",
+  });
+
+  // Classic UI with dynamic/unpatched window title prefix
+  const altClassicDoc = makeDoc(() => ({
+    querySelector: () => null,
+    querySelectorAll: (sel) =>
+      sel === ".xp-title .caption" ? [makeEl({ text: "MyTitle - [P測試角Q] #JOB0001 Lv.99 / Job 70" })] : [],
+  }));
+  assert.deepEqual(await compileStandalone(altClassicDoc)("P測試角Q"), {
+    ok: true,
+    alreadyPlaying: true,
+    name: "P測試角Q",
+  });
 });
 
 test("switching from in-game clicks 換角色 then enters target character", async () => {

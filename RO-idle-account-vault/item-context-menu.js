@@ -733,18 +733,25 @@
 
   function detectCurrentCharName() {
     const classicName = [...document.querySelectorAll(".xp-title .caption")]
-      .map((caption) => caption.textContent.trim().match(/^P文字冒險Q - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
+      .map((caption) => {
+        const t = caption.textContent.trim();
+        return t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/)?.[1]
+          || t.match(/^P文字冒險Q - \[([^\]]+)\]/)?.[1];
+      })
       .find(Boolean);
     if (classicName) return classicName;
     const nameNode = document.querySelector(
       '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
     );
-    if (!nameNode) return "";
-    return [...nameNode.childNodes]
-      .filter((node) => node.nodeType === Node.TEXT_NODE)
-      .map((node) => node.textContent)
-      .join("")
-      .trim();
+    if (nameNode) {
+      const modern = [...nameNode.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent)
+        .join("")
+        .trim();
+      if (modern) return modern;
+    }
+    return document.querySelector(".cz-brand-sub")?.textContent?.trim() || "";
   }
 
   function detectItemAtTarget(target, index) {

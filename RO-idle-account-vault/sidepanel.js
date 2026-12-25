@@ -201,7 +201,7 @@ async function readPageSnapshot() {
     const captions = document.querySelectorAll(".xp-title .caption");
     for (const caption of captions) {
       const text = caption && caption.textContent ? caption.textContent.trim() : "";
-      const match = text.match(/^P文字冒險Q - \[([^\]]+)\]/);
+      const match = text.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/) || text.match(/^P文字冒險Q - \[([^\]]+)\]/);
       if (match && match[1]) return match[1].trim().slice(0, 24);
     }
     const avatar = document.querySelector(".ui2-avatar [aria-label]");
@@ -216,6 +216,9 @@ async function readPageSnapshot() {
       }
       if (text.trim()) return text.trim().slice(0, 24);
     }
+    const casinoSub = document.querySelector(".cz-brand-sub");
+    const casinoName = casinoSub && casinoSub.textContent ? casinoSub.textContent.trim() : "";
+    if (casinoName) return casinoName.slice(0, 24);
     return "";
   };
   return {
@@ -255,7 +258,7 @@ async function enterSavedCharacter(rawTargetName) {
     const captions = document.querySelectorAll(".xp-title .caption");
     for (const caption of captions) {
       const text = clean(caption && caption.textContent);
-      const match = text.match(/^P文字冒險Q - \[([^\]]+)\]/);
+      const match = text.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/) || text.match(/^P文字冒險Q - \[([^\]]+)\]/);
       if (match && match[1]) return clean(match[1]);
     }
     const avatar = document.querySelector(".ui2-avatar [aria-label]");
@@ -265,6 +268,8 @@ async function enterSavedCharacter(rawTargetName) {
     const narrowName = document.querySelector('.ui2-mstatus button[aria-label="打開完整狀態"] b');
     const narrowText = directText(narrowName);
     if (narrowText) return narrowText;
+    const casinoName = clean(document.querySelector(".cz-brand-sub")?.textContent);
+    if (casinoName) return casinoName;
     return "";
   };
   const findCharItem = (target) => {

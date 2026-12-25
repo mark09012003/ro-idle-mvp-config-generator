@@ -184,6 +184,7 @@ let plans = [];
 let busy = false;
 let cancelled = false;
 let needsRefresh = false;
+let casinoReady = false;
 let loadingGear = false;
 let checkingTools = false;
 let syncTimer;
@@ -490,7 +491,11 @@ async function gameRequest(path, payload) {
           throw new Error("請回到原本的遊戲分頁。");
         }
         const classicName = [...document.querySelectorAll(".xp-title .caption")]
-          .map(caption => caption.textContent.trim().match(/^P文字冒險Q - \[(.+)\] .+ Lv\.\d+ \/ Job \d+$/)?.[1])
+          .map(caption => {
+            const t = caption.textContent.trim();
+            return t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/)?.[1]
+              || t.match(/^P文字冒險Q - \[([^\]]+)\]/)?.[1];
+          })
           .find(Boolean);
         const nameNode = document.querySelector(
           '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]',
@@ -498,8 +503,13 @@ async function gameRequest(path, payload) {
         const modernName = nameNode && [...nameNode.childNodes]
           .filter(node => node.nodeType === Node.TEXT_NODE)
           .map(node => node.textContent).join("").trim();
-        const name = classicName || modernName;
-        if (body && (!expectedName || name !== expectedName)) return {error: "遊戲分頁已切換角色。", status: 409};
+        const casinoName = document.querySelector(".cz-brand-sub")?.textContent?.trim() || "";
+        const name = classicName || modernName || casinoName;
+        const casinoCmds = ["blackjackDeal", "blackjackAct", "diceBet", "slotSpin", "marySpin", "maryDouble", "crownSpin"];
+        const isCasinoCmd = Boolean(body?.command?.type && casinoCmds.includes(body.command.type));
+        if (body && (!expectedName || (name && name !== expectedName) || (!name && !isCasinoCmd))) {
+          return {error: "遊戲分頁已切換角色。", status: 409};
+        }
         const response = await fetch(requestPath, {
           method: body ? "POST" : "GET",
           credentials: "same-origin",
@@ -773,7 +783,26 @@ async function loadGear(preserve = false, quiet = false) {
     const {characters, activeName} = await gameRequest("/api/characters");
     if (version !== loadVersion || busy) return;
     const matches = (characters ?? []).filter(entry => activeName && entry.name === activeName);
-    if (matches.length !== 1) throw new Error("請先在遊戲分頁進入角色。");
+    if (matches.length !== 1) {
+      const fallbackRole = (characters ?? []).find(entry => entry && entry.running) || (characters ?? [])[0] || null;
+      if (fallbackRole) {
+        view = storage = null;
+        activeRole = fallbackRole;
+        needsRefresh = true;
+        casinoReady = true;
+        lastChecked = Date.now();
+        mode.disabled = target.disabled = gear.disabled = start.disabled = mailGear.disabled = mailStart.disabled = $("market-fields").disabled = true;
+        if (bjFields) bjFields.disabled = false;
+        if (bjStart) bjStart.disabled = false;
+        character.textContent = `目前角色（娛樂場）：${fallbackRole.name}`;
+        renderEquipment();
+        renderMailItems(false);
+        status("目前在選角／娛樂城畫面：娛樂場工具可直接使用；精練／攤位／寄信請先進入角色。", "global");
+        if ($("panel-blackjack") && !$("panel-blackjack").hidden) void ensureActiveCasinoState();
+        return;
+      }
+      throw new Error("請先在遊戲分頁進入角色。");
+    }
     const role = matches[0];
     if (!quiet) status(`正在讀取 ${role.name} 的背包…`);
     const [current, box] = await Promise.all([
@@ -829,6 +858,7 @@ async function loadGear(preserve = false, quiet = false) {
     if (bjFields) bjFields.disabled = false;
     if (bjStart) bjStart.disabled = false;
     needsRefresh = false;
+    casinoReady = true;
     updateMode(preserve);
     renderMailItems(preserve);
     if (preserve) {
@@ -836,10 +866,11 @@ async function loadGear(preserve = false, quiet = false) {
       mailItemsEl.scrollTop = scroll[1];
     }
     if (!$("panel-mail").hidden) void ensureMailMeta();
-    if ($("panel-blackjack") && !$("panel-blackjack").hidden) void ensureBlackjackState();
+    if ($("panel-blackjack") && !$("panel-blackjack").hidden) void ensureActiveCasinoState();
   } catch (error) {
     if (version !== loadVersion || busy) return;
     needsRefresh = true;
+    casinoReady = false;
     mode.disabled = target.disabled = $("market-fields").disabled = start.disabled = mailStart.disabled = true;
     if (bjFields) bjFields.disabled = true;
     if (bjStart) bjStart.disabled = true;
@@ -2359,7 +2390,7 @@ function activateToolTab(active, focus = false) {
   if (active.id === "tab-mail" && !busy && !needsRefresh) {
     void ensureMailMeta();
   }
-  if (active.id === "tab-blackjack" && !busy && !needsRefresh) {
+  if (active.id === "tab-blackjack" && !busy && casinoReady) {
     void ensureActiveCasinoState();
   }
 }
@@ -2493,7 +2524,7 @@ function selectCasinoGame(gameId, persist = true) {
   }
   updateCasinoConfigHelpers();
   if (persist) saveCasinoPrefs();
-  if (!busy && !needsRefresh && !$("panel-blackjack")?.hidden) {
+  if (!busy && casinoReady && !$("panel-blackjack")?.hidden) {
     void ensureActiveCasinoState();
   }
 }
@@ -2792,20 +2823,20 @@ function endCasinoSessionUi(roleId) {
   bjStop.textContent = "本局後停止";
   refresh.disabled = false;
   setCasinoSubtabsDisabled(false);
-  if (bjFields) bjFields.disabled = needsRefresh;
-  if (bjStart) bjStart.disabled = needsRefresh;
+  if (bjFields) bjFields.disabled = !casinoReady;
+  if (bjStart) bjStart.disabled = !casinoReady;
   mode.disabled = $("market-fields").disabled = needsRefresh;
-  if (!needsRefresh) {
+  if (!needsRefresh && view) {
     updateMode(true);
     renderMailItems(true);
-    void syncBlackjackChips(roleId);
   }
+  if (casinoReady) void syncBlackjackChips(roleId);
   updateCasinoConfigHelpers();
   renderBlackjackStats();
 }
 
 async function runDiceAuto() {
-  if (busy || !activeRole || needsRefresh) return;
+  if (busy || !activeRole || !casinoReady) return;
   saveCasinoPrefs();
   const prefs = readCasinoPrefsFromUi();
   const roleId = activeRole.id;
@@ -2913,7 +2944,7 @@ async function runDiceAuto() {
 }
 
 async function runSlotAuto() {
-  if (busy || !activeRole || needsRefresh) return;
+  if (busy || !activeRole || !casinoReady) return;
   saveCasinoPrefs();
   const prefs = readCasinoPrefsFromUi();
   const roleId = activeRole.id;
@@ -2985,7 +3016,7 @@ async function runSlotAuto() {
 }
 
 async function runMaryAuto() {
-  if (busy || !activeRole || needsRefresh) return;
+  if (busy || !activeRole || !casinoReady) return;
   saveCasinoPrefs();
   const prefs = readCasinoPrefsFromUi();
   const roleId = activeRole.id;
@@ -3085,7 +3116,7 @@ async function runMaryAuto() {
 }
 
 async function runCrownAuto() {
-  if (busy || !activeRole || needsRefresh) return;
+  if (busy || !activeRole || !casinoReady) return;
   saveCasinoPrefs();
   const prefs = readCasinoPrefsFromUi();
   const roleId = activeRole.id;
@@ -3164,7 +3195,7 @@ function runActiveCasinoAuto() {
 }
 
 async function runBlackjackAuto() {
-  if (busy || !activeRole || needsRefresh) return;
+  if (busy || !activeRole || !casinoReady) return;
   saveCasinoPrefs();
   const prefs = readBlackjackPrefsFromUi();
   const roleId = activeRole.id;
@@ -3425,6 +3456,7 @@ async function syncTools(force = false) {
   } catch {
     if (version !== loadVersion || busy) return;
     needsRefresh = true;
+    casinoReady = false;
     mode.disabled = target.disabled = gear.disabled = start.disabled = mailGear.disabled =
       mailStart.disabled = $("market-fields").disabled = true;
     if (bjFields) bjFields.disabled = true;

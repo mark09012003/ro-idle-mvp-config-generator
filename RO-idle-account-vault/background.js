@@ -1,6 +1,7 @@
 importScripts("logs-model.js", "logs-db.js", "catalog-cache.js", "lib.js");
 
 const CATALOG_META_KEY = "pq_cat_meta_v1";
+const CATALOG_SCHEMA_VERSION = 2;
 const CATALOG_PACK_STATE_KEY = "pq_resource_pack_state_v1";
 const CATALOG_SLICE_PREFIX = "pq_cat_slice_";
 const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
@@ -76,6 +77,7 @@ async function syncRuntimeCatalogs(forceRefresh = false) {
     if (
       !forceRefresh &&
       prevMeta &&
+      prevMeta.schemaVersion === CATALOG_SCHEMA_VERSION &&
       prevMeta.builtAt &&
       Date.now() - (prevMeta.checkedAt || 0) < CATALOG_CHECK_TTL_MS &&
       (!savedPackState || savedPackState.packSig === prevMeta.packSig)
@@ -98,9 +100,9 @@ async function syncRuntimeCatalogs(forceRefresh = false) {
       const watchManifest = CatalogCache.parseWatchManifestFromIndex(indexSrc);
 
       const packState = await readResourcePackFromOpenTabs(watchManifest);
-      const assetKey = [assets.packFile, assets.petFile, assets.gameplayFile, packState.packSig].join("|");
+      const assetKey = [CATALOG_SCHEMA_VERSION, assets.packFile, assets.petFile, assets.gameplayFile, packState.packSig].join("|");
 
-      if (!forceRefresh && prevMeta?.assetKey === assetKey && prevMeta.builtAt) {
+      if (!forceRefresh && prevMeta?.schemaVersion === CATALOG_SCHEMA_VERSION && prevMeta?.assetKey === assetKey && prevMeta.builtAt) {
         const refreshedMeta = { ...prevMeta, checkedAt: Date.now(), watchManifest };
         await chrome.storage.local.set({ [CATALOG_META_KEY]: refreshedMeta });
         return refreshedMeta;
@@ -131,6 +133,7 @@ async function syncRuntimeCatalogs(forceRefresh = false) {
       }
 
       const nextMeta = {
+        schemaVersion: CATALOG_SCHEMA_VERSION,
         assetKey,
         packFile: assets.packFile,
         petFile: assets.petFile,
@@ -246,9 +249,26 @@ function readPageSnapshot() {
         altCharacters = [];
       }
     }
-    const caption = document.querySelector(".xp-title .caption");
-    const captionText = caption && caption.textContent ? caption.textContent.trim() : "";
-    const playing = captionText.match(/^P文字冒險Q - \[([^\]]+)\]/);
+    const readActiveName = () => {
+      if (document.querySelector('ul[aria-label="角色列表"]')) return "";
+      for (const cap of document.querySelectorAll(".xp-title .caption")) {
+        const t = cap?.textContent?.trim() || "";
+        const m = t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/) || t.match(/^P文字冒險Q - \[([^\]]+)\]/);
+        if (m && m[1]) return m[1].trim().slice(0, 24);
+      }
+      const avatar = document.querySelector(".ui2-avatar [aria-label]");
+      const am = (avatar?.getAttribute("aria-label") || "").trim().match(/^(.+?)\s*的形象$/);
+      if (am && am[1]) return am[1].trim().slice(0, 24);
+      const narrow = document.querySelector('.ui2-mstatus button[aria-label="打開完整狀態"] b');
+      if (narrow) {
+        let out = "";
+        for (const n of narrow.childNodes) if (n.nodeType === 3) out += n.nodeValue || "";
+        if (out.trim()) return out.trim().slice(0, 24);
+      }
+      const casinoSub = document.querySelector(".cz-brand-sub")?.textContent?.trim();
+      if (casinoSub) return casinoSub.slice(0, 24);
+      return "";
+    };
     return {
       localStorageData,
       sessionStorageData,
@@ -257,7 +277,7 @@ function readPageSnapshot() {
       altCharacters,
       charactersKnown: Boolean(characters && Array.isArray(characters.characters)),
 
-      activeCharacterName: playing ? playing[1].trim().slice(0, 24) : "",
+      activeCharacterName: readActiveName(),
       status,
     };
   }).catch(() => ({ localStorageData, status: 0 }));
@@ -604,9 +624,23 @@ async function currentGameCharacter(message, sender) {
   const [injected] = await chrome.scripting.executeScript({
     target: {tabId: tab.id},
     func: () => {
-      const caption = document.querySelector(".xp-title .caption")?.textContent || "";
-      const match = caption.match(/^P文字冒險Q - \[([^\]]+)\]/);
-      return match ? match[1].trim() : null;
+      if (document.querySelector('ul[aria-label="角色列表"]')) return null;
+      for (const cap of document.querySelectorAll(".xp-title .caption")) {
+        const t = cap?.textContent?.trim() || "";
+        const m = t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/) || t.match(/^P文字冒險Q - \[([^\]]+)\]/);
+        if (m && m[1]) return m[1].trim();
+      }
+      const avatar = document.querySelector(".ui2-avatar [aria-label]");
+      const am = (avatar?.getAttribute("aria-label") || "").trim().match(/^(.+?)\s*的形象$/);
+      if (am && am[1]) return am[1].trim();
+      const narrow = document.querySelector('.ui2-mstatus button[aria-label="打開完整狀態"] b');
+      if (narrow) {
+        let out = "";
+        for (const n of narrow.childNodes) if (n.nodeType === 3) out += n.nodeValue || "";
+        if (out.trim()) return out.trim();
+      }
+      const casinoSub = document.querySelector(".cz-brand-sub")?.textContent?.trim();
+      return casinoSub || null;
     }
   });
   const character = injected?.result;
