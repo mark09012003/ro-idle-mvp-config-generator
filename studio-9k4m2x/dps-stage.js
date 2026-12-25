@@ -692,8 +692,26 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
 
   function pickAnimFrame(animObj, kind, elapsedMs, holdEnd = false) {
     if (!animObj) return null;
-    const track = animObj[kind] || (kind === "attack" ? animObj.attack3 : null) || animObj.stand || animObj.idle || Object.values(animObj).find((t) => Array.isArray(t?.frames) && t.frames.length);
-    if (!track || !Array.isArray(track.frames) || !track.frames.length) return null;
+    const fallbacks = kind === "stand"
+      ? ["ready", "stand", "idle"]
+      : kind === "hit"
+        ? ["hurt", "hit", "ready", "stand"]
+        : kind === "dead"
+          ? ["dead", "die", "hurt"]
+          : kind === "attack"
+            ? ["attack", "attack3", "ready", "stand"]
+            : [kind, "ready", "stand", "idle"];
+    let track = null;
+    for (const k of fallbacks) {
+      if (Array.isArray(animObj[k]?.frames) && animObj[k].frames.length) {
+        track = animObj[k];
+        break;
+      }
+    }
+    if (!track) {
+      track = Object.values(animObj).find((t) => Array.isArray(t?.frames) && t.frames.length) || null;
+    }
+    if (!track) return null;
     const frameMs = track.ms > 0 ? track.ms : 110;
     const rawIdx = Math.floor(Math.max(0, elapsedMs) / frameMs);
     const idx = holdEnd ? Math.min(track.frames.length - 1, rawIdx) : (rawIdx % track.frames.length);
@@ -987,8 +1005,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         const scale = 1.45;
         ctx.imageSmoothingEnabled = false;
         if (pKind === "hit") ctx.filter = "brightness(1.6)";
-        // Mirror horizontally so player faces right toward monster
-        ctx.scale(-scale, scale);
+        // playpq battle sprites already face right (toward the monster on the right)
+        ctx.scale(scale, scale);
         const drawLayer = (img, anim, isBody) => {
           if (!img || !anim) return;
           const r = isBody ? g : pickAnimFrame(anim, pKind, elapsed, pKind === "dead");
