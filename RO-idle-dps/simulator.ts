@@ -925,7 +925,32 @@ const NON_OFFENSIVE_MOB_SKILLS = new Set([
   "NPC_CHANGEUNDEAD", "NPC_CHANGEWATER", "NPC_CHANGEWIND", "NPC_SMOKING", "NPC_SPEEDUP",
   "NPC_BARRIER", "PR_LEXAETERNA", "SM_ENDURE", "KN_TWOHANDQUICKEN", "MG_ENERGYCOAT",
   "CR_DEFENDER", "AL_INCAGI", "AL_BLESSING", "AL_ANGELUS", "PR_KYRIE", "PR_SANCTUARY",
-  "WZ_SIGHTRASHER", "MG_SIGHT", "AL_RUWACH", "AL_PNEUMA", "MG_SAFETYWALL",
+  "MG_SIGHT", "AL_RUWACH", "AL_PNEUMA", "MG_SAFETYWALL",
+]);
+
+const SELF_TARGET_OFFENSIVE_MOB_SKILLS = new Set([
+  "NPC_SELFDESTRUCTION",
+  "NPC_EARTHQUAKE",
+  "NPC_PULSESTRIKE",
+  "NPC_HELLJUDGEMENT",
+  "NPC_GRANDDARKNESS",
+  "CR_GRANDCROSS",
+  "SM_MAGNUM",
+  "ASC_METEORASSAULT",
+  "WZ_FROSTNOVA",
+  "WZ_SIGHTRASHER",
+  "NPC_VAMPIRE_GIFT",
+  "NPC_EVILLAND",
+  "NPC_DRAGONFEAR",
+  "NPC_WIDEBLEEDING",
+  "NPC_WIDECURSE",
+  "NPC_WIDESILENCE",
+  "NPC_WIDESLEEP",
+  "NPC_WIDESTONE",
+  "NPC_WIDEFREEZE",
+  "NPC_WIDESTUN",
+  "NPC_WIDESOULDRAIN",
+  "NPC_SLOWCAST",
 ]);
 
 export function monsterSkills(monsterId: number) {
@@ -938,7 +963,7 @@ export function monsterSkills(monsterId: number) {
   const seen = new Set<string>();
   for (const entry of mob.skills ?? []) {
     if (!entry.skill || NON_OFFENSIVE_MOB_SKILLS.has(entry.skill)) continue;
-    if (entry.target === "self" && entry.skill !== "NPC_SELFDESTRUCTION" && entry.skill !== "NPC_EARTHQUAKE" && entry.skill !== "NPC_PULSESTRIKE") continue;
+    if (entry.target === "self" && !SELF_TARGET_OFFENSIVE_MOB_SKILLS.has(entry.skill)) continue;
     const key = `${entry.skill}@${entry.lv}`;
     if (seen.has(key)) continue;
     seen.add(key);
