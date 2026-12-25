@@ -328,3 +328,95 @@ test("removeRarePickup only removes the selected ID globally and from map groups
   assert.deepEqual(next.mapOverrides, [{maps:["a","b"],rarePickup:[911]}, {maps:["d"],lootPriority:{items:[909]}}]);
   assert.equal(Ctx.applyItemMenuActionToSnapshot(M, {config:next}, 909, "removeRarePickup", "toggle").changed, false);
 });
+
+test("planStorageWithdrawAll withdraws all copies of exact equipment ID and respects town, zeny, slots, weight, and dead state", () => {
+  const storage = {
+    fees: { prontera: 40, geffen: 40 },
+    items: [
+      { sid: 30, itemId: 1128, qty: 1, refine: 7 }, // +7 海東劍 [2]
+      { sid: 10, itemId: 1128, qty: 1, refine: 0 }, // +0 海東劍 [2]
+      { sid: 20, itemId: 1128, qty: 1, refine: 0, locked: true }, // locked +0 海東劍 [2]
+      { sid: 40, itemId: 1123, qty: 1, refine: 0 }, // 海東劍 [1] (different ID, must NOT be included!)
+    ],
+    heldItems: [{ id: 1128, weight: 90 }],
+  };
+  const baseSnap = {
+    mapId: "prontera",
+    activity: "idle",
+    zeny: 500,
+    weight: 100,
+    derived: { weightMax: 1000 },
+    inventory: Array.from({ length: 10 }, (_, i) => ({ uid: i + 1, itemId: 501, qty: 1 })),
+  };
+
+  // Full withdraw in town (sorted lowest refine first, then ascending sid; excludes #1123)
+  const full = Ctx.planStorageWithdrawAll(baseSnap, storage, 1128, { weights: { "1128": 90 } });
+  assert.equal(full.ok, true);
+  assert.equal(full.totalCount, 3);
+  assert.equal(full.takeCount, 3);
+  assert.equal(full.skippedCount, 0);
+  assert.equal(full.fee, 40);
+  assert.deepEqual(full.command, {
+    type: "storageWithdraw",
+    items: [{ sid: 10, qty: 1 }, { sid: 20, qty: 1 }, { sid: 30, qty: 1 }],
+  });
+  assert.equal(Ctx.formatStorageWithdrawLabel(full), "全部取出（倉庫 ×3 · 40 Zeny）");
+
+  // Partial withdraw capped by free inventory slots (98/100 used -> 2 free slots)
+  const slotCappedSnap = {
+    ...baseSnap,
+    inventory: Array.from({ length: 98 }, (_, i) => ({ uid: i + 1, itemId: 501, qty: 1 })),
+  };
+  const slotPlan = Ctx.planStorageWithdrawAll(slotCappedSnap, storage, 1128, { weights: { "1128": 90 } });
+  assert.equal(slotPlan.ok, true);
+  assert.equal(slotPlan.takeCount, 2);
+  assert.equal(slotPlan.skippedCount, 1);
+  assert.equal(slotPlan.limitBy, "slots");
+  assert.deepEqual(slotPlan.items, [{ sid: 10, qty: 1 }, { sid: 20, qty: 1 }]);
+  assert.match(Ctx.formatStorageWithdrawLabel(slotPlan), /取出 2／3 件（受背包剩餘格數限制/);
+
+  // Partial withdraw capped by remaining weight (freeWeight = 180 -> fits 2 × 90)
+  const weightCappedSnap = { ...baseSnap, weight: 820, derived: { weightMax: 1000 } };
+  const weightPlan = Ctx.planStorageWithdrawAll(weightCappedSnap, storage, 1128);
+  assert.equal(weightPlan.ok, true);
+  assert.equal(weightPlan.takeCount, 2);
+  assert.equal(weightPlan.limitBy, "weight");
+  assert.match(Ctx.formatStorageWithdrawLabel(weightPlan), /取出 2／3 件（受負重上限限制/);
+
+  // Overweight -> cannot take even 1
+  const overweightSnap = { ...baseSnap, weight: 950, derived: { weightMax: 1000 } };
+  const overweightPlan = Ctx.planStorageWithdrawAll(overweightSnap, storage, 1128);
+  assert.equal(overweightPlan.ok, false);
+  assert.equal(overweightPlan.reason, "overweight");
+  assert.match(Ctx.formatStorageWithdrawLabel(overweightPlan), /負重不足/);
+
+  // Bag full -> no_slots
+  const fullBagSnap = {
+    ...baseSnap,
+    inventory: Array.from({ length: 100 }, (_, i) => ({ uid: i + 1, itemId: 501, qty: 1 })),
+  };
+  assert.equal(Ctx.planStorageWithdrawAll(fullBagSnap, storage, 1128).reason, "no_slots");
+
+  // Non-Kafra map -> need_town
+  const fieldPlan = Ctx.planStorageWithdrawAll({ ...baseSnap, mapId: "prt_fild08" }, storage, 1128);
+  assert.equal(fieldPlan.ok, false);
+  assert.equal(fieldPlan.reason, "need_town");
+  assert.match(Ctx.formatStorageWithdrawLabel(fieldPlan), /需在卡普拉城鎮/);
+
+  // Insufficient zeny -> no_zeny
+  const poorPlan = Ctx.planStorageWithdrawAll({ ...baseSnap, zeny: 20 }, storage, 1128);
+  assert.equal(poorPlan.ok, false);
+  assert.equal(poorPlan.reason, "no_zeny");
+  assert.match(Ctx.formatStorageWithdrawLabel(poorPlan), /Zeny 不足 40/);
+
+  // Dead -> dead
+  const deadPlan = Ctx.planStorageWithdrawAll({ ...baseSnap, activity: "dead" }, storage, 1128);
+  assert.equal(deadPlan.ok, false);
+  assert.equal(deadPlan.reason, "dead");
+
+  // Null weight does NOT falsely coerce to 0
+  const nullWeightSnap = { ...baseSnap, weight: null, derived: { weightMax: 1000 } };
+  const nullWeightPlan = Ctx.planStorageWithdrawAll(nullWeightSnap, storage, 1128);
+  assert.equal(nullWeightPlan.ok, true);
+  assert.equal(nullWeightPlan.takeCount, 3);
+});

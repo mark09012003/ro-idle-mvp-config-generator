@@ -248,9 +248,9 @@
   }
 
   function extractRowContextHint(target) {
-    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
+    const el = target && target.nodeType === 1 ? target : target?.parentElement;
     if (!el) return {};
-    const row = el.closest("tr, li, .border-b, [role='row']") || el.closest("button") || el;
+    const row = el.closest?.("tr, li, .border-b, [role='row']") || el.closest?.("button") || el;
     const text = (row.textContent || "").trim();
     const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
     const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
@@ -258,14 +258,193 @@
     const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
     const refine = refMatch ? Number(refMatch[1]) : null;
     let slotHint = null;
-    const aria = unequipBtn?.getAttribute("aria-label") || text;
+    const aria = unequipBtn?.getAttribute?.("aria-label") || text;
     for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
       if (aria.includes(label)) {
         slotHint = slot;
         break;
       }
     }
-    return { isEquippedRow, refine, slotHint };
+    const group = el.closest?.('[role="group"][aria-label], [role="region"][aria-label], fieldset');
+    const groupLabel = group?.getAttribute?.("aria-label") || "";
+    const legendText = group?.tagName === "FIELDSET"
+      ? (group.querySelector?.("legend")?.textContent || "").trim()
+      : "";
+    const isGuildStorage = groupLabel.includes("公會倉庫") || legendText.includes("公會倉庫");
+    const rowCheckbox = row.querySelector?.('input[type="checkbox"][aria-label]');
+    const cbAria = rowCheckbox?.getAttribute?.("aria-label") || "";
+    const isClassicStorageRow = !isGuildStorage && /^(?:取出|賣掉)\s/.test(cbAria);
+    const isUi2StorageRow = !isGuildStorage && (groupLabel === "倉庫" || groupLabel === "倉庫物品資訊");
+    const isStorageRow = Boolean(isClassicStorageRow || isUi2StorageRow);
+    return { isEquippedRow, refine, slotHint, isStorageRow };
+  }
+
+  const MAX_STORAGE_WITHDRAW_ITEMS = 100;
+  const MAX_INVENTORY_SLOTS = 100;
+
+  function toWeight10(v) {
+    return typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) : 0;
+  }
+
+  function resolveItemWeight(itemId, { weights = null, dropCatalog = null, storage = null } = {}) {
+    const id = Number(itemId);
+    const key = String(id);
+    const fromWeights = weights?.[key];
+    if (typeof fromWeights === "number" && Number.isFinite(fromWeights) && fromWeights >= 0) {
+      return fromWeights;
+    }
+    const dcEntry = dropCatalog?.items?.[key];
+    if (Array.isArray(dcEntry) && typeof dcEntry[3] === "number" && Number.isFinite(dcEntry[3]) && dcEntry[3] >= 0) {
+      return dcEntry[3];
+    }
+    const held = Array.isArray(storage?.heldItems)
+      ? storage.heldItems.find((d) => d && Number(d.id) === id)
+      : null;
+    if (held && typeof held.weight === "number" && Number.isFinite(held.weight) && held.weight >= 0) {
+      return held.weight;
+    }
+    return null;
+  }
+
+  function planStorageWithdrawAll(snapshot, storage, itemId, {
+    weights = null,
+    dropCatalog = null,
+    maxWithdraw = MAX_STORAGE_WITHDRAW_ITEMS,
+  } = {}) {
+    const id = Number(itemId);
+    if (!snapshot || typeof snapshot !== "object" || !storage || typeof storage !== "object" || !Number.isInteger(id) || id <= 0) {
+      return {
+        ok: false, reason: "invalid", totalCount: 0, takeCount: 0, skippedCount: 0,
+        fee: null, limitBy: "", items: [], command: null,
+      };
+    }
+    const rawItems = Array.isArray(storage.items) ? storage.items : [];
+    const matches = rawItems
+      .filter((st) => st && Number(st.itemId) === id && st.sid != null && Math.floor(Number(st.qty) || 0) > 0)
+      .sort((a, b) => (Number(a.refine) || 0) - (Number(b.refine) || 0) || Number(a.sid) - Number(b.sid));
+
+    const totalCount = matches.length;
+    if (totalCount === 0) {
+      return {
+        ok: false, reason: "empty", totalCount: 0, takeCount: 0, skippedCount: 0,
+        fee: null, limitBy: "", items: [], command: null,
+      };
+    }
+
+    const mapId = String(snapshot.mapId || "").trim();
+    const rawFee = mapId && storage.fees && typeof storage.fees === "object" ? storage.fees[mapId] : null;
+    const fee = typeof rawFee === "number" && Number.isFinite(rawFee)
+      ? rawFee
+      : (typeof rawFee === "string" && rawFee.trim() !== "" && Number.isFinite(Number(rawFee)) ? Number(rawFee) : null);
+
+    if (snapshot.activity === "dead") {
+      return {
+        ok: false, reason: "dead", totalCount, takeCount: 0, skippedCount: totalCount,
+        fee, limitBy: "", items: [], command: null,
+      };
+    }
+    if (fee === null) {
+      return {
+        ok: false, reason: "need_town", totalCount, takeCount: 0, skippedCount: totalCount,
+        fee: null, limitBy: "", items: [], command: null,
+      };
+    }
+    const rawZeny = snapshot.zeny ?? snapshot.character?.zeny;
+    const hasZeny = typeof rawZeny === "number" && Number.isFinite(rawZeny);
+    if (hasZeny && rawZeny < fee) {
+      return {
+        ok: false, reason: "no_zeny", totalCount, takeCount: 0, skippedCount: totalCount,
+        fee, limitBy: "", items: [], command: null,
+      };
+    }
+
+    const inv = Array.isArray(snapshot.inventory) ? snapshot.inventory : [];
+    const freeSlots = Math.max(0, MAX_INVENTORY_SLOTS - inv.length);
+    if (freeSlots <= 0) {
+      return {
+        ok: false, reason: "no_slots", totalCount, takeCount: 0, skippedCount: totalCount,
+        fee, limitBy: "slots", items: [], command: null,
+      };
+    }
+
+    const weight = snapshot.weight;
+    const weightMax = snapshot.derived?.weightMax;
+    const hasWeight = typeof weight === "number" && Number.isFinite(weight)
+      && typeof weightMax === "number" && Number.isFinite(weightMax) && weightMax > 0;
+    const unitWeight = resolveItemWeight(id, { weights, dropCatalog, storage });
+    const unitWeight10 = unitWeight != null ? toWeight10(unitWeight) : 0;
+    const freeWeight10 = hasWeight ? Math.max(0, toWeight10(weightMax) - toWeight10(weight)) : Infinity;
+
+    let maxByWeight = totalCount;
+    if (hasWeight && unitWeight10 > 0) {
+      maxByWeight = Math.floor(freeWeight10 / unitWeight10);
+      if (maxByWeight <= 0) {
+        return {
+          ok: false, reason: "overweight", totalCount, takeCount: 0, skippedCount: totalCount,
+          fee, limitBy: "weight", items: [], command: null,
+        };
+      }
+    }
+
+    const cap = Math.max(1, Math.min(MAX_STORAGE_WITHDRAW_ITEMS, Math.floor(Number(maxWithdraw) || MAX_STORAGE_WITHDRAW_ITEMS)));
+    const takeCount = Math.min(totalCount, freeSlots, maxByWeight, cap);
+
+    let limitBy = "";
+    if (takeCount < totalCount) {
+      const reasons = [];
+      if (freeSlots < totalCount && freeSlots <= takeCount) reasons.push("slots");
+      if (maxByWeight < totalCount && maxByWeight <= takeCount) reasons.push("weight");
+      if (cap < totalCount && cap <= takeCount && reasons.length === 0) reasons.push("cap");
+      limitBy = reasons.join("+") || "cap";
+    }
+
+    const picked = matches.slice(0, takeCount);
+    const items = picked.map((st) => ({
+      sid: Number(st.sid),
+      qty: Math.max(1, Math.floor(Number(st.qty) || 1)),
+    }));
+
+    return {
+      ok: true,
+      reason: "",
+      totalCount,
+      takeCount,
+      skippedCount: totalCount - takeCount,
+      fee,
+      limitBy,
+      items,
+      command: { type: "storageWithdraw", items },
+    };
+  }
+
+  function formatStorageWithdrawLabel(plan) {
+    if (!plan || !plan.totalCount) return "";
+    const feeSuffix = plan.fee != null && plan.fee > 0 ? ` · ${plan.fee} Zeny` : "";
+    if (plan.ok) {
+      if (plan.takeCount === plan.totalCount) {
+        return `全部取出（倉庫 ×${plan.totalCount}${feeSuffix}）`;
+      }
+      const limitLabel = plan.limitBy === "slots"
+        ? "背包剩餘格數"
+        : plan.limitBy === "weight"
+          ? "負重上限"
+          : plan.limitBy === "slots+weight"
+            ? "格數與負重"
+            : "單次上限";
+      return `取出 ${plan.takeCount}／${plan.totalCount} 件（受${limitLabel}限制${feeSuffix}）`;
+    }
+    const reasonText = plan.reason === "need_town"
+      ? "需在卡普拉城鎮"
+      : plan.reason === "dead"
+        ? "死亡狀態無法存取"
+        : plan.reason === "no_zeny"
+          ? `Zeny 不足 ${plan.fee}`
+          : plan.reason === "no_slots"
+            ? "背包已滿"
+            : plan.reason === "overweight"
+              ? "負重不足"
+              : "無法取出";
+    return `全部取出（倉庫 ×${plan.totalCount} · ${reasonText}）`;
   }
 
   function planInventoryBulkAction(snapshot, itemId, kind, { guard = null, itemMeta = {} } = {}) {
@@ -451,27 +630,6 @@
     return { name, variants: matches.length ? matches : variants };
   }
 
-  function extractRowContextHint(target) {
-    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
-    if (!el) return {};
-    const row = el.closest("tr, li, .border-b, [role='row']") || el.closest("button") || el;
-    const text = (row.textContent || "").trim();
-    const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
-    const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
-    const isEquippedRow = /\[E\]/i.test(text) || Boolean(unequipBtn) || hasUnequipText;
-    const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
-    const refine = refMatch ? Number(refMatch[1]) : null;
-    let slotHint = null;
-    const aria = unequipBtn?.getAttribute("aria-label") || text;
-    for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
-      if (aria.includes(label)) {
-        slotHint = slot;
-        break;
-      }
-    }
-    return { isEquippedRow, refine, slotHint };
-  }
-
   function hasRarePickup(config, id) {
     return Array.isArray(config?.rarePickup) && config.rarePickup.some(value => Number(value) === Number(id));
   }
@@ -550,6 +708,9 @@
     planEquipActions,
     checkItemGuard,
     protectionActions,
+    extractRowContextHint,
+    planStorageWithdrawAll,
+    formatStorageWithdrawLabel,
     planInventoryBulkAction,
     singleBagActions,
     extractItemIdFromImgSrc,
@@ -583,6 +744,7 @@
   let lookupIndex = null;
   let dropCatalogCache = null;
   let equipReqCache = null;
+  let marketWeightsCache = null;
   let catalogLoading = null;
   let menuEl = null;
   let toastEl = null;
@@ -627,6 +789,7 @@
       lookupIndex = null;
       dropCatalogCache = null;
       equipReqCache = null;
+      marketWeightsCache = null;
       catalogLoading = null;
     }
   }
@@ -694,6 +857,7 @@
         lookupIndex = null;
         dropCatalogCache = null;
         equipReqCache = null;
+        marketWeightsCache = null;
         catalogLoading = null;
       }
     });
@@ -705,17 +869,19 @@
     catalogLoading = (async () => {
       const res = await chrome.runtime.sendMessage({
         type: "ro-vault:get-catalogs",
-        keys: ["itemLabels", "dropCatalog", "equipReq", "marketTowns"],
+        keys: ["itemLabels", "dropCatalog", "equipReq", "marketTowns", "marketWeights"],
       }).catch(() => null);
       const data = res?.ok && res.catalogs ? res.catalogs : {};
       const labels = Array.isArray(data.itemLabels) ? data.itemLabels : [];
       const dc = data.dropCatalog && typeof data.dropCatalog === "object" ? data.dropCatalog : null;
       const eqReq = data.equipReq && typeof data.equipReq === "object" ? data.equipReq : null;
+      const weights = data.marketWeights && typeof data.marketWeights === "object" ? data.marketWeights : null;
       if (data.marketTowns && typeof data.marketTowns === "object") {
         setTownMapIds(data.marketTowns);
       }
       dropCatalogCache = dc;
       equipReqCache = eqReq;
+      marketWeightsCache = weights;
       lookupIndex = buildItemLookupIndex(labels, dc);
       scheduleIdleRelease(document.hidden ? HIDDEN_RELEASE_MS : IDLE_RELEASE_MS, document.hidden);
       return lookupIndex;
@@ -810,27 +976,6 @@
       return marked ? resolveVariant(index, hit.name, marked) : hit;
     }
     return null;
-  }
-
-  function extractRowContextHint(target) {
-    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
-    if (!el) return {};
-    const row = el.closest("tr, li, .border-b, [role='row']") || el.closest("button") || el;
-    const text = (row.textContent || "").trim();
-    const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
-    const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
-    const isEquippedRow = /\[E\]/i.test(text) || Boolean(unequipBtn) || hasUnequipText;
-    const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
-    const refine = refMatch ? Number(refMatch[1]) : null;
-    let slotHint = null;
-    const aria = unequipBtn?.getAttribute("aria-label") || text;
-    for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
-      if (aria.includes(label)) {
-        slotHint = slot;
-        break;
-      }
-    }
-    return { isEquippedRow, refine, slotHint };
   }
 
   function showToast(text, tone = "ok") {
@@ -967,6 +1112,32 @@
     }
   }
 
+  async function fetchStorage() {
+    const res = await fetch("/api/storage", {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error(`無法讀取倉庫資料（HTTP ${res.status}）`);
+    const data = await res.json();
+    const st = data?.storage;
+    if (!st || typeof st !== "object") throw new Error("伺服器未回傳倉庫資料");
+    return st;
+  }
+
+  function triggerNativeStorageRefresh() {
+    try {
+      const buttons = [...document.querySelectorAll("button")];
+      const refreshBtn = buttons.find((btn) => {
+        if (btn.disabled || btn.textContent.trim() !== "重新整理") return false;
+        const bar = btn.parentElement;
+        if (!bar) return false;
+        const siblings = [...bar.querySelectorAll("button")].map((b) => b.textContent.trim());
+        return siblings.some((t) => /^取出\s+\d+\s*項/.test(t) || t === "賣出模式…");
+      });
+      if (refreshBtn) refreshBtn.click();
+    } catch {}
+  }
+
   const infoButtonSelector = 'button[aria-label$="的物品資訊"][aria-expanded]';
 
   function nativeItemRow(target) {
@@ -1081,7 +1252,7 @@
   }
 
   async function sendCharacterCommand(charId, command) {
-    const attempts = ["useItem", "discard", "lockItem"].includes(command.type) ? 1 : 4;
+    const attempts = ["useItem", "discard", "lockItem", "storageWithdraw"].includes(command.type) ? 1 : 4;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
         const commandId = globalThis.crypto?.randomUUID
@@ -1337,6 +1508,55 @@
     }
   }
 
+  async function runStorageWithdrawAll({ item, prefetchedChar = null }) {
+    if (busy) return;
+    busy = true;
+    closeMenu();
+    showToast(`正在從倉庫取出「${item.name}」…`, "busy");
+    try {
+      const curName = detectCurrentCharName();
+      const hit = prefetchedChar || await resolveCurrentChar(curName);
+      if (!curName || hit.name !== curName) throw new Error("角色已切換，請重新開啟選單");
+      const [snap, storage] = await Promise.all([
+        fetchCharacterSnapshot(hit.id),
+        fetchStorage(),
+      ]);
+      if (detectCurrentCharName() !== curName || (snap.character?.name && snap.character.name !== curName)) {
+        throw new Error("角色已切換，請重新開啟選單");
+      }
+      const plan = planStorageWithdrawAll(snap, storage, item.id, {
+        weights: marketWeightsCache,
+        dropCatalog: dropCatalogCache,
+      });
+      if (!plan.ok) {
+        const msgMap = {
+          empty: `倉庫裡目前沒有「${item.name}」`,
+          need_town: "需在有卡普拉服務的城鎮才能從倉庫取出",
+          dead: "死亡狀態無法從倉庫取出",
+          no_zeny: `Zeny 不足（需倉庫費 ${plan.fee} Zeny）`,
+          no_slots: "背包已滿，無法從倉庫取出",
+          overweight: "負重不足，無法從倉庫取出",
+        };
+        showToast(msgMap[plan.reason] || "目前無法從倉庫取出", "error");
+        return;
+      }
+      showToast(`正在從倉庫取出「${item.name}」×${plan.takeCount}…`, "busy");
+      snapCacheById.delete(String(hit.id));
+      const r = await sendCharacterCommand(hit.id, plan.command);
+      if (!r.ok) throw new Error(r.error || "倉庫取出失敗");
+      triggerNativeStorageRefresh();
+      const feeNote = plan.fee > 0 ? `倉庫費 ${plan.fee} Zeny` : "";
+      const remainNote = plan.skippedCount > 0 ? `倉庫尚餘 ${plan.skippedCount} 件` : "";
+      const detailParts = [remainNote, feeNote].filter(Boolean);
+      const detail = detailParts.length ? `（${detailParts.join(" · ")}）` : "";
+      showToast(`✓ 已從倉庫取出 ${item.name} ×${plan.takeCount}${detail}`, "ok");
+    } catch (err) {
+      showToast(`全部取出失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      busy = false;
+    }
+  }
+
   function openMenu(item, x, y, contextHint = null) {
     closeMenu();
     const curName = detectCurrentCharName();
@@ -1394,11 +1614,15 @@
 
     const selfButtons = new Map();
     const selfFlags = { discard: false, sell: false, storage: false };
+    const showStorageWithdraw = Boolean(curName && contextHint?.isStorageRow && item.cat === "equipment");
+    let storageOpsWrap = null;
     let equipOpsWrap = null;
     let bagOpsWrap = null;
     let hydratedChar = null;
     let hydratedSnap = null;
     let hydratedGuard = null;
+    let hydratedStorage = null;
+    let storageLoadFailed = false;
 
     const addSectionTitle = (text) => {
       const sec = document.createElement("div");
@@ -1469,6 +1693,12 @@
           }).catch(() => showToast("請重新整理遊戲頁面後再試", "error"));
         } catch { showToast("請重新整理遊戲頁面後再試", "error"); }
       } });
+      if (showStorageWithdraw) {
+        storageOpsWrap = document.createElement("div");
+        const loadingBtn = addBtn({ icon: "📦", label: "讀取倉庫裝備數量…", parent: storageOpsWrap });
+        loadingBtn.disabled = true;
+        menu.append(storageOpsWrap);
+      }
       equipOpsWrap = document.createElement("div");
       menu.append(equipOpsWrap);
       const removeRare = addBtn({ icon: "✓", label: "移除必撿", action: "removeRarePickup", scope: "self" });
@@ -1500,6 +1730,37 @@
       const maxY = Math.max(6, window.innerHeight - rect.height - 8);
       menu.style.left = `${Math.min(curLeft, maxX)}px`;
       menu.style.top = `${Math.min(curTop, maxY)}px`;
+    };
+
+    const renderStorageOps = () => {
+      if (menuEl !== menu || !storageOpsWrap || !showStorageWithdraw) return;
+      if (storageLoadFailed) {
+        storageOpsWrap.replaceChildren();
+        const errBtn = addBtn({ icon: "📦", label: "無法讀取倉庫資料", parent: storageOpsWrap });
+        errBtn.disabled = true;
+        clampMenu();
+        return;
+      }
+      if (!hydratedSnap || !hydratedStorage) return;
+      const plan = planStorageWithdrawAll(hydratedSnap, hydratedStorage, item.id, {
+        weights: marketWeightsCache,
+        dropCatalog: dropCatalogCache,
+      });
+      storageOpsWrap.replaceChildren();
+      const label = formatStorageWithdrawLabel(plan);
+      if (label) {
+        const btn = addBtn({
+          icon: "📦",
+          label,
+          parent: storageOpsWrap,
+          onClick: () => void runStorageWithdrawAll({ item, prefetchedChar: hydratedChar }),
+        });
+        btn.disabled = !plan.ok;
+        btn.title = plan.ok
+          ? `從倉庫取出相同 ID（#${item.id}）的裝備共 ${plan.takeCount} 件`
+          : label;
+      }
+      clampMenu();
     };
 
     const renderHydrated = (charObj, snap, guard) => {
@@ -1596,6 +1857,7 @@
           });
         }
       }
+      renderStorageOps();
       clampMenu();
     };
 
@@ -1607,6 +1869,17 @@
     // Only reuse a recently verified character response.
     const guardReady = guardCache && Date.now() - guardCache.at < CACHE_GUARD_TTL_MS;
     const guardPromise = fetchItemGuard();
+    if (showStorageWithdraw) {
+      void fetchStorage().then((st) => {
+        if (menuEl !== menu) return;
+        hydratedStorage = st;
+        renderStorageOps();
+      }).catch(() => {
+        if (menuEl !== menu) return;
+        storageLoadFailed = true;
+        renderStorageOps();
+      });
+    }
     void guardPromise.then(guard => {
       if (menuEl === menu && !hydratedSnap) {
         renderProtection(guard);

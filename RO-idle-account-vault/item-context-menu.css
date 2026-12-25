@@ -88,6 +88,16 @@
   color: #fff;
 }
 
+.pq-ctx-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.pq-ctx-btn:disabled:hover {
+  background: transparent;
+  color: #e2e8f0;
+}
+
 .pq-ctx-btn.is-danger {
   color: #fda4af;
 }
