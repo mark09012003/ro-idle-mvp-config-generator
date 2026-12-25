@@ -11,6 +11,7 @@
 
   // --- Smooth Watch Playback (real-time simTime jitter-buffered SSE pacing) ---
   const WATCH_SMOOTH_LS_KEY = "ro-vault:watch-smooth";
+  const RO_DAMAGE_FX_LS_KEY = "ro-vault:ro-damage-fx";
   const WATCH_SMOOTH_PREV_SPEED_KEY = "ro-vault:watch-smooth-prev-speed";
   const GAME_DISPLAY_LS_KEY = "ro-idle:display";
   const WATCH_3D_LOOKAHEAD_MS = 850;
@@ -75,8 +76,34 @@
     return null;
   }
 
+  function readLocalRoDamageFxFlag() {
+    try {
+      const raw = localStorage.getItem(RO_DAMAGE_FX_LS_KEY);
+      if (raw === "0") return false;
+      if (raw === "1") return true;
+    } catch {}
+    return true;
+  }
+
+  let roDamageFxEnabled = readLocalRoDamageFxFlag();
+  const roFxManager = globalThis.WatchRoFx?.createStageFxManager
+    ? globalThis.WatchRoFx.createStageFxManager({ enabled: roDamageFxEnabled })
+    : null;
+
+  function setRoDamageFxEnabled(next) {
+    const normalized = next !== false;
+    try {
+      localStorage.setItem(RO_DAMAGE_FX_LS_KEY, normalized ? "1" : "0");
+    } catch {}
+    roDamageFxEnabled = normalized;
+    if (roFxManager) roFxManager.setEnabled(normalized);
+  }
+
   function syncWatch2DStage(frameNow = performance.now()) {
-    if (document.querySelector('[data-watch-stage="3d"]')) return;
+    if (document.querySelector('[data-watch-stage="3d"]')) {
+      if (roFxManager) roFxManager.ensure3DOverlay();
+      return;
+    }
     const state2d = findWatch2DState();
     if (!state2d || !Array.isArray(state2d.mobs)) return;
     const reconciler = globalThis.WatchSmoothPacer?.reconcileWatchMobs;
@@ -100,6 +127,9 @@
         maxApproachMs: WATCH_3D_MAX_APPROACH_MS,
         fallbackApproachMs: WATCH_3D_FALLBACK_APPROACH_MS,
       });
+    }
+    if (roFxManager) {
+      roFxManager.sync2D(state2d, findWatch2DState);
     }
   }
 
@@ -274,6 +304,7 @@
     const now = performance.now();
     if (!force && now - lastStage3DProbeAt < 400) return;
     lastStage3DProbeAt = now;
+    if (roFxManager) roFxManager.ensure3DOverlay();
     const stageCtrl = findWatchStage3DController();
     if (!stageCtrl || stageCtrl.__roVaultWalkInPatched) return;
 
@@ -568,6 +599,10 @@
     if (event.source !== window || event.origin !== location.origin) return;
     if (event.data?.source === "ro-vault:watch-smooth-setting") {
       setWatchSmoothEnabled(event.data.enabled !== false);
+      return;
+    }
+    if (event.data?.source === "ro-vault:ro-damage-fx-setting") {
+      setRoDamageFxEnabled(event.data.enabled !== false);
       return;
     }
     if (event.data?.source !== "ro-vault-ctx-req" || event.data?.type !== "sync") return;

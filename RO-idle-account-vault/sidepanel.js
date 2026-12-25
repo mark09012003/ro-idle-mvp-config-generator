@@ -2271,6 +2271,26 @@ if (watchSmoothInput && !preview) {
   });
 }
 
+const roDamageFxInput = document.querySelector("#ro-damage-fx");
+if (roDamageFxInput && !preview) {
+  const RO_DAMAGE_FX_KEY = "pq_ro_damage_fx_v1";
+  chrome.storage.local.get({ [RO_DAMAGE_FX_KEY]: true }).then(stored => {
+    roDamageFxInput.checked = stored[RO_DAMAGE_FX_KEY] !== false;
+  }).catch(() => {});
+  roDamageFxInput.addEventListener("change", async () => {
+    const enabled = roDamageFxInput.checked;
+    try {
+      await chrome.storage.local.set({ [RO_DAMAGE_FX_KEY]: enabled });
+      setToast(enabled
+        ? "已開啟 RO 傷害特效：2D 拋物線連擊數字與 2D／3D 命中閃光即時生效。"
+        : "已關閉 RO 傷害特效：已還原遊戲原生顯示。");
+    } catch (error) {
+      roDamageFxInput.checked = !enabled;
+      setToast(error.message);
+    }
+  });
+}
+
 const pointerActivityInput = document.querySelector("#pointer-activity");
 if (pointerActivityInput && !pointerActivityInput.closest("[hidden]") && !preview) {
   chrome.storage.local.get({ pointerActivityEnabled: true }).then(stored => {
