@@ -548,6 +548,25 @@
     return out;
   }
 
+  function computeSkillMinTarget(graph, baseSkills, levels, skillId) {
+    const baseLv = Math.max(0, Math.floor(Number(baseSkills?.[skillId]) || 0));
+    const curLv = Math.max(0, Math.floor(Number(levels?.[skillId]) || 0));
+    const node = graph?.nodes?.get(skillId);
+    let downstreamReq = 0;
+    if (node) {
+      for (const u of node.unlocks) {
+        if ((Number(levels?.[u.id]) || 0) > 0 && u.needLv > downstreamReq) {
+          downstreamReq = u.needLv;
+        }
+      }
+    }
+    const floor = Math.max(baseLv, downstreamReq);
+    // If currently above downstream floor, drop to floor first (preserving downstream skills);
+    // otherwise drop all the way to committed baseLv.
+    const nextLv = curLv > floor ? floor : baseLv;
+    return { baseLv, downstreamReq, floor, nextLv };
+  }
+
   const exported = {
     parseSkillLevelText,
     formatTierLabel,
@@ -559,6 +578,7 @@
     planPrereqSteps,
     computeFirstJobQuota,
     buildCommitSkillList,
+    computeSkillMinTarget,
   };
 
   root.PQSkillTreeEnhancer = exported;
@@ -1179,6 +1199,34 @@
     }
   }
 
+  async function runClearSkillPreview(skillId) {
+    if (allocating || committing || !currentGraph) return;
+    const panel = findSkillPanel();
+    if (!panel) return;
+    commitError = "";
+    if (viewMode === "columns") {
+      const rowInfos = collectMappedRows(panel, currentGraph);
+      const eff = computeEffectiveState(currentGraph, rowInfos);
+      const { baseLv, nextLv } = computeSkillMinTarget(currentGraph, eff.baseSkills, eff.levels, skillId);
+      const keepAdded = Math.max(0, nextLv - baseLv);
+      let seen = 0;
+      const next = [];
+      for (const id of localPreviewList) {
+        if (id !== skillId) {
+          next.push(id);
+        } else if (seen < keepAdded) {
+          next.push(id);
+          seen += 1;
+        }
+      }
+      if (next.length !== localPreviewList.length) {
+        localPreviewList = next;
+        await enhanceVisiblePanel();
+      }
+      return;
+    }
+  }
+
   async function runResetDraft() {
     if (committing) return;
     localPreviewList = [];
@@ -1601,60 +1649,84 @@
         lvEl.title = added > 0 ? `預覽 +${added}（目前 Lv ${curLv} / ${node.maxLv}）` : `Lv ${curLv} / ${node.maxLv}`;
         ctrl.append(lvEl);
 
-        if (added > 0) {
-          const minusBtn = document.createElement("button");
-          minusBtn.type = "button";
-          minusBtn.className = "xp-btn small pq-sk-mini-btn";
-          minusBtn.textContent = "−";
-          minusBtn.disabled = allocating;
-          minusBtn.title = "取消預覽 1 級";
-          minusBtn.setAttribute("aria-label", `${node.name} −1`);
-          minusBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            void runRemoveOne(node.id);
-          });
-          ctrl.append(minusBtn);
-        }
+        const minInfo = computeSkillMinTarget(graph, eff.baseSkills, eff.levels, node.id);
+        const canUndo = added > 0 && !allocating && !committing;
+        const canStepUp = !isMuted && state.kind !== "maxed" && canClickAdd && !allocating && !committing;
+        const canMaxOut = canStepUp && node.maxLv > 1 && curLv < node.maxLv;
 
-        if (state.kind !== "maxed" && !isMuted) {
-          const plusBtn = document.createElement("button");
-          plusBtn.type = "button";
-          plusBtn.className = "xp-btn small pq-sk-mini-btn";
-          plusBtn.textContent = "＋";
-          plusBtn.disabled = allocating || !canClickAdd;
-          plusBtn.title = canAutoPrereq
+        // Fixed 4-slot button strip [0/min] [−] [＋] [滿] so buttons NEVER shift position while clicking!
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "xp-btn small pq-sk-mini-btn pq-sk-clear-btn";
+        clearBtn.textContent = added > 0 ? String(minInfo.nextLv) : String(minInfo.baseLv);
+        clearBtn.disabled = !canUndo;
+        clearBtn.title = added > 0
+          ? (minInfo.nextLv > minInfo.baseLv
+            ? `退回前置最低需求 Lv ${minInfo.nextLv}（保留後續技能；再按一次可退回 Lv ${minInfo.baseLv}）`
+            : `一鍵退回最低 Lv ${minInfo.baseLv}`)
+          : "此技能尚無預覽點數";
+        clearBtn.setAttribute("aria-label", `${node.name} 退回最低`);
+        clearBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void runClearSkillPreview(node.id);
+        });
+
+        const minusBtn = document.createElement("button");
+        minusBtn.type = "button";
+        minusBtn.className = "xp-btn small pq-sk-mini-btn";
+        minusBtn.textContent = "−";
+        minusBtn.disabled = !canUndo;
+        minusBtn.title = added > 0 ? "取消預覽 1 級" : "此技能尚無預覽點數";
+        minusBtn.setAttribute("aria-label", `${node.name} −1`);
+        minusBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void runRemoveOne(node.id);
+        });
+
+        const plusBtn = document.createElement("button");
+        plusBtn.type = "button";
+        plusBtn.className = "xp-btn small pq-sk-mini-btn";
+        plusBtn.textContent = "＋";
+        plusBtn.disabled = !canStepUp;
+        plusBtn.title = state.kind === "maxed"
+          ? "已達最高等級"
+          : canAutoPrereq
             ? `自動補前置（${prereqPlan.totalCost} 點）並點 1 級`
             : state.kind === "learnable"
               ? (state.quest ? "預覽學習任務技能（不耗點數）" : "預覽 +1")
               : (state.reason || "目前無法學習");
-          plusBtn.setAttribute("aria-label", `${node.name} +1`);
-          plusBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            void runSmartAllocate(node.id, "one");
-          });
-          ctrl.append(plusBtn);
-        }
+        plusBtn.setAttribute("aria-label", `${node.name} +1`);
+        plusBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void runSmartAllocate(node.id, "one");
+        });
 
-        if (node.maxLv > 1 && curLv < node.maxLv && !isMuted && canClickAdd) {
-          const maxBtn = document.createElement("button");
-          maxBtn.type = "button";
-          maxBtn.className = "xp-btn small pq-sk-mini-btn pq-sk-max-btn";
-          maxBtn.textContent = "滿";
-          maxBtn.disabled = allocating;
-          const needSelf = node.maxLv - curLv;
-          maxBtn.title = canAutoPrereq
-            ? `自動補前置（${prereqPlan.totalCost} 點）並點到滿級 Lv ${node.maxLv}`
-            : `一鍵預覽點滿至 Lv ${node.maxLv}（需 ${needSelf} 點）`;
-          maxBtn.setAttribute("aria-label", `${node.name} 一鍵點滿`);
-          maxBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            void runSmartAllocate(node.id, "max");
-          });
-          ctrl.append(maxBtn);
-        }
+        const maxBtn = document.createElement("button");
+        maxBtn.type = "button";
+        maxBtn.className = "xp-btn small pq-sk-mini-btn pq-sk-max-btn";
+        maxBtn.textContent = "滿";
+        maxBtn.disabled = !canMaxOut;
+        const needSelf = node.maxLv - curLv;
+        maxBtn.title = state.kind === "maxed"
+          ? "已達最高等級"
+          : node.maxLv <= 1
+            ? "最高 1 級，直接點 ＋ 即可"
+            : canAutoPrereq
+              ? `自動補前置（${prereqPlan.totalCost} 點）並點到滿級 Lv ${node.maxLv}`
+              : state.kind === "learnable"
+                ? `一鍵預覽點滿至 Lv ${node.maxLv}（需 ${needSelf} 點）`
+                : (state.reason || "目前無法學習");
+        maxBtn.setAttribute("aria-label", `${node.name} 一鍵點滿`);
+        maxBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void runSmartAllocate(node.id, "max");
+        });
+
+        ctrl.append(clearBtn, minusBtn, plusBtn, maxBtn);
 
         top.append(nameWrap, ctrl);
         card.append(top);

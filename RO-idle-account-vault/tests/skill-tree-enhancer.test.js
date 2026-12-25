@@ -276,3 +276,14 @@ test("computeFirstJobQuota matches playpq sm() formula and buildCommitSkillList 
   assert.ok(rest15.indexOf("KN_SPEARMASTERY") < rest15.indexOf("KN_PIERCE"));
   assert.ok(rest15.lastIndexOf("KN_PIERCE") < rest15.indexOf("KN_BRANDISHSPEAR"));
 });
+
+test("computeSkillMinTarget respects committed baseLv and active downstream prerequisite floor", () => {
+  const g = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+  // Fresh SM_BASH at 10 with no SM_MAGNUM -> drops to 0
+  assert.equal(Sk.computeSkillMinTarget(g, {}, { SM_BASH: 10 }, "SM_BASH").nextLv, 0);
+  // Committed baseLv=3, previewed to 10 -> drops to 3 (minimum possible)
+  assert.equal(Sk.computeSkillMinTarget(g, { SM_PROVOKE: 3 }, { SM_PROVOKE: 10 }, "SM_PROVOKE").nextLv, 3);
+  // SM_BASH=10 with SM_MAGNUM=5 (needs SM_BASH 5) -> 1st click drops to 5 (keeps SM_MAGNUM!), 2nd click drops to 0
+  assert.equal(Sk.computeSkillMinTarget(g, {}, { SM_BASH: 10, SM_MAGNUM: 5 }, "SM_BASH").nextLv, 5);
+  assert.equal(Sk.computeSkillMinTarget(g, {}, { SM_BASH: 5, SM_MAGNUM: 5 }, "SM_BASH").nextLv, 0);
+});
