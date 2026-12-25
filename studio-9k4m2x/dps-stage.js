@@ -1,0 +1,1127 @@
+// Studio 2D Simulated Combat Stage (RO-style damage pops + optional resource pack sprites)
+import {
+  getMapBackdropUrl,
+  getPackSummary,
+  loadBattleAvatarBundle,
+  loadMobSpriteBundle,
+  subscribeResourcePack,
+} from "./resource-pack.js?v=pq-76a5343c9-6";
+
+const STAGE_W = 640;
+const STAGE_H = 248;
+const PLAYER_X = 178;
+const PLAYER_Y = 176;
+const MOB_X = 462;
+const MOB_Y = 176;
+
+function parseNum(raw) {
+  const n = Number(String(raw || "").replace(/,/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function parseSimTimeline(timeline, { monsterHp = 10000, playerMaxHp = 10000, playerMaxSp = 1000 } = {}) {
+  const rows = Array.isArray(timeline) ? timeline : [];
+  const events = [];
+  const maxMobHp = Math.max(1, Number(monsterHp) || 1);
+  let curMobHp = maxMobHp;
+  let totalDamage = 0;
+  let kills = 0;
+  let maxTime = 0;
+
+  for (const row of rows) {
+    if (!row || typeof row.text !== "string") continue;
+    const at = Math.max(0, Number(row.at) || 0);
+    if (at > maxTime) maxTime = at;
+    const text = row.text.trim();
+    const kind = row.kind || "system";
+    const hp = Number.isFinite(Number(row.hp)) ? Number(row.hp) : playerMaxHp;
+    const sp = Number.isFinite(Number(row.sp)) ? Number(row.sp) : playerMaxSp;
+
+    // 1. Player attack / skill hit on main target
+    const hitM = text.match(/^(.+?)\s*·\s*(爆擊\s*)?造成\s*([\d,]+)\s*傷害(?:（([^）]+)）)?/);
+    if (hitM && kind === "player") {
+      const skillName = hitM[1].trim();
+      const crit = Boolean(hitM[2]);
+      const rawDamage = parseNum(hitM[3]);
+      let parts = null;
+      if (hitM[4] && hitM[4].includes("＋")) {
+        const parsed = hitM[4].split("＋").map(parseNum).filter((n) => n > 0);
+        if (parsed.length >= 2) parts = parsed;
+      }
+      // Dual-wield split "右手 X＋左手 Y"
+      if (!parts) {
+        const dualM = text.match(/右手\s*([\d,]+)＋左手\s*([\d,]+)/);
+        if (dualM) {
+          const r = parseNum(dualM[1]);
+          const l = parseNum(dualM[2]);
+          if (r > 0 && l > 0) parts = [r, l];
+        }
+      }
+      const effM = text.match(/（有效\s*([\d,]+)）/);
+      const effective = effM ? parseNum(effM[1]) : Math.min(rawDamage, curMobHp);
+      curMobHp = Math.max(0, curMobHp - effective);
+      totalDamage += effective;
+      const isNormal = skillName === "普攻" || skillName === "二刀連擊";
+      events.push({
+        at,
+        type: "playerHit",
+        skillName,
+        crit,
+        damage: rawDamage,
+        effective,
+        parts,
+        isNormal,
+        isDouble: skillName === "二刀連擊",
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 2. Player miss / blocked
+    const missM = text.match(/^(.+?)\s*·\s*(未命中|被擋下|未造成傷害)/);
+    if (missM && kind === "player") {
+      events.push({
+        at,
+        type: "playerMiss",
+        skillName: missM[1].trim(),
+        label: missM[2] === "被擋下" ? "BLOCK" : "MISS",
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 3. Player cast start
+    const castM = text.match(/^角色開始施放\s*(.+?)（詠唱\s*([\d.]+)\s*秒）/)
+      || text.match(/^開始詠唱\s*(.+?)（([\d.]+)s/);
+    if (castM && kind === "player") {
+      events.push({
+        at,
+        type: "playerCast",
+        skillName: castM[1].trim(),
+        castMs: Math.max(120, Math.round(Number(castM[2]) * 1000)),
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 4. Monster incoming damage on player
+    const takenM = text.match(/^(.+?)\s*·\s*受到\s*([\d,]+)\s*傷害/);
+    if (takenM && kind === "incoming") {
+      events.push({
+        at,
+        type: "taken",
+        source: takenM[1].trim(),
+        damage: parseNum(takenM[2]),
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 5. Monster attack miss / blocked
+    if (kind === "monster" && /普攻\s*·\s*(未命中|被擋下)/.test(text)) {
+      events.push({
+        at,
+        type: "mobMiss",
+        label: text.includes("被擋下") ? "BLOCK" : "MISS",
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 6. Monster cast / skill / heal
+    const mobCastM = text.match(/開始詠唱\s*(.+?)（([\d.]+)\s*秒）/);
+    if (mobCastM && kind === "monster") {
+      events.push({
+        at,
+        type: "mobCast",
+        skillName: mobCastM[1].trim(),
+        castMs: Math.max(150, Math.round(Number(mobCastM[2]) * 1000)),
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+    const mobHealM = text.match(/回復\s*([\d,]+)\s*HP/);
+    if (mobHealM && kind === "monster") {
+      const heal = parseNum(mobHealM[1]);
+      curMobHp = Math.min(maxMobHp, curMobHp + heal);
+      events.push({
+        at,
+        type: "mobHeal",
+        amount: heal,
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 7. Player heal / potion
+    const healM = text.match(/HP\s*\+([\d,]+)/) || (kind === "player" && text.match(/回復\s*\+?([\d,]+)\s*HP/));
+    if (healM) {
+      const amount = parseNum(healM[1]);
+      if (amount > 0) {
+        events.push({
+          at,
+          type: "heal",
+          amount,
+          hp,
+          sp,
+          mobHp: curMobHp,
+          totalDamage,
+          kills,
+          text,
+        });
+        continue;
+      }
+    }
+
+    // 8. Monster killed / respawned
+    if (text.startsWith("擊倒 ") && !text.startsWith("擊倒召喚物")) {
+      kills += 1;
+      curMobHp = 0;
+      events.push({
+        at,
+        type: "kill",
+        hp,
+        sp,
+        mobHp: 0,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+    if (text.startsWith("下一隻 ")) {
+      curMobHp = maxMobHp;
+      events.push({
+        at,
+        type: "respawn",
+        hp,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+      continue;
+    }
+
+    // 9. Player death
+    if (text === "角色倒下") {
+      events.push({
+        at,
+        type: "death",
+        hp: 0,
+        sp,
+        mobHp: curMobHp,
+        totalDamage,
+        kills,
+        text,
+      });
+    }
+  }
+
+  return {
+    events,
+    durationMs: Math.max(1000, maxTime + 600),
+    maxMobHp,
+    playerMaxHp: Math.max(1, Number(playerMaxHp) || 1),
+    playerMaxSp: Math.max(1, Number(playerMaxSp) || 1),
+  };
+}
+
+function loadImage(url) {
+  return new Promise((resolve) => {
+    if (!url) { resolve(null); return; }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function formatNum(n) {
+  return Math.round(Number(n) || 0).toLocaleString("en-US");
+}
+
+export function createDpsStageController(containerEl, { onRequestImportPack } = {}) {
+  if (!containerEl) return null;
+
+  containerEl.innerHTML = "";
+  containerEl.className = "dps-stage-wrap";
+
+  const head = document.createElement("div");
+  head.className = "dps-stage-head";
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "dps-stage-title-wrap";
+  const titleEl = document.createElement("strong");
+  titleEl.textContent = "模擬攻擊回放（第 1 輪實戰）";
+  const liveStatEl = document.createElement("span");
+  liveStatEl.className = "dps-stage-live-stat";
+  titleWrap.append(titleEl, liveStatEl);
+
+  const packHintBtn = document.createElement("button");
+  packHintBtn.type = "button";
+  packHintBtn.className = "btn btn-ghost btn-sm dps-stage-pack-btn";
+  packHintBtn.addEventListener("click", () => onRequestImportPack?.());
+
+  head.append(titleWrap, packHintBtn);
+
+  const canvasWrap = document.createElement("div");
+  canvasWrap.className = "dps-stage-canvas-wrap";
+  const canvas = document.createElement("canvas");
+  canvas.className = "dps-stage-canvas";
+  canvas.setAttribute("aria-label", "DPS 模擬戰鬥動畫舞台");
+  canvasWrap.append(canvas);
+
+  const controls = document.createElement("div");
+  controls.className = "dps-stage-controls";
+
+  const playBtn = document.createElement("button");
+  playBtn.type = "button";
+  playBtn.className = "btn btn-primary btn-sm";
+  playBtn.textContent = "⏸ 暫停";
+
+  const replayBtn = document.createElement("button");
+  replayBtn.type = "button";
+  replayBtn.className = "btn btn-outline btn-sm";
+  replayBtn.textContent = "↺ 重播";
+
+  const speedGroup = document.createElement("div");
+  speedGroup.className = "dps-stage-speeds";
+  const SPEEDS = [0.5, 1, 2, 4];
+  let playSpeed = 1;
+  const speedBtns = SPEEDS.map((spd) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `dps-speed-btn${spd === playSpeed ? " is-active" : ""}`;
+    b.textContent = `${spd}×`;
+    b.addEventListener("click", () => {
+      playSpeed = spd;
+      speedBtns.forEach((btn, idx) => btn.classList.toggle("is-active", SPEEDS[idx] === playSpeed));
+    });
+    speedGroup.append(b);
+    return b;
+  });
+
+  const scrubber = document.createElement("input");
+  scrubber.type = "range";
+  scrubber.className = "dps-stage-scrubber";
+  scrubber.min = "0";
+  scrubber.max = "1000";
+  scrubber.value = "0";
+  scrubber.setAttribute("aria-label", "回放進度");
+
+  const timeEl = document.createElement("span");
+  timeEl.className = "dps-stage-time";
+  timeEl.textContent = "0.0s / 0.0s";
+
+  controls.append(playBtn, replayBtn, speedGroup, scrubber, timeEl);
+
+  const tickerEl = document.createElement("div");
+  tickerEl.className = "dps-stage-ticker";
+  tickerEl.textContent = "準備播放模擬戰鬥…";
+
+  containerEl.append(head, canvasWrap, controls, tickerEl);
+
+  const ctx = canvas.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = STAGE_W * dpr;
+  canvas.height = STAGE_H * dpr;
+
+  // Simulation playback state
+  let parsed = null;
+  let meta = {
+    charName: "冒險者",
+    jobId: "novice",
+    sex: "M",
+    hair: 1,
+    hairColor: 0,
+    weaponId: null,
+    monsterId: 0,
+    monsterName: "目標怪物",
+    monsterLv: 1,
+    mapId: "",
+  };
+  let playing = false;
+  let simTimeMs = 0;
+  let nextEventIdx = 0;
+  let lastFrameTs = 0;
+  let rafId = 0;
+  let curPlayerHp = 1;
+  let curPlayerSp = 1;
+  let curMobHp = 1;
+  let curTotalDamage = 0;
+  let curKills = 0;
+  let playerDead = false;
+
+  // Visual transient effects
+  let playerAnim = { kind: "stand", startedAt: 0, until: 0 };
+  let mobAnim = { kind: "stand", startedAt: 0, until: 0 };
+  let playerCast = null; // { skillName, startMs, endMs }
+  let mobCast = null;
+  let shakeUntil = 0;
+  let shakeAmp = 0;
+  const pops = [];   // RO jumping damage numbers
+  const sparks = []; // Hit sparks / slashes
+
+  // Loaded sprite assets from optional resource pack
+  let assets = {
+    bgImg: null,
+    mobKind: "none",
+    mobSheetImg: null,
+    mobAnims: null,
+    mobPortraitImg: null,
+    avatar: null, // { bodyImg, bodyAnim, headImg, headAnim, weaponImg, weaponAnim }
+  };
+  let assetLoadToken = 0;
+
+  function updatePackHint() {
+    const sum = getPackSummary();
+    if (!sum.loaded) {
+      packHintBtn.textContent = "📦 匯入資源包顯示角色／魔物圖";
+    } else if (sum.hasBattleAvatar || sum.hasMobAnim) {
+      packHintBtn.textContent = "✓ 已套用資源包動畫";
+    } else {
+      packHintBtn.textContent = "✓ 已套用資源包圖檔";
+    }
+  }
+  updatePackHint();
+
+  async function reloadAssets() {
+    const token = ++assetLoadToken;
+    updatePackHint();
+    const sum = getPackSummary();
+    if (!sum.loaded) {
+      assets = { bgImg: null, mobKind: "none", mobSheetImg: null, mobAnims: null, mobPortraitImg: null, avatar: null };
+      drawFrame(performance.now());
+      return;
+    }
+
+    const [bgUrl, mobBundle, avBundle] = await Promise.all([
+      getMapBackdropUrl(meta.mapId),
+      loadMobSpriteBundle(meta.monsterId),
+      loadBattleAvatarBundle(meta.jobId, meta.sex, meta.hair, meta.hairColor, meta.weaponId),
+    ]);
+    if (token !== assetLoadToken) return;
+
+    const [bgImg, mobSheetImg, mobPortraitImg, bodyImg, headImg, weaponImg] = await Promise.all([
+      loadImage(bgUrl),
+      mobBundle?.kind === "sheet" ? loadImage(mobBundle.sheetUrl) : Promise.resolve(null),
+      mobBundle?.kind === "portrait" ? loadImage(mobBundle.portraitUrl) : Promise.resolve(null),
+      avBundle?.bodyUrl ? loadImage(avBundle.bodyUrl) : Promise.resolve(null),
+      avBundle?.headUrl ? loadImage(avBundle.headUrl) : Promise.resolve(null),
+      avBundle?.weaponUrl ? loadImage(avBundle.weaponUrl) : Promise.resolve(null),
+    ]);
+    if (token !== assetLoadToken) return;
+
+    assets = {
+      bgImg,
+      mobKind: mobSheetImg ? "sheet" : (mobPortraitImg ? "portrait" : "none"),
+      mobSheetImg,
+      mobAnims: mobBundle?.anims || null,
+      mobPortraitImg,
+      avatar: bodyImg ? {
+        bodyImg,
+        bodyAnim: avBundle.bodyAnim,
+        headImg,
+        headAnim: avBundle.headAnim,
+        weaponImg,
+        weaponAnim: avBundle.weaponAnim,
+      } : null,
+    };
+    drawFrame(performance.now());
+  }
+
+  subscribeResourcePack(() => {
+    void reloadAssets();
+  });
+
+  function spawnPop({ x, y, text, tone = "normal", delayMs = 0, big = false, riseOnly = false }) {
+    const now = performance.now() + delayMs;
+    const vx = riseOnly ? 0 : (Math.random() - 0.5) * 44;
+    pops.push({
+      x: x + (Math.random() - 0.5) * 24,
+      y,
+      text: String(text),
+      tone,
+      big,
+      riseOnly,
+      vx,
+      vy: big ? -168 : (riseOnly ? -46 : -136),
+      bornAt: now,
+      lifeMs: big ? 980 : 820,
+    });
+    if (pops.length > 48) pops.splice(0, pops.length - 48);
+  }
+
+  function spawnSpark(x, y, { color = "#f8fafc", count = 7, slash = true, ring = false } = {}) {
+    const now = performance.now();
+    sparks.push({
+      x,
+      y,
+      color,
+      slash,
+      ring,
+      angle: -0.7 + (Math.random() - 0.5) * 0.5,
+      particles: Array.from({ length: count }, (_, i) => {
+        const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const spd = 45 + Math.random() * 75;
+        return { vx: Math.cos(a) * spd, vy: Math.sin(a) * spd };
+      }),
+      bornAt: now,
+      lifeMs: 300,
+    });
+    if (sparks.length > 20) sparks.splice(0, sparks.length - 20);
+  }
+
+  function triggerEvent(ev, now) {
+    curPlayerHp = ev.hp;
+    curPlayerSp = ev.sp;
+    curMobHp = ev.mobHp;
+    curTotalDamage = ev.totalDamage;
+    curKills = ev.kills;
+    tickerEl.textContent = `${(ev.at / 1000).toFixed(2)}s · ${ev.text}`;
+
+    if (ev.type === "playerCast") {
+      playerAnim = { kind: "cast", startedAt: now, until: now + Math.min(2000, ev.castMs / playSpeed) };
+      playerCast = { skillName: ev.skillName, startMs: ev.at, endMs: ev.at + ev.castMs };
+      return;
+    }
+    if (ev.type === "mobCast") {
+      mobCast = { skillName: ev.skillName, startMs: ev.at, endMs: ev.at + ev.castMs };
+      return;
+    }
+    if (ev.type === "playerHit") {
+      playerCast = null;
+      playerAnim = { kind: "attack", startedAt: now, until: now + 260 };
+      mobAnim = { kind: "hit", startedAt: now, until: now + 220 };
+
+      if (ev.parts && ev.parts.length >= 2) {
+        ev.parts.forEach((part, idx) => {
+          spawnPop({
+            x: MOB_X,
+            y: MOB_Y - 62 - idx * 14,
+            text: formatNum(part),
+            tone: ev.crit ? "crit" : (ev.isDouble ? "double" : "skill"),
+            delayMs: idx * 55,
+            big: ev.crit,
+          });
+        });
+        if (ev.parts.length >= 3) {
+          spawnPop({
+            x: MOB_X,
+            y: MOB_Y - 102,
+            text: `${ev.skillName} ${formatNum(ev.damage)}`,
+            tone: "total",
+            delayMs: ev.parts.length * 45,
+            big: true,
+            riseOnly: true,
+          });
+        }
+      } else {
+        spawnPop({
+          x: MOB_X,
+          y: MOB_Y - 66,
+          text: formatNum(ev.damage),
+          tone: ev.crit ? "crit" : (ev.isNormal ? "normal" : "skill"),
+          big: ev.crit,
+        });
+      }
+      spawnSpark(MOB_X - 8, MOB_Y - 46, {
+        color: ev.crit ? "#fde047" : (ev.isNormal ? "#ffffff" : "#38bdf8"),
+        count: ev.crit ? 11 : 7,
+        slash: ev.isNormal || ev.crit,
+        ring: !ev.isNormal,
+      });
+      if (ev.crit) {
+        shakeUntil = now + 150;
+        shakeAmp = 3.5;
+      }
+      return;
+    }
+    if (ev.type === "playerMiss") {
+      playerAnim = { kind: "attack", startedAt: now, until: now + 220 };
+      spawnPop({ x: MOB_X, y: MOB_Y - 66, text: ev.label, tone: "miss", riseOnly: true });
+      return;
+    }
+    if (ev.type === "taken") {
+      mobCast = null;
+      mobAnim = { kind: "attack", startedAt: now, until: now + 280 };
+      playerAnim = { kind: "hit", startedAt: now, until: now + 200 };
+      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 64, text: formatNum(ev.damage), tone: "taken" });
+      spawnSpark(PLAYER_X + 8, PLAYER_Y - 44, { color: "#f87171", count: 6, slash: true });
+      return;
+    }
+    if (ev.type === "mobMiss") {
+      mobAnim = { kind: "attack", startedAt: now, until: now + 240 };
+      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 66, text: ev.label, tone: "miss", riseOnly: true });
+      return;
+    }
+    if (ev.type === "heal") {
+      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 72, text: `+${formatNum(ev.amount)}`, tone: "heal", riseOnly: true });
+      return;
+    }
+    if (ev.type === "mobHeal") {
+      spawnPop({ x: MOB_X, y: MOB_Y - 72, text: `+${formatNum(ev.amount)}`, tone: "heal", riseOnly: true });
+      return;
+    }
+    if (ev.type === "kill") {
+      mobCast = null;
+      mobAnim = { kind: "dead", startedAt: now, until: now + 450 };
+      shakeUntil = now + 180;
+      shakeAmp = 4;
+      spawnPop({ x: MOB_X, y: MOB_Y - 92, text: "擊倒！", tone: "crit", big: true, riseOnly: true });
+      return;
+    }
+    if (ev.type === "respawn") {
+      mobAnim = { kind: "stand", startedAt: now, until: 0 };
+      return;
+    }
+    if (ev.type === "death") {
+      playerDead = true;
+      playerAnim = { kind: "dead", startedAt: now, until: now + 99999 };
+      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 82, text: "倒下", tone: "taken", big: true, riseOnly: true });
+    }
+  }
+
+  function seekTo(ms) {
+    if (!parsed) return;
+    simTimeMs = Math.max(0, Math.min(parsed.durationMs, ms));
+    pops.length = 0;
+    sparks.length = 0;
+    playerCast = null;
+    mobCast = null;
+    playerDead = false;
+    playerAnim = { kind: "stand", startedAt: 0, until: 0 };
+    mobAnim = { kind: "stand", startedAt: 0, until: 0 };
+
+    curPlayerHp = parsed.playerMaxHp;
+    curPlayerSp = parsed.playerMaxSp;
+    curMobHp = parsed.maxMobHp;
+    curTotalDamage = 0;
+    curKills = 0;
+    let idx = 0;
+    let lastText = `對戰開始 · ${meta.monsterName}`;
+    while (idx < parsed.events.length && parsed.events[idx].at <= simTimeMs) {
+      const ev = parsed.events[idx];
+      curPlayerHp = ev.hp;
+      curPlayerSp = ev.sp;
+      curMobHp = ev.mobHp;
+      curTotalDamage = ev.totalDamage;
+      curKills = ev.kills;
+      if (ev.type === "death") playerDead = true;
+      lastText = `${(ev.at / 1000).toFixed(2)}s · ${ev.text}`;
+      idx += 1;
+    }
+    nextEventIdx = idx;
+    tickerEl.textContent = lastText;
+    updateHud();
+    drawFrame(performance.now());
+  }
+
+  function updateHud() {
+    if (!parsed) return;
+    const dur = parsed.durationMs || 1;
+    const ratio = Math.max(0, Math.min(1, simTimeMs / dur));
+    scrubber.value = String(Math.round(ratio * 1000));
+    timeEl.textContent = `${(simTimeMs / 1000).toFixed(1)}s / ${(dur / 1000).toFixed(1)}s`;
+    const liveDps = simTimeMs > 250 ? Math.round((curTotalDamage * 1000) / simTimeMs) : 0;
+    liveStatEl.textContent = `即時 DPS ${formatNum(liveDps)} · 累積 ${formatNum(curTotalDamage)}${curKills > 0 ? ` · 擊倒 ×${curKills}` : ""}`;
+  }
+
+  function pickAnimFrame(animObj, kind, elapsedMs, holdEnd = false) {
+    if (!animObj) return null;
+    const track = animObj[kind] || (kind === "attack" ? animObj.attack3 : null) || animObj.stand || animObj.idle || Object.values(animObj).find((t) => Array.isArray(t?.frames) && t.frames.length);
+    if (!track || !Array.isArray(track.frames) || !track.frames.length) return null;
+    const frameMs = track.ms > 0 ? track.ms : 110;
+    const rawIdx = Math.floor(Math.max(0, elapsedMs) / frameMs);
+    const idx = holdEnd ? Math.min(track.frames.length - 1, rawIdx) : (rawIdx % track.frames.length);
+    return track.frames[idx];
+  }
+
+  function drawFallbackFighter(x, y, isPlayer, animKind, animProg, now) {
+    ctx.save();
+    const bob = animKind === "stand" ? Math.sin(now / 260 + (isPlayer ? 0 : 2)) * 2.5 : 0;
+    const lunge = animKind === "attack" ? Math.sin(animProg * Math.PI) * (isPlayer ? 28 : -28) : 0;
+    const recoil = animKind === "hit" ? Math.sin(animProg * Math.PI) * (isPlayer ? -10 : 10) : 0;
+    const alpha = animKind === "dead" ? Math.max(0.18, 1 - animProg * 0.8) : 1;
+    ctx.globalAlpha = alpha;
+    ctx.translate(x + lunge + recoil, y + bob);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+    ctx.beginPath();
+    ctx.ellipse(0, 4, isPlayer ? 26 : 34, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isPlayer) {
+      // Stylized adventurer silhouette + weapon
+      ctx.fillStyle = animKind === "hit" ? "#fca5a5" : "#3b82f6";
+      ctx.beginPath();
+      ctx.roundRect(-16, -54, 32, 42, 10);
+      ctx.fill();
+      ctx.strokeStyle = "#93c5fd";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Head
+      ctx.fillStyle = "#fde68a";
+      ctx.beginPath();
+      ctx.arc(0, -68, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#f59e0b";
+      ctx.stroke();
+
+      // Weapon swing
+      ctx.save();
+      ctx.translate(12, -38);
+      const swingAngle = animKind === "attack" ? (-1.1 + animProg * 2.2) : -0.45;
+      ctx.rotate(swingAngle);
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(28, -22);
+      ctx.stroke();
+      ctx.restore();
+
+      if (animKind === "cast") {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 32 + Math.sin(now / 90) * 3, 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else {
+      // Stylized boss / monster emblem
+      const grad = ctx.createRadialGradient(-6, -52, 6, 0, -44, 42);
+      grad.addColorStop(0, animKind === "hit" ? "#ffffff" : "#f97316");
+      grad.addColorStop(1, animKind === "hit" ? "#fca5a5" : "#991b1b");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, -44, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fdba74";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Fierce eyes
+      ctx.fillStyle = "#fef08a";
+      ctx.beginPath();
+      ctx.ellipse(-12, -48, 5, 3, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(6, -48, 5, 3, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBar(x, y, w, h, ratio, color, bg = "rgba(15, 23, 42, 0.8)") {
+    const r = Math.max(0, Math.min(1, ratio));
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 1, y + 1, Math.max(0, (w - 2) * r), h - 2);
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  }
+
+  function drawFrame(now) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Camera micro-shake on heavy crits / kills
+    if (now < shakeUntil) {
+      const decay = (shakeUntil - now) / 180;
+      ctx.translate((Math.random() - 0.5) * shakeAmp * 2 * decay, (Math.random() - 0.5) * shakeAmp * 2 * decay);
+    }
+
+    // 1. Background
+    if (assets.bgImg) {
+      const scale = Math.max(STAGE_W / assets.bgImg.width, STAGE_H / assets.bgImg.height);
+      const dw = assets.bgImg.width * scale;
+      const dh = assets.bgImg.height * scale;
+      ctx.drawImage(assets.bgImg, (STAGE_W - dw) / 2, (STAGE_H - dh) / 2, dw, dh);
+      const overlay = ctx.createLinearGradient(0, 0, 0, STAGE_H);
+      overlay.addColorStop(0, "rgba(15, 23, 42, 0.48)");
+      overlay.addColorStop(0.65, "rgba(15, 23, 42, 0.24)");
+      overlay.addColorStop(1, "rgba(15, 23, 42, 0.72)");
+      ctx.fillStyle = overlay;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    } else {
+      const sky = ctx.createLinearGradient(0, 0, 0, STAGE_H);
+      sky.addColorStop(0, "#0f172a");
+      sky.addColorStop(0.58, "#1e293b");
+      sky.addColorStop(1, "#111827");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+      // Perspective arena floor
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 152);
+      ctx.lineTo(STAGE_W, 152);
+      for (let gx = -120; gx <= STAGE_W + 120; gx += 64) {
+        ctx.moveTo(STAGE_W / 2 + (gx - STAGE_W / 2) * 0.45, 152);
+        ctx.lineTo(gx, STAGE_H);
+      }
+      ctx.stroke();
+    }
+
+    // Resolve current animation states
+    const pKind = playerDead ? "dead" : (now < playerAnim.until ? playerAnim.kind : (playerCast ? "cast" : "stand"));
+    const pDur = Math.max(1, playerAnim.until - playerAnim.startedAt);
+    const pProg = Math.max(0, Math.min(1, (now - playerAnim.startedAt) / pDur));
+
+    const mKind = now < mobAnim.until ? mobAnim.kind : "stand";
+    const mDur = Math.max(1, mobAnim.until - mobAnim.startedAt);
+    const mProg = Math.max(0, Math.min(1, (now - mobAnim.startedAt) / mDur));
+
+    // 2. Player sprite (resource pack avatar or stylized fallback)
+    if (assets.avatar?.bodyImg && assets.avatar.bodyAnim) {
+      ctx.save();
+      const lunge = pKind === "attack" ? Math.sin(pProg * Math.PI) * 24 : 0;
+      const recoil = pKind === "hit" ? Math.sin(pProg * Math.PI) * -8 : 0;
+      ctx.translate(PLAYER_X + lunge + recoil, PLAYER_Y);
+      ctx.fillStyle = "rgba(0,0,0,0.38)";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 24, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const elapsed = now - (playerAnim.startedAt || 0);
+      const g = pickAnimFrame(assets.avatar.bodyAnim, pKind, elapsed, pKind === "dead");
+      if (g) {
+        const scale = 1.45;
+        ctx.imageSmoothingEnabled = false;
+        // Mirror horizontally so player faces right toward monster
+        ctx.scale(-scale, scale);
+        const drawLayer = (img, anim, isBody) => {
+          if (!img || !anim) return;
+          const r = isBody ? g : pickAnimFrame(anim, pKind, elapsed, pKind === "dead");
+          if (!r || r[2] <= 0 || r[3] <= 0) return;
+          const anchorDx = !isBody && (r[6] || r[7]) ? (g[6] - r[6]) : 0;
+          const anchorDy = !isBody && (r[6] || r[7]) ? (g[7] - r[7]) : 0;
+          ctx.drawImage(img, r[0], r[1], r[2], r[3], r[4] + anchorDx, r[5] + anchorDy, r[2], r[3]);
+        };
+        drawLayer(assets.avatar.bodyImg, assets.avatar.bodyAnim, true);
+        drawLayer(assets.avatar.headImg, assets.avatar.headAnim, false);
+        drawLayer(assets.avatar.weaponImg, assets.avatar.weaponAnim, false);
+      }
+      ctx.restore();
+    } else {
+      drawFallbackFighter(PLAYER_X, PLAYER_Y, true, pKind, pProg, now);
+    }
+
+    // 3. Monster sprite (watch spritesheet -> base portrait -> stylized fallback)
+    if (assets.mobKind === "sheet" && assets.mobSheetImg && assets.mobAnims) {
+      ctx.save();
+      const lunge = mKind === "attack" ? Math.sin(mProg * Math.PI) * -22 : 0;
+      const recoil = mKind === "hit" ? Math.sin(mProg * Math.PI) * 10 : 0;
+      ctx.translate(MOB_X + lunge + recoil, MOB_Y);
+      ctx.fillStyle = "rgba(0,0,0,0.4)";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 34, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const elapsed = now - (mobAnim.startedAt || 0);
+      const frame = pickAnimFrame(assets.mobAnims, mKind, elapsed, mKind === "dead");
+      if (frame && frame[2] > 0 && frame[3] > 0) {
+        const scale = Math.min(1.65, 138 / Math.max(frame[2], frame[3]));
+        ctx.imageSmoothingEnabled = false;
+        if (mKind === "hit") ctx.filter = "brightness(1.75)";
+        ctx.scale(scale, scale);
+        ctx.drawImage(assets.mobSheetImg, frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[2], frame[3]);
+      }
+      ctx.restore();
+    } else if (assets.mobKind === "portrait" && assets.mobPortraitImg) {
+      ctx.save();
+      const bob = mKind === "stand" ? Math.sin(now / 280) * 3 : 0;
+      const lunge = mKind === "attack" ? Math.sin(mProg * Math.PI) * -22 : 0;
+      const recoil = mKind === "hit" ? Math.sin(mProg * Math.PI) * 10 : 0;
+      const alpha = mKind === "dead" ? Math.max(0.15, 1 - mProg * 0.85) : 1;
+      ctx.globalAlpha = alpha;
+      ctx.translate(MOB_X + lunge + recoil, MOB_Y + bob);
+      ctx.fillStyle = "rgba(0,0,0,0.4)";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 34, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const img = assets.mobPortraitImg;
+      const scale = Math.min(1.5, 132 / Math.max(img.width, img.height));
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.imageSmoothingEnabled = false;
+      if (mKind === "hit") ctx.filter = "brightness(1.75)";
+      ctx.drawImage(img, -dw / 2, -dh + 4, dw, dh);
+      ctx.restore();
+    } else {
+      drawFallbackFighter(MOB_X, MOB_Y, false, mKind, mProg, now);
+    }
+
+    // 4. Cast bars
+    if (playerCast && simTimeMs >= playerCast.startMs && simTimeMs <= playerCast.endMs) {
+      const r = (simTimeMs - playerCast.startMs) / Math.max(1, playerCast.endMs - playerCast.startMs);
+      drawBar(PLAYER_X - 54, PLAYER_Y - 118, 108, 8, r, "#38bdf8");
+      ctx.font = "700 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillText(playerCast.skillName, PLAYER_X, PLAYER_Y - 123);
+    }
+    if (mobCast && simTimeMs >= mobCast.startMs && simTimeMs <= mobCast.endMs) {
+      const r = (simTimeMs - mobCast.startMs) / Math.max(1, mobCast.endMs - mobCast.startMs);
+      drawBar(MOB_X - 58, MOB_Y - 122, 116, 8, r, "#f97316");
+      ctx.font = "700 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffedd5";
+      ctx.fillText(mobCast.skillName, MOB_X, MOB_Y - 127);
+    }
+
+    // 5. Nameplates + HP / SP bars
+    ctx.textAlign = "center";
+    ctx.font = "700 12px sans-serif";
+    ctx.fillStyle = "#f1f5f9";
+    ctx.fillText(meta.charName, PLAYER_X, PLAYER_Y + 22);
+    if (parsed) {
+      drawBar(PLAYER_X - 56, PLAYER_Y + 28, 112, 8, curPlayerHp / parsed.playerMaxHp, "#22c55e");
+      drawBar(PLAYER_X - 56, PLAYER_Y + 38, 112, 6, curPlayerSp / parsed.playerMaxSp, "#3b82f6");
+    }
+
+    ctx.font = "700 12px sans-serif";
+    ctx.fillStyle = "#fef3c7";
+    ctx.fillText(`${meta.monsterName} Lv.${meta.monsterLv}`, MOB_X, MOB_Y + 22);
+    if (parsed) {
+      drawBar(MOB_X - 72, MOB_Y + 28, 144, 10, curMobHp / parsed.maxMobHp, "#ef4444");
+      ctx.font = "600 10px monospace";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(`HP ${formatNum(curMobHp)} / ${formatNum(parsed.maxMobHp)}`, MOB_X, MOB_Y + 51);
+    }
+
+    // 6. Hit sparks / slash arcs
+    for (let i = sparks.length - 1; i >= 0; i -= 1) {
+      const sp = sparks[i];
+      const age = now - sp.bornAt;
+      if (age >= sp.lifeMs) { sparks.splice(i, 1); continue; }
+      const t = age / sp.lifeMs;
+      ctx.save();
+      ctx.globalAlpha = 1 - t;
+      ctx.translate(sp.x, sp.y);
+      if (sp.slash) {
+        ctx.rotate(sp.angle);
+        ctx.strokeStyle = sp.color;
+        ctx.lineWidth = 4 * (1 - t);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-26, 0);
+        ctx.lineTo(26, 0);
+        ctx.stroke();
+      }
+      if (sp.ring) {
+        ctx.strokeStyle = sp.color;
+        ctx.lineWidth = 2.5 * (1 - t);
+        ctx.beginPath();
+        ctx.arc(0, 0, 12 + t * 32, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = sp.color;
+      for (const pt of sp.particles) {
+        ctx.beginPath();
+        ctx.arc(pt.vx * t * 0.45, pt.vy * t * 0.45, Math.max(1, 2.8 * (1 - t)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 7. RO Parabolic Jumping Damage Numbers
+    for (let i = pops.length - 1; i >= 0; i -= 1) {
+      const p = pops[i];
+      const age = now - p.bornAt;
+      if (age < 0) continue;
+      if (age >= p.lifeMs) { pops.splice(i, 1); continue; }
+      const t = age / 1000;
+      const norm = age / p.lifeMs;
+      const px = p.x + p.vx * t;
+      const py = p.riseOnly ? (p.y + p.vy * t) : (p.y + p.vy * t + 0.5 * 360 * t * t);
+      const alpha = norm > 0.72 ? Math.max(0, (1 - norm) / 0.28) : 1;
+      const popScale = norm < 0.14 ? (0.85 + (norm / 0.14) * (p.big ? 0.42 : 0.2)) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(px, py);
+      ctx.scale(popScale, popScale);
+
+      // RO Crit starburst backdrop
+      if (p.tone === "crit" && p.big) {
+        ctx.fillStyle = "rgba(234, 88, 12, 0.85)";
+        ctx.beginPath();
+        for (let k = 0; k < 12; k += 1) {
+          const rad = k % 2 === 0 ? 28 : 16;
+          const a = (Math.PI * 2 * k) / 12;
+          if (k === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad - 4);
+          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad - 4);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      const fontSize = p.big ? 21 : (p.tone === "miss" ? 13 : 16);
+      ctx.font = `900 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = p.big ? 4.5 : 3.5;
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.fillStyle = p.tone === "crit"
+        ? "#fef08a"
+        : p.tone === "double"
+          ? "#fde68a"
+          : p.tone === "skill"
+            ? "#7dd3fc"
+            : p.tone === "total"
+              ? "#fbbf24"
+              : p.tone === "taken"
+                ? "#f87171"
+                : p.tone === "heal"
+                  ? "#4ade80"
+                  : p.tone === "miss"
+                    ? "#cbd5e1"
+                    : "#ffffff";
+      ctx.strokeText(p.text, 0, 0);
+      ctx.fillText(p.text, 0, 0);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function step(now) {
+    rafId = 0;
+    if (!parsed) return;
+    if (playing) {
+      const dt = lastFrameTs ? Math.min(80, now - lastFrameTs) : 16;
+      lastFrameTs = now;
+      simTimeMs += dt * playSpeed;
+      while (nextEventIdx < parsed.events.length && parsed.events[nextEventIdx].at <= simTimeMs) {
+        triggerEvent(parsed.events[nextEventIdx], now);
+        nextEventIdx += 1;
+      }
+      if (simTimeMs >= parsed.durationMs) {
+        simTimeMs = parsed.durationMs;
+        playing = false;
+        playBtn.textContent = "▶ 播放";
+      }
+      updateHud();
+    }
+    drawFrame(now);
+    if (playing || pops.length > 0 || sparks.length > 0 || now < shakeUntil) {
+      rafId = requestAnimationFrame(step);
+    }
+  }
+
+  function startLoop() {
+    if (!rafId) {
+      lastFrameTs = performance.now();
+      rafId = requestAnimationFrame(step);
+    }
+  }
+
+  playBtn.addEventListener("click", () => {
+    if (!parsed) return;
+    if (playing) {
+      playing = false;
+      playBtn.textContent = "▶ 播放";
+    } else {
+      if (simTimeMs >= parsed.durationMs) seekTo(0);
+      playing = true;
+      playBtn.textContent = "⏸ 暫停";
+      startLoop();
+    }
+  });
+
+  replayBtn.addEventListener("click", () => {
+    if (!parsed) return;
+    seekTo(0);
+    playing = true;
+    playBtn.textContent = "⏸ 暫停";
+    startLoop();
+  });
+
+  scrubber.addEventListener("input", () => {
+    if (!parsed) return;
+    const ms = (Number(scrubber.value) / 1000) * parsed.durationMs;
+    seekTo(ms);
+  });
+
+  return {
+    loadSimulation(result, context = {}) {
+      if (!result || !Array.isArray(result.timeline) || result.supportReport) {
+        containerEl.hidden = true;
+        playing = false;
+        return;
+      }
+      containerEl.hidden = false;
+      meta = {
+        charName: context.charName || "冒險者",
+        jobId: context.jobId || "novice",
+        sex: context.sex || "M",
+        hair: context.hair ?? 1,
+        hairColor: context.hairColor ?? 0,
+        weaponId: context.weaponId ?? null,
+        monsterId: Number(context.monsterId) || 0,
+        monsterName: result.monster?.name || "目標怪物",
+        monsterLv: result.monster?.lv || 1,
+        mapId: context.mapId || "",
+      };
+      parsed = parseSimTimeline(result.timeline, {
+        monsterHp: result.monster?.hp || 10000,
+        playerMaxHp: context.maxHp || 10000,
+        playerMaxSp: context.maxSp || 1000,
+      });
+      seekTo(0);
+      playing = true;
+      playBtn.textContent = "⏸ 暫停";
+      void reloadAssets();
+      startLoop();
+    },
+    stop() {
+      playing = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    },
+  };
+}

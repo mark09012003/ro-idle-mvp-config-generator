@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-76a5343c9-2">
-  <script type="module" src="popup.js?v=pq-76a5343c9-5"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-76a5343c9-6">
+  <script type="module" src="popup.js?v=pq-76a5343c9-6"></script>
 </head>
 <body>
   <div class="shell">
@@ -30,6 +30,7 @@
       </div>
       <div class="topbar-actions">
         <a id="back-route" class="btn btn-ghost" href="../" hidden>← 巡迴配置</a>
+        <button id="toggle-resource-pack" class="btn btn-outline" type="button" title="選用：手動匯入 playpq.com 資源包，顯示角色／魔物戰鬥動畫與裝備技能圖示">📦 資源包</button>
         <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="切換淺色或深色模式">深／淺色</button>
         <button id="toggle-import" class="btn btn-outline" type="button" hidden>匯入遊戲角色</button>
         <button id="refresh" class="btn btn-primary" type="button" hidden>更新角色</button>
@@ -111,6 +112,26 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- Optional Local Resource Pack Drawer -->
+    <section id="resource-pack-drawer" class="panel rpack-drawer" hidden aria-label="本機資源包管理（選用）">
+      <div class="panel-head">
+        <div>
+          <h2>本機資源包（選用）</h2>
+          <p class="hint">可自行選擇與 <code>playpq.com</code> 相同的資源包檔案（基礎包／觀看動畫包／形象地圖包皆可複選匯入）。檔案<strong>僅儲存在您本機瀏覽器 IndexedDB</strong>，完全不上傳伺服器；未匯入也能正常使用所有計算與模擬動畫。</p>
+        </div>
+        <button id="close-resource-pack" class="btn btn-ghost" type="button">收合</button>
+      </div>
+      <div class="rpack-controls">
+        <label class="btn btn-primary file-label">
+          📦 選擇資源包檔案（可複選 .zip）
+          <input id="rpack-file-input" type="file" multiple hidden>
+        </label>
+        <button id="rpack-clear-all" class="btn btn-danger-ghost" type="button" hidden>清除全部資源包</button>
+        <span id="rpack-status" class="rpack-status" aria-live="polite">尚未匯入資源包（目前使用內建代用圖示與舞台）</span>
+      </div>
+      <ul id="rpack-list" class="rpack-list" hidden></ul>
     </section>
 
     <p id="status" class="status-banner" role="status" aria-live="polite"></p>
@@ -331,11 +352,12 @@
               </div>
             </div>
             <div class="skill-mode-bar" role="group" aria-label="技能顯示方式">
-              <button id="skill-view-tree" class="mode-tab is-active" type="button" data-skill-view="tree">⊞ 圖示化技能樹（含箭頭）</button>
+              <button id="skill-view-columns" class="mode-tab is-active" type="button" data-skill-view="columns">⊞ 並排配點（推薦）</button>
               <button id="skill-view-list" class="mode-tab" type="button" data-skill-view="list">☰ 清單模式</button>
-              <button id="skill-tree-zoom" class="btn btn-sm btn-ghost skill-zoom-btn" type="button" title="縮放技能樹以適應窄螢幕">縮放：100%</button>
-              <button id="skill-tree-fit" class="btn btn-sm btn-ghost" type="button" title="依容器寬度自動縮放整張技能樹">符合寬度</button>
-              <button id="skill-tree-focus" class="btn btn-sm btn-ghost" type="button" title="捲動回已選取或已學習的技能節點">回到節點</button>
+              <button id="skill-view-tree" class="mode-tab" type="button" data-skill-view="tree">⇶ 舊版樹狀</button>
+              <button id="skill-tree-zoom" class="btn btn-sm btn-ghost skill-zoom-btn" type="button" title="縮放技能樹以適應窄螢幕" hidden>縮放：100%</button>
+              <button id="skill-tree-fit" class="btn btn-sm btn-ghost" type="button" title="依容器寬度自動縮放整張技能樹" hidden>符合寬度</button>
+              <button id="skill-tree-focus" class="btn btn-sm btn-ghost" type="button" title="捲動回已選取或已學習的技能節點" hidden>回到節點</button>
             </div>
             <div class="skill-toolbar">
               <input id="skill-tree-search" type="search" placeholder="搜尋技能名稱或說明…" autocomplete="off">
@@ -360,8 +382,11 @@
               </div>
             </section>
 
-            <!-- Visual RO Skill Tree Graph View -->
-            <div id="skill-tree-graph-wrap" class="skill-graph-wrap">
+            <!-- Clean Multi-Column Skill Board (Default) -->
+            <div id="skill-columns-wrap" class="st-sk-columns-wrap"></div>
+
+            <!-- Legacy Visual RO Skill Tree Graph View -->
+            <div id="skill-tree-graph-wrap" class="skill-graph-wrap" hidden>
               <div id="skill-inspector" class="skill-inspector" hidden></div>
               <div class="skill-graph-section" id="skill-graph-connected-sec">
                 <div class="skill-section-title">前置連動技能樹</div>
@@ -1123,6 +1148,9 @@
             </div>
             <p id="summon-summary" class="result-meta" hidden></p>
             <p id="combat-stats" class="result-meta"></p>
+
+            <!-- 2D Simulated Combat Playback Stage -->
+            <div id="dps-combat-stage" class="dps-stage-wrap" hidden></div>
 
             <div class="table-scroll">
               <table>

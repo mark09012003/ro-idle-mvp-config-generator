@@ -1,6 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-3";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-6";
+import {createDpsStageController} from "./dps-stage.js?v=pq-76a5343c9-6";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-6";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -192,13 +195,14 @@ let skillFilterMode = "all";
 let skillViewMode = (() => {
   try {
     const saved = localStorage.getItem(SKILL_VIEW_STORAGE_KEY);
-    if (saved === "list" || saved === "tree") return saved;
-    if (typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches) return "list";
-    return "tree";
+    if (saved === "columns" || saved === "list" || saved === "tree") return saved;
+    return "columns";
   } catch {
-    return "tree";
+    return "columns";
   }
 })();
+let skillColumnsCtrl = null;
+let dpsStageCtrl = null;
 let skillTreeZoom = 1;
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
@@ -1643,15 +1647,9 @@ function setSkillLevel(skillId, targetLv) {
       }
       const nextBd = getSkillTierBreakdown(jobDef, nextMap, c.jobLv, currentFirstJobLv);
       const touchesSecondJob = nextBd.secondJobIds.has(skillId) || prereqs.some(p => nextBd.secondJobIds.has(p.id));
-      if (nextBd.isSecondJob && touchesSecondJob) {
-        if (nextBd.firstSpent < nextBd.firstReq) {
-          $("status").textContent = `二轉技能需先在一轉技能投入 ${nextBd.firstReq} 點（目前 ${nextBd.firstSpent} 點，尚差 ${nextBd.firstReq - nextBd.firstSpent} 點；以一轉 Job ${currentFirstJobLv} 轉職計算）。可先配完一轉技能，或勾選「不限技能點」。`;
-          return;
-        }
-        if (nextBd.secondSpent > nextBd.secondCap) {
-          $("status").textContent = `二轉技能點數上限為 ${nextBd.secondCap} 點（目前需要 ${nextBd.secondSpent} 點，Job Lv ${c.jobLv}）。可提高 Job Lv 或勾選「不限技能點」。`;
-          return;
-        }
+      if (nextBd.isSecondJob && touchesSecondJob && nextBd.secondSpent > nextBd.secondCap) {
+        $("status").textContent = `二轉技能點數上限為 ${nextBd.secondCap} 點（目前需要 ${nextBd.secondSpent} 點，Job Lv ${c.jobLv}）。可提高 Job Lv 或勾選「不限技能點」。`;
+        return;
       }
       if (nextBd.totalUsed > maxPts) {
         $("status").textContent = `技能點數不足（需要 ${nextBd.totalUsed} 點，目前可用 ${maxPts} 點）。可提高 Job Lv 或勾選「不限技能點」。`;
@@ -1680,13 +1678,7 @@ function setSkillLevel(skillId, targetLv) {
         }
       }
     }
-    if (!freeSkills) {
-      const nextBd = getSkillTierBreakdown(jobDef, nextMap, c.jobLv, currentFirstJobLv);
-      if (nextBd.isSecondJob && nextBd.secondSpent > 0 && nextBd.firstSpent < nextBd.firstReq) {
-        $("status").textContent = `目前已配置二轉技能（${nextBd.secondSpent} 點），一轉技能投入不可低於 ${nextBd.firstReq} 點（降低後為 ${nextBd.firstSpent} 點）。請先減少二轉技能，或勾選「不限技能點」。`;
-        return;
-      }
-    }
+    // Allow lowering 1st-job skills even when 2nd-job skills are drafted; 1st-job column header shows the remaining quota reminder.
   }
 
   c.skills = nextMap;
@@ -2281,17 +2273,49 @@ function renderSkillTree() {
   });
   const matchSet = new Set(filtered.map(s => s.id));
 
+  const isColumns = skillViewMode === "columns";
   const isTree = skillViewMode === "tree";
   for (const b of document.querySelectorAll("[data-skill-view]")) {
     b.classList.toggle("is-active", b.dataset.skillView === skillViewMode);
   }
-  if ($("skill-view-hint")) {
-    $("skill-view-hint").textContent = isTree
-      ? "點擊技能或「＋」會自動補足前置等級（綠色實線箭頭＝已達成，虛線箭頭＝未達成）；二轉技能須先在一轉投入達標點數（依一轉轉職 Job Lv）；右鍵或「−」降級。"
-      : "清單模式：點擊「＋／滿」會自動補足前置技能等級並依一轉／二轉點數規則檢核；已學的主動攻擊技能可勾選「掛機施放」。";
+  for (const zid of ["skill-tree-zoom", "skill-tree-fit", "skill-tree-focus"]) {
+    if ($(zid)) $(zid).hidden = !isTree;
   }
+  if ($("skill-view-hint")) {
+    $("skill-view-hint").textContent = isColumns
+      ? "並排模式：固定四格 [退回/最小] [−] [＋] [滿] 按鈕，點 ＋／滿 自動補足前置；二轉預設隱藏初學欄（可勾選「顯示初學」），一轉可點「預覽二轉」試算轉職等級。"
+      : isTree
+        ? "舊版樹狀模式：點擊技能或「＋」會自動補足前置等級；右鍵或「−」降級。"
+        : "清單模式：點擊「＋／滿」會自動補足前置技能等級；已學的主動攻擊技能可勾選「掛機施放」。";
+  }
+  if ($("skill-columns-wrap")) $("skill-columns-wrap").hidden = !isColumns;
   $("skill-tree-graph-wrap").hidden = !isTree;
-  $("skill-tree-list").hidden = isTree;
+  $("skill-tree-list").hidden = isColumns || isTree;
+  if (isColumns) {
+    if (!skillColumnsCtrl && $("skill-columns-wrap")) {
+      skillColumnsCtrl = createStudioSkillColumnsController({
+        mountEl: $("skill-columns-wrap"),
+        createFallbackIconEl: createSkillIconEl,
+        getDescriptionAt: skillDescriptionAt,
+        onSetRealSkillLevel: (sid, lv) => setSkillLevel(sid, lv),
+        onToggleAutoCast: (sid, checked) => {
+          toggleAutoCastSkill(sid, checked);
+          renderSkillTree();
+        },
+        onRequestRerender: () => renderSkillTree(),
+      });
+    }
+    skillColumnsCtrl?.render({
+      jobMap,
+      character: c,
+      matchSet,
+      autoCastSet,
+      breakdown,
+      freeSkills,
+    });
+    return;
+  }
+  skillColumnsCtrl?.hideTooltip();
   if (isTree) {
     renderSkillTreeGraph(jobDef, matchSet, autoCastSet, skillNameById, breakdown, freeSkills);
     return;
@@ -3064,7 +3088,29 @@ function buildGearSlotCard(id, name, blocked) {
   if (def) {
     const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
     const slotStr = def.cardSlots > 0 ? ` [${def.cardSlots}]` : "";
-    title.textContent = `${refStr}${def.name}${slotStr}${entry.broken ? "（損壞）" : ""}`;
+    const labelText = `${refStr}${def.name}${slotStr}${entry.broken ? "（損壞）" : ""}`;
+    const cachedUrl = getItemIconUrlSync(entry.itemId);
+    if (cachedUrl) {
+      const icon = document.createElement("img");
+      icon.className = "rpack-item-icon";
+      icon.src = cachedUrl;
+      icon.alt = "";
+      icon.width = 20;
+      icon.height = 20;
+      title.append(icon, document.createTextNode(labelText));
+    } else {
+      title.textContent = labelText;
+      getItemIconUrl(entry.itemId).then(url => {
+        if (!url || !title.isConnected || title.querySelector(".rpack-item-icon")) return;
+        const icon = document.createElement("img");
+        icon.className = "rpack-item-icon";
+        icon.src = url;
+        icon.alt = "";
+        icon.width = 20;
+        icon.height = 20;
+        title.prepend(icon);
+      });
+    }
   } else if (blockedBy) {
     title.textContent = `（${blockedBy}）`;
   } else {
@@ -6563,6 +6609,8 @@ function show(result, {scroll = false} = {}) {
     renderSongEffects(result.songs);
     showDefense(null, result.trials, false);
     showTimeline(result.timeline, result.timelineCount);
+    dpsStageCtrl?.stop();
+    if ($("dps-combat-stage")) $("dps-combat-stage").hidden = true;
     $("result").hidden = false;
     renderBuildProgressBar();
     if (scroll) $("result").scrollIntoView({behavior: "smooth", block: "nearest"});
@@ -6644,6 +6692,35 @@ function show(result, {scroll = false} = {}) {
   renderSongEffects(result.songs);
   showDefense(result.defense, result.trials, result.invincible);
   showTimeline(result.timeline, result.timelineCount);
+  if ($("dps-combat-stage")) {
+    if (!dpsStageCtrl) {
+      dpsStageCtrl = createDpsStageController($("dps-combat-stage"), {
+        onRequestImportPack: () => {
+          const d = $("resource-pack-drawer");
+          if (d) {
+            d.hidden = false;
+            d.scrollIntoView({behavior: "smooth", block: "nearest"});
+          }
+        },
+      });
+    }
+    const maxHpStat = lastPreview?.stats?.find?.(s => s.label === "MaxHP")?.value;
+    const maxSpStat = lastPreview?.stats?.find?.(s => s.label === "MaxSP")?.value;
+    const firstHp = result.timeline?.find?.(e => Number.isFinite(Number(e.hp)) && Number(e.hp) > 0)?.hp;
+    const firstSp = result.timeline?.find?.(e => Number.isFinite(Number(e.sp)) && Number(e.sp) > 0)?.sp;
+    dpsStageCtrl?.loadSimulation(result, {
+      charName: snapshot?.character?.name || "冒險者",
+      jobId: snapshot?.character?.job || "novice",
+      sex: snapshot?.character?.sex || "M",
+      hair: snapshot?.character?.hair ?? 1,
+      hairColor: snapshot?.character?.hairColor ?? 0,
+      weaponId: effectiveSlotEntry("weapon")?.itemId ?? null,
+      monsterId: Number($("monster")?.value) || 0,
+      mapId: snapshot?.config?.lockMap || "",
+      maxHp: Number(maxHpStat) || Number(firstHp) || 10000,
+      maxSp: Number(maxSpStat) || Number(firstSp) || 1000,
+    });
+  }
   $("result").hidden = false;
   renderBuildProgressBar();
   if (scroll) $("result").scrollIntoView({behavior: "smooth", block: "nearest"});
@@ -8893,7 +8970,93 @@ function setupWebMode() {
   }
 }
 
+function setupResourcePackUi() {
+  const toggleBtn = $("toggle-resource-pack");
+  const drawer = $("resource-pack-drawer");
+  const closeBtn = $("close-resource-pack");
+  const fileInput = $("rpack-file-input");
+  const clearBtn = $("rpack-clear-all");
+  const statusEl = $("rpack-status");
+  const listEl = $("rpack-list");
+  if (!toggleBtn || !drawer) return;
+
+  const fmtSize = bytes => {
+    const mb = (Number(bytes) || 0) / (1024 * 1024);
+    return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round((Number(bytes) || 0) / 1024))} KB`;
+  };
+
+  const renderPackUi = summary => {
+    const sum = summary || getPackSummary();
+    toggleBtn.textContent = sum.loaded ? `📦 資源包 (${sum.packs.length})` : "📦 資源包";
+    toggleBtn.classList.toggle("is-loaded", sum.loaded);
+    if (clearBtn) clearBtn.hidden = !sum.loaded;
+    if (statusEl) {
+      if (!sum.loaded) {
+        statusEl.textContent = "尚未匯入資源包（目前使用內建代用圖示與舞台）";
+      } else {
+        const caps = [
+          sum.hasSkills && "技能圖示",
+          sum.hasItems && "裝備圖示",
+          (sum.hasMobAnim || sum.hasMobPortrait) && "魔物圖",
+          sum.hasBattleAvatar && "角色動作",
+        ].filter(Boolean);
+        statusEl.textContent = `已載入 ${sum.packs.length} 個資源包（共 ${sum.totalFiles.toLocaleString("en-US")} 檔${caps.length ? ` · ${caps.join("／")}` : ""}）`;
+      }
+    }
+    if (listEl) {
+      listEl.hidden = !sum.loaded;
+      listEl.replaceChildren(...sum.packs.map(pk => {
+        const li = document.createElement("li");
+        li.className = "rpack-item";
+        const info = document.createElement("span");
+        info.textContent = `${pk.label} · ${pk.fileName}（${pk.count.toLocaleString("en-US")} 檔，${fmtSize(pk.size)}）`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "btn btn-ghost btn-sm";
+        rm.textContent = "移除";
+        rm.onclick = async () => {
+          await removePack(pk.key);
+        };
+        li.append(info, rm);
+        return li;
+      }));
+    }
+  };
+
+  toggleBtn.onclick = () => { drawer.hidden = !drawer.hidden; };
+  if (closeBtn) closeBtn.onclick = () => { drawer.hidden = true; };
+  if (fileInput) {
+    fileInput.onchange = async () => {
+      const files = fileInput.files;
+      if (!files || !files.length) return;
+      try {
+        await importPackFiles(files, msg => {
+          if (statusEl) statusEl.textContent = msg;
+        });
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `匯入失敗：${err?.message || String(err)}`;
+      } finally {
+        fileInput.value = "";
+      }
+    };
+  }
+  if (clearBtn) {
+    clearBtn.onclick = async () => {
+      if (!window.confirm("確定要清除 Studio 本機快取的全部資源包嗎？")) return;
+      await clearAllPacks();
+    };
+  }
+
+  subscribeResourcePack(sum => {
+    renderPackUi(sum);
+    renderSkillTree();
+    renderGearGrid();
+  });
+  void initResourcePack().then(renderPackUi);
+}
+
 async function init() {
+  setupResourcePackUi();
   try {
     if (isExtension) {
       $("refresh").hidden = false;
