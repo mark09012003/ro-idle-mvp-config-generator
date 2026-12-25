@@ -1,12 +1,14 @@
-// Studio 2D Simulated Combat Stage (RO-style damage pops + optional resource pack sprites)
+// Studio 2D Simulated Combat Stage (RO-style damage pops + optional resource pack sprites + skill VFX)
 import {
   getMapBackdropUrl,
   getPackSummary,
   loadBattleAvatarBundle,
+  loadEffectBundle,
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-76a5343c9-9";
+} from "./resource-pack.js?v=pq-76a5343c9-10";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-76a5343c9-10";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -306,7 +308,10 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
   const canvas = document.createElement("canvas");
   canvas.className = "dps-stage-canvas";
   canvas.setAttribute("aria-label", "DPS 模擬戰鬥動畫舞台");
-  canvasWrap.append(canvas);
+  const fxCanvas = document.createElement("canvas");
+  fxCanvas.className = "dps-stage-fx-canvas";
+  fxCanvas.setAttribute("aria-hidden", "true");
+  canvasWrap.append(canvas, fxCanvas);
 
   const controls = document.createElement("div");
   controls.className = "dps-stage-controls";
@@ -362,6 +367,9 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = STAGE_W * dpr;
   canvas.height = STAGE_H * dpr;
+  fxCanvas.width = STAGE_W * dpr;
+  fxCanvas.height = STAGE_H * dpr;
+  const fxEngine = createSkillFxEngine(fxCanvas, { loadEffectBundle, stageW: STAGE_W, stageH: STAGE_H });
 
   // Simulation playback state
   let parsed = null;
@@ -382,6 +390,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     monsterName: "目標怪物",
     monsterLv: 1,
     mapId: "",
+    skillNameToId: new Map(),
+    skillLevels: {},
   };
   let playing = false;
   let simTimeMs = 0;
@@ -420,6 +430,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     const sum = getPackSummary();
     if (!sum.loaded) {
       packHintBtn.textContent = "📦 匯入資源包顯示角色／魔物圖";
+    } else if (sum.hasSkillEffects && (sum.hasBattleAvatar || sum.hasMobAnim)) {
+      packHintBtn.textContent = "✓ 已套用角色／魔物與技能動畫";
     } else if (sum.hasBattleAvatar || sum.hasMobAnim) {
       packHintBtn.textContent = "✓ 已套用資源包動畫";
     } else if (sum.hasStandingAvatar) {
@@ -515,6 +527,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
   }
 
   subscribeResourcePack(() => {
+    fxEngine.resetPackCache();
     void reloadAssets();
   });
 
@@ -615,6 +628,19 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         slash: ev.isNormal || ev.crit,
         ring: !ev.isNormal,
       });
+      if (!ev.isNormal) {
+        const sid = meta.skillNameToId?.get?.(ev.skillName) || "";
+        const sLv = sid ? (meta.skillLevels?.[sid] || 5) : 5;
+        const sum = getPackSummary();
+        fxEngine.playSkill(sid, {
+          skillName: ev.skillName,
+          caster: { x: PLAYER_X, y: PLAYER_Y },
+          target: { x: MOB_X, y: MOB_Y },
+          lv: sLv,
+          now,
+          hasPackEffects: sum.hasSkillEffects,
+        });
+      }
       if (ev.crit) {
         shakeUntil = now + 150;
         shakeAmp = 3.5;
@@ -641,6 +667,14 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     }
     if (ev.type === "heal") {
       spawnPop({ x: PLAYER_X, y: PLAYER_Y - 72, text: `+${formatNum(ev.amount)}`, tone: "heal", riseOnly: true });
+      fxEngine.playSkill("AL_HEAL", {
+        skillName: "治癒術",
+        caster: { x: PLAYER_X, y: PLAYER_Y },
+        target: { x: PLAYER_X, y: PLAYER_Y },
+        lv: 10,
+        now,
+        hasPackEffects: getPackSummary().hasSkillEffects,
+      });
       return;
     }
     if (ev.type === "mobHeal") {
@@ -671,6 +705,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     simTimeMs = Math.max(0, Math.min(parsed.durationMs, ms));
     pops.length = 0;
     sparks.length = 0;
+    fxEngine.clear();
+    fxEngine.render(performance.now());
     playerCast = null;
     mobCast = null;
     playerDead = false;
@@ -1333,7 +1369,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       updateHud();
     }
     drawFrame(now);
-    if (playing || pops.length > 0 || sparks.length > 0 || now < shakeUntil) {
+    fxEngine.render(now);
+    if (playing || pops.length > 0 || sparks.length > 0 || fxEngine.hasActive() || now < shakeUntil) {
       rafId = requestAnimationFrame(step);
     }
   }
@@ -1397,6 +1434,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         monsterName: result.monster?.name || "目標怪物",
         monsterLv: result.monster?.lv || 1,
         mapId: context.mapId || "",
+        skillNameToId: context.skillNameToId instanceof Map ? context.skillNameToId : new Map(),
+        skillLevels: context.skillLevels || {},
       };
       parsed = parseSimTimeline(result.timeline, {
         monsterHp: result.monster?.hp || 10000,
@@ -1411,10 +1450,510 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     },
     stop() {
       playing = false;
+      fxEngine.clear();
+      fxEngine.render(performance.now());
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
+    },
+  };
+}
+
+// ── Build Tab Standing Character Avatar Showcase (above 6-Stat Radar) ────────
+const AVATAR_DIR_LABELS = ["正面", "左前", "左側", "左後", "背面", "右後", "右側", "右前"];
+const GENDER_LOCKED_FEMALE = new Set(["dancer", "gypsy"]);
+const GENDER_LOCKED_MALE = new Set(["bard", "clown"]);
+
+function getPreviewJobStyle(jobId) {
+  const j = String(jobId || "novice").toLowerCase();
+  if (/knight|crusader|paladin|swordman/.test(j)) return { body: "#dc2626", trim: "#fca5a5", cape: "#7f1d1d", weapon: "sword", hat: "helm" };
+  if (/wizard|sage|professor|mage/.test(j)) return { body: "#4f46e5", trim: "#a5b4fc", cape: "#312e81", weapon: "staff", hat: "wizard" };
+  if (/priest|acolyte/.test(j)) return { body: "#0ea5e9", trim: "#fef08a", cape: "#e0f2fe", weapon: "staff", hat: "halo" };
+  if (/monk|champion/.test(j)) return { body: "#d97706", trim: "#fde68a", cape: "#78350f", weapon: "fist", hat: "band" };
+  if (/hunter|sniper|archer/.test(j)) return { body: "#16a34a", trim: "#86efac", cape: "#14532d", weapon: "bow", hat: "feather" };
+  if (/bard|clown|dancer|gypsy/.test(j)) return { body: "#db2777", trim: "#fbcfe8", cape: "#831843", weapon: "harp", hat: "feather" };
+  if (/assassin|rogue|stalker|thief/.test(j)) return { body: "#7c3aed", trim: "#c4b5fd", cape: "#3b0764", weapon: "dagger", hat: "hood" };
+  if (/blacksmith|whitesmith|alchemist|creator|merchant/.test(j)) return { body: "#ca8a04", trim: "#fde047", cape: "#713f12", weapon: "axe", hat: "band" };
+  return { body: "#3b82f6", trim: "#93c5fd", cape: "#1e3a8a", weapon: "sword", hat: "band" };
+}
+
+function drawPreviewFallbackChar(ctx, cx, cy, spec) {
+  const st = getPreviewJobStyle(spec.jobId);
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(15, 23, 42, 0.32)";
+  ctx.beginPath();
+  ctx.ellipse(0, 6, spec.riding ? 34 : 26, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Optional pushcart behind character
+  if (spec.cart) {
+    ctx.save();
+    ctx.fillStyle = "#92400e";
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-64, -38, 34, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.arc(-54, -12, 7, 0, Math.PI * 2);
+    ctx.arc(-38, -12, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Optional riding mount silhouette
+  const mountLift = spec.riding ? -10 : 0;
+  if (spec.riding) {
+    ctx.fillStyle = "#d97706";
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, -14, 26, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.translate(0, mountLift);
+
+  // Cape
+  ctx.fillStyle = st.cape;
+  ctx.beginPath();
+  ctx.moveTo(-14, -52);
+  ctx.lineTo(-24, -10);
+  ctx.lineTo(24, -10);
+  ctx.lineTo(14, -52);
+  ctx.closePath();
+  ctx.fill();
+
+  // Body / armor
+  ctx.fillStyle = st.body;
+  ctx.beginPath();
+  ctx.roundRect(-16, -54, 32, 42, 10);
+  ctx.fill();
+  ctx.strokeStyle = st.trim;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = "#fde68a";
+  ctx.beginPath();
+  ctx.arc(0, -68, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#f59e0b";
+  ctx.stroke();
+
+  // Hair tuft (slight difference by sex)
+  ctx.fillStyle = spec.sex === "f" ? "#ec4899" : "#92400e";
+  ctx.beginPath();
+  ctx.arc(0, -72, 14, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.fill();
+  if (spec.sex === "f") {
+    ctx.beginPath();
+    ctx.ellipse(-12, -62, 4, 11, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(12, -62, 4, 11, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Job hat / headgear accent
+  if (spec.headgear?.top) {
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(-12, -80);
+    ctx.lineTo(-7, -92);
+    ctx.lineTo(0, -84);
+    ctx.lineTo(7, -92);
+    ctx.lineTo(12, -80);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  } else if (st.hat === "wizard") {
+    ctx.fillStyle = st.body;
+    ctx.beginPath();
+    ctx.moveTo(-18, -77);
+    ctx.lineTo(18, -77);
+    ctx.lineTo(0, -104);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = st.trim;
+    ctx.stroke();
+  } else if (st.hat === "halo") {
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -89, 13, 4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Shield
+  if (spec.hasShield) {
+    ctx.fillStyle = "#94a3b8";
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-24, -44, 14, 20, 5);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Weapon
+  const wt = String(spec.weaponType || "");
+  const wk = wt === "bow" ? "bow"
+    : (wt === "staff" || wt === "2hStaff" || wt === "book") ? "staff"
+      : (wt === "dagger" || wt === "katar") ? "dagger"
+        : (wt === "1hAxe" || wt === "2hAxe" || wt === "mace") ? "axe"
+          : (wt === "1hSpear" || wt === "2hSpear") ? "spear"
+            : wt === "knuckle" ? "fist"
+              : st.weapon;
+  ctx.save();
+  ctx.translate(16, -34);
+  if (wk === "bow") {
+    ctx.strokeStyle = "#d97706";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(4, 0, 18, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.stroke();
+  } else if (wk === "staff") {
+    ctx.strokeStyle = "#d97706";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 20);
+    ctx.lineTo(8, -26);
+    ctx.stroke();
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(9, -28, 5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (wk === "spear") {
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-2, 22);
+    ctx.lineTo(14, -32);
+    ctx.stroke();
+  } else if (wk === "axe") {
+    ctx.strokeStyle = "#92400e";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 16);
+    ctx.lineTo(14, -18);
+    ctx.stroke();
+    ctx.fillStyle = "#cbd5e1";
+    ctx.beginPath();
+    ctx.arc(14, -18, 9, -0.5, 1.6);
+    ctx.fill();
+  } else if (wk === "dagger") {
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(14, -10);
+    ctx.stroke();
+  } else if (wk === "fist") {
+    ctx.fillStyle = "#fde047";
+    ctx.beginPath();
+    ctx.arc(6, 0, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 3.8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(18, -20);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Falcon
+  if (spec.falcon) {
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.ellipse(26, -86, 11, 5, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+export function createBuildAvatarController(containerEl, { onRequestImportPack, onChangeSex } = {}) {
+  if (!containerEl) return null;
+
+  const W = 240;
+  const H = 140;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  containerEl.innerHTML = "";
+  containerEl.className = "build-avatar-box";
+
+  const stage = document.createElement("div");
+  stage.className = "build-avatar-stage";
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "build-avatar-canvas";
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.setAttribute("aria-label", "角色形象預覽");
+
+  const packBtn = document.createElement("button");
+  packBtn.type = "button";
+  packBtn.className = "build-avatar-pack-pill";
+  packBtn.textContent = "📦 匯入圖包";
+  packBtn.title = "匯入 playpq.com 資源包以顯示真實 RO 人物形象與頭飾";
+  packBtn.addEventListener("click", () => onRequestImportPack?.());
+
+  stage.append(canvas, packBtn);
+
+  const controls = document.createElement("div");
+  controls.className = "build-avatar-controls";
+
+  const turnGroup = document.createElement("div");
+  turnGroup.className = "build-avatar-turn";
+  const prevBtn = document.createElement("button");
+  prevBtn.type = "button";
+  prevBtn.className = "build-avatar-mini-btn";
+  prevBtn.textContent = "◀";
+  prevBtn.title = "向左轉動方向";
+  const dirLabel = document.createElement("span");
+  dirLabel.className = "build-avatar-dir-label";
+  dirLabel.textContent = AVATAR_DIR_LABELS[0];
+  const nextBtn = document.createElement("button");
+  nextBtn.type = "button";
+  nextBtn.className = "build-avatar-mini-btn";
+  nextBtn.textContent = "▶";
+  nextBtn.title = "向右轉動方向";
+  turnGroup.append(prevBtn, dirLabel, nextBtn);
+
+  const sexGroup = document.createElement("div");
+  sexGroup.className = "build-avatar-sex";
+  const maleBtn = document.createElement("button");
+  maleBtn.type = "button";
+  maleBtn.className = "build-avatar-mini-btn";
+  maleBtn.textContent = "♂";
+  maleBtn.title = "切換男性外觀";
+  const femaleBtn = document.createElement("button");
+  femaleBtn.type = "button";
+  femaleBtn.className = "build-avatar-mini-btn";
+  femaleBtn.textContent = "♀";
+  femaleBtn.title = "切換女性外觀";
+  sexGroup.append(maleBtn, femaleBtn);
+
+  controls.append(turnGroup, sexGroup);
+
+  const captionEl = document.createElement("div");
+  captionEl.className = "build-avatar-caption";
+  const badgesEl = document.createElement("div");
+  badgesEl.className = "build-avatar-badges";
+
+  containerEl.append(stage, controls, captionEl, badgesEl);
+
+  const ctx = canvas.getContext("2d");
+  let dir = 0; // 0 = 正面
+  let currentSpec = null;
+  let loadToken = 0;
+
+  function updateControls() {
+    dirLabel.textContent = AVATAR_DIR_LABELS[dir] || "正面";
+    const job = String(currentSpec?.jobId || "").toLowerCase();
+    const lockedF = GENDER_LOCKED_FEMALE.has(job);
+    const lockedM = GENDER_LOCKED_MALE.has(job);
+    const effSex = lockedF ? "f" : (lockedM ? "m" : (String(currentSpec?.sex || "m").toLowerCase() === "f" ? "f" : "m"));
+    maleBtn.classList.toggle("is-active", effSex === "m");
+    femaleBtn.classList.toggle("is-active", effSex === "f");
+    maleBtn.disabled = lockedF;
+    femaleBtn.disabled = lockedM;
+    const sum = getPackSummary();
+    packBtn.hidden = sum.hasStandingAvatar || sum.hasBattleAvatar;
+    const canRotate = sum.hasStandingAvatar;
+    prevBtn.disabled = !canRotate;
+    nextBtn.disabled = !canRotate;
+    dirLabel.title = canRotate ? "點擊左右鈕旋轉 8 方向" : "匯入人物形象包（atlas）後支援 8 方向旋轉";
+  }
+
+  async function renderNow() {
+    const spec = currentSpec;
+    if (!spec) return;
+    const token = ++loadToken;
+    updateControls();
+
+    const jobTitle = spec.jobName || spec.jobId || "";
+    captionEl.textContent = `${spec.charName || "冒險者"} · ${jobTitle} Lv.${spec.baseLv || 1}/${spec.jobLv || 1}`;
+    const tags = [];
+    if (spec.riding) tags.push("大嘴鳥");
+    if (spec.cart) tags.push(`手推車 ${spec.cartWeight ?? 0}`);
+    if (spec.falcon) tags.push("獵鷹");
+    const hgCount = [spec.headgear?.top, spec.headgear?.mid, spec.headgear?.low].filter(Boolean).length;
+    if (hgCount > 0) tags.push(`頭飾 ×${hgCount}`);
+    badgesEl.hidden = tags.length === 0;
+    badgesEl.replaceChildren(...tags.map((t) => {
+      const span = document.createElement("span");
+      span.className = "build-avatar-badge";
+      span.textContent = t;
+      return span;
+    }));
+
+    const sum = getPackSummary();
+    let standingAv = null;
+    let battleAv = null;
+    let bgUrl = null;
+    if (sum.loaded) {
+      [standingAv, bgUrl] = await Promise.all([
+        loadStandingAvatarBundle(spec.jobId, spec.sex, spec.hair, spec.hairColor, {
+          riding: spec.riding,
+          headgear: spec.headgear,
+          cart: spec.cart,
+          falcon: spec.falcon,
+          dir,
+        }),
+        getMapBackdropUrl(spec.mapId),
+      ]);
+      if (token !== loadToken) return;
+      if (!standingAv && sum.hasBattleAvatar) {
+        battleAv = await loadBattleAvatarBundle(spec.jobId, spec.sex, spec.hair, spec.hairColor, spec.weaponId, {
+          riding: spec.riding,
+          headgear: spec.headgear,
+          cart: spec.cart,
+          falcon: spec.falcon,
+        });
+        if (token !== loadToken) return;
+      }
+    }
+
+    const [bgImg, standingImgs, bodyImg, headImg, weaponImg, accImgs, fxBehindImgs, fxFrontImgs] = await Promise.all([
+      loadImage(bgUrl),
+      standingAv?.layers ? Promise.all(standingAv.layers.map((l) => loadImage(l.url))) : Promise.resolve(null),
+      battleAv?.bodyUrl ? loadImage(battleAv.bodyUrl) : Promise.resolve(null),
+      battleAv?.headUrl ? loadImage(battleAv.headUrl) : Promise.resolve(null),
+      battleAv?.weaponUrl ? loadImage(battleAv.weaponUrl) : Promise.resolve(null),
+      battleAv?.accLayers?.length ? Promise.all(battleAv.accLayers.map((a) => loadImage(a.url))) : Promise.resolve([]),
+      battleAv?.fxBehind?.length ? Promise.all(battleAv.fxBehind.map((l) => loadImage(l.url))) : Promise.resolve([]),
+      battleAv?.fxFront?.length ? Promise.all(battleAv.fxFront.map((l) => loadImage(l.url))) : Promise.resolve([]),
+    ]);
+    if (token !== loadToken) return;
+
+    ctx.save();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(dpr, dpr);
+
+    // Background
+    if (bgImg) {
+      const sc = Math.max(W / bgImg.width, H / bgImg.height);
+      const dw = bgImg.width * sc;
+      const dh = bgImg.height * sc;
+      ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      const veil = ctx.createLinearGradient(0, 0, 0, H);
+      veil.addColorStop(0, "rgba(15, 23, 42, 0.34)");
+      veil.addColorStop(1, "rgba(15, 23, 42, 0.62)");
+      ctx.fillStyle = veil;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      const grad = ctx.createRadialGradient(W / 2, H * 0.42, 12, W / 2, H * 0.55, W * 0.65);
+      grad.addColorStop(0, "rgba(56, 189, 248, 0.16)");
+      grad.addColorStop(1, "rgba(15, 23, 42, 0.22)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    const baseX = W / 2;
+    const baseY = H - 20;
+
+    if (standingAv?.layers && standingImgs) {
+      const ready = standingAv.layers.map((l, idx) => ({ ...l, img: standingImgs[idx] })).filter((l) => l.img);
+      if (ready.length) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.36)";
+        ctx.beginPath();
+        ctx.ellipse(baseX, baseY + 3, 28, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(baseX, baseY);
+        ctx.imageSmoothingEnabled = false;
+        const sc = 1.42;
+        ctx.scale(sc, sc);
+        for (const l of ready) {
+          ctx.drawImage(l.img, l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
+        }
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
+    }
+
+    if (battleAv && bodyImg && battleAv.bodyAnim) {
+      const pickStand = (anim) => {
+        if (!anim) return null;
+        const track = anim.ready || anim.stand || anim.idle || Object.values(anim)[0];
+        return Array.isArray(track?.frames) && track.frames.length ? track.frames[0] : null;
+      };
+      const g = pickStand(battleAv.bodyAnim);
+      if (g) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.36)";
+        ctx.beginPath();
+        ctx.ellipse(baseX, baseY + 3, 28, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(baseX, baseY);
+        ctx.imageSmoothingEnabled = false;
+        ctx.scale(1.38, 1.38);
+        battleAv.fxBehind?.forEach((l, idx) => {
+          if (fxBehindImgs[idx]) ctx.drawImage(fxBehindImgs[idx], l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
+        });
+        const drawL = (img, anim, isBody) => {
+          if (!img || !anim) return;
+          const r = isBody ? g : pickStand(anim);
+          if (!r || r[2] <= 0 || r[3] <= 0) return;
+          const dx = !isBody && (r[6] || r[7]) ? (g[6] - r[6]) : 0;
+          const dy = !isBody && (r[6] || r[7]) ? (g[7] - r[7]) : 0;
+          ctx.drawImage(img, r[0], r[1], r[2], r[3], r[4] + dx, r[5] + dy, r[2], r[3]);
+        };
+        drawL(bodyImg, battleAv.bodyAnim, true);
+        drawL(headImg, battleAv.headAnim, false);
+        battleAv.accLayers?.forEach((acc, idx) => drawL(accImgs[idx], acc.anim, false));
+        drawL(weaponImg, battleAv.weaponAnim, false);
+        battleAv.fxFront?.forEach((l, idx) => {
+          if (fxFrontImgs[idx]) ctx.drawImage(fxFrontImgs[idx], l.sx, 0, l.w, l.h, l.left, l.top, l.w, l.h);
+        });
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
+    }
+
+    drawPreviewFallbackChar(ctx, baseX, baseY, spec);
+    ctx.restore();
+  }
+
+  prevBtn.addEventListener("click", () => {
+    dir = (dir + 7) % 8;
+    void renderNow();
+  });
+  nextBtn.addEventListener("click", () => {
+    dir = (dir + 1) % 8;
+    void renderNow();
+  });
+  maleBtn.addEventListener("click", () => {
+    if (!maleBtn.disabled) onChangeSex?.("m");
+  });
+  femaleBtn.addEventListener("click", () => {
+    if (!femaleBtn.disabled) onChangeSex?.("f");
+  });
+
+  subscribeResourcePack(() => {
+    void renderNow();
+  });
+
+  return {
+    update(spec) {
+      currentSpec = spec || null;
+      void renderNow();
     },
   };
 }

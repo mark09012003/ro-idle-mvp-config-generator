@@ -392,6 +392,7 @@ export function getPackSummary() {
   let hasStandingAvatar = false;
   let hasMobAnim = false;
   let hasMobPortrait = false;
+  let hasSkillEffects = false;
   for (const k of pathLookup.keys()) {
     if (!hasItems && k.startsWith("client/item/")) hasItems = true;
     if (!hasSkills && k.startsWith("client/skill/")) hasSkills = true;
@@ -399,7 +400,8 @@ export function getPackSummary() {
     if (!hasStandingAvatar && k === "avatar/manifest.json") hasStandingAvatar = true;
     if (!hasMobAnim && k.startsWith("client/mob/") && k.endsWith(".json")) hasMobAnim = true;
     if (!hasMobPortrait && (k.startsWith("client/monster/") || k.startsWith("client/mob/"))) hasMobPortrait = true;
-    if (hasItems && hasSkills && hasBattleAvatar && hasStandingAvatar && hasMobAnim && hasMobPortrait) break;
+    if (!hasSkillEffects && k.startsWith("client/effect/") && k.endsWith(".json")) hasSkillEffects = true;
+    if (hasItems && hasSkills && hasBattleAvatar && hasStandingAvatar && hasMobAnim && hasMobPortrait && hasSkillEffects) break;
   }
   return {
     loaded: packs.length > 0,
@@ -411,6 +413,7 @@ export function getPackSummary() {
     hasStandingAvatar,
     hasMobAnim,
     hasMobPortrait,
+    hasSkillEffects,
   };
 }
 
@@ -550,6 +553,23 @@ export async function loadMobSpriteBundle(mobId) {
   const portraitUrl = await getMobPortraitUrl(id);
   if (portraitUrl) return { kind: "portrait", portraitUrl };
   return null;
+}
+
+export async function loadEffectBundle(effectName) {
+  const name = String(effectName || "").trim();
+  if (!/^[a-z0-9_-]+$/i.test(name)) return null;
+  const jsonPath = `client/effect/${name}.json`;
+  if (!hasAsset(jsonPath)) return null;
+  const data = await getAssetJson(jsonPath);
+  if (!data || !Array.isArray(data.layers)) return null;
+  const texNames = [...new Set(data.layers.flatMap((layer) => Array.isArray(layer?.textures) ? layer.textures : []))]
+    .filter((t) => /^tex\/[a-z0-9_-]+\.png$/i.test(String(t || "")));
+  const pairs = await Promise.all(
+    texNames.map(async (t) => [t, await getAssetUrl(`client/effect/${t}`)])
+  );
+  const textureUrls = new Map(pairs.filter(([, url]) => Boolean(url)));
+  if (texNames.length > 0 && textureUrls.size === 0) return null;
+  return { data, textureUrls };
 }
 
 export async function getMapBackdropUrl(mapId) {

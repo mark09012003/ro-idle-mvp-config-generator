@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-3";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-9";
-import {createDpsStageController} from "./dps-stage.js?v=pq-76a5343c9-9";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-9";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-10";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-76a5343c9-10";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-10";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -224,6 +224,7 @@ let skillViewMode = (() => {
 })();
 let skillColumnsCtrl = null;
 let dpsStageCtrl = null;
+let buildAvatarCtrl = null;
 let skillTreeZoom = 1;
 let selectedSkillId = null;
 let buffCategoryFilter = "all";
@@ -1081,8 +1082,60 @@ function renderBuildTab() {
     : "自訂角色模式：可自由設定轉生次數、職業、等級、素質、技能與裝備，完全不需匯入遊戲。";
 
   renderPetSelector();
+  renderBuildAvatar();
   renderStatAllocator();
   updateHeaderRole();
+}
+
+function renderBuildAvatar() {
+  const host = $("build-avatar-box");
+  if (!host || !snapshot) return;
+  if (!buildAvatarCtrl) {
+    buildAvatarCtrl = createBuildAvatarController(host, {
+      onRequestImportPack: () => {
+        const d = $("resource-pack-drawer");
+        if (d) {
+          d.hidden = false;
+          d.scrollIntoView({behavior: "smooth", block: "nearest"});
+        }
+      },
+      onChangeSex: sex => {
+        if (!snapshot) return;
+        snapshot.appearance = {...(snapshot.appearance || {}), sex};
+        if (snapshot.character) snapshot.character.sex = sex;
+        renderBuildAvatar();
+        renderSavedBar();
+      },
+    });
+  }
+  const c = snapshot.character;
+  const jobDef = jobMap.get(c.job);
+  const weaponEntry = effectiveSlotEntry("weapon");
+  const weaponDef = weaponEntry ? itemMap.get(weaponEntry.itemId) : null;
+  const shieldEntry = effectiveSlotEntry("shield");
+  buildAvatarCtrl?.update({
+    charName: c.name || "冒險者",
+    jobId: c.job || "novice",
+    jobName: jobDef?.name || c.job || "初學者",
+    baseLv: c.baseLv || 1,
+    jobLv: c.jobLv || 1,
+    sex: snapshot?.appearance?.sex || c.sex || "m",
+    hair: snapshot?.appearance?.hair ?? c.hair ?? 1,
+    hairColor: snapshot?.appearance?.hairColor ?? c.hairColor ?? 0,
+    riding: Boolean(c.riding),
+    cart: Boolean(snapshot?.cart),
+    cartWeight: readCartWeightFromSnapshot(snapshot),
+    falcon: Boolean(c.falcon),
+    headgear: {
+      top: effectiveSlotEntry("headTop")?.itemId,
+      mid: effectiveSlotEntry("headMid")?.itemId,
+      low: effectiveSlotEntry("headLow")?.itemId,
+    },
+    weaponId: weaponEntry?.itemId ?? null,
+    weaponType: weaponDef?.weaponType || "",
+    hasShield: Boolean(shieldEntry),
+    mapId: snapshot?.config?.lockMap || "",
+  });
 }
 
 function renderPetSelector() {
@@ -3323,6 +3376,7 @@ function renderGearGrid() {
   renderGearStatTable();
   renderGearSetsPanel();
   renderJobCardSetsPanel();
+  renderBuildAvatar();
 }
 
 // =========================================================================
@@ -6760,6 +6814,19 @@ function show(result, {scroll = false} = {}) {
     const weaponEntry = effectiveSlotEntry("weapon");
     const weaponDef = weaponEntry ? itemMap.get(weaponEntry.itemId) : null;
     const shieldEntry = effectiveSlotEntry("shield");
+    const skillNameToId = new Map();
+    for (const j of (builderInfo?.jobs || [])) {
+      for (const st of (j.skillTree || [])) {
+        if (st?.name && st?.id && !skillNameToId.has(st.name)) skillNameToId.set(st.name, st.id);
+      }
+    }
+    for (const sk of [...(skills || []), ...(supportSkillList || [])]) {
+      if (sk?.name && sk?.id) skillNameToId.set(sk.name, sk.id);
+    }
+    const curJobTree = jobMap.get(snapshot?.character?.job)?.skillTree || [];
+    for (const st of curJobTree) {
+      if (st?.name && st?.id) skillNameToId.set(st.name, st.id);
+    }
     dpsStageCtrl?.loadSimulation(result, {
       charName: snapshot?.character?.name || "冒險者",
       jobId: snapshot?.character?.job || "novice",
@@ -6781,6 +6848,8 @@ function show(result, {scroll = false} = {}) {
       mapId: snapshot?.config?.lockMap || "",
       maxHp: Number(maxHpStat) || Number(firstHp) || 10000,
       maxSp: Number(maxSpStat) || Number(firstSp) || 1000,
+      skillNameToId,
+      skillLevels: snapshot?.character?.skills || {},
     });
   }
   $("result").hidden = false;
@@ -7649,6 +7718,7 @@ $("build-name").oninput = () => {
   if (!snapshot) return;
   snapshot.character.name = $("build-name").value.trim() || "自訂角色";
   updateHeaderRole();
+  renderBuildAvatar();
 };
 
 function setRebirthCount(nextCount) {
@@ -7752,11 +7822,13 @@ $("build-first-job-lv").onchange = () => {
 $("build-riding").onchange = () => {
   if (!snapshot) return;
   snapshot.character.riding = $("build-riding").checked;
+  renderBuildAvatar();
   scheduleStats();
 };
 $("build-falcon").onchange = () => {
   if (!snapshot) return;
   snapshot.character.falcon = $("build-falcon").checked;
+  renderBuildAvatar();
   scheduleStats();
 };
 if ($("build-cart")) {
@@ -7769,6 +7841,7 @@ if ($("build-cart")) {
     if ($("build-cart").checked) {
       snapshot.cart = {items: [], weight: w, overrideWeight: true};
     }
+    renderBuildAvatar();
     scheduleStats();
   };
   $("build-cart").onchange = () => {
@@ -7784,6 +7857,7 @@ if ($("build-cart")) {
     } else {
       snapshot.cart = null;
     }
+    renderBuildAvatar();
     scheduleStats();
   };
   $("build-cart-weight").oninput = () => applyCartWeight($("build-cart-weight").value);
@@ -9096,6 +9170,7 @@ function setupResourcePackUi() {
           sum.hasStandingAvatar && "角色形象",
           (sum.hasMobAnim || sum.hasMobPortrait) && "魔物圖",
           sum.hasBattleAvatar && "戰鬥動作",
+          sum.hasSkillEffects && "技能特效",
         ].filter(Boolean);
         statusEl.textContent = `已載入 ${sum.packs.length} 個資源包（共 ${sum.totalFiles.toLocaleString("en-US")} 檔${caps.length ? ` · ${caps.join("／")}` : ""}）`;
       }

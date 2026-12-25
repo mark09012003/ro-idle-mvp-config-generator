@@ -4503,6 +4503,7 @@ select[aria-invalid="true"] {
 }
 
 .dps-stage-canvas-wrap {
+  position: relative;
   background: #0f172a;
   line-height: 0;
 }
@@ -4512,6 +4513,14 @@ select[aria-invalid="true"] {
   width: 100%;
   height: auto;
   aspect-ratio: 640 / 248;
+}
+
+.dps-stage-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .dps-stage-controls {
@@ -5063,4 +5072,136 @@ html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
   min-width: 150px;
   accent-color: var(--accent, #2563eb);
   margin-bottom: 6px;
+}
+
+/* ── Build Tab Character Avatar Preview (above 6-Stat Radar) ─────────────── */
+.build-avatar-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed var(--border, rgba(148, 163, 184, 0.32));
+}
+
+.build-avatar-stage {
+  position: relative;
+  width: 100%;
+  max-width: 244px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.35));
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0.28));
+  line-height: 0;
+}
+
+.build-avatar-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 240 / 140;
+}
+
+.build-avatar-pack-pill {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.build-avatar-pack-pill:hover {
+  background: rgba(37, 99, 235, 0.85);
+  border-color: #60a5fa;
+  color: #fff;
+}
+
+.build-avatar-controls {
+  width: 100%;
+  max-width: 244px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.build-avatar-turn,
+.build-avatar-sex {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.build-avatar-dir-label {
+  min-width: 30px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #64748b);
+}
+
+.build-avatar-mini-btn {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.4));
+  background: var(--surface, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.build-avatar-mini-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: var(--accent, #2563eb);
+}
+
+.build-avatar-mini-btn.is-active {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.build-avatar-mini-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.build-avatar-caption {
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink, inherit);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.build-avatar-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.build-avatar-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  color: var(--accent, #2563eb);
+  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 32%, transparent);
 }
