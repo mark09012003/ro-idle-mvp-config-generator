@@ -57,16 +57,46 @@
           <input id="account-search" class="list-search" type="search" placeholder="搜尋帳號／角色…" aria-label="搜尋帳號或角色" autocomplete="off" />
         </div>
         <div id="list"></div>
-        <div class="toolbar">
-          <button class="btn" id="open-game" type="button">打開遊戲</button>
-          <button class="btn" id="open-info" type="button">官方網站</button>
-          <button class="btn" id="open-config-generator" type="button">巡迴配置產生器</button>
-          <button class="btn" id="open-logs" type="button">戰鬥紀錄</button>
-          <button class="btn tiny" id="export-backup" type="button" title="備份隊伍、帳號與巡迴身分，不含登入 Cookie 或密碼">匯出備份</button>
-          <button class="btn tiny" id="import-backup" type="button" title="從備份檔或舊版匯出 JSON 還原並合併帳號">匯入備份</button>
-          <label class="watch-smooth-toggle" title="依戰鬥事件真實時間軸（simTime）平滑播放觀看模式，避免每 3 秒暴衝與停頓，並在 2D／3D 模式預先幫協助隊友打的多隻怪補上走入動畫；開啟時會暫時將遊戲文字速度切換為「立即」，關閉時自動還原"><input id="watch-smooth" type="checkbox" checked />平滑觀看</label>
-          <label class="watch-smooth-toggle" title="在 2D 觀看補上經典 RO 拋物線傷害數字、多段連擊階梯與黃色總傷、暴擊星芒底圖與命中閃光（有匯入本機資源包會自動沿用原版像素數字）；3D 觀看亦同步補上命中斬擊閃光與暴擊微震"><input id="ro-damage-fx" type="checkbox" checked />RO傷害特效</label>
-          <label class="pointer-activity-toggle" hidden><input id="pointer-activity" type="checkbox" />背景持續接收</label>
+        <div class="toolbar" role="region" aria-label="快捷工具列">
+          <div class="toolbar-main">
+            <button class="btn toolbar-primary" id="open-game" type="button">▶ 打開遊戲</button>
+            <button class="btn toolbar-secondary" id="open-logs" type="button">戰鬥紀錄</button>
+            <button class="btn toolbar-more-btn" id="toolbar-more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbar-more-menu" title="官方網站、巡迴配置產生器與帳號備份">更多<span class="toolbar-caret" aria-hidden="true">▾</span></button>
+          </div>
+          <div class="toolbar-toggles" role="group" aria-label="觀看模式增強">
+            <label class="watch-smooth-toggle" title="依戰鬥事件真實時間軸（simTime）平滑播放觀看模式，避免每 3 秒暴衝與停頓，並在 2D／3D 模式預先幫協助隊友打的多隻怪補上走入動畫；開啟時會暫時將遊戲文字速度切換為「立即」，關閉時自動還原">
+              <input id="watch-smooth" type="checkbox" checked />
+              <span class="watch-toggle-label">平滑觀看</span>
+              <span class="watch-toggle-switch" aria-hidden="true"></span>
+            </label>
+            <label class="watch-smooth-toggle" title="在 2D 觀看補上經典 RO 拋物線傷害數字、多段連擊階梯與黃色總傷、暴擊星芒底圖與命中閃光（有匯入本機資源包會自動沿用原版像素數字）；3D 觀看亦同步補上命中斬擊閃光與暴擊微震">
+              <input id="ro-damage-fx" type="checkbox" checked />
+              <span class="watch-toggle-label">RO傷害特效</span>
+              <span class="watch-toggle-switch" aria-hidden="true"></span>
+            </label>
+            <label class="pointer-activity-toggle" hidden><input id="pointer-activity" type="checkbox" />背景持續接收</label>
+          </div>
+          <div class="toolbar-more-menu" id="toolbar-more-menu" role="menu" aria-label="更多功能" hidden>
+            <div class="toolbar-menu-group">快速連結</div>
+            <button class="toolbar-menu-item" id="open-info" type="button" role="menuitem">
+              <span class="toolbar-menu-label">官方網站</span>
+              <span class="toolbar-menu-hint">playpq.com</span>
+            </button>
+            <button class="toolbar-menu-item" id="open-config-generator" type="button" role="menuitem">
+              <span class="toolbar-menu-label">巡迴配置產生器</span>
+              <span class="toolbar-menu-hint">路線工具</span>
+            </button>
+            <div class="toolbar-menu-sep" role="separator"></div>
+            <div class="toolbar-menu-group">帳號備份</div>
+            <button class="toolbar-menu-item" id="export-backup" type="button" role="menuitem" title="備份隊伍、帳號與巡迴身分，不含登入 Cookie 或密碼">
+              <span class="toolbar-menu-label">匯出備份</span>
+              <span class="toolbar-menu-hint">JSON</span>
+            </button>
+            <button class="toolbar-menu-item" id="import-backup" type="button" role="menuitem" title="從備份檔或舊版匯出 JSON 還原並合併帳號">
+              <span class="toolbar-menu-label">匯入備份</span>
+              <span class="toolbar-menu-hint">合併還原</span>
+            </button>
+          </div>
         </div>
       </section>
 

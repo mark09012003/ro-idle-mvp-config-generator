@@ -2204,6 +2204,37 @@ document.querySelector("#open-game").addEventListener("click", () => {
 document.querySelector("#open-info").addEventListener("click", () => {
   openInfoPage().catch((error) => setToast(error.message || String(error)));
 });
+(() => {
+  const moreBtn = document.querySelector("#toolbar-more-btn");
+  const moreMenu = document.querySelector("#toolbar-more-menu");
+  if (!moreBtn || !moreMenu) return;
+  const setOpen = (open, { focusBtn = false } = {}) => {
+    moreMenu.hidden = !open;
+    moreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open && focusBtn) moreBtn.focus();
+  };
+  moreBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpen(moreMenu.hidden);
+  });
+  moreMenu.addEventListener("click", (event) => {
+    if (event.target.closest(".toolbar-menu-item")) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (moreMenu.hidden) return;
+    if (!moreMenu.contains(event.target) && !moreBtn.contains(event.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !moreMenu.hidden) {
+      event.preventDefault();
+      setOpen(false, { focusBtn: true });
+    }
+  });
+})();
 document.querySelector("#team-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const input = document.querySelector("#team-name");
