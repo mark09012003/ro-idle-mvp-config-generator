@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-3";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-6";
-import {createDpsStageController} from "./dps-stage.js?v=pq-76a5343c9-6";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-6";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-7";
+import {createDpsStageController} from "./dps-stage.js?v=pq-76a5343c9-7";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-7";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -6711,9 +6711,15 @@ function show(result, {scroll = false} = {}) {
     dpsStageCtrl?.loadSimulation(result, {
       charName: snapshot?.character?.name || "冒險者",
       jobId: snapshot?.character?.job || "novice",
-      sex: snapshot?.character?.sex || "M",
-      hair: snapshot?.character?.hair ?? 1,
-      hairColor: snapshot?.character?.hairColor ?? 0,
+      sex: snapshot?.appearance?.sex || snapshot?.character?.sex || "m",
+      hair: snapshot?.appearance?.hair ?? snapshot?.character?.hair ?? 1,
+      hairColor: snapshot?.appearance?.hairColor ?? snapshot?.character?.hairColor ?? 0,
+      riding: Boolean(snapshot?.character?.riding),
+      headgear: {
+        top: effectiveSlotEntry("headTop")?.itemId,
+        mid: effectiveSlotEntry("headMid")?.itemId,
+        low: effectiveSlotEntry("headLow")?.itemId,
+      },
       weaponId: effectiveSlotEntry("weapon")?.itemId ?? null,
       monsterId: Number($("monster")?.value) || 0,
       mapId: snapshot?.config?.lockMap || "",
@@ -8997,8 +9003,9 @@ function setupResourcePackUi() {
         const caps = [
           sum.hasSkills && "技能圖示",
           sum.hasItems && "裝備圖示",
+          sum.hasStandingAvatar && "角色形象",
           (sum.hasMobAnim || sum.hasMobPortrait) && "魔物圖",
-          sum.hasBattleAvatar && "角色動作",
+          sum.hasBattleAvatar && "戰鬥動作",
         ].filter(Boolean);
         statusEl.textContent = `已載入 ${sum.packs.length} 個資源包（共 ${sum.totalFiles.toLocaleString("en-US")} 檔${caps.length ? ` · ${caps.join("／")}` : ""}）`;
       }

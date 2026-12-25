@@ -389,15 +389,17 @@ export function getPackSummary() {
   let hasItems = false;
   let hasSkills = false;
   let hasBattleAvatar = false;
+  let hasStandingAvatar = false;
   let hasMobAnim = false;
   let hasMobPortrait = false;
   for (const k of pathLookup.keys()) {
     if (!hasItems && k.startsWith("client/item/")) hasItems = true;
     if (!hasSkills && k.startsWith("client/skill/")) hasSkills = true;
     if (!hasBattleAvatar && k === "avatar/battle/index.json") hasBattleAvatar = true;
+    if (!hasStandingAvatar && k === "avatar/manifest.json") hasStandingAvatar = true;
     if (!hasMobAnim && k.startsWith("client/mob/") && k.endsWith(".json")) hasMobAnim = true;
     if (!hasMobPortrait && (k.startsWith("client/monster/") || k.startsWith("client/mob/"))) hasMobPortrait = true;
-    if (hasItems && hasSkills && hasBattleAvatar && hasMobAnim && hasMobPortrait) break;
+    if (hasItems && hasSkills && hasBattleAvatar && hasStandingAvatar && hasMobAnim && hasMobPortrait) break;
   }
   return {
     loaded: packs.length > 0,
@@ -406,6 +408,7 @@ export function getPackSummary() {
     hasItems,
     hasSkills,
     hasBattleAvatar,
+    hasStandingAvatar,
     hasMobAnim,
     hasMobPortrait,
   };
@@ -565,18 +568,45 @@ export async function getMapBackdropUrl(mapId) {
   return null;
 }
 
-export async function loadBattleAvatarBundle(jobId, sex = "M", hair = 1, hairColor = 0, weaponId = null) {
+function resolveAvatarSex(jobId, rawSex) {
+  const j = String(jobId || "").toLowerCase();
+  if (j === "dancer" || j === "gypsy") return "f";
+  if (j === "bard" || j === "clown") return "m";
+  return String(rawSex || "m").toLowerCase() === "f" ? "f" : "m";
+}
+
+function resolveBodyKey(bodyMap, jobId, sex, riding = false) {
+  if (!bodyMap || typeof bodyMap !== "object") return null;
+  const s = resolveAvatarSex(jobId, sex);
+  const altS = s === "f" ? "m" : "f";
+  const baseCandidates = [];
+  if (riding) {
+    baseCandidates.push(`${jobId}_riding_${s}`, `${jobId}_riding_${altS}`);
+  }
+  baseCandidates.push(`${jobId}_${s}`, `${jobId}_${altS}`);
+  // Fall back from *_high to base 1st job if needed
+  if (String(jobId).endsWith("_high")) {
+    const plain = String(jobId).replace(/_high$/, "");
+    baseCandidates.push(`${plain}_${s}`, `${plain}_${altS}`);
+  }
+  for (const k of baseCandidates) {
+    if (bodyMap[k]) return { key: k, sex: k.endsWith("_f") ? "f" : "m" };
+  }
+  return null;
+}
+
+export async function loadBattleAvatarBundle(jobId, sex = "m", hair = 1, hairColor = 0, weaponId = null, { riding = false } = {}) {
   const idx = await getAssetJson("avatar/battle/index.json");
   if (!idx || !idx.body) return null;
-  const s = String(sex || "M").toUpperCase() === "F" ? "F" : "M";
-  const bodyKey = idx.body[`${jobId}_${s}`] ? `${jobId}_${s}` : (idx.body[`${jobId}_M`] ? `${jobId}_M` : null);
-  if (!bodyKey) return null;
+  const resolved = resolveBodyKey(idx.body, jobId, sex, riding);
+  if (!resolved) return null;
+  const { key: bodyKey, sex: finalSex } = resolved;
   const bodyAnim = idx.body[bodyKey];
   const bodyUrl = await getAssetUrl(`avatar/battle/body/${bodyKey}.png`);
   if (!bodyUrl) return null;
 
-  const headKey = `${hair}_${s}_${hairColor}`;
-  const fallbackHeadKey = Object.keys(idx.head || {}).find((k) => k.includes(`_${s}_`)) || Object.keys(idx.head || {})[0];
+  const headKey = `${hair}_${finalSex}_${hairColor}`;
+  const fallbackHeadKey = Object.keys(idx.head || {}).find((k) => k.includes(`_${finalSex}_`)) || Object.keys(idx.head || {})[0];
   const finalHeadKey = idx.head?.[headKey] ? headKey : fallbackHeadKey;
   const headAnim = finalHeadKey ? idx.head?.[finalHeadKey] : null;
   const headUrl = finalHeadKey ? await getAssetUrl(`avatar/battle/head/${finalHeadKey}.png`) : null;
@@ -593,6 +623,7 @@ export async function loadBattleAvatarBundle(jobId, sex = "M", hair = 1, hairCol
   }
 
   return {
+    kind: "battle",
     bodyAnim,
     bodyUrl,
     headAnim,
@@ -600,4 +631,77 @@ export async function loadBattleAvatarBundle(jobId, sex = "M", hair = 1, hairCol
     weaponAnim,
     weaponUrl,
   };
+}
+
+// Mirrors playpq.com's standing avatar composer (avatar/manifest.json from base/atlas pack)
+export async function loadStandingAvatarBundle(jobId, sex = "m", hair = 1, hairColor = 0, {
+  riding = false,
+  headgear = {},
+  dir = 7, // 7 = 右前 (facing right toward target monster)
+} = {}) {
+  const manifest = await getAssetJson("avatar/manifest.json");
+  if (!manifest || !manifest.body) return null;
+  const resolved = resolveBodyKey(manifest.body, jobId, sex, riding);
+  if (!resolved) return null;
+  const { key: bodyKey, sex: finalSex } = resolved;
+  const bodyDef = manifest.body[bodyKey];
+  const readDirTuple = (entry, d) => entry?.d?.[d] ?? [0, entry.left, entry.top, entry.w, entry.h, entry.ax, entry.ay];
+  const g = readDirTuple(bodyDef, dir);
+  if (!g || !(g[3] > 0) || !(g[4] > 0)) return null;
+
+  const bodyPath = `avatar/${bodyDef.file || `body/${bodyKey}`}.png`;
+  const bodyUrl = await getAssetUrl(bodyPath);
+  if (!bodyUrl) return null;
+
+  const layers = [{
+    url: bodyUrl,
+    sx: g[0],
+    left: g[1],
+    top: g[2],
+    w: g[3],
+    h: g[4],
+  }];
+
+  const addAnchoredLayer = async (entry, assetPath) => {
+    if (!entry) return;
+    const n = readDirTuple(entry, dir);
+    if (!n || !(n[3] > 0) || !(n[4] > 0)) return;
+    const url = await getAssetUrl(assetPath);
+    if (!url) return;
+    layers.push({
+      url,
+      sx: n[0],
+      left: n[1] + (g[5] - n[5]),
+      top: n[2] + (g[6] - n[6]),
+      w: n[3],
+      h: n[4],
+    });
+  };
+
+  // Head / Hair layer
+  const headEntryKey = manifest.head?.[`${hair}_${finalSex}`]
+    ? `${hair}_${finalSex}`
+    : Object.keys(manifest.head || {}).find((k) => k.endsWith(`_${finalSex}`));
+  if (headEntryKey) {
+    const hNum = headEntryKey.split("_")[0];
+    const headPath = hasAsset(`avatar/head/${hNum}_${finalSex}_${hairColor}.png`)
+      ? `avatar/head/${hNum}_${finalSex}_${hairColor}.png`
+      : `avatar/head/${hNum}_${finalSex}_0.png`;
+    await addAnchoredLayer(manifest.head[headEntryKey], headPath);
+  }
+
+  // Headgear layers (low -> mid -> top)
+  const seenAcc = new Set();
+  for (const itemId of [headgear?.low, headgear?.mid, headgear?.top]) {
+    if (itemId == null) continue;
+    const accId = manifest.items?.[itemId];
+    if (accId == null || seenAcc.has(accId)) continue;
+    seenAcc.add(accId);
+    const accEntry = manifest.acc?.[`${accId}_${finalSex}`];
+    if (accEntry) {
+      await addAnchoredLayer(accEntry, `avatar/acc/${accId}_${finalSex}.png`);
+    }
+  }
+
+  return { kind: "standing", layers };
 }

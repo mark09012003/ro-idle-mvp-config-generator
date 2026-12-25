@@ -4,8 +4,9 @@ import {
   getPackSummary,
   loadBattleAvatarBundle,
   loadMobSpriteBundle,
+  loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-76a5343c9-6";
+} from "./resource-pack.js?v=pq-76a5343c9-7";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -367,9 +368,11 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
   let meta = {
     charName: "冒險者",
     jobId: "novice",
-    sex: "M",
+    sex: "m",
     hair: 1,
     hairColor: 0,
+    riding: false,
+    headgear: {},
     weaponId: null,
     monsterId: 0,
     monsterName: "目標怪物",
@@ -415,6 +418,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       packHintBtn.textContent = "📦 匯入資源包顯示角色／魔物圖";
     } else if (sum.hasBattleAvatar || sum.hasMobAnim) {
       packHintBtn.textContent = "✓ 已套用資源包動畫";
+    } else if (sum.hasStandingAvatar) {
+      packHintBtn.textContent = "✓ 已套用資源包角色形象";
     } else {
       packHintBtn.textContent = "✓ 已套用資源包圖檔";
     }
@@ -431,22 +436,51 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       return;
     }
 
-    const [bgUrl, mobBundle, avBundle] = await Promise.all([
+    const [bgUrl, mobBundle, battleAv] = await Promise.all([
       getMapBackdropUrl(meta.mapId),
       loadMobSpriteBundle(meta.monsterId),
-      loadBattleAvatarBundle(meta.jobId, meta.sex, meta.hair, meta.hairColor, meta.weaponId),
+      loadBattleAvatarBundle(meta.jobId, meta.sex, meta.hair, meta.hairColor, meta.weaponId, { riding: meta.riding }),
     ]);
     if (token !== assetLoadToken) return;
 
-    const [bgImg, mobSheetImg, mobPortraitImg, bodyImg, headImg, weaponImg] = await Promise.all([
+    const standingAv = !battleAv
+      ? await loadStandingAvatarBundle(meta.jobId, meta.sex, meta.hair, meta.hairColor, {
+        riding: meta.riding,
+        headgear: meta.headgear,
+      })
+      : null;
+    if (token !== assetLoadToken) return;
+
+    const [bgImg, mobSheetImg, mobPortraitImg, bodyImg, headImg, weaponImg, standingImgs] = await Promise.all([
       loadImage(bgUrl),
       mobBundle?.kind === "sheet" ? loadImage(mobBundle.sheetUrl) : Promise.resolve(null),
       mobBundle?.kind === "portrait" ? loadImage(mobBundle.portraitUrl) : Promise.resolve(null),
-      avBundle?.bodyUrl ? loadImage(avBundle.bodyUrl) : Promise.resolve(null),
-      avBundle?.headUrl ? loadImage(avBundle.headUrl) : Promise.resolve(null),
-      avBundle?.weaponUrl ? loadImage(avBundle.weaponUrl) : Promise.resolve(null),
+      battleAv?.bodyUrl ? loadImage(battleAv.bodyUrl) : Promise.resolve(null),
+      battleAv?.headUrl ? loadImage(battleAv.headUrl) : Promise.resolve(null),
+      battleAv?.weaponUrl ? loadImage(battleAv.weaponUrl) : Promise.resolve(null),
+      standingAv?.layers ? Promise.all(standingAv.layers.map((l) => loadImage(l.url))) : Promise.resolve(null),
     ]);
     if (token !== assetLoadToken) return;
+
+    let avatarObj = null;
+    if (bodyImg) {
+      avatarObj = {
+        kind: "battle",
+        bodyImg,
+        bodyAnim: battleAv.bodyAnim,
+        headImg,
+        headAnim: battleAv.headAnim,
+        weaponImg,
+        weaponAnim: battleAv.weaponAnim,
+      };
+    } else if (standingAv?.layers && standingImgs) {
+      const readyLayers = standingAv.layers
+        .map((l, idx) => ({ ...l, img: standingImgs[idx] }))
+        .filter((l) => l.img);
+      if (readyLayers.length) {
+        avatarObj = { kind: "standing", layers: readyLayers };
+      }
+    }
 
     assets = {
       bgImg,
@@ -454,14 +488,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       mobSheetImg,
       mobAnims: mobBundle?.anims || null,
       mobPortraitImg,
-      avatar: bodyImg ? {
-        bodyImg,
-        bodyAnim: avBundle.bodyAnim,
-        headImg,
-        headAnim: avBundle.headAnim,
-        weaponImg,
-        weaponAnim: avBundle.weaponAnim,
-      } : null,
+      avatar: avatarObj,
     };
     drawFrame(performance.now());
   }
@@ -673,6 +700,35 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     return track.frames[idx];
   }
 
+  function getJobVisualStyle(jobId) {
+    const j = String(jobId || "novice").toLowerCase();
+    if (/knight|crusader|paladin|swordman/.test(j)) {
+      return { body: "#dc2626", trim: "#fca5a5", cape: "#7f1d1d", weapon: "sword", hat: "helm", badge: "劍" };
+    }
+    if (/wizard|sage|professor|mage/.test(j)) {
+      return { body: "#4f46e5", trim: "#a5b4fc", cape: "#312e81", weapon: "staff", hat: "wizard", badge: "法" };
+    }
+    if (/priest|acolyte/.test(j)) {
+      return { body: "#0ea5e9", trim: "#fef08a", cape: "#e0f2fe", weapon: "staff", hat: "halo", badge: "牧" };
+    }
+    if (/monk|champion/.test(j)) {
+      return { body: "#d97706", trim: "#fde68a", cape: "#78350f", weapon: "fist", hat: "band", badge: "武" };
+    }
+    if (/hunter|sniper|archer/.test(j)) {
+      return { body: "#16a34a", trim: "#86efac", cape: "#14532d", weapon: "bow", hat: "feather", badge: "弓" };
+    }
+    if (/bard|clown|dancer|gypsy/.test(j)) {
+      return { body: "#db2777", trim: "#fbcfe8", cape: "#831843", weapon: "harp", hat: "feather", badge: "樂" };
+    }
+    if (/assassin|rogue|stalker|thief/.test(j)) {
+      return { body: "#7c3aed", trim: "#c4b5fd", cape: "#3b0764", weapon: "dagger", hat: "hood", badge: "刺" };
+    }
+    if (/blacksmith|whitesmith|alchemist|creator|merchant/.test(j)) {
+      return { body: "#ca8a04", trim: "#fde047", cape: "#713f12", weapon: "axe", hat: "band", badge: "商" };
+    }
+    return { body: "#3b82f6", trim: "#93c5fd", cape: "#1e3a8a", weapon: "sword", hat: "band", badge: "初" };
+  }
+
   function drawFallbackFighter(x, y, isPlayer, animKind, animProg, now) {
     ctx.save();
     const bob = animKind === "stand" ? Math.sin(now / 260 + (isPlayer ? 0 : 2)) * 2.5 : 0;
@@ -689,12 +745,22 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     ctx.fill();
 
     if (isPlayer) {
-      // Stylized adventurer silhouette + weapon
-      ctx.fillStyle = animKind === "hit" ? "#fca5a5" : "#3b82f6";
+      const st = getJobVisualStyle(meta.jobId);
+      // Cape behind body
+      ctx.fillStyle = st.cape;
+      ctx.beginPath();
+      ctx.moveTo(-12, -52);
+      ctx.lineTo(-26, -10);
+      ctx.lineTo(-4, -14);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tunic / Armor body
+      ctx.fillStyle = animKind === "hit" ? "#fca5a5" : st.body;
       ctx.beginPath();
       ctx.roundRect(-16, -54, 32, 42, 10);
       ctx.fill();
-      ctx.strokeStyle = "#93c5fd";
+      ctx.strokeStyle = st.trim;
       ctx.lineWidth = 2;
       ctx.stroke();
 
@@ -706,18 +772,109 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       ctx.strokeStyle = "#f59e0b";
       ctx.stroke();
 
-      // Weapon swing
+      // Job-specific headgear
+      if (st.hat === "wizard") {
+        ctx.fillStyle = st.body;
+        ctx.beginPath();
+        ctx.moveTo(-18, -76);
+        ctx.lineTo(18, -76);
+        ctx.lineTo(-2, -104);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = st.trim;
+        ctx.stroke();
+      } else if (st.hat === "helm") {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.beginPath();
+        ctx.arc(0, -72, 14, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = st.body;
+        ctx.beginPath();
+        ctx.ellipse(-8, -86, 9, 4, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (st.hat === "halo") {
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, -88, 13, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (st.hat === "feather") {
+        ctx.fillStyle = st.body;
+        ctx.beginPath();
+        ctx.arc(0, -72, 14, Math.PI, 0);
+        ctx.fill();
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-6, -82);
+        ctx.quadraticCurveTo(-18, -96, -24, -84);
+        ctx.stroke();
+      } else if (st.hat === "hood") {
+        ctx.fillStyle = st.cape;
+        ctx.beginPath();
+        ctx.arc(0, -68, 15, Math.PI * 0.85, Math.PI * 2.15);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = st.trim;
+        ctx.fillRect(-13, -76, 26, 4);
+      }
+
+      // Job-specific weapon
       ctx.save();
       ctx.translate(12, -38);
       const swingAngle = animKind === "attack" ? (-1.1 + animProg * 2.2) : -0.45;
       ctx.rotate(swingAngle);
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.lineWidth = 4;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(28, -22);
-      ctx.stroke();
+      if (st.weapon === "bow") {
+        ctx.strokeStyle = "#d97706";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(8, -2, 18, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.stroke();
+      } else if (st.weapon === "staff") {
+        ctx.strokeStyle = "#d97706";
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(-4, 14);
+        ctx.lineTo(18, -26);
+        ctx.stroke();
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(19, -28, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (st.weapon === "dagger") {
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(20, -14);
+        ctx.moveTo(-4, 8);
+        ctx.lineTo(16, -2);
+        ctx.stroke();
+      } else if (st.weapon === "axe") {
+        ctx.strokeStyle = "#92400e";
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 8);
+        ctx.lineTo(22, -18);
+        ctx.stroke();
+        ctx.fillStyle = "#cbd5e1";
+        ctx.beginPath();
+        ctx.arc(22, -18, 9, -0.5, 1.6);
+        ctx.fill();
+      } else if (st.weapon === "fist") {
+        ctx.fillStyle = "#fde047";
+        ctx.beginPath();
+        ctx.arc(14, -6, 7, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(28, -22);
+        ctx.stroke();
+      }
       ctx.restore();
 
       if (animKind === "cast") {
@@ -813,8 +970,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     const mDur = Math.max(1, mobAnim.until - mobAnim.startedAt);
     const mProg = Math.max(0, Math.min(1, (now - mobAnim.startedAt) / mDur));
 
-    // 2. Player sprite (resource pack avatar or stylized fallback)
-    if (assets.avatar?.bodyImg && assets.avatar.bodyAnim) {
+    // 2. Player sprite (watch battle anim -> atlas/base standing job avatar -> job-styled fallback)
+    if (assets.avatar?.kind === "battle" && assets.avatar.bodyImg && assets.avatar.bodyAnim) {
       ctx.save();
       const lunge = pKind === "attack" ? Math.sin(pProg * Math.PI) * 24 : 0;
       const recoil = pKind === "hit" ? Math.sin(pProg * Math.PI) * -8 : 0;
@@ -829,6 +986,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       if (g) {
         const scale = 1.45;
         ctx.imageSmoothingEnabled = false;
+        if (pKind === "hit") ctx.filter = "brightness(1.6)";
         // Mirror horizontally so player faces right toward monster
         ctx.scale(-scale, scale);
         const drawLayer = (img, anim, isBody) => {
@@ -842,6 +1000,33 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         drawLayer(assets.avatar.bodyImg, assets.avatar.bodyAnim, true);
         drawLayer(assets.avatar.headImg, assets.avatar.headAnim, false);
         drawLayer(assets.avatar.weaponImg, assets.avatar.weaponAnim, false);
+      }
+      ctx.restore();
+    } else if (assets.avatar?.kind === "standing" && assets.avatar.layers?.length) {
+      ctx.save();
+      const bob = pKind === "stand" ? Math.sin(now / 260) * 2 : 0;
+      const lunge = pKind === "attack" ? Math.sin(pProg * Math.PI) * 26 : 0;
+      const recoil = pKind === "hit" ? Math.sin(pProg * Math.PI) * -9 : 0;
+      const alpha = pKind === "dead" ? Math.max(0.2, 1 - pProg * 0.8) : 1;
+      ctx.globalAlpha = alpha;
+      ctx.translate(PLAYER_X + lunge + recoil, PLAYER_Y + bob);
+      ctx.fillStyle = "rgba(0,0,0,0.38)";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 24, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (pKind === "cast") {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 32 + Math.sin(now / 90) * 3, 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const scale = 1.5;
+      ctx.imageSmoothingEnabled = false;
+      if (pKind === "hit") ctx.filter = "brightness(1.6)";
+      ctx.scale(scale, scale);
+      for (const layer of assets.avatar.layers) {
+        ctx.drawImage(layer.img, layer.sx, 0, layer.w, layer.h, layer.left, layer.top, layer.w, layer.h);
       }
       ctx.restore();
     } else {
@@ -1096,9 +1281,11 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       meta = {
         charName: context.charName || "冒險者",
         jobId: context.jobId || "novice",
-        sex: context.sex || "M",
+        sex: context.sex || "m",
         hair: context.hair ?? 1,
         hairColor: context.hairColor ?? 0,
+        riding: Boolean(context.riding),
+        headgear: context.headgear || {},
         weaponId: context.weaponId ?? null,
         monsterId: Number(context.monsterId) || 0,
         monsterName: result.monster?.name || "目標怪物",
