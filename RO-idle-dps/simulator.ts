@@ -15,7 +15,16 @@ import { effectiveMonster, POISON_INTERVAL_MS, STATUS_NAMES, type MobStatusId, t
 import { buffDisplayName, getBuff, isKnownBuff } from "./src/game/data/buffs";
 import { elementModifier } from "./src/game/data/elements";
 import { getItem, ITEMS, registerItemDefs } from "./src/game/data/items";
+import { lists as PUBLIC_CATALOG_LISTS } from "./src/game/data/publicCatalog";
+import { WORLD_STAGE } from "./src/game/config/contentSwitches";
+import { CONTENT_STAGES } from "./src/game/data/contentStages";
 import { ITEM_COMBOS } from "./src/game/data/itemCombos";
+
+const PQ_OPEN_ITEM_IDS = new Set<number>([
+  ...PUBLIC_CATALOG_LISTS.equipment.map(i => i.id),
+  ...PUBLIC_CATALOG_LISTS.items.map(i => i.id),
+]);
+const isPqOpenItem = (id: number) => PQ_OPEN_ITEM_IDS.has(id);
 import { getAmmo, getEquipped, SLOT_NAMES } from "./src/game/items/equipment";
 import { PETS, PET_INTIMATE, petOf } from "./src/game/data/pets";
 import { AILMENT_NAMES, BLEEDING_TICK_MS } from "./src/game/combat/ailments";
@@ -486,8 +495,20 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
       broken: !!stack.broken,
     }];
   });
+  const ownedOrEquippedIds = new Set<number>();
+  for (const stack of snapshot.inventory) {
+    ownedOrEquippedIds.add(stack.itemId);
+    for (const cid of stack.cards ?? []) {
+      if (typeof cid === "number" && cid > 0) ownedOrEquippedIds.add(cid);
+    }
+  }
+  let openEquipCount = 0;
+  let openCardCount = 0;
   const items = [...ITEMS.values()].flatMap(def => {
     if (def.category !== "equipment") return [];
+    const pqOpen = isPqOpenItem(def.id);
+    if (pqOpen) openEquipCount++;
+    if (!pqOpen && !ownedOrEquippedIds.has(def.id)) return [];
     const jobMatch = def.jobs === "all" || def.jobs.includes(job);
     const equippable = baseLv >= def.equipLevel && jobMatch;
     return [{
@@ -504,17 +525,23 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
       cardSlots: def.cardSlots ?? 0,
       refineable: !!def.refineable,
       desc: def.desc ?? "",
+      pqOpen,
     }];
   }).sort((a, b) => Number(b.equippable) - Number(a.equippable) || a.id - b.id);
   const cards = [...ITEMS.values()].flatMap(def => {
     if (def.category !== "card") return [];
+    const pqOpen = isPqOpenItem(def.id);
+    if (pqOpen) openCardCount++;
+    if (!pqOpen && !ownedOrEquippedIds.has(def.id)) return [];
     return [{
       id: def.id,
       name: def.name,
       slotType: def.slotType,
       desc: def.desc ?? "",
+      pqOpen,
     }];
   }).sort((a, b) => a.id - b.id);
+  const stageDef = WORLD_STAGE !== null ? CONTENT_STAGES.find(s => s.stage === WORLD_STAGE) : null;
   return {
     slots: EDITABLE_SLOTS.map(id => ({id, name: SLOT_NAMES[id]})),
     job,
@@ -524,6 +551,13 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
     owned,
     items,
     cards,
+    pqStage: {
+      stage: WORLD_STAGE,
+      ep: stageDef?.ep ?? null,
+      title: stageDef?.title ?? null,
+      openEquipCount,
+      openCardCount,
+    },
   };
 }
 
@@ -3003,6 +3037,7 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
     const cardsBySlotType = new Map<string, (typeof ITEMS extends Map<number, infer V> ? V : never)[]>();
     for (const def of ITEMS.values()) {
       if (def.category !== "card") continue;
+      if (!isPqOpenItem(def.id)) continue;
       if (!includeMvpCards && MVP_CARD_IDS.has(def.id)) continue;
       const list = cardsBySlotType.get(def.slotType) ?? [];
       list.push(def);
@@ -3139,6 +3174,7 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
         const seenNameSlots = new Set<string>();
         for (const def of ITEMS.values()) {
           if (def.category !== "equipment") continue;
+          if (!isPqOpenItem(def.id)) continue;
           if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
           if (!fitsSlot(def, slot)) continue;
           if (cur && cur.itemId === def.id) continue;

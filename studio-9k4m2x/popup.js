@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-3";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-12";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-76a5343c9-12";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-12";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-2ac9b5484-1";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-2ac9b5484-1";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-2ac9b5484-1";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-2ac9b5484-1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -3372,7 +3372,13 @@ function renderGearGrid() {
   $("gear-grid").replaceChildren(...ordered.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
   const filled = equipCatalog.slots.filter(({id}) => effectiveSlotEntry(id)).length;
   const sub = $("gear-window-sub");
-  if (sub) sub.textContent = `已裝備 ${filled}／${equipCatalog.slots.length} 部位 · 換裝後即時試算`;
+  if (sub) {
+    const pq = equipCatalog.pqStage;
+    const stageStr = pq?.stage != null
+      ? ` · 依 PQ 第 ${pq.stage} 階段${pq.ep ? `（${pq.ep}）` : ""}開放（裝備 ${pq.openEquipCount}／卡片 ${pq.openCardCount}）`
+      : "";
+    sub.textContent = `已裝備 ${filled}／${equipCatalog.slots.length} 部位${stageStr}`;
+  }
   renderGearStatTable();
   renderGearSetsPanel();
   renderJobCardSetsPanel();
@@ -3399,9 +3405,20 @@ function getComboTitle(combo) {
   return names.join(" ＋ ");
 }
 
+function isComboOpenInPq(combo) {
+  if (!combo || !Array.isArray(combo.items) || !combo.items.length) return false;
+  return combo.items.every(id => {
+    const card = cardMap.get(id);
+    if (card) return card.pqOpen !== false;
+    const item = itemMap.get(id);
+    if (item) return item.pqOpen !== false;
+    return Object.hasOwn(EXTRA_COMBO_ITEM_NAMES, id);
+  });
+}
+
 function getMatchingJobCardSets(jobId = snapshot?.character?.job) {
   if (!jobId) return [];
-  return JOB_CARD_SETS.filter(c => c.jobs?.includes(jobId));
+  return JOB_CARD_SETS.filter(c => c.jobs?.includes(jobId) && isComboOpenInPq(c));
 }
 
 function getEquippedItemCounts() {
@@ -3642,7 +3659,7 @@ function renderGearSetsPanel() {
   for (const combo of ITEM_COMBOS) {
     const ev = evaluateCombo(combo, counts);
     if (ev.active) active.push({combo, ev});
-    else if (ev.ownedCount > 0) partial.push({combo, ev});
+    else if (ev.ownedCount > 0 && isComboOpenInPq(combo)) partial.push({combo, ev});
   }
   partial.sort((a, b) => (b.ev.ownedCount / b.ev.totalCount) - (a.ev.ownedCount / a.ev.totalCount));
 
@@ -3713,6 +3730,10 @@ function renderJobCardSetsPanel() {
   panel.hidden = false;
 
   const jobId = snapshot?.character?.job ?? "";
+  const openJobCardSets = JOB_CARD_SETS.filter(isComboOpenInPq);
+  if (selectedJobCardSetId && !openJobCardSets.some(c => c.id === selectedJobCardSetId)) {
+    selectedJobCardSetId = "";
+  }
   const matching = getMatchingJobCardSets(jobId);
   const counts = getEquippedItemCounts();
 
@@ -3729,7 +3750,7 @@ function renderJobCardSetsPanel() {
     ? `目前職業適用（${matching.map(c => c.jobSetName).join("、")}）`
     : "選擇職業套卡…";
   sel.append(new Option(defaultLabel, ""));
-  for (const combo of JOB_CARD_SETS) {
+  for (const combo of openJobCardSets) {
     const isMatch = matching.some(m => m.id === combo.id);
     sel.append(new Option(`${combo.jobSetName}${isMatch ? "（目前職業適用）" : ""}`, combo.id));
   }
@@ -3742,7 +3763,7 @@ function renderJobCardSetsPanel() {
   head.append(h3, toolbar);
 
   const toDisplay = selectedJobCardSetId
-    ? JOB_CARD_SETS.filter(c => c.id === selectedJobCardSetId)
+    ? openJobCardSets.filter(c => c.id === selectedJobCardSetId)
     : matching;
 
   const list = document.createElement("div");
@@ -3756,7 +3777,7 @@ function renderJobCardSetsPanel() {
     const hint = document.createElement("p");
     hint.className = "hint";
     hint.style.margin = "0";
-    hint.textContent = "目前職業無專屬職業套卡，可從右側下拉選單檢視其他 12 組職業套卡效果與卡片部位。";
+    hint.textContent = `目前職業暫無已開放專屬職業套卡，可從右側下拉選單檢視其他 ${openJobCardSets.length} 組 PQ 已開放職業套卡。`;
     list.append(hint);
   }
 
@@ -3766,7 +3787,7 @@ function renderJobCardSetsPanel() {
 function renderSlotItemCombos(itemId) {
   const box = $("slot-item-combos");
   if (!box) return;
-  const combos = itemId ? (COMBOS_BY_ITEM_ID.get(itemId) ?? []) : [];
+  const combos = itemId ? (COMBOS_BY_ITEM_ID.get(itemId) ?? []).filter(isComboOpenInPq) : [];
   if (!combos.length) {
     box.hidden = true;
     box.replaceChildren();
