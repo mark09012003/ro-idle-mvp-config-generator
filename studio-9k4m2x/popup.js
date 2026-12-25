@@ -3158,6 +3158,7 @@ const GEAR_DISPLAY_ORDER = [
   "accessory1", "accessory2",
 ];
 const GEAR_VIEW_MODE_KEY = "ro-idle-studio-gear-view-v1";
+const GEAR_HOVER_TIP_KEY = "ro-idle-studio-hover-tip-v1";
 let gearViewMode = (() => {
   try {
     const saved = localStorage.getItem(GEAR_VIEW_MODE_KEY);
@@ -3166,13 +3167,35 @@ let gearViewMode = (() => {
     return "detail";
   }
 })();
+let hoverTooltipsEnabled = (() => {
+  try {
+    return localStorage.getItem(GEAR_HOVER_TIP_KEY) !== "0";
+  } catch {
+    return true;
+  }
+})();
 let slotItemQuickFilter = "all";
 let cardBrowserCategory = "all";
 let lastGearStats = null;
 
 // ── Shared RO Equipment & Card Floating Hover Tooltip ───────────────────────
+// Element-anchored (never cursor-chasing) with hover-intent delay and instant
+// dismissal on scroll/click/button hover so it never obstructs adjacent rows.
 let roItemTooltipEl = null;
+let roItemTooltipTimer = null;
+let roItemTooltipGlobalBound = false;
+
 function ensureRoItemTooltip() {
+  if (!roItemTooltipGlobalBound) {
+    roItemTooltipGlobalBound = true;
+    const dismiss = () => hideItemHoverTooltip();
+    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("wheel", dismiss, {passive: true});
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape") dismiss();
+    });
+  }
   if (roItemTooltipEl && roItemTooltipEl.isConnected) return roItemTooltipEl;
   roItemTooltipEl = document.createElement("div");
   roItemTooltipEl.className = "ro-item-tooltip";
@@ -3182,26 +3205,98 @@ function ensureRoItemTooltip() {
 }
 
 function hideItemHoverTooltip() {
-  if (roItemTooltipEl) roItemTooltipEl.hidden = true;
+  if (roItemTooltipTimer) {
+    clearTimeout(roItemTooltipTimer);
+    roItemTooltipTimer = null;
+  }
+  if (roItemTooltipEl) {
+    roItemTooltipEl.classList.remove("is-visible");
+    roItemTooltipEl.hidden = true;
+  }
 }
 
-function positionRoItemTooltip(tip, clientX, clientY) {
-  const pad = 12;
-  tip.style.left = "0px";
-  tip.style.top = "0px";
+function positionRoItemTooltip(tip, anchorEl, options = {}) {
+  const pad = 10;
+  const gap = 10;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  tip.style.left = "-9999px";
+  tip.style.top = "-9999px";
   tip.hidden = false;
-  const rect = tip.getBoundingClientRect();
-  let x = clientX + 16;
-  let y = clientY + 14;
-  if (x + rect.width > window.innerWidth - pad) x = Math.max(pad, clientX - rect.width - 14);
-  if (y + rect.height > window.innerHeight - pad) y = Math.max(pad, window.innerHeight - rect.height - pad);
+  const tipRect = tip.getBoundingClientRect();
+  const tw = tipRect.width || 264;
+  const th = tipRect.height || 160;
+  const aRect = anchorEl?.getBoundingClientRect?.();
+  if (!aRect || (aRect.width === 0 && aRect.height === 0)) {
+    hideItemHoverTooltip();
+    return;
+  }
+
+  const clampX = v => Math.max(pad, Math.min(vw - tw - pad, v));
+  const clampY = v => Math.max(pad, Math.min(vh - th - pad, v));
+  const placement = options.placement || "side";
+  let x = pad;
+  let y = pad;
+
+  if (placement === "outside-editor") {
+    const editor = options.avoidEl || $("slot-editor");
+    const eRect = editor && !editor.hidden ? editor.getBoundingClientRect() : null;
+    if (eRect && eRect.left - pad >= tw + gap) {
+      // Desktop split view: anchor cleanly outside the left edge of #slot-editor
+      x = eRect.left - tw - gap;
+      y = clampY(aRect.top);
+    } else if (eRect && vw - eRect.right - pad >= tw + gap) {
+      x = eRect.right + gap;
+      y = clampY(aRect.top);
+    } else if (aRect.top - pad >= th + 8) {
+      // Narrow/overlay fallback: above the hovered row, never covering it
+      x = clampX(aRect.left);
+      y = aRect.top - th - 8;
+    } else {
+      x = clampX(aRect.left);
+      y = clampY(aRect.bottom + 8);
+    }
+  } else if (placement === "below") {
+    x = clampX(aRect.left);
+    if (vh - aRect.bottom - pad >= th + 8) {
+      y = aRect.bottom + 8;
+    } else if (aRect.top - pad >= th + 8) {
+      y = aRect.top - th - 8;
+    } else if (vw - aRect.right - pad >= tw + gap) {
+      x = aRect.right + gap;
+      y = clampY(aRect.top);
+    } else {
+      y = clampY(aRect.bottom + 8);
+    }
+  } else {
+    // "side": prefer outside right, then outside left, then above, then below
+    if (vw - aRect.right - pad >= tw + gap) {
+      x = aRect.right + gap;
+      y = clampY(aRect.top);
+    } else if (aRect.left - pad >= tw + gap) {
+      x = aRect.left - tw - gap;
+      y = clampY(aRect.top);
+    } else if (aRect.top - pad >= th + 8) {
+      x = clampX(aRect.left);
+      y = aRect.top - th - 8;
+    } else {
+      x = clampX(aRect.left);
+      y = clampY(aRect.bottom + 8);
+    }
+  }
+
   tip.style.left = `${Math.round(x)}px`;
   tip.style.top = `${Math.round(y)}px`;
+  requestAnimationFrame(() => {
+    if (tip && !tip.hidden) tip.classList.add("is-visible");
+  });
 }
 
-function showItemHoverTooltip(payload, clientX, clientY) {
+function showItemHoverTooltip(payload, anchorEl, options = {}) {
   if (!payload || (!payload.def && !payload.card)) return;
+  if (!anchorEl || !anchorEl.isConnected) return;
   const tip = ensureRoItemTooltip();
+  tip.classList.remove("is-visible");
   const frag = document.createDocumentFragment();
 
   if (payload.card) {
@@ -3225,7 +3320,7 @@ function showItemHoverTooltip(payload, clientX, clientY) {
     if (combos.length) {
       const cbox = document.createElement("div");
       cbox.className = "ro-tt-combos";
-      for (const cb of combos.slice(0, 3)) {
+      for (const cb of combos.slice(0, 2)) {
         const line = document.createElement("div");
         line.className = "ro-tt-combo-line";
         const st = document.createElement("strong");
@@ -3236,7 +3331,7 @@ function showItemHoverTooltip(payload, clientX, clientY) {
       frag.append(cbox);
     }
     tip.replaceChildren(frag);
-    positionRoItemTooltip(tip, clientX, clientY);
+    positionRoItemTooltip(tip, anchorEl, options);
     return;
   }
 
@@ -3297,20 +3392,30 @@ function showItemHoverTooltip(payload, clientX, clientY) {
     cHead.className = "ro-tt-sec-title";
     cHead.textContent = `插卡狀態（${socketed.length}/${maxSlots}）`;
     cardSec.append(cHead);
+
+    // Group identical cards so 4x identical cards take 1 compact line instead of 4
+    const grouped = new Map();
+    let emptyCount = 0;
     for (let i = 0; i < maxSlots; i++) {
       const cid = entry.cards?.[i] ?? 0;
-      const cDef = cid ? cardMap.get(cid) : null;
+      if (cid) grouped.set(cid, (grouped.get(cid) ?? 0) + 1);
+      else emptyCount++;
+    }
+    for (const [cid, count] of grouped.entries()) {
+      const cDef = cardMap.get(cid);
       const row = document.createElement("div");
-      row.className = `ro-tt-card-row${cDef ? "" : " is-empty"}`;
-      if (cDef) {
-        const cn = document.createElement("strong");
-        cn.textContent = `◆ ${cDef.name}`;
-        const cd = document.createElement("span");
-        cd.textContent = cDef.desc?.replace(/\s+/g, " ").trim() || "";
-        row.append(cn, cd);
-      } else {
-        row.textContent = `○ 插槽 ${i + 1}：空插槽`;
-      }
+      row.className = "ro-tt-card-row";
+      const cn = document.createElement("strong");
+      cn.textContent = `◆ ${cDef?.name ?? `#${cid}`}${count > 1 ? ` ×${count}` : ""}`;
+      const cd = document.createElement("span");
+      cd.textContent = cDef?.desc?.replace(/\s+/g, " ").trim() || "";
+      row.append(cn, cd);
+      cardSec.append(row);
+    }
+    if (emptyCount > 0) {
+      const row = document.createElement("div");
+      row.className = "ro-tt-card-row is-empty";
+      row.textContent = emptyCount > 1 ? `○ 空插槽 ×${emptyCount}` : "○ 空插槽";
       cardSec.append(row);
     }
     frag.append(cardSec);
@@ -3332,19 +3437,40 @@ function showItemHoverTooltip(payload, clientX, clientY) {
   }
 
   tip.replaceChildren(frag);
-  positionRoItemTooltip(tip, clientX, clientY);
+  positionRoItemTooltip(tip, anchorEl, options);
 }
 
-function attachItemHoverTooltip(el, getPayload) {
+function attachItemHoverTooltip(el, getPayload, options = {}) {
   if (!el) return;
-  el.addEventListener("pointerenter", e => {
+  const delay = options.delay ?? 320;
+  const always = Boolean(options.always);
+  const anchorEl = options.anchorEl || el;
+  const isBlockedInteractiveChild = target => {
+    if (!target || target === el) return false;
+    const hit = target.closest?.("button, input, select, a, label");
+    return Boolean(hit && hit !== el && el.contains(hit));
+  };
+
+  const scheduleShow = e => {
     if (e.pointerType === "touch") return;
-    const p = typeof getPayload === "function" ? getPayload() : getPayload;
-    if (p) showItemHoverTooltip(p, e.clientX, e.clientY);
-  });
-  el.addEventListener("pointermove", e => {
-    if (e.pointerType === "touch" || !roItemTooltipEl || roItemTooltipEl.hidden) return;
-    positionRoItemTooltip(roItemTooltipEl, e.clientX, e.clientY);
+    if (!always && !hoverTooltipsEnabled) return;
+    if (isBlockedInteractiveChild(e.target)) {
+      hideItemHoverTooltip();
+      return;
+    }
+    if (roItemTooltipTimer) clearTimeout(roItemTooltipTimer);
+    roItemTooltipTimer = setTimeout(() => {
+      roItemTooltipTimer = null;
+      if (!el.isConnected || !el.matches(":hover")) return;
+      const p = typeof getPayload === "function" ? getPayload() : getPayload;
+      if (p) showItemHoverTooltip(p, anchorEl, options);
+    }, delay);
+  };
+
+  el.addEventListener("pointerenter", scheduleShow);
+  el.addEventListener("pointerover", e => {
+    if (e.pointerType === "touch") return;
+    if (isBlockedInteractiveChild(e.target)) hideItemHoverTooltip();
   });
   el.addEventListener("pointerleave", hideItemHoverTooltip);
   el.addEventListener("blur", hideItemHoverTooltip);
@@ -3453,7 +3579,7 @@ function buildGearSlotCard(id, name, blocked) {
         if (cDef) {
           const shortDesc = cDef.desc?.replace(/\s+/g, " ").trim() || "";
           pill.textContent = shortDesc ? `◆ ${cDef.name.replace(/卡片$/, "")}：${shortDesc}` : `◆ ${cDef.name}`;
-          attachItemHoverTooltip(pill, () => ({card: cDef}));
+          attachItemHoverTooltip(pill, () => ({card: cDef}), {placement: "side", anchorEl: card, delay: 320});
         } else {
           pill.textContent = "○ 空插槽";
         }
@@ -3475,7 +3601,8 @@ function buildGearSlotCard(id, name, blocked) {
     }
     info.append(sub);
   }
-  body.append(createGearSlotIcon(id, def, name), info);
+  const slotIconEl = createGearSlotIcon(id, def, name);
+  body.append(slotIconEl, info);
 
   const cta = document.createElement("span");
   cta.className = "gear-slot-cta";
@@ -3520,7 +3647,13 @@ function buildGearSlotCard(id, name, blocked) {
   card.setAttribute("aria-label", `${name}：${def ? "已裝備" : blockedBy || "未裝備"}，點擊更換`);
 
   if (def) {
-    attachItemHoverTooltip(card, () => ({def, entry, slotId: id, slotName: name}));
+    if (isDetail) {
+      // Detail mode already shows stats/effects inline — only trigger full tooltip when pausing on icon or item name
+      attachItemHoverTooltip(slotIconEl, () => ({def, entry, slotId: id, slotName: name}), {placement: "side", anchorEl: card, delay: 320});
+      attachItemHoverTooltip(title, () => ({def, entry, slotId: id, slotName: name}), {placement: "side", anchorEl: card, delay: 320});
+    } else {
+      attachItemHoverTooltip(card, () => ({def, entry, slotId: id, slotName: name}), {placement: "side", delay: 240});
+    }
   }
 
   const openSlot = () => {
@@ -3633,7 +3766,15 @@ function renderGearGrid() {
   const gearGridEl = $("gear-grid");
   gearGridEl.classList.toggle("is-detail-mode", gearViewMode === "detail");
   gearGridEl.replaceChildren(...ordered.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
-  for (const modeBtn of document.querySelectorAll(".gear-mode-btn")) {
+  if ($("gear-hover-tip-toggle")) {
+  $("gear-hover-tip-toggle").checked = hoverTooltipsEnabled;
+  $("gear-hover-tip-toggle").onchange = e => {
+    hoverTooltipsEnabled = Boolean(e.target.checked);
+    try { localStorage.setItem(GEAR_HOVER_TIP_KEY, hoverTooltipsEnabled ? "1" : "0"); } catch {}
+    if (!hoverTooltipsEnabled) hideItemHoverTooltip();
+  };
+}
+for (const modeBtn of document.querySelectorAll(".gear-mode-btn")) {
     const active = modeBtn.dataset.gearMode === gearViewMode;
     modeBtn.classList.toggle("is-active", active);
     modeBtn.setAttribute("aria-pressed", String(active));
@@ -4465,7 +4606,7 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
       entry: stack || (isCurrent ? entry : null),
       slotId: slot,
       slotName,
-    }));
+    }), {placement: "outside-editor", delay: 360});
     button.onclick = () => {
       hideItemHoverTooltip();
       if (stack) {
@@ -4761,7 +4902,7 @@ function renderCardPickerOptions(host, slot, def, activeIndex, maxSlots) {
         btns.append(allBtn);
       }
       row.append(info, btns);
-      attachItemHoverTooltip(row, () => ({card}));
+      attachItemHoverTooltip(info, () => ({card}), {placement: "outside-editor", anchorEl: row, delay: 360});
       list.append(row);
     }
   }
@@ -4826,7 +4967,7 @@ function renderSlotCardPickers(slot, entry, def) {
         applyCardToSocket(slot, idx, 0);
       };
       pill.append(rm);
-      attachItemHoverTooltip(pill, () => ({card: chosenCard}));
+      attachItemHoverTooltip(pickArea, () => ({card: chosenCard}), {placement: "below", anchorEl: pill, delay: 240});
     }
     strip.append(pill);
   });
@@ -4995,7 +5136,7 @@ function renderDpsWeaponBar() {
       if (cText) parts.push(`卡：${cText}`);
       else if (def.cardSlots > 0) parts.push(`${def.cardSlots} 空洞`);
       line2.textContent = `${parts.join(" · ")}（移上檢視能力）`;
-      attachItemHoverTooltip(chip, () => ({def, entry, slotId, slotName: label}));
+      attachItemHoverTooltip(chip, () => ({def, entry, slotId, slotName: label}), {placement: "below", delay: 150, always: true});
     } else {
       line2.textContent = "點擊右側按鈕前往裝備頁選擇武器";
     }
@@ -5141,7 +5282,7 @@ function renderDpsQuickGear() {
     curLine.className = `quick-gear-current${def ? "" : " is-empty"}`;
     if (def) {
       curLine.textContent = formatGearEntryShort(entry) + (entry.broken ? "（損壞）" : "");
-      attachItemHoverTooltip(curLine, () => ({def, entry, slotId: slot, slotName: name}));
+      attachItemHoverTooltip(curLine, () => ({def, entry, slotId: slot, slotName: name}), {placement: "below", delay: 220});
     } else if (blockedBy) {
       curLine.textContent = `（${blockedBy}）`;
     } else {
@@ -8586,6 +8727,14 @@ if ($("slot-item-quick-filters")) {
     resetSlotItemPage();
   });
 }
+if ($("gear-hover-tip-toggle")) {
+  $("gear-hover-tip-toggle").checked = hoverTooltipsEnabled;
+  $("gear-hover-tip-toggle").onchange = e => {
+    hoverTooltipsEnabled = Boolean(e.target.checked);
+    try { localStorage.setItem(GEAR_HOVER_TIP_KEY, hoverTooltipsEnabled ? "1" : "0"); } catch {}
+    if (!hoverTooltipsEnabled) hideItemHoverTooltip();
+  };
+}
 for (const modeBtn of document.querySelectorAll(".gear-mode-btn")) {
   modeBtn.onclick = () => {
     const next = modeBtn.dataset.gearMode === "compact" ? "compact" : "detail";
@@ -9170,14 +9319,15 @@ function applyMultiStepPlan(stepsList, btn) {
 
 function attachRecRowTooltip(el, rec) {
   if (!rec) return;
+  const trigger = el.querySelector(".rec-main") || el;
   if (rec.kind === "card") {
     const cDef = cardMap.get(rec.itemId);
-    if (cDef) attachItemHoverTooltip(el, () => ({card: cDef}));
+    if (cDef) attachItemHoverTooltip(trigger, () => ({card: cDef}), {placement: "side", anchorEl: el, delay: 340});
   } else if (rec.kind === "gear") {
     const iDef = itemMap.get(rec.itemId);
     if (iDef) {
       const ov = rec.applyPatch && "override" in rec.applyPatch ? rec.applyPatch.override : null;
-      attachItemHoverTooltip(el, () => ({def: iDef, entry: ov, slotId: rec.slot, slotName: rec.slotName}));
+      attachItemHoverTooltip(trigger, () => ({def: iDef, entry: ov, slotId: rec.slot, slotName: rec.slotName}), {placement: "side", anchorEl: el, delay: 340});
     }
   }
 }

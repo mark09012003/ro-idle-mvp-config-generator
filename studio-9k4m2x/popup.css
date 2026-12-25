@@ -5210,47 +5210,54 @@ html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
 .ro-item-tooltip {
   position: fixed;
   z-index: 10020;
-  width: 332px;
+  width: 264px;
   max-width: calc(100vw - 24px);
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(15, 23, 42, 0.96);
+  max-height: min(320px, 52vh);
+  overflow: hidden;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(15, 23, 42, 0.91);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #f1f5f9;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
-  font-size: 12px;
-  line-height: 1.48;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  font-size: 11.4px;
+  line-height: 1.42;
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
+  opacity: 0;
+  transition: opacity 0.11s ease;
 }
 
+.ro-item-tooltip.is-visible { opacity: 1; }
 .ro-item-tooltip[hidden] { display: none; }
 
 .ro-tt-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .ro-tt-head-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
 .ro-tt-head strong {
-  font-size: 13px;
+  font-size: 12.4px;
   color: #fde68a;
 }
 
 .ro-tt-id {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #94a3b8;
   white-space: nowrap;
 }
@@ -5258,13 +5265,13 @@ html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
 .ro-tt-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ro-tt-pill {
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   background: rgba(148, 163, 184, 0.18);
   color: #e2e8f0;
@@ -5278,19 +5285,23 @@ html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
 .ro-tt-desc {
   white-space: pre-line;
   color: #e2e8f0;
-  font-size: 11.8px;
+  font-size: 11.2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ro-tt-cards {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.28);
+  gap: 3px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.26);
 }
 
 .ro-tt-sec-title {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #93c5fd;
 }
@@ -5300,21 +5311,21 @@ html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
   flex-direction: column;
   gap: 1px;
   padding: 3px 6px;
-  border-radius: 6px;
+  border-radius: 5px;
   background: rgba(56, 189, 248, 0.1);
-  font-size: 11.2px;
+  font-size: 10.8px;
 }
 
-.ro-tt-card-row strong { color: #7dd3fc; font-size: 11.5px; }
+.ro-tt-card-row strong { color: #7dd3fc; font-size: 11px; }
 .ro-tt-card-row.is-empty { background: rgba(148, 163, 184, 0.1); color: #94a3b8; }
 
 .ro-tt-combos {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.28);
-  font-size: 11.2px;
+  gap: 2px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.26);
+  font-size: 10.6px;
   color: #cbd5e1;
 }
 
@@ -5334,6 +5345,33 @@ html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
+}
+
+.gear-window-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gear-hover-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.35));
+  background: var(--surface, transparent);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted, #64748b);
+  cursor: pointer;
+  user-select: none;
+}
+
+.gear-hover-toggle input {
+  margin: 0;
+  cursor: pointer;
 }
 
 .gear-view-toggle {

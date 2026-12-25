@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-2">
-  <script type="module" src="popup.js?v=pq-2ac9b5484-2"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-3">
+  <script type="module" src="popup.js?v=pq-2ac9b5484-3"></script>
 </head>
 <body>
   <div class="shell">
@@ -469,9 +469,15 @@
                     <span class="gear-window-title">冒險者裝備欄</span>
                     <span id="gear-window-sub" class="gear-window-sub">10 部位 · 換裝後即時試算</span>
                   </div>
-                  <div class="gear-view-toggle" role="group" aria-label="裝備顯示模式">
-                    <button id="gear-mode-detail" class="gear-mode-btn is-active" type="button" data-gear-mode="detail" aria-pressed="true">詳細效果</button>
-                    <button id="gear-mode-compact" class="gear-mode-btn" type="button" data-gear-mode="compact" aria-pressed="false">精簡圖格</button>
+                  <div class="gear-window-bar-right">
+                    <label class="gear-hover-toggle" title="開關裝備／卡片列表的懸停浮動詳情（DPS 頁武器列仍可懸停檢視）">
+                      <input id="gear-hover-tip-toggle" type="checkbox" checked>
+                      <span>懸停詳情</span>
+                    </label>
+                    <div class="gear-view-toggle" role="group" aria-label="裝備顯示模式">
+                      <button id="gear-mode-detail" class="gear-mode-btn is-active" type="button" data-gear-mode="detail" aria-pressed="true">詳細效果</button>
+                      <button id="gear-mode-compact" class="gear-mode-btn" type="button" data-gear-mode="compact" aria-pressed="false">精簡圖格</button>
+                    </div>
                   </div>
                 </div>
                 <div id="gear-grid" class="gear-layout" role="list" aria-label="裝備部位">
