@@ -1,4 +1,8 @@
 /* ── Character Page Container-Aware Layout & Dashboard ──────────────────── */
+.pq-char-hide-native {
+  display: none !important;
+}
+
 .pq-char-grid {
   align-items: start;
   min-width: 0;
@@ -23,34 +27,104 @@
   overflow-x: auto;
 }
 
+/* Merged Equipment + Appearance visual flow (Classic multi-group view) */
+.pq-char-primary-equip.pq-char-has-merged-look {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+.pq-char-look-group {
+  border-top-style: dashed !important;
+}
+
+/* Inline Appearance & Display block merged directly under EquipWindow (UI2) */
+.pq-char-inline-look {
+  margin-top: 8px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.pq-char-look-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pq-char-look-meta {
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.pq-char-look-more {
+  margin-left: auto;
+  font-size: 10.5px !important;
+  padding: 1px 6px !important;
+}
+
+.pq-char-look-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.pq-char-look-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pq-char-look-check.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pq-char-look-check input[type="checkbox"] {
+  margin: 0;
+}
+
+.pq-char-look-mounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 /* Stack cleanly as 1 column whenever container < 960px (e.g. UI2 + sidepanel) */
-.pq-char-grid:not(.is-wide) {
+.pq-char-grid:not(.is-wide),
+.pq-char-grid.pq-char-only-dashboard {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) !important;
   gap: 10px !important;
 }
 
-.pq-char-grid:not(.is-wide) > .pq-char-primary-equip,
-.pq-char-grid:not(.is-wide) > .pq-char-panel {
+.pq-char-grid:not(.is-wide) > .xp-group,
+.pq-char-grid.pq-char-only-dashboard > .xp-group {
   grid-column: 1 !important;
 }
 
-/* Switch to side-by-side 2 columns only when container itself is >= 960px */
-.pq-char-grid.is-wide {
+/* Switch to side-by-side 2 columns when container itself is >= 960px:
+   Left Col = Merged Equipment + Appearance (+ Combos), Right Col = Character Dashboard */
+.pq-char-grid.is-wide:not(.pq-char-only-dashboard) {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr) !important;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr) !important;
   gap: 10px !important;
   align-items: start !important;
 }
 
-.pq-char-grid.is-wide > .pq-char-primary-equip {
+.pq-char-grid.is-wide:not(.pq-char-only-dashboard) > .pq-char-primary-equip,
+.pq-char-grid.is-wide:not(.pq-char-only-dashboard) > .pq-char-look-group,
+.pq-char-grid.is-wide:not(.pq-char-only-dashboard) > .pq-char-left-extra {
   grid-column: 1 !important;
-  grid-row: 1 !important;
 }
 
-.pq-char-grid.is-wide > .pq-char-panel {
+.pq-char-grid.is-wide:not(.pq-char-only-dashboard) > .pq-char-panel {
   grid-column: 2 !important;
-  grid-row: 1 !important;
+  grid-row: 1 / span 6 !important;
 }
 
 .pq-char-panel {

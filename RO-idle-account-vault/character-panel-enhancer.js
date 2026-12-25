@@ -299,7 +299,10 @@
     if (Number(b.matkRate)) bonusPills.push(`MATK ${b.matkRate > 0 ? "+" : ""}${b.matkRate}%`);
     if (Number(d.overrefine) > 0) bonusPills.push(`過精煉 +1~${d.overrefine}`);
     if (Number(phys.masteryAtk) > 0) bonusPills.push(`熟練度 +${phys.masteryAtk}`);
+    if (phys.leftMasteryAtk !== undefined && Number(phys.leftMasteryAtk) > 0) bonusPills.push(`左手熟練 +${phys.leftMasteryAtk}`);
     if (Number(phys.weaponResearchDamage) > 0) bonusPills.push(`武器研究 +${phys.weaponResearchDamage}`);
+    if (Number(phys.demonbaneAtk) > 0) bonusPills.push(`天使之擊 +${phys.demonbaneAtk}`);
+    if (Number(phys.beastbaneAtk) > 0) bonusPills.push(`動物殺手 +${phys.beastbaneAtk}`);
     if (phys.dualWield) bonusPills.push(`雙刀 右${phys.dualWield.rightPercent}%／左${phys.dualWield.leftPercent}%`);
     if (Number(phys.hitRatePercent) > 0) bonusPills.push(`相對命中 +${phys.hitRatePercent}%`);
 
@@ -580,15 +583,231 @@
     window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
   } catch {}
 
+  const HIDE_GROUP_LEGENDS = new Set(["基本屬性", "能力值", "詳細能力值", "職業與經驗"]);
+
   function findCharacterContainer() {
     const strBtn = document.querySelector('button[aria-label="STR +1"]');
-    if (!strBtn) return null;
-    const group = strBtn.closest(".xp-group");
+    let group = strBtn ? strBtn.closest(".xp-group") : null;
+    if (!group) {
+      for (const g of document.querySelectorAll(".xp-group")) {
+        if (g.dataset.pqChar) continue;
+        const leg = g.querySelector(":scope > .legend")?.textContent?.trim() || "";
+        if (leg === "裝備欄" || leg === "基本屬性" || leg === "詳細能力值") {
+          group = g;
+          break;
+        }
+      }
+    }
     const grid = group?.parentElement;
     if (!group || !grid || !grid.classList.contains("grid")) return null;
-    const legendText = group.querySelector(":scope > .legend")?.textContent?.trim() || "";
-    const isEquipWindow = legendText === "裝備欄";
-    return { grid, primaryGroup: group, isEquipWindow };
+
+    // Collect sibling groups to classify Equipment, Appearance, and redundant native panels
+    const groups = [...grid.querySelectorAll(":scope > .xp-group:not([data-pq-char])")];
+    let equipGroup = null;
+    let lookGroup = null;
+    const hideGroups = [];
+    const extraLeftGroups = [];
+
+    for (const g of groups) {
+      const leg = g.querySelector(":scope > .legend")?.textContent?.trim() || "";
+      if (leg === "裝備欄" || leg === "裝備") {
+        equipGroup = g;
+      } else if (leg === "形象") {
+        lookGroup = g;
+      } else if (HIDE_GROUP_LEGENDS.has(leg)) {
+        hideGroups.push(g);
+      } else {
+        extraLeftGroups.push(g);
+      }
+    }
+
+    // Detect UI2 SectionNav for Character page (裝備與屬性 / 詳細能力值 / 形象)
+    let sectionNav = null;
+    let statsTabBtn = null;
+    let lookTabBtn = null;
+    const nav = grid.closest(".flex")?.querySelector(':scope > nav[aria-label="設定分類"]')
+      || document.querySelector('nav[aria-label="設定分類"]');
+    if (nav) {
+      const navBtns = [...nav.querySelectorAll("button")];
+      const hasEquipTab = navBtns.some((b) => b.textContent.trim().startsWith("裝備與屬性"));
+      const statsBtn = navBtns.find((b) => b.textContent.trim().startsWith("詳細能力值"));
+      const lookBtn = navBtns.find((b) => b.textContent.trim().startsWith("形象"));
+      if (hasEquipTab && statsBtn && lookBtn) {
+        sectionNav = nav;
+        statsTabBtn = statsBtn;
+        lookTabBtn = lookBtn;
+      }
+    }
+
+    // Extract Guild name from native StatusWindow before hiding it
+    let guildName = "";
+    const statusBox = strBtn ? strBtn.closest(".xp-sunken") : null;
+    if (statusBox) {
+      for (const row of statusBox.querySelectorAll("div")) {
+        const spans = row.querySelectorAll(":scope > span");
+        if (spans.length === 2 && spans[0].textContent.trim() === "Guild") {
+          const val = spans[1].textContent.trim();
+          if (val && val !== "—") guildName = val;
+          break;
+        }
+      }
+    }
+
+    return {
+      grid,
+      primaryGroup: equipGroup || group,
+      equipGroup,
+      lookGroup,
+      hideGroups,
+      extraLeftGroups,
+      statusBox,
+      sectionNav,
+      statsTabBtn,
+      lookTabBtn,
+      guildName,
+      isEquipWindow: Boolean(equipGroup),
+    };
+  }
+
+  function applyCharacterDomMerge(info) {
+    const { grid, equipGroup, lookGroup, hideGroups, extraLeftGroups, statusBox, statsTabBtn } = info;
+    grid.classList.add("pq-char-grid");
+
+    // 1. Hide redundant native panels (屬性數值 / 基本屬性 / 詳細能力值 / 職業與經驗) via CSS only (React-safe)
+    for (const g of hideGroups) {
+      g.classList.add("pq-char-hide-native");
+    }
+    if (statsTabBtn) {
+      statsTabBtn.classList.add("pq-char-hide-native");
+    }
+    if (equipGroup && statusBox && equipGroup.contains(statusBox)) {
+      statusBox.classList.add("pq-char-hide-native");
+      const growthBar = equipGroup.querySelector('[aria-label="屬性點預覽"]');
+      if (growthBar) growthBar.classList.add("pq-char-hide-native");
+      for (const p of equipGroup.querySelectorAll("p")) {
+        if (p.textContent.includes("屬性的 ▲")) p.classList.add("pq-char-hide-native");
+      }
+    }
+
+    // 2. Mark Equipment & Appearance groups for unified Left Column placement
+    if (equipGroup) {
+      equipGroup.classList.add("pq-char-primary-equip");
+      equipGroup.classList.toggle("pq-char-has-merged-look", Boolean(lookGroup));
+    }
+    if (lookGroup) {
+      lookGroup.classList.add("pq-char-look-group");
+    }
+    for (const g of extraLeftGroups) {
+      g.classList.add("pq-char-left-extra");
+    }
+  }
+
+  async function runLookToggleCommand(command, label) {
+    try {
+      const charId = await resolveActiveCharId();
+      if (!charId) return;
+      const res = await sendCharacterCommand(charId, command);
+      if (!res.ok) {
+        statusNotice = { tone: "error", text: `${label}失敗：${res.error || "未知錯誤"}` };
+      } else {
+        statusNotice = { tone: "ok", text: `✓ 已更新「${label}」` };
+      }
+      void enhanceCharacterPage(true);
+    } catch {}
+  }
+
+  function renderInlineLookMerge(info) {
+    const { equipGroup, lookGroup, lookTabBtn } = info;
+    if (!equipGroup) return;
+    let box = equipGroup.querySelector(':scope > .pq-char-inline-look[data-pq-char="look"]');
+    // If native AppearanceEditor (<Group title="形象">) is already mounted right in this grid (Classic),
+    // merge via CSS instead of duplicating controls.
+    if (lookGroup || !liveSnapshot?.character) {
+      if (box) box.remove();
+      return;
+    }
+
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "xp-sunken pq-char-inline-look";
+      box.dataset.pqChar = "look";
+      equipGroup.append(box);
+    }
+
+    const s = liveSnapshot;
+    const c = s.character;
+    const app = s.appearance || { sex: "m", hair: 1, hairColor: 0 };
+    const sig = JSON.stringify([
+      app.sex, app.hair, app.hairColor, Boolean(s.appearanceLocked),
+      Boolean(s.showLevel), Boolean(s.hideCostume), Boolean(s.gmHideCostume),
+      Boolean(s.hideFalcon), Boolean(c.riding), Boolean(c.falcon), Boolean(lookTabBtn),
+    ]);
+    if (box.dataset.pqLookSig === sig && box.firstElementChild) return;
+    box.dataset.pqLookSig = sig;
+    box.replaceChildren();
+
+    const head = document.createElement("div");
+    head.className = "pq-char-look-head";
+    const title = document.createElement("strong");
+    title.textContent = "形象與顯示設定";
+    const meta = document.createElement("span");
+    meta.className = "pq-char-look-meta";
+    meta.textContent = `${app.sex === "f" ? "女" : "男"} · 髮型 ${app.hair} · 髮色 ${(Number(app.hairColor) || 0) + 1}`;
+    head.append(title, meta);
+    if (lookTabBtn) {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "xp-btn small pq-char-look-more";
+      moreBtn.textContent = "髮型券・稱號・改名 →";
+      moreBtn.addEventListener("click", () => lookTabBtn.click());
+      head.append(moreBtn);
+    }
+    box.append(head);
+
+    const checks = document.createElement("div");
+    checks.className = "pq-char-look-checks";
+    const addCheck = (checked, disabled, text, onChange) => {
+      const lbl = document.createElement("label");
+      lbl.className = `pq-char-look-check${disabled ? " is-disabled" : ""}`;
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checked;
+      cb.disabled = disabled;
+      cb.addEventListener("change", () => onChange(cb.checked));
+      lbl.append(cb, document.createTextNode(text));
+      checks.append(lbl);
+    };
+
+    addCheck(s.showLevel === true, false, "查看形象時顯示等級", (v) => {
+      void runLookToggleCommand({ type: "setShowLevel", show: v }, "顯示等級");
+    });
+    addCheck(s.hideCostume === true, s.gmHideCostume === true, "對外隱藏時裝", (v) => {
+      void runLookToggleCommand({ type: "setHideCostume", hide: v }, "隱藏時裝");
+    });
+    if (c.falcon || s.hideFalcon) {
+      addCheck(s.hideFalcon === true, false, "形象不顯示獵鷹", (v) => {
+        void runLookToggleCommand({ type: "setHideFalcon", hide: v }, "隱藏獵鷹");
+      });
+    }
+    box.append(checks);
+
+    if (c.riding || c.falcon) {
+      const mountRow = document.createElement("div");
+      mountRow.className = "pq-char-look-mounts";
+      if (c.riding) {
+        const sp = document.createElement("span");
+        sp.className = "pq-char-chip is-buff";
+        sp.textContent = "大嘴鳥：騎乘中";
+        mountRow.append(sp);
+      }
+      if (c.falcon) {
+        const sp = document.createElement("span");
+        sp.className = "pq-char-chip is-buff";
+        sp.textContent = "獵鷹：攜帶中";
+        mountRow.append(sp);
+      }
+      box.append(mountRow);
+    }
   }
 
   function svgEl(tag, attrs = {}) {
@@ -747,18 +966,20 @@
   }
 
   function renderCharacterDashboard(info) {
-    const { grid, primaryGroup, isEquipWindow } = info;
-    grid.classList.add("pq-char-grid");
-    if (isEquipWindow) primaryGroup.classList.add("pq-char-primary-equip");
+    const { grid, primaryGroup, equipGroup, lookGroup, guildName } = info;
+    applyCharacterDomMerge(info);
     observeGridWidth(grid);
+    renderInlineLookMerge(info);
 
     let panel = grid.querySelector(':scope > .pq-char-panel[data-pq-char="panel"]');
     if (!panel) {
       panel = document.createElement("div");
       panel.className = "xp-group pq-char-panel";
       panel.dataset.pqChar = "panel";
-      primaryGroup.insertAdjacentElement("afterend", panel);
+      const anchor = equipGroup || primaryGroup;
+      anchor.insertAdjacentElement("afterend", panel);
     }
+    grid.classList.toggle("pq-char-only-dashboard", !equipGroup && !lookGroup);
 
     if (!liveSnapshot?.character) {
       const waitSig = "loading";
@@ -864,14 +1085,18 @@
         details.baseExpNext ? `${details.baseExpPct}%` : "MAX",
         details.baseExpPct,
         "exp",
-        details.baseExpNext ? `距升級差 ${(details.baseExpNext - details.baseExp).toLocaleString()} EXP` : "已達 Base 上限"
+        details.baseExpNext
+          ? `${details.baseExp.toLocaleString()} / ${details.baseExpNext.toLocaleString()}（差 ${(details.baseExpNext - details.baseExp).toLocaleString()}）`
+          : "已達 Base 上限"
       ),
       buildProgressBar(
         `Job Lv.${details.jobLv}`,
         details.jobExpNext ? `${details.jobExpPct}%` : "MAX",
         details.jobExpPct,
         "job",
-        details.jobExpNext ? `距升級差 ${(details.jobExpNext - details.jobExp).toLocaleString()} JEXP` : "已達 Job 上限"
+        details.jobExpNext
+          ? `${details.jobExp.toLocaleString()} / ${details.jobExpNext.toLocaleString()}（差 ${(details.jobExpNext - details.jobExp).toLocaleString()}）`
+          : "已達 Job 上限"
       )
     );
 
@@ -1057,6 +1282,9 @@
     addKv("技能點 ／ 套裝", `餘 ${details.skillPoints} 點 ／ ${details.activeComboCount} 套生效`);
     if (details.rates) {
       addKv("倍率 ／ 負重券", `經×${details.rates.exp} 寶×${details.rates.drop}${details.gymPass > 0 ? ` · 券Lv.${details.gymPass}` : ""}`);
+    }
+    if (guildName) {
+      addKv("公會", guildName);
     }
     detBox.append(kvGrid);
 
