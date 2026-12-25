@@ -852,6 +852,8 @@
         id: jid,
         name: jName,
         from: j.jobChange?.from ? String(j.jobChange.from) : null,
+        maxJobLv: Number(j.maxJobLv) || 50,
+        minChangeJobLv: j.jobChange?.minJobLv != null ? Number(j.jobChange.minJobLv) : null,
         entries: (Array.isArray(j.skillTree) ? j.skillTree : []).map((e) => {
           const out = { id: String(e.id), maxLv: Number(e.maxLv) || 1 };
           if (e.requires && typeof e.requires === "object" && Object.keys(e.requires).length) {

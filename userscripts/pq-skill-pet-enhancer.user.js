@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 技能加點與寵物補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.29.2
+// @version      1.30.0
 // @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -89,13 +89,13 @@
     if (!document.getElementById("pq-tm-skill-pet-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-skill-pet-style";
-      style.textContent = "/* === skill-tree-enhancer.css === */\n.pq-sk-panel {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n}\n\n.pq-sk-panel > h4 {\n  order: 1;\n}\n\n.pq-sk-toolbar {\n  order: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin: 2px 0 6px;\n  padding: 4px 8px;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 5px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));\n  font-size: 11.5px;\n}\n\n.pq-sk-panel > ul {\n  order: 2;\n}\n\n.pq-sk-panel.pq-sk-hide-native > h4,\n.pq-sk-panel.pq-sk-hide-native > ul,\n.pq-sk-hidden-tablist {\n  display: none !important;\n}\n\n.pq-sk-mode-btn[aria-pressed=\"true\"] {\n  background: var(--tab-on, rgba(59, 130, 246, 0.18));\n  font-weight: 700;\n}\n\n.pq-sk-pts-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: rgba(59, 130, 246, 0.14);\n  border: 1px solid rgba(59, 130, 246, 0.35);\n  color: var(--select, #2563eb);\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-hint {\n  margin-left: auto;\n  color: var(--text-dim, #64748b);\n  font-size: 11px;\n}\n\n/* ── Clean 3-Column Board (ro.ntome.com style: 初學 | 一轉 | 二轉) ─────────── */\n.pq-sk-board-wrap {\n  order: 1;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto;\n  container-type: inline-size;\n  padding-bottom: 2px;\n}\n\n.pq-sk-board {\n  display: grid;\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.pq-sk-board.pq-sk-cols-1 {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-sk-board.pq-sk-cols-2 {\n  grid-template-columns: minmax(268px, 0.95fr) minmax(280px, 1.05fr);\n}\n\n.pq-sk-board.pq-sk-cols-3 {\n  grid-template-columns: minmax(268px, 0.96fr) minmax(276px, 1.02fr) minmax(276px, 1.02fr);\n}\n\n.pq-sk-board.pq-sk-cols-4 {\n  grid-template-columns: minmax(258px, 0.92fr) repeat(3, minmax(266px, 1.02fr));\n}\n\n@container (max-width: 640px) {\n  .pq-sk-board.pq-sk-cols-2,\n  .pq-sk-board.pq-sk-cols-3,\n  .pq-sk-board.pq-sk-cols-4 {\n    grid-template-columns: none;\n    grid-auto-flow: column;\n    grid-auto-columns: minmax(268px, 88cqw);\n  }\n}\n\n.pq-sk-col {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 6px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.04)));\n  overflow: hidden;\n}\n\n.pq-sk-col-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.3)));\n  background: var(--tab-on, rgba(148, 163, 184, 0.14));\n  font-size: 12px;\n  font-weight: 700;\n}\n\n.pq-sk-col-title {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-col-spent {\n  flex-shrink: 0;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--text-dim, #64748b);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-col-spent.is-quota-short {\n  color: #d97706;\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-quota-met {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-quota-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom: 1px solid rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-draft-bar {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));\n  background: var(--face-2, #1e293b);\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n\n.pq-sk-draft-msg {\n  flex: 1;\n  min-width: 180px;\n  color: var(--select, #2563eb);\n  font-weight: 600;\n}\n\n.pq-sk-draft-msg.is-warn {\n  color: #d97706;\n}\n\n.pq-sk-draft-msg.is-error {\n  color: var(--danger, #ef4444);\n}\n\n.pq-sk-confirm-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-sk-col-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 5px;\n}\n\n/* Clean flat single-row skill block */\n.pq-sk-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  padding: 4px 6px;\n  border-radius: 4px;\n  border: 1.5px solid transparent;\n  background: var(--face, rgba(148, 163, 184, 0.07));\n  cursor: pointer;\n  transition: background-color 0.12s ease, border-color 0.12s ease;\n}\n\n.pq-sk-card.is-learned {\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-sk-card.is-maxed {\n  background: rgba(34, 197, 94, 0.11);\n}\n\n.pq-sk-card.is-muted {\n  opacity: 0.5;\n}\n\n.pq-sk-card:hover {\n  border-color: rgba(148, 163, 184, 0.6);\n}\n\n.pq-sk-card.is-pinned {\n  border-color: var(--select, #3b82f6);\n}\n\n.pq-sk-card-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  min-width: 0;\n  min-height: 24px;\n}\n\n.pq-sk-card-name {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 1;\n}\n\n.pq-sk-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  border-radius: 3px;\n  object-fit: contain;\n}\n\n.pq-sk-tooltip-title-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-sk-tooltip-title-wrap .pq-sk-icon {\n  width: 22px;\n  height: 22px;\n}\n\n.pq-sk-name-txt {\n  font-size: 12.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-card.is-learned .pq-sk-name-txt {\n  font-weight: 600;\n}\n\n.pq-sk-tag {\n  flex-shrink: 0;\n  padding: 0 3px;\n  border-radius: 3px;\n  background: rgba(148, 163, 184, 0.22);\n  color: var(--text-dim, #64748b);\n  font-size: 9.5px;\n  font-weight: 700;\n  line-height: 1.4;\n}\n\n.pq-sk-card-ctrl {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-sk-lv {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  width: 30px;\n  text-align: right;\n  padding-right: 2px;\n}\n\n.pq-sk-lv.is-has {\n  color: inherit;\n}\n\n.pq-sk-lv.is-preview {\n  color: var(--select, #2563eb);\n  font-weight: 700;\n}\n\n.pq-sk-lv.is-max {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-mini-btn {\n  width: 22px !important;\n  min-width: 22px !important;\n  height: 22px !important;\n  padding: 0 !important;\n  font-size: 11px !important;\n  line-height: 20px !important;\n  font-weight: 700;\n  text-align: center;\n  box-sizing: border-box;\n}\n\n.pq-sk-mini-btn:disabled {\n  opacity: 0.24 !important;\n  cursor: default;\n}\n\n.pq-sk-clear-btn:not(:disabled) {\n  color: #dc2626;\n}\n\n.pq-sk-action-btn {\n  padding: 0 7px !important;\n  font-size: 11px !important;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-sk-max-btn:not(:disabled) {\n  color: var(--select, #2563eb);\n}\n\n/* Hover prerequisite / downstream badges without recoloring skill rows */\n.pq-sk-card.pq-sk-hl-self {\n  border-color: var(--select, #3b82f6);\n  transition: none;\n}\n\n.pq-sk-card[data-pq-req-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-req-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #d97706;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n.pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-unlock-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #0284c7;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n/* Pinned inline description (only visible when user clicks card) */\n.pq-sk-card-desc {\n  margin-top: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  line-height: 1.4;\n}\n\n/* Floating Hover Tooltip */\n.pq-sk-tooltip {\n  position: fixed;\n  z-index: 2147483635;\n  max-width: 310px;\n  min-width: 210px;\n  padding: 8px 10px;\n  border-radius: 7px;\n  border: 1px solid rgba(148, 163, 184, 0.5);\n  background: rgba(15, 23, 42, 0.96);\n  color: #f1f5f9;\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);\n  font-size: 11.5px;\n  line-height: 1.42;\n  pointer-events: none;\n  backdrop-filter: blur(6px);\n}\n\n.pq-sk-tooltip-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid rgba(148, 163, 184, 0.25);\n  font-size: 12.5px;\n}\n\n.pq-sk-tooltip-lv {\n  font-size: 11px;\n  color: #93c5fd;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sk-tooltip-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-sk-desc-row {\n  word-break: break-word;\n}\n\n.pq-sk-desc-tag {\n  display: inline-block;\n  margin-right: 5px;\n  padding: 0 4px;\n  border-radius: 3px;\n  background: rgba(59, 130, 246, 0.22);\n  color: var(--select, #2563eb);\n  font-size: 10px;\n  font-weight: 700;\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag {\n  color: #93c5fd;\n}\n\n.pq-sk-desc-tag.is-next {\n  background: rgba(34, 197, 94, 0.2);\n  color: var(--ok, #16a34a);\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag.is-next {\n  color: #86efac;\n}\n\n.pq-sk-desc-empty {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-sk-desc-warn {\n  color: var(--danger, #ef4444);\n  font-weight: 600;\n}\n\n.pq-sk-tooltip .pq-sk-desc-warn {\n  color: #fca5a5;\n}\n\n.pq-sk-desc-rel {\n  font-size: 10.5px;\n  color: #b45309;\n}\n\n.pq-sk-desc-rel.is-unlock {\n  color: #0369a1;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel {\n  color: #fcd34d;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {\n  color: #7dd3fc;\n}\n\n.pq-sk-tooltip-foot {\n  margin-top: 2px;\n  padding-top: 4px;\n  border-top: 1px solid rgba(148, 163, 184, 0.2);\n  font-size: 10px;\n  color: #94a3b8;\n  text-align: right;\n}\n\ndiv[role=\"region\"][aria-label=\"技能點預覽\"] {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-sk-desc-rel,\n  .pq-sk-col-spent.is-quota-short,\n  .pq-sk-quota-note,\n  .pq-sk-draft-msg.is-warn { color: #fbbf24; }\n  .pq-sk-desc-rel.is-unlock { color: #38bdf8; }\n  .pq-sk-clear-btn:not(:disabled) { color: #f87171; }\n}\n\nhtml.night .pq-sk-clear-btn:not(:disabled),\nhtml[data-theme=\"dark\"] .pq-sk-clear-btn:not(:disabled),\nbody.dark .pq-sk-clear-btn:not(:disabled) {\n  color: #f87171;\n}\n\nhtml.night .pq-sk-desc-rel,\nhtml.night .pq-sk-col-spent.is-quota-short,\nhtml.night .pq-sk-quota-note,\nhtml.night .pq-sk-draft-msg.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-quota-short,\nhtml[data-theme=\"dark\"] .pq-sk-quota-note,\nhtml[data-theme=\"dark\"] .pq-sk-draft-msg.is-warn,\nbody.dark .pq-sk-desc-rel,\nbody.dark .pq-sk-col-spent.is-quota-short,\nbody.dark .pq-sk-quota-note,\nbody.dark .pq-sk-draft-msg.is-warn {\n  color: #fbbf24;\n}\n\nhtml.night .pq-sk-desc-rel.is-unlock,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel.is-unlock,\nbody.dark .pq-sk-desc-rel.is-unlock {\n  color: #38bdf8;\n}\n\n/* === pet-supply-enhancer.css === */\n/* Place the quick supply card in the empty top-right slot of playpq's Pet grid (MC) without mutating React order */\n.pq-pet-grid > .xp-group:not([data-pq-pet]):first-child {\n  order: 1;\n}\n\n.pq-pet-grid > .pq-pet-supply-card {\n  order: 2;\n}\n\n.pq-pet-grid > .xp-group:not([data-pq-pet]):not(:first-child) {\n  order: 3;\n}\n\n.pq-pet-body {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 12px;\n}\n\n.pq-pet-muted {\n  margin: 0;\n  color: var(--text-dim, #64748b);\n  font-size: 11.5px;\n}\n\n.pq-pet-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-lbl {\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n  white-space: nowrap;\n}\n\n.pq-pet-select {\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n}\n\n.pq-pet-food-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(148, 163, 184, 0.08));\n}\n\n.pq-pet-food-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  object-fit: contain;\n}\n\n.pq-pet-food-info {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-pet-food-name {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-pet-id {\n  font-size: 10.5px;\n  font-weight: 500;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-food-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-bag {\n  font-weight: 600;\n  color: inherit;\n}\n\n.pq-pet-bag.is-empty {\n  color: var(--danger, #dc2626);\n  font-weight: 700;\n}\n\n.pq-pet-status-pill {\n  padding: 0 6px;\n  border-radius: 999px;\n  font-size: 10.5px;\n  font-weight: 700;\n}\n\n.pq-pet-status-pill.is-on {\n  background: rgba(34, 197, 94, 0.16);\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-status-pill.is-off {\n  background: rgba(245, 158, 11, 0.16);\n  color: #b45309;\n}\n\n.pq-pet-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-pet-preset-btn.is-active {\n  background: var(--tab-on, rgba(59, 130, 246, 0.2));\n  border-color: var(--select, #3b82f6);\n  font-weight: 700;\n}\n\n.pq-pet-checks {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-pet-check {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-pet-check.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n\n.pq-pet-nums {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n}\n\n.pq-pet-num-input {\n  width: 64px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-pet-warn {\n  padding: 5px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(245, 158, 11, 0.45);\n  background: rgba(245, 158, 11, 0.12);\n  color: #b45309;\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-pet-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-save-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-pet-remove-btn {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice {\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-pet-notice.is-ok {\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-notice.is-error {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice.is-busy {\n  color: var(--select, #2563eb);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-pet-status-pill.is-off,\n  .pq-pet-warn {\n    color: #fbbf24;\n  }\n}\n\nhtml.night .pq-pet-status-pill.is-off,\nhtml.night .pq-pet-warn,\nhtml[data-theme=\"dark\"] .pq-pet-status-pill.is-off,\nhtml[data-theme=\"dark\"] .pq-pet-warn,\nbody.dark .pq-pet-status-pill.is-off,\nbody.dark .pq-pet-warn {\n  color: #fbbf24;\n}";
+      style.textContent = "/* === skill-tree-enhancer.css === */\n.pq-sk-panel {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n}\n\n.pq-sk-panel > h4 {\n  order: 1;\n}\n\n.pq-sk-toolbar {\n  order: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin: 2px 0 6px;\n  padding: 4px 8px;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 5px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));\n  font-size: 11.5px;\n}\n\n.pq-sk-panel > ul {\n  order: 2;\n}\n\n.pq-sk-panel.pq-sk-hide-native > h4,\n.pq-sk-panel.pq-sk-hide-native > ul,\n.pq-sk-hidden-tablist {\n  display: none !important;\n}\n\n.pq-sk-mode-btn[aria-pressed=\"true\"] {\n  background: var(--tab-on, rgba(59, 130, 246, 0.18));\n  font-weight: 700;\n}\n\n.pq-sk-preview-group {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-sk-preview-group[hidden] {\n  display: none !important;\n}\n\n.pq-sk-preview-btn {\n  font-weight: 700;\n  color: #6d28d9;\n  border-color: rgba(139, 92, 246, 0.45) !important;\n  background: rgba(139, 92, 246, 0.12) !important;\n}\n\n.pq-sk-branch-btn[aria-pressed=\"true\"] {\n  background: rgba(139, 92, 246, 0.22) !important;\n  border-color: rgba(139, 92, 246, 0.65) !important;\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-preview-exit-btn {\n  color: var(--text-dim, #64748b);\n}\n\n.pq-sk-pts-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: rgba(59, 130, 246, 0.14);\n  border: 1px solid rgba(59, 130, 246, 0.35);\n  color: var(--select, #2563eb);\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-pts-pill.is-sim {\n  background: rgba(139, 92, 246, 0.16);\n  border-color: rgba(139, 92, 246, 0.45);\n  color: #6d28d9;\n}\n\n.pq-sk-hint {\n  margin-left: auto;\n  color: var(--text-dim, #64748b);\n  font-size: 11px;\n}\n\n/* ── Clean 3-Column Board (ro.ntome.com style: 初學 | 一轉 | 二轉) ─────────── */\n.pq-sk-board-wrap {\n  order: 1;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto;\n  container-type: inline-size;\n  padding-bottom: 2px;\n}\n\n.pq-sk-board {\n  display: grid;\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.pq-sk-board.pq-sk-cols-1 {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-sk-board.pq-sk-cols-2 {\n  grid-template-columns: minmax(268px, 0.95fr) minmax(280px, 1.05fr);\n}\n\n.pq-sk-board.pq-sk-cols-3 {\n  grid-template-columns: minmax(268px, 0.96fr) minmax(276px, 1.02fr) minmax(276px, 1.02fr);\n}\n\n.pq-sk-board.pq-sk-cols-4 {\n  grid-template-columns: minmax(258px, 0.92fr) repeat(3, minmax(266px, 1.02fr));\n}\n\n@container (max-width: 640px) {\n  .pq-sk-board.pq-sk-cols-2,\n  .pq-sk-board.pq-sk-cols-3,\n  .pq-sk-board.pq-sk-cols-4 {\n    grid-template-columns: none;\n    grid-auto-flow: column;\n    grid-auto-columns: minmax(268px, 88cqw);\n  }\n}\n\n.pq-sk-col {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 6px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.04)));\n  overflow: hidden;\n}\n\n.pq-sk-col-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.3)));\n  background: var(--tab-on, rgba(148, 163, 184, 0.14));\n  font-size: 12px;\n  font-weight: 700;\n}\n\n.pq-sk-col-title {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-col-spent {\n  flex-shrink: 0;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--text-dim, #64748b);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-col-spent.is-quota-short {\n  color: #d97706;\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-quota-met {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-sim-badge {\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-quota-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom: 1px solid rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-sim-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #6d28d9;\n  background: rgba(139, 92, 246, 0.12);\n  border-bottom: 1px solid rgba(139, 92, 246, 0.32);\n}\n\n.pq-sk-sim-note.is-ready {\n  color: var(--ok, #16a34a);\n  background: rgba(34, 197, 94, 0.12);\n  border-bottom-color: rgba(34, 197, 94, 0.32);\n}\n\n.pq-sk-sim-note.is-warn {\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom-color: rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-draft-bar.is-sim {\n  border-color: rgba(139, 92, 246, 0.55);\n}\n\n.pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #6d28d9;\n}\n\n.pq-sk-draft-bar {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));\n  background: var(--face-2, #1e293b);\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n\n.pq-sk-draft-msg {\n  flex: 1;\n  min-width: 180px;\n  color: var(--select, #2563eb);\n  font-weight: 600;\n}\n\n.pq-sk-draft-msg.is-warn {\n  color: #d97706;\n}\n\n.pq-sk-draft-msg.is-error {\n  color: var(--danger, #ef4444);\n}\n\n.pq-sk-confirm-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-sk-col-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 5px;\n}\n\n/* Clean flat single-row skill block */\n.pq-sk-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  padding: 4px 6px;\n  border-radius: 4px;\n  border: 1.5px solid transparent;\n  background: var(--face, rgba(148, 163, 184, 0.07));\n  cursor: pointer;\n  transition: background-color 0.12s ease, border-color 0.12s ease;\n}\n\n.pq-sk-card.is-learned {\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-sk-card.is-maxed {\n  background: rgba(34, 197, 94, 0.11);\n}\n\n.pq-sk-card.is-muted {\n  opacity: 0.5;\n}\n\n.pq-sk-card:hover {\n  border-color: rgba(148, 163, 184, 0.6);\n}\n\n.pq-sk-card.is-pinned {\n  border-color: var(--select, #3b82f6);\n}\n\n.pq-sk-card-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  min-width: 0;\n  min-height: 24px;\n}\n\n.pq-sk-card-name {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 1;\n}\n\n.pq-sk-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  border-radius: 3px;\n  object-fit: contain;\n}\n\n.pq-sk-tooltip-title-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-sk-tooltip-title-wrap .pq-sk-icon {\n  width: 22px;\n  height: 22px;\n}\n\n.pq-sk-name-txt {\n  font-size: 12.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-card.is-learned .pq-sk-name-txt {\n  font-weight: 600;\n}\n\n.pq-sk-tag {\n  flex-shrink: 0;\n  padding: 0 3px;\n  border-radius: 3px;\n  background: rgba(148, 163, 184, 0.22);\n  color: var(--text-dim, #64748b);\n  font-size: 9.5px;\n  font-weight: 700;\n  line-height: 1.4;\n}\n\n.pq-sk-card-ctrl {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-sk-lv {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  width: 30px;\n  text-align: right;\n  padding-right: 2px;\n}\n\n.pq-sk-lv.is-has {\n  color: inherit;\n}\n\n.pq-sk-lv.is-preview {\n  color: var(--select, #2563eb);\n  font-weight: 700;\n}\n\n.pq-sk-lv.is-max {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-mini-btn {\n  width: 22px !important;\n  min-width: 22px !important;\n  height: 22px !important;\n  padding: 0 !important;\n  font-size: 11px !important;\n  line-height: 20px !important;\n  font-weight: 700;\n  text-align: center;\n  box-sizing: border-box;\n}\n\n.pq-sk-mini-btn:disabled {\n  opacity: 0.24 !important;\n  cursor: default;\n}\n\n.pq-sk-clear-btn:not(:disabled) {\n  color: #dc2626;\n}\n\n.pq-sk-action-btn {\n  padding: 0 7px !important;\n  font-size: 11px !important;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-sk-max-btn:not(:disabled) {\n  color: var(--select, #2563eb);\n}\n\n/* Hover prerequisite / downstream badges without recoloring skill rows */\n.pq-sk-card.pq-sk-hl-self {\n  border-color: var(--select, #3b82f6);\n  transition: none;\n}\n\n.pq-sk-card[data-pq-req-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-req-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #d97706;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n.pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-unlock-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #0284c7;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n/* Pinned inline description (only visible when user clicks card) */\n.pq-sk-card-desc {\n  margin-top: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  line-height: 1.4;\n}\n\n/* Floating Hover Tooltip */\n.pq-sk-tooltip {\n  position: fixed;\n  z-index: 2147483635;\n  max-width: 310px;\n  min-width: 210px;\n  padding: 8px 10px;\n  border-radius: 7px;\n  border: 1px solid rgba(148, 163, 184, 0.5);\n  background: rgba(15, 23, 42, 0.96);\n  color: #f1f5f9;\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);\n  font-size: 11.5px;\n  line-height: 1.42;\n  pointer-events: none;\n  backdrop-filter: blur(6px);\n}\n\n.pq-sk-tooltip-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid rgba(148, 163, 184, 0.25);\n  font-size: 12.5px;\n}\n\n.pq-sk-tooltip-lv {\n  font-size: 11px;\n  color: #93c5fd;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sk-tooltip-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-sk-desc-row {\n  word-break: break-word;\n}\n\n.pq-sk-desc-tag {\n  display: inline-block;\n  margin-right: 5px;\n  padding: 0 4px;\n  border-radius: 3px;\n  background: rgba(59, 130, 246, 0.22);\n  color: var(--select, #2563eb);\n  font-size: 10px;\n  font-weight: 700;\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag {\n  color: #93c5fd;\n}\n\n.pq-sk-desc-tag.is-next {\n  background: rgba(34, 197, 94, 0.2);\n  color: var(--ok, #16a34a);\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag.is-next {\n  color: #86efac;\n}\n\n.pq-sk-desc-empty {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-sk-desc-warn {\n  color: var(--danger, #ef4444);\n  font-weight: 600;\n}\n\n.pq-sk-tooltip .pq-sk-desc-warn {\n  color: #fca5a5;\n}\n\n.pq-sk-desc-rel {\n  font-size: 10.5px;\n  color: #b45309;\n}\n\n.pq-sk-desc-rel.is-unlock {\n  color: #0369a1;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel {\n  color: #fcd34d;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {\n  color: #7dd3fc;\n}\n\n.pq-sk-tooltip-foot {\n  margin-top: 2px;\n  padding-top: 4px;\n  border-top: 1px solid rgba(148, 163, 184, 0.2);\n  font-size: 10px;\n  color: #94a3b8;\n  text-align: right;\n}\n\ndiv[role=\"region\"][aria-label=\"技能點預覽\"] {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-sk-desc-rel,\n  .pq-sk-col-spent.is-quota-short,\n  .pq-sk-quota-note,\n  .pq-sk-sim-note.is-warn,\n  .pq-sk-draft-msg.is-warn { color: #fbbf24; }\n  .pq-sk-desc-rel.is-unlock { color: #38bdf8; }\n  .pq-sk-clear-btn:not(:disabled) { color: #f87171; }\n  .pq-sk-preview-btn,\n  .pq-sk-branch-btn[aria-pressed=\"true\"],\n  .pq-sk-pts-pill.is-sim,\n  .pq-sk-col-spent.is-sim-badge,\n  .pq-sk-sim-note:not(.is-ready):not(.is-warn),\n  .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) { color: #c4b5fd; }\n}\n\nhtml.night .pq-sk-preview-btn,\nhtml.night .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml.night .pq-sk-pts-pill.is-sim,\nhtml.night .pq-sk-col-spent.is-sim-badge,\nhtml.night .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml.night .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nhtml[data-theme=\"dark\"] .pq-sk-preview-btn,\nhtml[data-theme=\"dark\"] .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml[data-theme=\"dark\"] .pq-sk-pts-pill.is-sim,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-sim-badge,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml[data-theme=\"dark\"] .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nbody.dark .pq-sk-preview-btn,\nbody.dark .pq-sk-branch-btn[aria-pressed=\"true\"],\nbody.dark .pq-sk-pts-pill.is-sim,\nbody.dark .pq-sk-col-spent.is-sim-badge,\nbody.dark .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nbody.dark .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #c4b5fd;\n}\n\nhtml.night .pq-sk-clear-btn:not(:disabled),\nhtml[data-theme=\"dark\"] .pq-sk-clear-btn:not(:disabled),\nbody.dark .pq-sk-clear-btn:not(:disabled) {\n  color: #f87171;\n}\n\nhtml.night .pq-sk-desc-rel,\nhtml.night .pq-sk-col-spent.is-quota-short,\nhtml.night .pq-sk-quota-note,\nhtml.night .pq-sk-sim-note.is-warn,\nhtml.night .pq-sk-draft-msg.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-quota-short,\nhtml[data-theme=\"dark\"] .pq-sk-quota-note,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-draft-msg.is-warn,\nbody.dark .pq-sk-desc-rel,\nbody.dark .pq-sk-col-spent.is-quota-short,\nbody.dark .pq-sk-quota-note,\nbody.dark .pq-sk-sim-note.is-warn,\nbody.dark .pq-sk-draft-msg.is-warn {\n  color: #fbbf24;\n}\n\nhtml.night .pq-sk-desc-rel.is-unlock,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel.is-unlock,\nbody.dark .pq-sk-desc-rel.is-unlock {\n  color: #38bdf8;\n}\n\n/* === pet-supply-enhancer.css === */\n/* Place the quick supply card in the empty top-right slot of playpq's Pet grid (MC) without mutating React order */\n.pq-pet-grid > .xp-group:not([data-pq-pet]):first-child {\n  order: 1;\n}\n\n.pq-pet-grid > .pq-pet-supply-card {\n  order: 2;\n}\n\n.pq-pet-grid > .xp-group:not([data-pq-pet]):not(:first-child) {\n  order: 3;\n}\n\n.pq-pet-body {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 12px;\n}\n\n.pq-pet-muted {\n  margin: 0;\n  color: var(--text-dim, #64748b);\n  font-size: 11.5px;\n}\n\n.pq-pet-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-lbl {\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n  white-space: nowrap;\n}\n\n.pq-pet-select {\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n}\n\n.pq-pet-food-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(148, 163, 184, 0.08));\n}\n\n.pq-pet-food-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  object-fit: contain;\n}\n\n.pq-pet-food-info {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-pet-food-name {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-pet-id {\n  font-size: 10.5px;\n  font-weight: 500;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-food-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-bag {\n  font-weight: 600;\n  color: inherit;\n}\n\n.pq-pet-bag.is-empty {\n  color: var(--danger, #dc2626);\n  font-weight: 700;\n}\n\n.pq-pet-status-pill {\n  padding: 0 6px;\n  border-radius: 999px;\n  font-size: 10.5px;\n  font-weight: 700;\n}\n\n.pq-pet-status-pill.is-on {\n  background: rgba(34, 197, 94, 0.16);\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-status-pill.is-off {\n  background: rgba(245, 158, 11, 0.16);\n  color: #b45309;\n}\n\n.pq-pet-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-pet-preset-btn.is-active {\n  background: var(--tab-on, rgba(59, 130, 246, 0.2));\n  border-color: var(--select, #3b82f6);\n  font-weight: 700;\n}\n\n.pq-pet-checks {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-pet-check {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-pet-check.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n\n.pq-pet-nums {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n}\n\n.pq-pet-num-input {\n  width: 64px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-pet-warn {\n  padding: 5px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(245, 158, 11, 0.45);\n  background: rgba(245, 158, 11, 0.12);\n  color: #b45309;\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-pet-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-save-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-pet-remove-btn {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice {\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-pet-notice.is-ok {\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-notice.is-error {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice.is-busy {\n  color: var(--select, #2563eb);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-pet-status-pill.is-off,\n  .pq-pet-warn {\n    color: #fbbf24;\n  }\n}\n\nhtml.night .pq-pet-status-pill.is-off,\nhtml.night .pq-pet-warn,\nhtml[data-theme=\"dark\"] .pq-pet-status-pill.is-off,\nhtml[data-theme=\"dark\"] .pq-pet-warn,\nbody.dark .pq-pet-status-pill.is-off,\nbody.dark .pq-pet-warn {\n  color: #fbbf24;\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
     // Isolated sandbox scope so we never clobber window.chrome or page globals
     const CATALOG_CACHE_KEY = "pq_tm_catalog_cache_v1";
-    const CATALOG_SCHEMA_VERSION = 7;
+    const CATALOG_SCHEMA_VERSION = 8;
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\/(?:item|monster|skill|map)\/|client\/backdrop\/map\/|avatar\/manifest\.json)/;
 
@@ -1202,6 +1202,8 @@
         id: jid,
         name: jName,
         from: j.jobChange?.from ? String(j.jobChange.from) : null,
+        maxJobLv: Number(j.maxJobLv) || 50,
+        minChangeJobLv: j.jobChange?.minJobLv != null ? Number(j.jobChange.minJobLv) : null,
         entries: (Array.isArray(j.skillTree) ? j.skillTree : []).map((e) => {
           const out = { id: String(e.id), maxLv: Number(e.maxLv) || 1 };
           if (e.requires && typeof e.requires === "object" && Object.keys(e.requires).length) {
@@ -5051,6 +5053,101 @@
     return { baseLv, downstreamReq, floor, nextLv };
   }
 
+  function listNextJobBranches(skillTrees, jobId) {
+    if (!skillTrees || typeof skillTrees !== "object" || !jobId) return [];
+    const cur = skillTrees[jobId];
+    if (!cur) return [];
+    // Only offer 2nd-job preview for 1st-job characters (novice always changes at Job 10)
+    if (jobId === "novice" || jobId === "novice_high") return [];
+    const out = [];
+    for (const j of Object.values(skillTrees)) {
+      if (!j || j.from !== jobId) continue;
+      const minChange = j.minChangeJobLv != null ? Number(j.minChangeJobLv) : 40;
+      if (minChange < 40) continue;
+      out.push({
+        id: String(j.id),
+        name: String(j.name || j.id),
+        maxJobLv: Number(j.maxJobLv) || 50,
+        minChangeJobLv: minChange,
+      });
+    }
+    return out;
+  }
+
+  function computeJobChangeAdvice(skillTrees, previewGraph, levels, currentJobLv) {
+    if (!skillTrees || !previewGraph || !previewGraph.jobId) return null;
+    const secondJob = skillTrees[previewGraph.jobId];
+    if (!secondJob || !secondJob.from) return null;
+    const firstJob = skillTrees[secondJob.from];
+    if (!firstJob) return null;
+
+    const firstTier = previewGraph.tiers.find((t) => t.jobId === firstJob.id);
+    const secondTier = previewGraph.tiers.find((t) => t.jobId === secondJob.id);
+    if (!firstTier || !secondTier) return null;
+
+    const firstMaxJobLv = Number(firstJob.maxJobLv) || 50;
+    const firstMaxPts = Math.max(1, firstMaxJobLv - 1);
+    const secondMaxJobLv = Number(secondJob.maxJobLv) || 50;
+    const secondMaxPts = Math.max(1, secondMaxJobLv - 1);
+    const minChangeJobLv = Number(secondJob.minChangeJobLv) || 40;
+    const minChangePts = Math.max(0, minChangeJobLv - 1);
+
+    const lvMap = levels && typeof levels === "object" ? levels : {};
+    let firstSpent = 0;
+    for (const e of firstTier.entries) {
+      if (e.id === "NV_BASIC" || e.questJobLv != null) continue;
+      firstSpent += Math.max(0, Math.floor(Number(lvMap[e.id]) || 0));
+    }
+    let secondSpent = 0;
+    for (const e of secondTier.entries) {
+      if (e.questJobLv != null) continue;
+      secondSpent += Math.max(0, Math.floor(Number(lvMap[e.id]) || 0));
+    }
+
+    const totalSpent = firstSpent + secondSpent;
+    const totalMaxPts = firstMaxPts + secondMaxPts;
+    const recommendedJobLv = Math.max(minChangeJobLv, Math.min(firstMaxJobLv, firstSpent + 1));
+    const earlyLossAt40 = Math.max(0, Math.min(firstSpent, firstMaxPts) - minChangePts);
+    const borrowFromSecond = Math.max(0, firstSpent - firstMaxPts);
+    const secondPoolCap = Math.max(0, secondMaxPts - borrowFromSecond);
+    const overflow = Math.max(0, totalSpent - totalMaxPts);
+    const spareAtRecommended = Math.max(0, (recommendedJobLv - 1) - firstSpent);
+    const minBuildJobLv = Math.max(minChangeJobLv, Math.min(firstMaxJobLv, (totalSpent - secondMaxPts) + 1));
+
+    const hasCurJobLv = typeof currentJobLv === "number" && Number.isFinite(currentJobLv) && currentJobLv >= 1;
+    const levelsToGo = hasCurJobLv ? Math.max(0, recommendedJobLv - currentJobLv) : null;
+    const alreadyReached = hasCurJobLv ? currentJobLv >= recommendedJobLv : false;
+
+    return {
+      firstJobId: firstJob.id,
+      firstJobName: firstJob.name || firstJob.id,
+      firstTierIndex: firstTier.tierIndex,
+      secondJobId: secondJob.id,
+      secondJobName: secondJob.name || secondJob.id,
+      secondTierIndex: secondTier.tierIndex,
+      firstMaxJobLv,
+      firstMaxPts,
+      secondMaxJobLv,
+      secondMaxPts,
+      minChangeJobLv,
+      minChangePts,
+      firstSpent,
+      secondSpent,
+      totalSpent,
+      totalMaxPts,
+      recommendedJobLv,
+      minBuildJobLv,
+      earlyLossAt40,
+      borrowFromSecond,
+      secondPoolCap,
+      overflow,
+      spareAtRecommended,
+      currentJobLv: hasCurJobLv ? currentJobLv : null,
+      levelsToGo,
+      alreadyReached,
+    };
+  }
+
   const exported = {
     parseSkillLevelText,
     formatTierLabel,
@@ -5063,6 +5160,8 @@
     computeFirstJobQuota,
     buildCommitSkillList,
     computeSkillMinTarget,
+    listNextJobBranches,
+    computeJobChangeAdvice,
   };
 
   root.PQSkillTreeEnhancer = exported;
@@ -5087,7 +5186,10 @@
   let lastSnapSig = "";
   let snapshotFetchInflight = null;
   let currentGraph = null;
+  let currentRealJobId = null;
   let localPreviewList = [];
+  let previewTargetJobId = null;
+  let simPreviewList = [];
   let observedLevelsByChar = new Map();
   let pinnedSkillIds = new Set();
   let viewMode = "columns"; // "columns" (clean 3-col like ro.ntome.com) | "native"
@@ -5112,12 +5214,18 @@
     viewMode = next === "native" ? "native" : "columns";
     if (viewMode === "native") {
       localPreviewList = [];
+      previewTargetJobId = null;
+      simPreviewList = [];
       commitError = "";
     }
     try {
       window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
     } catch {}
     hideTooltip();
+  }
+
+  function isPreviewSimActive() {
+    return viewMode === "columns" && Boolean(previewTargetJobId);
   }
 
   async function ensureCatalogs() {
@@ -5342,10 +5450,13 @@
       if (prevId != null && nextId != null && String(prevId) !== String(nextId)) {
         observedLevelsByChar.clear();
         localPreviewList = [];
+        previewTargetJobId = null;
+        simPreviewList = [];
         pinnedSkillIds.clear();
         commitError = "";
       } else if (prevSkillsJson && prevSkillsJson !== nextSkillsJson) {
         localPreviewList = [];
+        simPreviewList = [];
         commitError = "";
       }
       if (findSkillPanel()) scheduleEnhance();
@@ -5423,6 +5534,18 @@
     return null;
   }
 
+  function detectJobLvFromDom() {
+    const ps = document.querySelectorAll("p");
+    for (const p of ps) {
+      const txt = p.textContent || "";
+      if (txt.includes("技能點：") && txt.includes("Job Lv")) {
+        const m = txt.match(/Job\s*Lv\s*(\d+)/i);
+        if (m) return Number(m[1]);
+      }
+    }
+    return null;
+  }
+
   function collectMappedRows(panel, graph) {
     const headingName = cleanHeadingJobName(panel.heading.textContent);
     const tabButtons = panel.tablist ? [...panel.tablist.querySelectorAll('button[role="tab"]')] : [];
@@ -5455,7 +5578,7 @@
     return rowInfos;
   }
 
-  function computeEffectiveState(graph, rowInfos) {
+  function computeEffectiveState(graph, rowInfos, { isPreviewSim = false } = {}) {
     const hasNativePreviewBar = Boolean(document.querySelector('[role="region"][aria-label="技能點預覽"]'));
     if (viewMode === "native" && !hasNativePreviewBar) {
       localPreviewList = [];
@@ -5475,12 +5598,49 @@
       if (!(info.skillId in baseSkills)) baseSkills[info.skillId] = committed;
     }
 
+    const realJobLv = typeof liveSnapshot?.character?.jobLv === "number"
+      ? liveSnapshot.character.jobLv
+      : detectJobLvFromDom();
+
+    if (isPreviewSim) {
+      const secondJob = skillTreesCache?.[graph.jobId];
+      const firstJob = secondJob?.from ? skillTreesCache?.[secondJob.from] : null;
+      const firstMaxPts = Math.max(1, (Number(firstJob?.maxJobLv) || 50) - 1);
+      const secondMaxJobLv = Number(secondJob?.maxJobLv) || 50;
+      const secondMaxPts = Math.max(1, secondMaxJobLv - 1);
+      let baseNonNoviceSpent = 0;
+      for (const node of graph.nodes.values()) {
+        if (node.id === "NV_BASIC" || node.questJobLv != null) continue;
+        baseNonNoviceSpent += Math.max(0, Math.floor(Number(baseSkills[node.id]) || 0));
+      }
+      const nvBasicMissing = Math.max(0, 9 - Math.max(0, Math.floor(Number(baseSkills.NV_BASIC) || 0)));
+      const simBasePoints = Math.max(0, (firstMaxPts + secondMaxPts) - baseNonNoviceSpent + nvBasicMissing);
+      const sim = simulateSkillPreview(graph, baseSkills, simBasePoints, simPreviewList, {
+        skillDetails: skillDetailsCache,
+        jobLv: secondMaxJobLv,
+      });
+      simPreviewList = sim.validPreview;
+      const jobChangeAdvice = computeJobChangeAdvice(skillTreesCache, graph, sim.levels, realJobLv);
+      return {
+        isPreviewSim: true,
+        baseSkills,
+        levels: sim.levels,
+        addedBySkill: sim.addedBySkill,
+        spentPoints: sim.spentPoints,
+        remainingPoints: sim.remainingPoints,
+        jobLv: realJobLv,
+        evalJobLv: secondMaxJobLv,
+        hasPreviewBar: true,
+        firstJobQuota: null,
+        draftHasSecondJob: false,
+        jobChangeAdvice,
+      };
+    }
+
     const basePoints = typeof liveSnapshot?.character?.skillPoints === "number"
       ? liveSnapshot.character.skillPoints
       : detectRemainingPointsFromDom();
-    const jobLv = typeof liveSnapshot?.character?.jobLv === "number"
-      ? liveSnapshot.character.jobLv
-      : null;
+    const jobLv = realJobLv;
 
     if (viewMode === "native" && hasNativePreviewBar) {
       for (const info of rowInfos) {
@@ -5534,15 +5694,18 @@
     }
 
     return {
+      isPreviewSim: false,
       baseSkills,
       levels: sim.levels,
       addedBySkill: sim.addedBySkill,
       spentPoints: sim.spentPoints,
       remainingPoints,
       jobLv,
+      evalJobLv: jobLv,
       hasPreviewBar: localPreviewList.length > 0 || hasNativePreviewBar,
       firstJobQuota,
       draftHasSecondJob,
+      jobChangeAdvice: null,
     };
   }
 
@@ -5634,8 +5797,9 @@
     if (!panel) return;
     commitError = "";
 
+    const simActive = isPreviewSimActive();
     const rowInfos = collectMappedRows(panel, currentGraph);
-    const eff = computeEffectiveState(currentGraph, rowInfos);
+    const eff = computeEffectiveState(currentGraph, rowInfos, { isPreviewSim: simActive });
     const curLv = eff.levels[skillId] || 0;
     if (curLv >= node.maxLv) return;
 
@@ -5644,12 +5808,14 @@
     if (!prereqPlan.ok) return;
 
     if (viewMode === "columns") {
-      const nextPreview = [...localPreviewList];
+      const targetList = simActive ? simPreviewList : localPreviewList;
+      const nextPreview = [...targetList];
       for (const step of prereqPlan.steps) {
         for (let k = 0; k < step.addLv; k += 1) nextPreview.push(step.id);
       }
       for (let lv = curLv; lv < targetLv; lv += 1) nextPreview.push(skillId);
-      localPreviewList = nextPreview;
+      if (simActive) simPreviewList = nextPreview;
+      else localPreviewList = nextPreview;
       await enhanceVisiblePanel();
       return;
     }
@@ -5685,9 +5851,10 @@
     commitError = "";
 
     if (viewMode === "columns") {
-      const idx = localPreviewList.lastIndexOf(skillId);
+      const targetList = isPreviewSimActive() ? simPreviewList : localPreviewList;
+      const idx = targetList.lastIndexOf(skillId);
       if (idx >= 0) {
-        localPreviewList.splice(idx, 1);
+        targetList.splice(idx, 1);
         await enhanceVisiblePanel();
       }
       return;
@@ -5720,13 +5887,15 @@
     if (!panel) return;
     commitError = "";
     if (viewMode === "columns") {
+      const simActive = isPreviewSimActive();
       const rowInfos = collectMappedRows(panel, currentGraph);
-      const eff = computeEffectiveState(currentGraph, rowInfos);
+      const eff = computeEffectiveState(currentGraph, rowInfos, { isPreviewSim: simActive });
       const { baseLv, nextLv } = computeSkillMinTarget(currentGraph, eff.baseSkills, eff.levels, skillId);
       const keepAdded = Math.max(0, nextLv - baseLv);
+      const sourceList = simActive ? simPreviewList : localPreviewList;
       let seen = 0;
       const next = [];
-      for (const id of localPreviewList) {
+      for (const id of sourceList) {
         if (id !== skillId) {
           next.push(id);
         } else if (seen < keepAdded) {
@@ -5734,8 +5903,9 @@
           seen += 1;
         }
       }
-      if (next.length !== localPreviewList.length) {
-        localPreviewList = next;
+      if (next.length !== sourceList.length) {
+        if (simActive) simPreviewList = next;
+        else localPreviewList = next;
         await enhanceVisiblePanel();
       }
       return;
@@ -5744,13 +5914,17 @@
 
   async function runResetDraft() {
     if (committing) return;
-    localPreviewList = [];
+    if (isPreviewSimActive()) {
+      simPreviewList = [];
+    } else {
+      localPreviewList = [];
+    }
     commitError = "";
     await enhanceVisiblePanel();
   }
 
   async function runCommitDraft() {
-    if (committing || !currentGraph || !localPreviewList.length) return;
+    if (committing || isPreviewSimActive() || !currentGraph || !localPreviewList.length) return;
     const panel = findSkillPanel();
     if (!panel) return;
     const rowInfos = collectMappedRows(panel, currentGraph);
@@ -5992,7 +6166,8 @@
     tip.style.top = `${Math.round(top)}px`;
   }
 
-  function ensureToolbar(panel, { remainingPoints, spentPoints }) {
+  function ensureToolbar(panel, eff, nextBranches = []) {
+    const { remainingPoints, spentPoints, isPreviewSim, jobChangeAdvice } = eff;
     let bar = panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!bar) {
       bar = document.createElement("div");
@@ -6007,13 +6182,16 @@
         void enhanceVisiblePanel();
       });
 
+      const previewGroup = document.createElement("div");
+      previewGroup.className = "pq-sk-preview-group";
+
       const ptsBadge = document.createElement("span");
       ptsBadge.className = "pq-sk-pts-pill";
 
       const hint = document.createElement("span");
       hint.className = "pq-sk-hint";
 
-      bar.append(modeBtn, ptsBadge, hint);
+      bar.append(modeBtn, previewGroup, ptsBadge, hint);
       panel.section.append(bar);
     }
 
@@ -6025,9 +6203,64 @@
       ? "切換回遊戲原版分頁清單"
       : "切換為初學／一轉／二轉三欄配點";
 
+    const previewGroup = bar.querySelector(".pq-sk-preview-group");
+    const showPreviewControls = viewMode === "columns" && Array.isArray(nextBranches) && nextBranches.length > 0;
+    previewGroup.hidden = !showPreviewControls;
+    const prevSig = JSON.stringify([showPreviewControls, previewTargetJobId, nextBranches.map((b) => [b.id, b.name])]);
+    if (previewGroup.dataset.pqSig !== prevSig) {
+      previewGroup.dataset.pqSig = prevSig;
+      previewGroup.replaceChildren();
+      if (showPreviewControls) {
+        if (!previewTargetJobId) {
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "xp-btn small pq-sk-preview-btn";
+          openBtn.textContent = "預覽二轉（轉職試算）";
+          openBtn.title = "試算二轉技能與前置需求，幫你判斷幾等二轉才不會少技能點數（不消耗真實點數）";
+          openBtn.addEventListener("click", () => {
+            previewTargetJobId = nextBranches[0].id;
+            simPreviewList = [];
+            commitError = "";
+            void enhanceVisiblePanel();
+          });
+          previewGroup.append(openBtn);
+        } else {
+          for (const br of nextBranches) {
+            const bBtn = document.createElement("button");
+            bBtn.type = "button";
+            bBtn.className = "xp-btn small pq-sk-branch-btn";
+            bBtn.textContent = br.name;
+            bBtn.setAttribute("aria-pressed", String(previewTargetJobId === br.id));
+            bBtn.addEventListener("click", () => {
+              if (previewTargetJobId === br.id) return;
+              previewTargetJobId = br.id;
+              simPreviewList = [];
+              void enhanceVisiblePanel();
+            });
+            previewGroup.append(bBtn);
+          }
+          const exitBtn = document.createElement("button");
+          exitBtn.type = "button";
+          exitBtn.className = "xp-btn small pq-sk-preview-exit-btn";
+          exitBtn.textContent = "退出預覽";
+          exitBtn.addEventListener("click", () => {
+            previewTargetJobId = null;
+            simPreviewList = [];
+            void enhanceVisiblePanel();
+          });
+          previewGroup.append(exitBtn);
+        }
+      }
+    }
+
     const ptsBadge = bar.querySelector(".pq-sk-pts-pill");
+    ptsBadge.classList.toggle("is-sim", Boolean(isPreviewSim));
     let ptsText = "";
-    if (remainingPoints != null) {
+    if (isPreviewSim && jobChangeAdvice) {
+      ptsText = jobChangeAdvice.overflow > 0
+        ? `二轉模擬 · 超出上限 ${jobChangeAdvice.overflow} 點`
+        : `二轉模擬 · 建議 Job ${jobChangeAdvice.recommendedJobLv} 二轉`;
+    } else if (remainingPoints != null) {
       ptsText = spentPoints > 0
         ? `剩餘 ${remainingPoints} 點（預覽 -${spentPoints}）`
         : `剩餘 ${remainingPoints} 點`;
@@ -6038,9 +6271,11 @@
     if (ptsBadge.textContent !== ptsText) ptsBadge.textContent = ptsText;
 
     const hint = bar.querySelector(".pq-sk-hint");
-    hint.textContent = viewMode === "columns"
-      ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
-      : "點擊「點滿」可快速預覽點滿";
+    hint.textContent = isPreviewSim
+      ? "模擬模式不會消耗點數 · 點選想學的二轉與一轉技能試算轉職等級"
+      : viewMode === "columns"
+        ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
+        : "點擊「點滿」可快速預覽點滿";
   }
 
   function renderColumnsBoard(panel, graph, eff) {
@@ -6055,12 +6290,14 @@
 
     const boardSig = JSON.stringify([
       graph.jobId,
+      Boolean(eff.isPreviewSim),
       eff.remainingPoints,
       eff.spentPoints,
       eff.jobLv,
       eff.hasPreviewBar,
       eff.draftHasSecondJob,
       eff.firstJobQuota,
+      eff.jobChangeAdvice,
       allocating,
       committing,
       commitError,
@@ -6094,7 +6331,7 @@
         const added = eff.addedBySkill[node.id] || 0;
         const state = evaluateSkillState(node, eff.levels, eff.remainingPoints, {
           skillDetails: skillDetailsCache,
-          jobLv: eff.jobLv,
+          jobLv: eff.evalJobLv,
           totalTiers,
         });
 
@@ -6286,10 +6523,19 @@
       colHead.className = "pq-sk-col-head";
       const colTitle = document.createElement("span");
       colTitle.className = "pq-sk-col-title";
-      colTitle.textContent = tier.shortLabel;
+      const adv = eff.isPreviewSim ? eff.jobChangeAdvice : null;
+      const isSimFirstTier = Boolean(adv && tier.tierIndex === adv.firstTierIndex);
+      const isSimSecondTier = Boolean(adv && tier.tierIndex === adv.secondTierIndex);
+      colTitle.textContent = isSimSecondTier ? `${tier.shortLabel}（預覽）` : tier.shortLabel;
       const spentBadge = document.createElement("span");
-      const isFirstJobWithQuota = Boolean(eff.firstJobQuota && tier.tierIndex === eff.firstJobQuota.firstTierIndex && eff.firstJobQuota.required > 0);
-      if (isFirstJobWithQuota) {
+      const isFirstJobWithQuota = Boolean(!eff.isPreviewSim && eff.firstJobQuota && tier.tierIndex === eff.firstJobQuota.firstTierIndex && eff.firstJobQuota.required > 0);
+      if (isSimFirstTier && adv) {
+        spentBadge.className = `pq-sk-col-spent ${adv.borrowFromSecond > 0 ? "is-quota-short" : "is-sim-badge"}`;
+        spentBadge.textContent = `模擬 ${adv.firstSpent}/${adv.firstMaxPts}`;
+      } else if (isSimSecondTier && adv) {
+        spentBadge.className = `pq-sk-col-spent ${adv.overflow > 0 ? "is-quota-short" : "is-sim-badge"}`;
+        spentBadge.textContent = `模擬 ${adv.secondSpent}/${adv.secondPoolCap}`;
+      } else if (isFirstJobWithQuota) {
         const q = eff.firstJobQuota;
         spentBadge.className = `pq-sk-col-spent ${q.met ? "is-quota-met" : "is-quota-short"}`;
         spentBadge.textContent = q.met
@@ -6306,7 +6552,23 @@
       colBody.append(cardsFrag);
 
       col.append(colHead);
-      if (isFirstJobWithQuota && !eff.firstJobQuota.met) {
+      if (isSimFirstTier && adv) {
+        const simNote = document.createElement("div");
+        simNote.className = `pq-sk-sim-note${adv.alreadyReached ? " is-ready" : adv.borrowFromSecond > 0 ? " is-warn" : ""}`;
+        const parts = [`建議至少 Job ${adv.recommendedJobLv} 二轉`];
+        if (adv.currentJobLv != null) {
+          parts.push(adv.alreadyReached ? `目前 Job ${adv.currentJobLv} 已達標 ✓` : `距目前 Job ${adv.currentJobLv} 差 ${adv.levelsToGo} 級`);
+        }
+        if (adv.borrowFromSecond > 0) {
+          parts.push(`超過 ${adv.firstMaxPts} 點，需借二轉 ${adv.borrowFromSecond} 點`);
+        } else if (adv.earlyLossAt40 > 0) {
+          parts.push(`若 Job ${adv.minChangeJobLv} 早轉會少 ${adv.earlyLossAt40} 點`);
+        } else {
+          parts.push(`Job ${adv.minChangeJobLv} 轉職即可不缺點`);
+        }
+        simNote.textContent = parts.join(" · ");
+        col.append(simNote);
+      } else if (isFirstJobWithQuota && !eff.firstJobQuota.met) {
         const q = eff.firstJobQuota;
         const notice = document.createElement("div");
         notice.className = "pq-sk-quota-note";
@@ -6320,7 +6582,54 @@
     const frag = document.createDocumentFragment();
     frag.append(board);
 
-    if (localPreviewList.length > 0 || commitError) {
+    if (eff.isPreviewSim && eff.jobChangeAdvice) {
+      const adv = eff.jobChangeAdvice;
+      const draftBar = document.createElement("div");
+      draftBar.className = "pq-sk-draft-bar is-sim";
+      draftBar.setAttribute("role", "region");
+      draftBar.setAttribute("aria-label", "二轉技能與轉職等級試算");
+
+      const msg = document.createElement("span");
+      msg.className = "pq-sk-draft-msg";
+      if (adv.overflow > 0) {
+        msg.classList.add("is-error");
+        msg.textContent = `⚠ 總計 ${adv.totalSpent}/${adv.totalMaxPts} 點（超出上限 ${adv.overflow} 點），即使 Job ${adv.firstMaxJobLv} 二轉仍點不完，請刪減技能`;
+      } else {
+        const statusTail = adv.currentJobLv != null
+          ? (adv.alreadyReached ? `（目前 Job ${adv.currentJobLv} 已達標 ✓）` : `（目前 Job ${adv.currentJobLv}，再練 ${adv.levelsToGo} 級）`)
+          : "";
+        const borrowAlt = adv.secondSpent > 0 && adv.minBuildJobLv < adv.recommendedJobLv
+          ? ` · 若願用二轉餘點補一轉，最快 Job ${adv.minBuildJobLv} 可轉`
+          : "";
+        msg.textContent = `【${adv.secondJobName}試算】一轉 ${adv.firstSpent}/${adv.firstMaxPts} ＋ 二轉 ${adv.secondSpent}/${adv.secondMaxPts} → 建議 Job ${adv.recommendedJobLv} 二轉${statusTail}${borrowAlt}`;
+      }
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "xp-btn small";
+      resetBtn.textContent = "重設模擬";
+      resetBtn.disabled = simPreviewList.length === 0;
+      resetBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void runResetDraft();
+      });
+
+      const exitBtn = document.createElement("button");
+      exitBtn.type = "button";
+      exitBtn.className = "xp-btn small pq-sk-preview-exit-btn";
+      exitBtn.textContent = "退出預覽";
+      exitBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        previewTargetJobId = null;
+        simPreviewList = [];
+        void enhanceVisiblePanel();
+      });
+
+      draftBar.append(msg, resetBtn, exitBtn);
+      frag.append(draftBar);
+    } else if (localPreviewList.length > 0 || commitError) {
       const draftBar = document.createElement("div");
       draftBar.className = "pq-sk-draft-bar";
       draftBar.setAttribute("role", "region");
@@ -6429,16 +6738,33 @@
       tabTexts,
       rowSkillNames,
     });
-    const graph = jobId ? buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId) : null;
-    if (!graph) return;
-    currentGraph = graph;
+    if (!jobId) return;
+    if (currentRealJobId && currentRealJobId !== jobId) {
+      previewTargetJobId = null;
+      simPreviewList = [];
+    }
+    currentRealJobId = jobId;
+
+    const nextBranches = listNextJobBranches(skillTreesCache, jobId);
+    if (previewTargetJobId && !nextBranches.some((b) => b.id === previewTargetJobId)) {
+      previewTargetJobId = null;
+      simPreviewList = [];
+    }
+
+    const realGraph = buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId);
+    if (!realGraph) return;
+    const isPreviewSim = viewMode === "columns" && Boolean(previewTargetJobId);
+    const displayGraph = isPreviewSim
+      ? (buildJobSkillGraph(skillTreesCache, skillLabelsCache, previewTargetJobId) || realGraph)
+      : realGraph;
+    currentGraph = displayGraph;
 
     enhancing = true;
     try {
-      const rowInfos = collectMappedRows(freshPanel, graph);
+      const rowInfos = collectMappedRows(freshPanel, realGraph);
       harvestIconsFromNativeRows(rowInfos);
-      void loadSkillIconsForGraph(graph);
-      const eff = computeEffectiveState(graph, rowInfos);
+      void loadSkillIconsForGraph(displayGraph);
+      const eff = computeEffectiveState(displayGraph, rowInfos, { isPreviewSim });
 
       freshPanel.section.classList.add("pq-sk-panel");
       const isColMode = viewMode === "columns";
@@ -6447,14 +6773,14 @@
         freshPanel.tablist.classList.toggle("pq-sk-hidden-tablist", isColMode);
       }
 
-      ensureToolbar(freshPanel, eff);
+      ensureToolbar(freshPanel, eff, nextBranches);
 
       if (isColMode) {
-        renderColumnsBoard(freshPanel, graph, eff);
+        renderColumnsBoard(freshPanel, displayGraph, eff);
       } else {
         const boardWrap = freshPanel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
         if (boardWrap) boardWrap.hidden = true;
-        enhanceNativeListView(freshPanel, graph, rowInfos);
+        enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
     } finally {
       enhancing = false;

@@ -1,7 +1,7 @@
 importScripts("logs-model.js", "logs-db.js", "catalog-cache.js", "lib.js");
 
 const CATALOG_META_KEY = "pq_cat_meta_v1";
-const CATALOG_SCHEMA_VERSION = 7;
+const CATALOG_SCHEMA_VERSION = 8;
 const CATALOG_PACK_STATE_KEY = "pq_resource_pack_state_v1";
 const CATALOG_SLICE_PREFIX = "pq_cat_slice_";
 const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;

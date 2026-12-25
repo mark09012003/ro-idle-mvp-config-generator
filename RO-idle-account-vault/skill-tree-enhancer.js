@@ -567,6 +567,101 @@
     return { baseLv, downstreamReq, floor, nextLv };
   }
 
+  function listNextJobBranches(skillTrees, jobId) {
+    if (!skillTrees || typeof skillTrees !== "object" || !jobId) return [];
+    const cur = skillTrees[jobId];
+    if (!cur) return [];
+    // Only offer 2nd-job preview for 1st-job characters (novice always changes at Job 10)
+    if (jobId === "novice" || jobId === "novice_high") return [];
+    const out = [];
+    for (const j of Object.values(skillTrees)) {
+      if (!j || j.from !== jobId) continue;
+      const minChange = j.minChangeJobLv != null ? Number(j.minChangeJobLv) : 40;
+      if (minChange < 40) continue;
+      out.push({
+        id: String(j.id),
+        name: String(j.name || j.id),
+        maxJobLv: Number(j.maxJobLv) || 50,
+        minChangeJobLv: minChange,
+      });
+    }
+    return out;
+  }
+
+  function computeJobChangeAdvice(skillTrees, previewGraph, levels, currentJobLv) {
+    if (!skillTrees || !previewGraph || !previewGraph.jobId) return null;
+    const secondJob = skillTrees[previewGraph.jobId];
+    if (!secondJob || !secondJob.from) return null;
+    const firstJob = skillTrees[secondJob.from];
+    if (!firstJob) return null;
+
+    const firstTier = previewGraph.tiers.find((t) => t.jobId === firstJob.id);
+    const secondTier = previewGraph.tiers.find((t) => t.jobId === secondJob.id);
+    if (!firstTier || !secondTier) return null;
+
+    const firstMaxJobLv = Number(firstJob.maxJobLv) || 50;
+    const firstMaxPts = Math.max(1, firstMaxJobLv - 1);
+    const secondMaxJobLv = Number(secondJob.maxJobLv) || 50;
+    const secondMaxPts = Math.max(1, secondMaxJobLv - 1);
+    const minChangeJobLv = Number(secondJob.minChangeJobLv) || 40;
+    const minChangePts = Math.max(0, minChangeJobLv - 1);
+
+    const lvMap = levels && typeof levels === "object" ? levels : {};
+    let firstSpent = 0;
+    for (const e of firstTier.entries) {
+      if (e.id === "NV_BASIC" || e.questJobLv != null) continue;
+      firstSpent += Math.max(0, Math.floor(Number(lvMap[e.id]) || 0));
+    }
+    let secondSpent = 0;
+    for (const e of secondTier.entries) {
+      if (e.questJobLv != null) continue;
+      secondSpent += Math.max(0, Math.floor(Number(lvMap[e.id]) || 0));
+    }
+
+    const totalSpent = firstSpent + secondSpent;
+    const totalMaxPts = firstMaxPts + secondMaxPts;
+    const recommendedJobLv = Math.max(minChangeJobLv, Math.min(firstMaxJobLv, firstSpent + 1));
+    const earlyLossAt40 = Math.max(0, Math.min(firstSpent, firstMaxPts) - minChangePts);
+    const borrowFromSecond = Math.max(0, firstSpent - firstMaxPts);
+    const secondPoolCap = Math.max(0, secondMaxPts - borrowFromSecond);
+    const overflow = Math.max(0, totalSpent - totalMaxPts);
+    const spareAtRecommended = Math.max(0, (recommendedJobLv - 1) - firstSpent);
+    const minBuildJobLv = Math.max(minChangeJobLv, Math.min(firstMaxJobLv, (totalSpent - secondMaxPts) + 1));
+
+    const hasCurJobLv = typeof currentJobLv === "number" && Number.isFinite(currentJobLv) && currentJobLv >= 1;
+    const levelsToGo = hasCurJobLv ? Math.max(0, recommendedJobLv - currentJobLv) : null;
+    const alreadyReached = hasCurJobLv ? currentJobLv >= recommendedJobLv : false;
+
+    return {
+      firstJobId: firstJob.id,
+      firstJobName: firstJob.name || firstJob.id,
+      firstTierIndex: firstTier.tierIndex,
+      secondJobId: secondJob.id,
+      secondJobName: secondJob.name || secondJob.id,
+      secondTierIndex: secondTier.tierIndex,
+      firstMaxJobLv,
+      firstMaxPts,
+      secondMaxJobLv,
+      secondMaxPts,
+      minChangeJobLv,
+      minChangePts,
+      firstSpent,
+      secondSpent,
+      totalSpent,
+      totalMaxPts,
+      recommendedJobLv,
+      minBuildJobLv,
+      earlyLossAt40,
+      borrowFromSecond,
+      secondPoolCap,
+      overflow,
+      spareAtRecommended,
+      currentJobLv: hasCurJobLv ? currentJobLv : null,
+      levelsToGo,
+      alreadyReached,
+    };
+  }
+
   const exported = {
     parseSkillLevelText,
     formatTierLabel,
@@ -579,6 +674,8 @@
     computeFirstJobQuota,
     buildCommitSkillList,
     computeSkillMinTarget,
+    listNextJobBranches,
+    computeJobChangeAdvice,
   };
 
   root.PQSkillTreeEnhancer = exported;
@@ -603,7 +700,10 @@
   let lastSnapSig = "";
   let snapshotFetchInflight = null;
   let currentGraph = null;
+  let currentRealJobId = null;
   let localPreviewList = [];
+  let previewTargetJobId = null;
+  let simPreviewList = [];
   let observedLevelsByChar = new Map();
   let pinnedSkillIds = new Set();
   let viewMode = "columns"; // "columns" (clean 3-col like ro.ntome.com) | "native"
@@ -628,12 +728,18 @@
     viewMode = next === "native" ? "native" : "columns";
     if (viewMode === "native") {
       localPreviewList = [];
+      previewTargetJobId = null;
+      simPreviewList = [];
       commitError = "";
     }
     try {
       window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
     } catch {}
     hideTooltip();
+  }
+
+  function isPreviewSimActive() {
+    return viewMode === "columns" && Boolean(previewTargetJobId);
   }
 
   async function ensureCatalogs() {
@@ -858,10 +964,13 @@
       if (prevId != null && nextId != null && String(prevId) !== String(nextId)) {
         observedLevelsByChar.clear();
         localPreviewList = [];
+        previewTargetJobId = null;
+        simPreviewList = [];
         pinnedSkillIds.clear();
         commitError = "";
       } else if (prevSkillsJson && prevSkillsJson !== nextSkillsJson) {
         localPreviewList = [];
+        simPreviewList = [];
         commitError = "";
       }
       if (findSkillPanel()) scheduleEnhance();
@@ -939,6 +1048,18 @@
     return null;
   }
 
+  function detectJobLvFromDom() {
+    const ps = document.querySelectorAll("p");
+    for (const p of ps) {
+      const txt = p.textContent || "";
+      if (txt.includes("技能點：") && txt.includes("Job Lv")) {
+        const m = txt.match(/Job\s*Lv\s*(\d+)/i);
+        if (m) return Number(m[1]);
+      }
+    }
+    return null;
+  }
+
   function collectMappedRows(panel, graph) {
     const headingName = cleanHeadingJobName(panel.heading.textContent);
     const tabButtons = panel.tablist ? [...panel.tablist.querySelectorAll('button[role="tab"]')] : [];
@@ -971,7 +1092,7 @@
     return rowInfos;
   }
 
-  function computeEffectiveState(graph, rowInfos) {
+  function computeEffectiveState(graph, rowInfos, { isPreviewSim = false } = {}) {
     const hasNativePreviewBar = Boolean(document.querySelector('[role="region"][aria-label="技能點預覽"]'));
     if (viewMode === "native" && !hasNativePreviewBar) {
       localPreviewList = [];
@@ -991,12 +1112,49 @@
       if (!(info.skillId in baseSkills)) baseSkills[info.skillId] = committed;
     }
 
+    const realJobLv = typeof liveSnapshot?.character?.jobLv === "number"
+      ? liveSnapshot.character.jobLv
+      : detectJobLvFromDom();
+
+    if (isPreviewSim) {
+      const secondJob = skillTreesCache?.[graph.jobId];
+      const firstJob = secondJob?.from ? skillTreesCache?.[secondJob.from] : null;
+      const firstMaxPts = Math.max(1, (Number(firstJob?.maxJobLv) || 50) - 1);
+      const secondMaxJobLv = Number(secondJob?.maxJobLv) || 50;
+      const secondMaxPts = Math.max(1, secondMaxJobLv - 1);
+      let baseNonNoviceSpent = 0;
+      for (const node of graph.nodes.values()) {
+        if (node.id === "NV_BASIC" || node.questJobLv != null) continue;
+        baseNonNoviceSpent += Math.max(0, Math.floor(Number(baseSkills[node.id]) || 0));
+      }
+      const nvBasicMissing = Math.max(0, 9 - Math.max(0, Math.floor(Number(baseSkills.NV_BASIC) || 0)));
+      const simBasePoints = Math.max(0, (firstMaxPts + secondMaxPts) - baseNonNoviceSpent + nvBasicMissing);
+      const sim = simulateSkillPreview(graph, baseSkills, simBasePoints, simPreviewList, {
+        skillDetails: skillDetailsCache,
+        jobLv: secondMaxJobLv,
+      });
+      simPreviewList = sim.validPreview;
+      const jobChangeAdvice = computeJobChangeAdvice(skillTreesCache, graph, sim.levels, realJobLv);
+      return {
+        isPreviewSim: true,
+        baseSkills,
+        levels: sim.levels,
+        addedBySkill: sim.addedBySkill,
+        spentPoints: sim.spentPoints,
+        remainingPoints: sim.remainingPoints,
+        jobLv: realJobLv,
+        evalJobLv: secondMaxJobLv,
+        hasPreviewBar: true,
+        firstJobQuota: null,
+        draftHasSecondJob: false,
+        jobChangeAdvice,
+      };
+    }
+
     const basePoints = typeof liveSnapshot?.character?.skillPoints === "number"
       ? liveSnapshot.character.skillPoints
       : detectRemainingPointsFromDom();
-    const jobLv = typeof liveSnapshot?.character?.jobLv === "number"
-      ? liveSnapshot.character.jobLv
-      : null;
+    const jobLv = realJobLv;
 
     if (viewMode === "native" && hasNativePreviewBar) {
       for (const info of rowInfos) {
@@ -1050,15 +1208,18 @@
     }
 
     return {
+      isPreviewSim: false,
       baseSkills,
       levels: sim.levels,
       addedBySkill: sim.addedBySkill,
       spentPoints: sim.spentPoints,
       remainingPoints,
       jobLv,
+      evalJobLv: jobLv,
       hasPreviewBar: localPreviewList.length > 0 || hasNativePreviewBar,
       firstJobQuota,
       draftHasSecondJob,
+      jobChangeAdvice: null,
     };
   }
 
@@ -1150,8 +1311,9 @@
     if (!panel) return;
     commitError = "";
 
+    const simActive = isPreviewSimActive();
     const rowInfos = collectMappedRows(panel, currentGraph);
-    const eff = computeEffectiveState(currentGraph, rowInfos);
+    const eff = computeEffectiveState(currentGraph, rowInfos, { isPreviewSim: simActive });
     const curLv = eff.levels[skillId] || 0;
     if (curLv >= node.maxLv) return;
 
@@ -1160,12 +1322,14 @@
     if (!prereqPlan.ok) return;
 
     if (viewMode === "columns") {
-      const nextPreview = [...localPreviewList];
+      const targetList = simActive ? simPreviewList : localPreviewList;
+      const nextPreview = [...targetList];
       for (const step of prereqPlan.steps) {
         for (let k = 0; k < step.addLv; k += 1) nextPreview.push(step.id);
       }
       for (let lv = curLv; lv < targetLv; lv += 1) nextPreview.push(skillId);
-      localPreviewList = nextPreview;
+      if (simActive) simPreviewList = nextPreview;
+      else localPreviewList = nextPreview;
       await enhanceVisiblePanel();
       return;
     }
@@ -1201,9 +1365,10 @@
     commitError = "";
 
     if (viewMode === "columns") {
-      const idx = localPreviewList.lastIndexOf(skillId);
+      const targetList = isPreviewSimActive() ? simPreviewList : localPreviewList;
+      const idx = targetList.lastIndexOf(skillId);
       if (idx >= 0) {
-        localPreviewList.splice(idx, 1);
+        targetList.splice(idx, 1);
         await enhanceVisiblePanel();
       }
       return;
@@ -1236,13 +1401,15 @@
     if (!panel) return;
     commitError = "";
     if (viewMode === "columns") {
+      const simActive = isPreviewSimActive();
       const rowInfos = collectMappedRows(panel, currentGraph);
-      const eff = computeEffectiveState(currentGraph, rowInfos);
+      const eff = computeEffectiveState(currentGraph, rowInfos, { isPreviewSim: simActive });
       const { baseLv, nextLv } = computeSkillMinTarget(currentGraph, eff.baseSkills, eff.levels, skillId);
       const keepAdded = Math.max(0, nextLv - baseLv);
+      const sourceList = simActive ? simPreviewList : localPreviewList;
       let seen = 0;
       const next = [];
-      for (const id of localPreviewList) {
+      for (const id of sourceList) {
         if (id !== skillId) {
           next.push(id);
         } else if (seen < keepAdded) {
@@ -1250,8 +1417,9 @@
           seen += 1;
         }
       }
-      if (next.length !== localPreviewList.length) {
-        localPreviewList = next;
+      if (next.length !== sourceList.length) {
+        if (simActive) simPreviewList = next;
+        else localPreviewList = next;
         await enhanceVisiblePanel();
       }
       return;
@@ -1260,13 +1428,17 @@
 
   async function runResetDraft() {
     if (committing) return;
-    localPreviewList = [];
+    if (isPreviewSimActive()) {
+      simPreviewList = [];
+    } else {
+      localPreviewList = [];
+    }
     commitError = "";
     await enhanceVisiblePanel();
   }
 
   async function runCommitDraft() {
-    if (committing || !currentGraph || !localPreviewList.length) return;
+    if (committing || isPreviewSimActive() || !currentGraph || !localPreviewList.length) return;
     const panel = findSkillPanel();
     if (!panel) return;
     const rowInfos = collectMappedRows(panel, currentGraph);
@@ -1508,7 +1680,8 @@
     tip.style.top = `${Math.round(top)}px`;
   }
 
-  function ensureToolbar(panel, { remainingPoints, spentPoints }) {
+  function ensureToolbar(panel, eff, nextBranches = []) {
+    const { remainingPoints, spentPoints, isPreviewSim, jobChangeAdvice } = eff;
     let bar = panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!bar) {
       bar = document.createElement("div");
@@ -1523,13 +1696,16 @@
         void enhanceVisiblePanel();
       });
 
+      const previewGroup = document.createElement("div");
+      previewGroup.className = "pq-sk-preview-group";
+
       const ptsBadge = document.createElement("span");
       ptsBadge.className = "pq-sk-pts-pill";
 
       const hint = document.createElement("span");
       hint.className = "pq-sk-hint";
 
-      bar.append(modeBtn, ptsBadge, hint);
+      bar.append(modeBtn, previewGroup, ptsBadge, hint);
       panel.section.append(bar);
     }
 
@@ -1541,9 +1717,64 @@
       ? "切換回遊戲原版分頁清單"
       : "切換為初學／一轉／二轉三欄配點";
 
+    const previewGroup = bar.querySelector(".pq-sk-preview-group");
+    const showPreviewControls = viewMode === "columns" && Array.isArray(nextBranches) && nextBranches.length > 0;
+    previewGroup.hidden = !showPreviewControls;
+    const prevSig = JSON.stringify([showPreviewControls, previewTargetJobId, nextBranches.map((b) => [b.id, b.name])]);
+    if (previewGroup.dataset.pqSig !== prevSig) {
+      previewGroup.dataset.pqSig = prevSig;
+      previewGroup.replaceChildren();
+      if (showPreviewControls) {
+        if (!previewTargetJobId) {
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "xp-btn small pq-sk-preview-btn";
+          openBtn.textContent = "預覽二轉（轉職試算）";
+          openBtn.title = "試算二轉技能與前置需求，幫你判斷幾等二轉才不會少技能點數（不消耗真實點數）";
+          openBtn.addEventListener("click", () => {
+            previewTargetJobId = nextBranches[0].id;
+            simPreviewList = [];
+            commitError = "";
+            void enhanceVisiblePanel();
+          });
+          previewGroup.append(openBtn);
+        } else {
+          for (const br of nextBranches) {
+            const bBtn = document.createElement("button");
+            bBtn.type = "button";
+            bBtn.className = "xp-btn small pq-sk-branch-btn";
+            bBtn.textContent = br.name;
+            bBtn.setAttribute("aria-pressed", String(previewTargetJobId === br.id));
+            bBtn.addEventListener("click", () => {
+              if (previewTargetJobId === br.id) return;
+              previewTargetJobId = br.id;
+              simPreviewList = [];
+              void enhanceVisiblePanel();
+            });
+            previewGroup.append(bBtn);
+          }
+          const exitBtn = document.createElement("button");
+          exitBtn.type = "button";
+          exitBtn.className = "xp-btn small pq-sk-preview-exit-btn";
+          exitBtn.textContent = "退出預覽";
+          exitBtn.addEventListener("click", () => {
+            previewTargetJobId = null;
+            simPreviewList = [];
+            void enhanceVisiblePanel();
+          });
+          previewGroup.append(exitBtn);
+        }
+      }
+    }
+
     const ptsBadge = bar.querySelector(".pq-sk-pts-pill");
+    ptsBadge.classList.toggle("is-sim", Boolean(isPreviewSim));
     let ptsText = "";
-    if (remainingPoints != null) {
+    if (isPreviewSim && jobChangeAdvice) {
+      ptsText = jobChangeAdvice.overflow > 0
+        ? `二轉模擬 · 超出上限 ${jobChangeAdvice.overflow} 點`
+        : `二轉模擬 · 建議 Job ${jobChangeAdvice.recommendedJobLv} 二轉`;
+    } else if (remainingPoints != null) {
       ptsText = spentPoints > 0
         ? `剩餘 ${remainingPoints} 點（預覽 -${spentPoints}）`
         : `剩餘 ${remainingPoints} 點`;
@@ -1554,9 +1785,11 @@
     if (ptsBadge.textContent !== ptsText) ptsBadge.textContent = ptsText;
 
     const hint = bar.querySelector(".pq-sk-hint");
-    hint.textContent = viewMode === "columns"
-      ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
-      : "點擊「點滿」可快速預覽點滿";
+    hint.textContent = isPreviewSim
+      ? "模擬模式不會消耗點數 · 點選想學的二轉與一轉技能試算轉職等級"
+      : viewMode === "columns"
+        ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
+        : "點擊「點滿」可快速預覽點滿";
   }
 
   function renderColumnsBoard(panel, graph, eff) {
@@ -1571,12 +1804,14 @@
 
     const boardSig = JSON.stringify([
       graph.jobId,
+      Boolean(eff.isPreviewSim),
       eff.remainingPoints,
       eff.spentPoints,
       eff.jobLv,
       eff.hasPreviewBar,
       eff.draftHasSecondJob,
       eff.firstJobQuota,
+      eff.jobChangeAdvice,
       allocating,
       committing,
       commitError,
@@ -1610,7 +1845,7 @@
         const added = eff.addedBySkill[node.id] || 0;
         const state = evaluateSkillState(node, eff.levels, eff.remainingPoints, {
           skillDetails: skillDetailsCache,
-          jobLv: eff.jobLv,
+          jobLv: eff.evalJobLv,
           totalTiers,
         });
 
@@ -1802,10 +2037,19 @@
       colHead.className = "pq-sk-col-head";
       const colTitle = document.createElement("span");
       colTitle.className = "pq-sk-col-title";
-      colTitle.textContent = tier.shortLabel;
+      const adv = eff.isPreviewSim ? eff.jobChangeAdvice : null;
+      const isSimFirstTier = Boolean(adv && tier.tierIndex === adv.firstTierIndex);
+      const isSimSecondTier = Boolean(adv && tier.tierIndex === adv.secondTierIndex);
+      colTitle.textContent = isSimSecondTier ? `${tier.shortLabel}（預覽）` : tier.shortLabel;
       const spentBadge = document.createElement("span");
-      const isFirstJobWithQuota = Boolean(eff.firstJobQuota && tier.tierIndex === eff.firstJobQuota.firstTierIndex && eff.firstJobQuota.required > 0);
-      if (isFirstJobWithQuota) {
+      const isFirstJobWithQuota = Boolean(!eff.isPreviewSim && eff.firstJobQuota && tier.tierIndex === eff.firstJobQuota.firstTierIndex && eff.firstJobQuota.required > 0);
+      if (isSimFirstTier && adv) {
+        spentBadge.className = `pq-sk-col-spent ${adv.borrowFromSecond > 0 ? "is-quota-short" : "is-sim-badge"}`;
+        spentBadge.textContent = `模擬 ${adv.firstSpent}/${adv.firstMaxPts}`;
+      } else if (isSimSecondTier && adv) {
+        spentBadge.className = `pq-sk-col-spent ${adv.overflow > 0 ? "is-quota-short" : "is-sim-badge"}`;
+        spentBadge.textContent = `模擬 ${adv.secondSpent}/${adv.secondPoolCap}`;
+      } else if (isFirstJobWithQuota) {
         const q = eff.firstJobQuota;
         spentBadge.className = `pq-sk-col-spent ${q.met ? "is-quota-met" : "is-quota-short"}`;
         spentBadge.textContent = q.met
@@ -1822,7 +2066,23 @@
       colBody.append(cardsFrag);
 
       col.append(colHead);
-      if (isFirstJobWithQuota && !eff.firstJobQuota.met) {
+      if (isSimFirstTier && adv) {
+        const simNote = document.createElement("div");
+        simNote.className = `pq-sk-sim-note${adv.alreadyReached ? " is-ready" : adv.borrowFromSecond > 0 ? " is-warn" : ""}`;
+        const parts = [`建議至少 Job ${adv.recommendedJobLv} 二轉`];
+        if (adv.currentJobLv != null) {
+          parts.push(adv.alreadyReached ? `目前 Job ${adv.currentJobLv} 已達標 ✓` : `距目前 Job ${adv.currentJobLv} 差 ${adv.levelsToGo} 級`);
+        }
+        if (adv.borrowFromSecond > 0) {
+          parts.push(`超過 ${adv.firstMaxPts} 點，需借二轉 ${adv.borrowFromSecond} 點`);
+        } else if (adv.earlyLossAt40 > 0) {
+          parts.push(`若 Job ${adv.minChangeJobLv} 早轉會少 ${adv.earlyLossAt40} 點`);
+        } else {
+          parts.push(`Job ${adv.minChangeJobLv} 轉職即可不缺點`);
+        }
+        simNote.textContent = parts.join(" · ");
+        col.append(simNote);
+      } else if (isFirstJobWithQuota && !eff.firstJobQuota.met) {
         const q = eff.firstJobQuota;
         const notice = document.createElement("div");
         notice.className = "pq-sk-quota-note";
@@ -1836,7 +2096,54 @@
     const frag = document.createDocumentFragment();
     frag.append(board);
 
-    if (localPreviewList.length > 0 || commitError) {
+    if (eff.isPreviewSim && eff.jobChangeAdvice) {
+      const adv = eff.jobChangeAdvice;
+      const draftBar = document.createElement("div");
+      draftBar.className = "pq-sk-draft-bar is-sim";
+      draftBar.setAttribute("role", "region");
+      draftBar.setAttribute("aria-label", "二轉技能與轉職等級試算");
+
+      const msg = document.createElement("span");
+      msg.className = "pq-sk-draft-msg";
+      if (adv.overflow > 0) {
+        msg.classList.add("is-error");
+        msg.textContent = `⚠ 總計 ${adv.totalSpent}/${adv.totalMaxPts} 點（超出上限 ${adv.overflow} 點），即使 Job ${adv.firstMaxJobLv} 二轉仍點不完，請刪減技能`;
+      } else {
+        const statusTail = adv.currentJobLv != null
+          ? (adv.alreadyReached ? `（目前 Job ${adv.currentJobLv} 已達標 ✓）` : `（目前 Job ${adv.currentJobLv}，再練 ${adv.levelsToGo} 級）`)
+          : "";
+        const borrowAlt = adv.secondSpent > 0 && adv.minBuildJobLv < adv.recommendedJobLv
+          ? ` · 若願用二轉餘點補一轉，最快 Job ${adv.minBuildJobLv} 可轉`
+          : "";
+        msg.textContent = `【${adv.secondJobName}試算】一轉 ${adv.firstSpent}/${adv.firstMaxPts} ＋ 二轉 ${adv.secondSpent}/${adv.secondMaxPts} → 建議 Job ${adv.recommendedJobLv} 二轉${statusTail}${borrowAlt}`;
+      }
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "xp-btn small";
+      resetBtn.textContent = "重設模擬";
+      resetBtn.disabled = simPreviewList.length === 0;
+      resetBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void runResetDraft();
+      });
+
+      const exitBtn = document.createElement("button");
+      exitBtn.type = "button";
+      exitBtn.className = "xp-btn small pq-sk-preview-exit-btn";
+      exitBtn.textContent = "退出預覽";
+      exitBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        previewTargetJobId = null;
+        simPreviewList = [];
+        void enhanceVisiblePanel();
+      });
+
+      draftBar.append(msg, resetBtn, exitBtn);
+      frag.append(draftBar);
+    } else if (localPreviewList.length > 0 || commitError) {
       const draftBar = document.createElement("div");
       draftBar.className = "pq-sk-draft-bar";
       draftBar.setAttribute("role", "region");
@@ -1945,16 +2252,33 @@
       tabTexts,
       rowSkillNames,
     });
-    const graph = jobId ? buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId) : null;
-    if (!graph) return;
-    currentGraph = graph;
+    if (!jobId) return;
+    if (currentRealJobId && currentRealJobId !== jobId) {
+      previewTargetJobId = null;
+      simPreviewList = [];
+    }
+    currentRealJobId = jobId;
+
+    const nextBranches = listNextJobBranches(skillTreesCache, jobId);
+    if (previewTargetJobId && !nextBranches.some((b) => b.id === previewTargetJobId)) {
+      previewTargetJobId = null;
+      simPreviewList = [];
+    }
+
+    const realGraph = buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId);
+    if (!realGraph) return;
+    const isPreviewSim = viewMode === "columns" && Boolean(previewTargetJobId);
+    const displayGraph = isPreviewSim
+      ? (buildJobSkillGraph(skillTreesCache, skillLabelsCache, previewTargetJobId) || realGraph)
+      : realGraph;
+    currentGraph = displayGraph;
 
     enhancing = true;
     try {
-      const rowInfos = collectMappedRows(freshPanel, graph);
+      const rowInfos = collectMappedRows(freshPanel, realGraph);
       harvestIconsFromNativeRows(rowInfos);
-      void loadSkillIconsForGraph(graph);
-      const eff = computeEffectiveState(graph, rowInfos);
+      void loadSkillIconsForGraph(displayGraph);
+      const eff = computeEffectiveState(displayGraph, rowInfos, { isPreviewSim });
 
       freshPanel.section.classList.add("pq-sk-panel");
       const isColMode = viewMode === "columns";
@@ -1963,14 +2287,14 @@
         freshPanel.tablist.classList.toggle("pq-sk-hidden-tablist", isColMode);
       }
 
-      ensureToolbar(freshPanel, eff);
+      ensureToolbar(freshPanel, eff, nextBranches);
 
       if (isColMode) {
-        renderColumnsBoard(freshPanel, graph, eff);
+        renderColumnsBoard(freshPanel, displayGraph, eff);
       } else {
         const boardWrap = freshPanel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
         if (boardWrap) boardWrap.hidden = true;
-        enhanceNativeListView(freshPanel, graph, rowInfos);
+        enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
     } finally {
       enhancing = false;

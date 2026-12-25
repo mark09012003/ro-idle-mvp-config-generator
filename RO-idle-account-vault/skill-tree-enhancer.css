@@ -40,6 +40,35 @@
   font-weight: 700;
 }
 
+.pq-sk-preview-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pq-sk-preview-group[hidden] {
+  display: none !important;
+}
+
+.pq-sk-preview-btn {
+  font-weight: 700;
+  color: #6d28d9;
+  border-color: rgba(139, 92, 246, 0.45) !important;
+  background: rgba(139, 92, 246, 0.12) !important;
+}
+
+.pq-sk-branch-btn[aria-pressed="true"] {
+  background: rgba(139, 92, 246, 0.22) !important;
+  border-color: rgba(139, 92, 246, 0.65) !important;
+  color: #6d28d9;
+  font-weight: 700;
+}
+
+.pq-sk-preview-exit-btn {
+  color: var(--text-dim, #64748b);
+}
+
 .pq-sk-pts-pill {
   padding: 1px 8px;
   border-radius: 999px;
@@ -48,6 +77,12 @@
   color: var(--select, #2563eb);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.pq-sk-pts-pill.is-sim {
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(139, 92, 246, 0.45);
+  color: #6d28d9;
 }
 
 .pq-sk-hint {
@@ -146,6 +181,11 @@
   font-weight: 700;
 }
 
+.pq-sk-col-spent.is-sim-badge {
+  color: #6d28d9;
+  font-weight: 700;
+}
+
 .pq-sk-quota-note {
   padding: 4px 8px;
   font-size: 11px;
@@ -154,6 +194,36 @@
   color: #b45309;
   background: rgba(245, 158, 11, 0.14);
   border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.pq-sk-sim-note {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #6d28d9;
+  background: rgba(139, 92, 246, 0.12);
+  border-bottom: 1px solid rgba(139, 92, 246, 0.32);
+}
+
+.pq-sk-sim-note.is-ready {
+  color: var(--ok, #16a34a);
+  background: rgba(34, 197, 94, 0.12);
+  border-bottom-color: rgba(34, 197, 94, 0.32);
+}
+
+.pq-sk-sim-note.is-warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom-color: rgba(245, 158, 11, 0.35);
+}
+
+.pq-sk-draft-bar.is-sim {
+  border-color: rgba(139, 92, 246, 0.55);
+}
+
+.pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {
+  color: #6d28d9;
 }
 
 .pq-sk-draft-bar {
@@ -521,9 +591,37 @@ div[role="region"][aria-label="技能點預覽"] {
   .pq-sk-desc-rel,
   .pq-sk-col-spent.is-quota-short,
   .pq-sk-quota-note,
+  .pq-sk-sim-note.is-warn,
   .pq-sk-draft-msg.is-warn { color: #fbbf24; }
   .pq-sk-desc-rel.is-unlock { color: #38bdf8; }
   .pq-sk-clear-btn:not(:disabled) { color: #f87171; }
+  .pq-sk-preview-btn,
+  .pq-sk-branch-btn[aria-pressed="true"],
+  .pq-sk-pts-pill.is-sim,
+  .pq-sk-col-spent.is-sim-badge,
+  .pq-sk-sim-note:not(.is-ready):not(.is-warn),
+  .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) { color: #c4b5fd; }
+}
+
+html.night .pq-sk-preview-btn,
+html.night .pq-sk-branch-btn[aria-pressed="true"],
+html.night .pq-sk-pts-pill.is-sim,
+html.night .pq-sk-col-spent.is-sim-badge,
+html.night .pq-sk-sim-note:not(.is-ready):not(.is-warn),
+html.night .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),
+html[data-theme="dark"] .pq-sk-preview-btn,
+html[data-theme="dark"] .pq-sk-branch-btn[aria-pressed="true"],
+html[data-theme="dark"] .pq-sk-pts-pill.is-sim,
+html[data-theme="dark"] .pq-sk-col-spent.is-sim-badge,
+html[data-theme="dark"] .pq-sk-sim-note:not(.is-ready):not(.is-warn),
+html[data-theme="dark"] .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),
+body.dark .pq-sk-preview-btn,
+body.dark .pq-sk-branch-btn[aria-pressed="true"],
+body.dark .pq-sk-pts-pill.is-sim,
+body.dark .pq-sk-col-spent.is-sim-badge,
+body.dark .pq-sk-sim-note:not(.is-ready):not(.is-warn),
+body.dark .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {
+  color: #c4b5fd;
 }
 
 html.night .pq-sk-clear-btn:not(:disabled),
@@ -535,14 +633,17 @@ body.dark .pq-sk-clear-btn:not(:disabled) {
 html.night .pq-sk-desc-rel,
 html.night .pq-sk-col-spent.is-quota-short,
 html.night .pq-sk-quota-note,
+html.night .pq-sk-sim-note.is-warn,
 html.night .pq-sk-draft-msg.is-warn,
 html[data-theme="dark"] .pq-sk-desc-rel,
 html[data-theme="dark"] .pq-sk-col-spent.is-quota-short,
 html[data-theme="dark"] .pq-sk-quota-note,
+html[data-theme="dark"] .pq-sk-sim-note.is-warn,
 html[data-theme="dark"] .pq-sk-draft-msg.is-warn,
 body.dark .pq-sk-desc-rel,
 body.dark .pq-sk-col-spent.is-quota-short,
 body.dark .pq-sk-quota-note,
+body.dark .pq-sk-sim-note.is-warn,
 body.dark .pq-sk-draft-msg.is-warn {
   color: #fbbf24;
 }

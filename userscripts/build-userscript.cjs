@@ -127,7 +127,7 @@ const userscript = `// ==UserScript==
 
     // Isolated sandbox scope so we never clobber window.chrome or page globals
     const CATALOG_CACHE_KEY = "pq_tm_catalog_cache_v1";
-    const CATALOG_SCHEMA_VERSION = 7;
+    const CATALOG_SCHEMA_VERSION = 8;
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\\/(?:item|monster|skill|map)\\/|client\\/backdrop\\/map\\/|avatar\\/manifest\\.json)/;
 

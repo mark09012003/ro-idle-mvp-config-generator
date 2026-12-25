@@ -287,3 +287,70 @@ test("computeSkillMinTarget respects committed baseLv and active downstream prer
   assert.equal(Sk.computeSkillMinTarget(g, {}, { SM_BASH: 10, SM_MAGNUM: 5 }, "SM_BASH").nextLv, 5);
   assert.equal(Sk.computeSkillMinTarget(g, {}, { SM_BASH: 5, SM_MAGNUM: 5 }, "SM_BASH").nextLv, 0);
 });
+
+test("listNextJobBranches and computeJobChangeAdvice recommend exact 2nd-job change Job Lv", () => {
+  const trees = {
+    ...SAMPLE_TREES,
+    swordman: { ...SAMPLE_TREES.swordman, maxJobLv: 50, minChangeJobLv: 10 },
+    knight: { ...SAMPLE_TREES.knight, maxJobLv: 50, minChangeJobLv: 40 },
+    crusader: {
+      id: "crusader",
+      name: "十字軍",
+      from: "swordman",
+      maxJobLv: 50,
+      minChangeJobLv: 40,
+      entries: [
+        ...SAMPLE_TREES.swordman.entries,
+        { id: "CR_TRUST", maxLv: 10 },
+      ],
+    },
+    swordman_high: { ...SAMPLE_TREES.swordman, id: "swordman_high", from: "novice_high", maxJobLv: 50, minChangeJobLv: 10 },
+    lord_knight: { ...SAMPLE_TREES.knight, id: "lord_knight", name: "騎士領主", from: "swordman_high", maxJobLv: 70, minChangeJobLv: 40 },
+  };
+
+  // Novice & 2nd-job return no 2nd-job preview branches; 1st-job returns Knight & Crusader
+  assert.deepEqual(Sk.listNextJobBranches(trees, "novice"), []);
+  assert.deepEqual(Sk.listNextJobBranches(trees, "knight"), []);
+  const branches = Sk.listNextJobBranches(trees, "swordman").map((b) => b.id).sort();
+  assert.deepEqual(branches, ["crusader", "knight"]);
+
+  const gKnight = Sk.buildJobSkillGraph(trees, SAMPLE_LABELS, "knight");
+
+  // 1) 35 1st-job pts -> Job 40 is already enough (0 early loss at Job 40)
+  const adv35 = Sk.computeJobChangeAdvice(trees, gKnight, {
+    NV_BASIC: 9, SM_SWORD: 10, SM_TWOHAND: 10, SM_BASH: 10, SM_PROVOKE: 5,
+  }, 38);
+  assert.equal(adv35.firstSpent, 35);
+  assert.equal(adv35.recommendedJobLv, 40);
+  assert.equal(adv35.earlyLossAt40, 0);
+  assert.equal(adv35.levelsToGo, 2);
+  assert.equal(adv35.alreadyReached, false);
+
+  // 2) 44 1st-job pts -> recommend Job 45 (5 pts lost if rushing at Job 40)
+  const adv44 = Sk.computeJobChangeAdvice(trees, gKnight, {
+    NV_BASIC: 9, SM_SWORD: 10, SM_TWOHAND: 10, SM_BASH: 10, SM_MAGNUM: 10, SM_PROVOKE: 4,
+    KN_SPEARMASTERY: 10, KN_PIERCE: 10,
+  }, 46);
+  assert.equal(adv44.firstSpent, 44);
+  assert.equal(adv44.secondSpent, 20);
+  assert.equal(adv44.recommendedJobLv, 45);
+  assert.equal(adv44.earlyLossAt40, 5);
+  assert.equal(adv44.alreadyReached, true);
+  assert.equal(adv44.levelsToGo, 0);
+  assert.equal(adv44.minBuildJobLv, 40); // because 2nd-job only uses 20/49 pts
+
+  // 3) 53 1st-job pts (> 49) -> recommend Job 50 + borrowFromSecond = 4
+  const adv53 = Sk.computeJobChangeAdvice(trees, gKnight, {
+    NV_BASIC: 9, SM_SWORD: 10, SM_TWOHAND: 10, SM_BASH: 10, SM_MAGNUM: 10, SM_PROVOKE: 10, SM_ENDURE: 3,
+  }, 42);
+  assert.equal(adv53.firstSpent, 53);
+  assert.equal(adv53.recommendedJobLv, 50);
+  assert.equal(adv53.borrowFromSecond, 4);
+  assert.equal(adv53.secondPoolCap, 45);
+
+  // 4) Trans 2nd job (Lord Knight maxJobLv=70 -> 69 pts, totalMaxPts=118)
+  const gLK = Sk.buildJobSkillGraph(trees, SAMPLE_LABELS, "lord_knight");
+  const advLK = Sk.computeJobChangeAdvice(trees, gLK, { NV_BASIC: 9, SM_SWORD: 10 }, 40);
+  assert.equal(advLK.secondMaxPts, 69);
+  assert.equal(advLK.totalMaxPts, 118);
+});
