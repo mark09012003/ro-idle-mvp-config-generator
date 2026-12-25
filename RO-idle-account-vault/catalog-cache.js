@@ -576,6 +576,7 @@
     const skills = Array.isArray(pack.skills) ? pack.skills : [];
     const shops = Array.isArray(pack.shops) ? pack.shops : [];
     const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
+    const pets = Array.isArray(pack.pets) ? pack.pets : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
 
@@ -878,6 +879,42 @@
       if (pref && !homunLabels[pref]) homunLabels[pref] = disp;
     }
 
+    // 7b. petCatalog (mob -> food, shopBuyable, shopPrice, hunger params)
+    const shopMinPriceByItem = new Map();
+    for (const sh of shops) {
+      if (!sh || !Array.isArray(sh.items)) continue;
+      for (const entry of sh.items) {
+        if (!entry || !entry.itemId) continue;
+        const iid = Number(entry.itemId);
+        const price = Number(entry.price);
+        if (!Number.isInteger(iid) || iid <= 0 || !Number.isFinite(price)) continue;
+        const prev = shopMinPriceByItem.get(iid);
+        if (prev == null || price < prev) shopMinPriceByItem.set(iid, price);
+      }
+    }
+    const petCatalog = {};
+    for (const pt of pets) {
+      if (!pt || pt.mob == null || !pt.food) continue;
+      const mobId = Number(pt.mob);
+      const foodId = Number(pt.food);
+      if (!Number.isInteger(mobId) || !Number.isInteger(foodId) || foodId <= 0) continue;
+      const mobRec = mobById.get(mobId);
+      const foodItem = itemById.get(foodId);
+      const shopPrice = shopMinPriceByItem.has(foodId) ? shopMinPriceByItem.get(foodId) : null;
+      petCatalog[String(mobId)] = {
+        mob: mobId,
+        name: mobRec ? resolver.monsterName(mobRec) : String(pt.name || `#${mobId}`),
+        egg: Number(pt.egg) || 0,
+        foodId,
+        foodName: foodItem ? resolver.itemName(foodItem) : `#${foodId}`,
+        shopBuyable: shopPrice != null,
+        shopPrice,
+        fullness: Number(pt.fullness) || 0,
+        hungryDelayMs: Number(pt.hungryDelayMs) || 60000,
+        hungerIncrease: Number(pt.hungerIncrease) || 20,
+      };
+    }
+
     const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
       stage: s.stage,
       ep: s.ep || "",
@@ -915,6 +952,7 @@
       skillTrees,
       jobLabels,
       homunLabels,
+      petCatalog,
       worldMeta,
       itemLabels,
       logEventLabels: {
