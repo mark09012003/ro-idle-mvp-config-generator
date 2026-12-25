@@ -479,7 +479,7 @@
   let localPreviewList = [];
   let observedLevelsByChar = new Map();
   let pinnedSkillIds = new Set();
-  let viewMode = "columns"; // "columns" (3-column tree board) | "native" (original tab list)
+  let viewMode = "columns"; // "columns" (clean 3-col like ro.ntome.com) | "native"
   let enhancing = false;
   let allocating = false;
   let scheduleTimer = 0;
@@ -515,11 +515,9 @@
           if (res.catalogs.skillLabels && typeof res.catalogs.skillLabels === "object") {
             skillLabelsCache = res.catalogs.skillLabels;
           }
-          if (res.catalogs.skillDetails && typeof res.catalogs.skillDetails === "object") {
-            skillDetailsCache = res.catalogs.skillDetails;
-          } else {
-            skillDetailsCache = {};
-          }
+          skillDetailsCache = res.catalogs.skillDetails && typeof res.catalogs.skillDetails === "object"
+            ? res.catalogs.skillDetails
+            : {};
         }
       } catch {}
       return Boolean(skillTreesCache);
@@ -728,7 +726,6 @@
         baseSkills[sid] = Math.max(0, Math.floor(Number(lv) || 0));
       }
     }
-    // Reconcile base levels for currently mounted native rows (committed = currentLv - previewAdded)
     for (const info of rowInfos) {
       if (!info.skillId) continue;
       const committed = Math.max(0, info.currentLv - info.previewAdded);
@@ -742,7 +739,6 @@
       ? liveSnapshot.character.jobLv
       : null;
 
-    // If native rows show previewAdded counts not yet in localPreviewList (e.g. user clicked in native view), sync
     if (hasPreviewBar) {
       for (const info of rowInfos) {
         if (!info.skillId) continue;
@@ -767,7 +763,6 @@
     });
     localPreviewList = sim.validPreview;
 
-    // Ensure currently visible native DOM rows are authoritative
     const observed = getObservedLevelsMap();
     for (const info of rowInfos) {
       if (!info.skillId) continue;
@@ -868,27 +863,42 @@
     return added;
   }
 
-  async function runAddOne(skillId) {
+  // Smart add (just like ro.ntome.com): auto-fills any missing prerequisites first, then levels up to targetLv!
+  async function runSmartAllocate(skillId, mode) {
     if (allocating || !currentGraph) return;
     const node = currentGraph.nodes.get(skillId);
     if (!node) return;
+    const panel = findSkillPanel();
+    if (!panel) return;
+    const rowInfos = collectMappedRows(panel, currentGraph);
+    const eff = computeEffectiveState(currentGraph, rowInfos);
+    const curLv = eff.levels[skillId] || 0;
+    if (curLv >= node.maxLv) return;
+
+    const targetLv = mode === "max" ? node.maxLv : Math.min(node.maxLv, curLv + 1);
+    const prereqPlan = planPrereqSteps(currentGraph, eff.levels, skillId);
+    if (!prereqPlan.ok) return;
+
     allocating = true;
     try {
-      const panel = findSkillPanel();
-      if (!panel) return;
-      await switchNativeTab(panel, node.tierIndex);
-      const fresh = findSkillPanel();
-      if (!fresh) return;
-      const row = findNativeRowBySkill(fresh, currentGraph, skillId);
-      if (!row || row.plusBtn.disabled) return;
-      const prevLv = row.currentLv;
-      const waitP = waitForRowUpdate(row.li, prevLv);
-      row.plusBtn.click();
-      await waitP;
-      const after = extractRowInfo(row.li);
-      if (after && after.currentLv > prevLv) {
-        localPreviewList.push(skillId);
+      // 1. Auto-fill missing prerequisites in ascending tier order
+      for (const step of prereqPlan.steps) {
+        const curPanel = findSkillPanel();
+        if (!curPanel) break;
+        await switchNativeTab(curPanel, step.tierIndex);
+        const activePanel = findSkillPanel();
+        if (!activePanel) break;
+        await clickNativePlusUntil(activePanel, currentGraph, step.id, step.toLv);
+        const afterRow = findNativeRowBySkill(activePanel, currentGraph, step.id);
+        if (!afterRow || afterRow.currentLv < step.toLv) return;
       }
+      // 2. Level up the target skill itself
+      const curPanel = findSkillPanel();
+      if (!curPanel) return;
+      await switchNativeTab(curPanel, node.tierIndex);
+      const activePanel = findSkillPanel();
+      if (!activePanel) return;
+      await clickNativePlusUntil(activePanel, currentGraph, skillId, targetLv);
     } finally {
       allocating = false;
       await enhanceVisiblePanel();
@@ -920,96 +930,17 @@
     }
   }
 
-  async function runMaxOutSkill(skillId, targetLv) {
-    if (allocating || !currentGraph) return;
-    const node = currentGraph.nodes.get(skillId);
-    if (!node) return;
-    allocating = true;
-    try {
-      const panel = findSkillPanel();
-      if (!panel) return;
-      await switchNativeTab(panel, node.tierIndex);
-      const fresh = findSkillPanel();
-      if (!fresh) return;
-      await clickNativePlusUntil(fresh, currentGraph, skillId, targetLv || node.maxLv);
-    } finally {
-      allocating = false;
-      await enhanceVisiblePanel();
-    }
-  }
-
-  async function runFillPrereqs(targetSkillId) {
-    if (allocating || !currentGraph) return;
-    const panel = findSkillPanel();
-    if (!panel) return;
-    const originTabs = panel.tablist ? [...panel.tablist.querySelectorAll('button[role="tab"]')] : [];
-    const originTabIdx = originTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
-
-    const rowInfos = collectMappedRows(panel, currentGraph);
-    const { levels } = computeEffectiveState(currentGraph, rowInfos);
-    const plan = planPrereqSteps(currentGraph, levels, targetSkillId);
-    if (!plan.ok || !plan.steps.length) return;
-
-    allocating = true;
-    try {
-      for (const step of plan.steps) {
-        const curPanel = findSkillPanel();
-        if (!curPanel) break;
-        await switchNativeTab(curPanel, step.tierIndex);
-        const activePanel = findSkillPanel();
-        if (!activePanel) break;
-        await clickNativePlusUntil(activePanel, currentGraph, step.id, step.toLv);
-        const afterRow = findNativeRowBySkill(activePanel, currentGraph, step.id);
-        if (!afterRow || afterRow.currentLv < step.toLv) break;
-      }
-      if (viewMode === "native") {
-        const endPanel = findSkillPanel();
-        if (endPanel && originTabIdx >= 0) {
-          await switchNativeTab(endPanel, originTabIdx);
-        }
-      }
-    } finally {
-      allocating = false;
-      await enhanceVisiblePanel();
-      flashTargetSkill(targetSkillId);
-    }
-  }
-
-  function flashTargetSkill(skillId) {
-    const panel = findSkillPanel();
-    if (!panel) return;
-    const sel = viewMode === "columns"
-      ? `.pq-sk-card[data-pq-sk-id="${CSS.escape(skillId)}"]`
-      : `li[data-pq-sk-id="${CSS.escape(skillId)}"]`;
-    const el = panel.section.querySelector(sel);
-    if (!el || !el.isConnected) return;
-    el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-    el.classList.remove("pq-sk-flash");
-    void el.offsetWidth;
-    el.classList.add("pq-sk-flash");
-    setTimeout(() => el.classList.remove("pq-sk-flash"), 1500);
-  }
-
-  async function jumpToSkill(skillId, tierIndex) {
-    if (viewMode === "columns") {
-      flashTargetSkill(skillId);
-      return;
-    }
-    const panel = findSkillPanel();
-    if (!panel) return;
-    if (panel.tablist && tierIndex != null) {
-      await switchNativeTab(panel, tierIndex);
-      await enhanceVisiblePanel();
-    }
-    flashTargetSkill(skillId);
-  }
-
   function clearChainHighlights(rootEl) {
     if (!rootEl) return;
     for (const el of rootEl.querySelectorAll(".pq-sk-hl-self, .pq-sk-hl-prereq, .pq-sk-hl-unlock")) {
       el.classList.remove("pq-sk-hl-self", "pq-sk-hl-prereq", "pq-sk-hl-unlock");
       delete el.dataset.pqReqBadge;
       delete el.dataset.pqUnlockBadge;
+      const nameBox = el.querySelector(".pq-sk-card-name");
+      if (nameBox) {
+        delete nameBox.dataset.pqReqBadge;
+        delete nameBox.dataset.pqUnlockBadge;
+      }
     }
   }
 
@@ -1023,16 +954,22 @@
     const items = rootEl.querySelectorAll("[data-pq-sk-id]");
     for (const el of items) {
       const sid = el.dataset.pqSkId;
+      const nameBox = el.querySelector(".pq-sk-card-name");
       if (sid === skillId) {
         el.classList.add("pq-sk-hl-self");
       } else if (node.ancestors.has(sid)) {
         el.classList.add("pq-sk-hl-prereq");
         const reqLv = neededMap.get(sid);
-        if (reqLv) el.dataset.pqReqBadge = `需 Lv${reqLv}`;
+        if (reqLv) {
+          el.dataset.pqReqBadge = `需 ${reqLv}`;
+          if (nameBox) nameBox.dataset.pqReqBadge = `需 ${reqLv}`;
+        }
       } else if (node.descendants.has(sid)) {
         el.classList.add("pq-sk-hl-unlock");
         const unlockNeed = directUnlockLv.get(sid);
-        if (unlockNeed) el.dataset.pqUnlockBadge = `需本技 Lv${unlockNeed}`;
+        const txt = unlockNeed ? `後續(需${unlockNeed})` : "後續";
+        el.dataset.pqUnlockBadge = txt;
+        if (nameBox) nameBox.dataset.pqUnlockBadge = txt;
       }
     }
   }
@@ -1062,15 +999,19 @@
     if (curDesc) {
       const p = document.createElement("div");
       p.className = "pq-sk-desc-row";
-      p.innerHTML = `<span class="pq-sk-desc-tag">目前 Lv${curLv}</span>`;
-      p.append(document.createTextNode(curDesc));
+      const tag = document.createElement("span");
+      tag.className = "pq-sk-desc-tag";
+      tag.textContent = `目前 Lv${curLv}`;
+      p.append(tag, document.createTextNode(curDesc));
       container.append(p);
     }
     if (nextDesc) {
       const p = document.createElement("div");
       p.className = "pq-sk-desc-row";
-      p.innerHTML = `<span class="pq-sk-desc-tag is-next">下一級 Lv${curLv + 1}</span>`;
-      p.append(document.createTextNode(nextDesc));
+      const tag = document.createElement("span");
+      tag.className = "pq-sk-desc-tag is-next";
+      tag.textContent = `下一級 Lv${curLv + 1}`;
+      p.append(tag, document.createTextNode(nextDesc));
       container.append(p);
     }
     if (!curDesc && !nextDesc) {
@@ -1106,7 +1047,7 @@
     if (compactHint) {
       const foot = document.createElement("div");
       foot.className = "pq-sk-tooltip-foot";
-      foot.textContent = "點擊卡片可固定展開說明";
+      foot.textContent = "點擊卡片固定說明 · 點 ＋／滿 會自動補前置";
       container.append(foot);
     }
   }
@@ -1183,19 +1124,19 @@
     }
 
     const modeBtn = bar.querySelector(".pq-sk-mode-btn");
-    const nextLabel = viewMode === "columns" ? "🗂 三欄樹狀" : "📋 原版分頁";
+    const nextLabel = viewMode === "columns" ? "三欄模式" : "原版分頁";
     if (modeBtn.textContent !== nextLabel) modeBtn.textContent = nextLabel;
     modeBtn.setAttribute("aria-pressed", String(viewMode === "columns"));
     modeBtn.title = viewMode === "columns"
-      ? "目前以初學／一轉／二轉並排呈現；點擊切回原版分頁清單"
-      : "點擊切換為初學／一轉／二轉三欄樹狀檢視";
+      ? "切換回遊戲原版分頁清單"
+      : "切換為初學／一轉／二轉三欄配點";
 
     const ptsBadge = bar.querySelector(".pq-sk-pts-pill");
     let ptsText = "";
     if (remainingPoints != null) {
       ptsText = spentPoints > 0
-        ? `剩餘技能點：${remainingPoints}（預覽 -${spentPoints}）`
-        : `剩餘技能點：${remainingPoints}`;
+        ? `剩餘 ${remainingPoints} 點（預覽 -${spentPoints}）`
+        : `剩餘 ${remainingPoints} 點`;
     } else if (spentPoints > 0) {
       ptsText = `已預覽 +${spentPoints} 點`;
     }
@@ -1204,8 +1145,8 @@
 
     const hint = bar.querySelector(".pq-sk-hint");
     hint.textContent = viewMode === "columns"
-      ? "移上或點擊卡片看說明 · 滑過高亮跨欄前置／後續"
-      : "點擊前置／後續標籤可跳轉分頁";
+      ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
+      : "點擊「點滿」可快速預覽點滿";
   }
 
   function renderColumnsBoard(panel, graph, eff) {
@@ -1224,19 +1165,14 @@
     const totalTiers = graph.tiers.length;
     for (const tier of graph.tiers) {
       const col = document.createElement("div");
-      col.className = `pq-sk-col${tier.tierIndex === 0 && totalTiers >= 3 ? " is-novice" : ""}`;
+      col.className = "pq-sk-col";
       col.dataset.pqSkTier = String(tier.tierIndex);
 
-      const layout = computeTierTreeLayout(tier.entries, graph);
-      const orderedEntries = [...tier.entries].sort((a, b) => (
-        (layout.get(a.id)?.order ?? 0) - (layout.get(b.id)?.order ?? 0)
-      ));
-
-      let learnableCount = 0;
       let spentInTier = 0;
       const cardsFrag = document.createDocumentFragment();
 
-      for (const entry of orderedEntries) {
+      // Clean flat list order per tier — just like ro.ntome.com!
+      for (const entry of tier.entries) {
         const node = graph.nodes.get(entry.id);
         if (!node) continue;
         const curLv = eff.levels[node.id] || 0;
@@ -1247,26 +1183,26 @@
           jobLv: eff.jobLv,
           totalTiers,
         });
-        if (state.kind === "learnable") learnableCount += 1;
 
-        const lay = layout.get(node.id);
-        const depth = Math.min(lay?.depth || 0, 3);
         const isMuted = state.kind === "disabled" || state.kind === "pending";
         const isPinned = pinnedSkillIds.has(node.id);
+        const prereqPlan = (state.kind === "locked" && state.lockedBy === "prereq" && node.questJobLv == null)
+          ? planPrereqSteps(graph, eff.levels, node.id)
+          : null;
+        const hasPoints = eff.remainingPoints == null || eff.remainingPoints > 0;
+        const canAutoPrereq = Boolean(prereqPlan?.ok && prereqPlan.steps.length > 0 && hasPoints);
+        const canClickAdd = state.kind === "learnable" || canAutoPrereq;
 
         const card = document.createElement("div");
         card.className = [
           "pq-sk-card",
-          depth > 0 ? "is-child" : "",
+          curLv > 0 ? "is-learned" : "",
           state.kind === "maxed" ? "is-maxed" : "",
-          state.kind === "learnable" ? "is-learnable" : "",
           isMuted ? "is-muted" : "",
           isPinned ? "is-pinned" : "",
         ].filter(Boolean).join(" ");
         card.dataset.pqSkId = node.id;
-        card.style.setProperty("--pq-sk-depth", String(depth));
 
-        // Top compact row: name + Lv + actions
         const top = document.createElement("div");
         top.className = "pq-sk-card-top";
 
@@ -1295,7 +1231,7 @@
         ctrl.className = "pq-sk-card-ctrl";
 
         const lvEl = document.createElement("span");
-        lvEl.className = `pq-sk-lv${added > 0 ? " is-preview" : state.kind === "maxed" ? " is-max" : ""}`;
+        lvEl.className = `pq-sk-lv${added > 0 ? " is-preview" : state.kind === "maxed" ? " is-max" : curLv > 0 ? " is-has" : ""}`;
         lvEl.textContent = `${curLv}/${node.maxLv}`;
         lvEl.title = added > 0 ? `預覽 +${added}（目前 Lv ${curLv} / ${node.maxLv}）` : `Lv ${curLv} / ${node.maxLv}`;
         ctrl.append(lvEl);
@@ -1321,102 +1257,44 @@
           plusBtn.type = "button";
           plusBtn.className = "xp-btn small pq-sk-mini-btn";
           plusBtn.textContent = "＋";
-          plusBtn.disabled = allocating || state.kind !== "learnable";
-          plusBtn.title = state.kind === "learnable"
-            ? (state.quest ? "預覽學習任務技能（不耗點數）" : "預覽學習 1 級")
-            : (state.reason || "目前無法學習");
+          plusBtn.disabled = allocating || !canClickAdd;
+          plusBtn.title = canAutoPrereq
+            ? `自動補前置（${prereqPlan.totalCost} 點）並點 1 級`
+            : state.kind === "learnable"
+              ? (state.quest ? "預覽學習任務技能（不耗點數）" : "預覽 +1")
+              : (state.reason || "目前無法學習");
           plusBtn.setAttribute("aria-label", `${node.name} +1`);
           plusBtn.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
-            void runAddOne(node.id);
+            void runSmartAllocate(node.id, "one");
           });
           ctrl.append(plusBtn);
         }
 
-        if (state.kind === "learnable" && node.maxLv > 1 && curLv < node.maxLv) {
+        if (node.maxLv > 1 && curLv < node.maxLv && !isMuted && canClickAdd) {
           const maxBtn = document.createElement("button");
           maxBtn.type = "button";
           maxBtn.className = "xp-btn small pq-sk-mini-btn pq-sk-max-btn";
           maxBtn.textContent = "滿";
           maxBtn.disabled = allocating;
-          const need = node.maxLv - curLv;
-          maxBtn.title = `一鍵預覽點到滿級 Lv ${node.maxLv}（需 ${need} 點）`;
+          const needSelf = node.maxLv - curLv;
+          maxBtn.title = canAutoPrereq
+            ? `自動補前置（${prereqPlan.totalCost} 點）並點到滿級 Lv ${node.maxLv}`
+            : `一鍵預覽點滿至 Lv ${node.maxLv}（需 ${needSelf} 點）`;
           maxBtn.setAttribute("aria-label", `${node.name} 一鍵點滿`);
           maxBtn.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
-            void runMaxOutSkill(node.id, node.maxLv);
+            void runSmartAllocate(node.id, "max");
           });
           ctrl.append(maxBtn);
-        } else if (state.kind === "locked" && state.lockedBy === "prereq" && node.questJobLv == null) {
-          const plan = planPrereqSteps(graph, eff.levels, node.id);
-          if (plan.ok && plan.steps.length > 0) {
-            const noPts = eff.remainingPoints != null && eff.remainingPoints <= 0;
-            const preBtn = document.createElement("button");
-            preBtn.type = "button";
-            preBtn.className = "xp-btn small pq-sk-mini-btn pq-sk-prereq-btn";
-            preBtn.textContent = `前置(${plan.totalCost})`;
-            preBtn.disabled = allocating || noPts;
-            const stepDesc = plan.steps.map((s) => `${s.name} Lv${s.toLv}`).join(" → ");
-            preBtn.title = noPts
-              ? `剩餘技能點不足（需要 ${plan.totalCost} 點：${stepDesc}）`
-              : `一鍵自動補齊前置（需 ${plan.totalCost} 點）：${stepDesc}`;
-            preBtn.setAttribute("aria-label", `${node.name} 自動補齊前置技能`);
-            preBtn.addEventListener("click", (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              void runFillPrereqs(node.id);
-            });
-            ctrl.append(preBtn);
-          }
         }
 
         top.append(nameWrap, ctrl);
         card.append(top);
 
-        // Compact dependency pills: unmet prereqs + all downstream unlocks
-        const unmetPrereqs = node.prereqs.filter((p) => (eff.levels[p.id] || 0) < p.needLv);
-        if (unmetPrereqs.length > 0 || node.unlocks.length > 0) {
-          const pills = document.createElement("div");
-          pills.className = "pq-sk-card-pills";
-
-          for (const p of unmetPrereqs) {
-            const pLv = eff.levels[p.id] || 0;
-            const chip = document.createElement("button");
-            chip.type = "button";
-            chip.className = "pq-sk-chip is-unmet";
-            const tTag = p.tierIndex !== node.tierIndex ? `[${p.tierJobName}]` : "";
-            chip.textContent = `需 ${tTag}${p.name} ${pLv}/${p.needLv}`;
-            chip.title = `點擊定位前置技能：${p.name}`;
-            chip.addEventListener("click", (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              void jumpToSkill(p.id, p.tierIndex);
-            });
-            pills.append(chip);
-          }
-
-          for (const u of node.unlocks) {
-            const met = curLv >= u.needLv;
-            const chip = document.createElement("button");
-            chip.type = "button";
-            chip.className = `pq-sk-chip ${met ? "is-unlocked" : "is-downstream"}`;
-            const tTag = u.tierIndex !== node.tierIndex ? `[${u.tierJobName}]` : "";
-            chip.textContent = `${met ? "✓" : "▸"} ${tTag}${u.name}(${u.needLv})`;
-            chip.title = `後續技能：${u.name}（需本技能 Lv ${u.needLv}）· 點擊定位`;
-            chip.addEventListener("click", (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              void jumpToSkill(u.id, u.tierIndex);
-            });
-            pills.append(chip);
-          }
-
-          card.append(pills);
-        }
-
-        // Pinned inline description drawer (only shown when user clicked card!)
+        // Inline description ONLY when user clicked card to pin it
         if (isPinned) {
           const drawer = document.createElement("div");
           drawer.className = "pq-sk-card-desc";
@@ -1427,16 +1305,22 @@
         // Click card body to toggle pinned description
         card.addEventListener("click", (e) => {
           if (e.target.closest("button")) return;
-          if (pinnedSkillIds.has(node.id)) {
-            pinnedSkillIds.delete(node.id);
-          } else {
-            pinnedSkillIds.add(node.id);
-          }
+          if (pinnedSkillIds.has(node.id)) pinnedSkillIds.delete(node.id);
+          else pinnedSkillIds.add(node.id);
           hideTooltip();
           void enhanceVisiblePanel();
         });
 
-        // Hover card: highlight full prereq/downstream chain across ALL 3 columns + show floating description
+        // Right-click on a previewed card cancels 1 level (ro.ntome.com ergonomics!)
+        card.addEventListener("contextmenu", (e) => {
+          if (added > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            void runRemoveOne(node.id);
+          }
+        });
+
+        // Hover card: highlight prereqs (amber + 需N) & downstream unlocks (blue + 後續) + show tooltip
         card.addEventListener("mouseenter", () => {
           applyChainHighlights(board, graph, node.id);
           showTooltipForCard(card, node, curLv, state, eff.levels);
@@ -1454,19 +1338,10 @@
       const colTitle = document.createElement("span");
       colTitle.className = "pq-sk-col-title";
       colTitle.textContent = tier.shortLabel;
-      const colStats = document.createElement("span");
-      colStats.className = "pq-sk-col-stats";
       const spentBadge = document.createElement("span");
       spentBadge.className = "pq-sk-col-spent";
       spentBadge.textContent = `已點 ${spentInTier}`;
-      colStats.append(spentBadge);
-      if (learnableCount > 0) {
-        const badge = document.createElement("span");
-        badge.className = "pq-sk-col-badge";
-        badge.textContent = `可學 ${learnableCount}`;
-        colStats.append(badge);
-      }
-      colHead.append(colTitle, colStats);
+      colHead.append(colTitle, spentBadge);
 
       const colBody = document.createElement("div");
       colBody.className = "pq-sk-col-body";
@@ -1479,143 +1354,33 @@
     wrap.replaceChildren(board);
   }
 
-  function enhanceNativeListView(panel, graph, rowInfos, eff) {
-    const activeTier = rowInfos[0]?.tier || graph.tiers[graph.tiers.length - 1];
-    const currentTierIndex = activeTier ? activeTier.tierIndex : 0;
-    const layout = activeTier ? computeTierTreeLayout(activeTier.entries, graph) : new Map();
-
-    panel.list.classList.add("pq-sk-list", "pq-sk-tree-mode");
-
+  function enhanceNativeListView(panel, graph, rowInfos) {
     for (const info of rowInfos) {
       const node = info.skillId ? graph.nodes.get(info.skillId) : null;
-      info.li.classList.add("pq-sk-row");
       if (info.skillId) info.li.dataset.pqSkId = info.skillId;
-
-      const lay = info.skillId ? layout.get(info.skillId) : null;
-      if (lay) {
-        info.li.style.order = String(lay.order);
-        info.li.style.setProperty("--pq-sk-depth", String(Math.min(lay.depth, 4)));
-        info.li.classList.toggle("pq-sk-is-child", lay.depth > 0);
-      } else {
-        info.li.style.order = "";
-        info.li.style.removeProperty("--pq-sk-depth");
-        info.li.classList.remove("pq-sk-is-child");
-      }
-
-      if (!info.li.dataset.pqSkHoverBound) {
-        info.li.dataset.pqSkHoverBound = "1";
-        info.li.addEventListener("mouseenter", () => {
-          const p = findSkillPanel();
-          if (p && currentGraph && info.li.dataset.pqSkId) {
-            applyChainHighlights(p.list, currentGraph, info.li.dataset.pqSkId);
-          }
-        });
-        info.li.addEventListener("mouseleave", () => {
-          const p = findSkillPanel();
-          if (p) clearChainHighlights(p.list);
-        });
-      }
-
-      // Update native-row 點滿 / 補前置 button
       let btn = info.headerRow?.querySelector(':scope > button[data-pq-sk="action"]');
       const canMax = !info.plusBtn.disabled && info.maxLv > 1 && info.currentLv < info.maxLv;
-      let prereqPlan = null;
-      if (!canMax && info.plusBtn.disabled && info.currentLv < info.maxLv && !info.isSpecialTag && node && node.prereqs.length > 0 && node.questJobLv == null) {
-        const plan = planPrereqSteps(graph, eff.levels, node.id);
-        if (plan.ok && plan.steps.length > 0) prereqPlan = plan;
-      }
-      if (!canMax && !prereqPlan) {
+      if (!canMax) {
         if (btn) btn.remove();
-      } else {
-        if (!btn && info.headerRow) {
-          btn = document.createElement("button");
-          btn.type = "button";
-          btn.dataset.pqSk = "action";
-          btn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const mode = btn.dataset.pqSkMode;
-            const sid = btn.dataset.pqSkTarget;
-            if (!sid) return;
-            if (mode === "max") void runMaxOutSkill(sid, Number(btn.dataset.pqSkMaxLv) || 10);
-            else if (mode === "prereq") void runFillPrereqs(sid);
-          });
-          info.headerRow.append(btn);
-        }
-        if (btn && canMax) {
-          btn.className = "xp-btn small h-7 shrink-0 pq-sk-action-btn pq-sk-max-btn";
-          btn.dataset.pqSkMode = "max";
-          btn.dataset.pqSkTarget = node ? node.id : "";
-          btn.dataset.pqSkMaxLv = String(info.maxLv);
-          btn.disabled = allocating;
-          btn.textContent = "點滿";
-        } else if (btn && prereqPlan) {
-          const noPts = eff.remainingPoints != null && eff.remainingPoints <= 0;
-          btn.className = "xp-btn small h-7 shrink-0 pq-sk-action-btn pq-sk-prereq-btn";
-          btn.dataset.pqSkMode = "prereq";
-          btn.dataset.pqSkTarget = node.id;
-          btn.disabled = allocating || noPts;
-          btn.textContent = `補前置(${prereqPlan.totalCost})`;
-        }
-      }
-
-      // Update native-row prereq/unlock chips
-      let meta = info.li.querySelector(':scope > .pq-sk-meta[data-pq-sk="meta"]');
-      if (!node || (!node.prereqs.length && !node.unlocks.length)) {
-        if (meta) meta.remove();
         continue;
       }
-      if (!meta) {
-        meta = document.createElement("div");
-        meta.className = "pq-sk-meta";
-        meta.dataset.pqSk = "meta";
-        info.li.append(meta);
+      if (!btn && info.headerRow) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.pqSk = "action";
+        btn.className = "xp-btn small h-7 shrink-0 pq-sk-action-btn pq-sk-max-btn";
+        btn.textContent = "點滿";
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const sid = btn.dataset.pqSkTarget;
+          if (sid) void runSmartAllocate(sid, "max");
+        });
+        info.headerRow.append(btn);
       }
-      meta.replaceChildren();
-      if (node.prereqs.length) {
-        const line = document.createElement("div");
-        line.className = "pq-sk-line pq-sk-line-prereq";
-        const lbl = document.createElement("span");
-        lbl.className = "pq-sk-line-label";
-        lbl.textContent = "前置";
-        line.append(lbl);
-        for (const p of node.prereqs) {
-          const pCur = eff.levels[p.id] || 0;
-          const met = pCur >= p.needLv;
-          const chip = document.createElement("button");
-          chip.type = "button";
-          chip.className = `pq-sk-chip ${met ? "is-met" : "is-unmet"}`;
-          chip.textContent = `${met ? "✓ " : ""}${p.tierIndex !== currentTierIndex ? `[${p.tierJobName}] ` : ""}${p.name} Lv${met ? p.needLv : `${pCur}/${p.needLv}`}`;
-          chip.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            void jumpToSkill(p.id, p.tierIndex);
-          });
-          line.append(chip);
-        }
-        meta.append(line);
-      }
-      if (node.unlocks.length) {
-        const line = document.createElement("div");
-        line.className = "pq-sk-line pq-sk-line-unlock";
-        const lbl = document.createElement("span");
-        lbl.className = "pq-sk-line-label";
-        lbl.textContent = "後續";
-        line.append(lbl);
-        for (const u of node.unlocks) {
-          const met = info.currentLv >= u.needLv;
-          const chip = document.createElement("button");
-          chip.type = "button";
-          chip.className = `pq-sk-chip ${met ? "is-unlocked" : "is-downstream"}`;
-          chip.textContent = `${met ? "✓ " : "▸ "}${u.tierIndex !== currentTierIndex ? `[${u.tierJobName}] ` : ""}${u.name} (需Lv${u.needLv})`;
-          chip.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            void jumpToSkill(u.id, u.tierIndex);
-          });
-          line.append(chip);
-        }
-        meta.append(line);
+      if (btn) {
+        btn.dataset.pqSkTarget = node ? node.id : "";
+        btn.disabled = allocating;
       }
     }
   }
@@ -1673,7 +1438,7 @@
       } else {
         const boardWrap = freshPanel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
         if (boardWrap) boardWrap.hidden = true;
-        enhanceNativeListView(freshPanel, graph, rowInfos, eff);
+        enhanceNativeListView(freshPanel, graph, rowInfos);
       }
     } finally {
       enhancing = false;
