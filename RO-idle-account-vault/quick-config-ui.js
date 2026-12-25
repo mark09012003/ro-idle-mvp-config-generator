@@ -1169,22 +1169,30 @@
       if (!S) return el("span", { class: "qc-hint" }, [skillName(currentSkillId)]);
       const baseOpts = S.buildSkillOptions({ catalogs, snapshot: qstate.snapshot, draft: qstate.draft, recentIds: S.loadRecent("skill") });
       const options = extraOpts.allowEmpty
-        ? [{ value: "", label: extraOpts.emptyLabel || "無", subtitle: "不設定", recommended: false, recScore: 999, tags: ["learned", "rec", "all"], searchFields: ["none", "無"] }, ...baseOpts]
+        ? [{ value: "", label: extraOpts.emptyLabel || "無", subtitle: "不設定", recommended: false, recScore: 999, tags: ["learned", "all"], searchFields: ["none", "無"] }, ...baseOpts]
         : baseOpts;
-      const hasLearnedActive = baseOpts.some((o) => o.tags?.includes("learned"));
+      const learnedActive = baseOpts.filter((o) => o.tags?.includes("learned"));
+      const hasLearnedActive = learnedActive.length > 0;
+      const sourceForCats = hasLearnedActive ? learnedActive : baseOpts.filter((o) => o.category !== "passive");
+      const presentCats = new Set(sourceForCats.map((o) => o.category).filter(Boolean));
+      const catFilters = (S.SKILL_CATEGORIES || [])
+        .filter((c) => c.id !== "passive" && presentCats.has(c.id))
+        .map((c) => ({ id: `cat:${c.id}`, label: c.label }));
+      const filters = [
+        ...(hasLearnedActive ? [{ id: "learned", label: "已學主動" }] : []),
+        ...catFilters,
+        { id: "all", label: "全部" },
+      ];
       const resolvedDefault = extraOpts.defaultFilter || (hasLearnedActive ? "learned" : "all");
       return S.createSmartCombobox(el, {
         options,
         value: currentSkillId || "",
-        placeholder: "輸入技能中文名或代碼（如 治癒、二連、HEAL）…",
+        placeholder: "輸入技能名稱、代碼或類型（如 獨奏、合奏、領域、附加）…",
         emptyLabel: extraOpts.emptyLabel || "選擇技能…",
-        filters: [
-          { id: "learned", label: "已學主動" },
-          { id: "rec", label: "★ 推薦" },
-          { id: "all", label: "全部" },
-        ],
+        filters,
         defaultFilter: resolvedDefault,
-        maxShown: 45,
+        groupByCategory: true,
+        maxShown: 400,
         compact: true,
         ...extraOpts,
         onSelect: (val, opt) => { if (val) S.recordRecent("skill", val); onPick(val, opt); },

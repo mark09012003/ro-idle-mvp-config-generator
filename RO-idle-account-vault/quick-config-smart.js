@@ -16,9 +16,10 @@
     "BS_HILTBINDING", "BS_WEAPONRESEARCH", "BS_SKINTEMPER", "BS_FINDINGORE",
     "BS_IRON", "BS_STEEL", "BS_ENCHANTEDSTONE", "BS_ORIDEOCON",
     "BS_DAGGER", "BS_SWORD", "BS_TWOHANDSWORD", "BS_AXE", "BS_MACE", "BS_KNUCKLE", "BS_SPEAR",
-    "AM_AXEMASTERY", "AM_LEARNINGPOTION", "AM_PHARMACY", "AM_BIOETHICS",
+    "AM_AXEMASTERY", "AM_LEARNINGPOTION", "AM_BIOETHICS",
     "MO_IRONHAND", "MO_DODGE", "MO_SPIRITSRECOVERY", "MO_TRIPLEATTACK",
     "BA_MUSICALLESSON", "DC_DANCINGLESSON",
+    "AS_SONICACCEL", "BS_UNFAIRLYTRICK",
     "HLIF_BRAIN", "HAMI_SKIN", "HVAN_INSTRUCT",
   ]);
 
@@ -67,6 +68,145 @@
     heal: "回復",
     escape: "逃生",
   };
+
+  // Skill type classification (functional categories, zero hardcoded copyrighted class names)
+  const SKILL_CATEGORIES = [
+    { id: "solo_song", label: "獨奏歌曲", short: "獨奏", keywords: ["獨奏", "獨奏歌曲", "歌曲", "演奏", "舞蹈"] },
+    { id: "ensemble_song", label: "合奏歌曲", short: "合奏", keywords: ["合奏", "合奏歌曲", "歌曲", "演奏"] },
+    { id: "field", label: "領域／障壁", short: "領域", keywords: ["領域", "元素領域", "智者領域", "地領", "障壁"] },
+    { id: "endow", label: "屬性附加", short: "附加", keywords: ["附加", "屬性附加", "附魔", "塗毒", "撒水"] },
+    { id: "heal", label: "回復／復活", short: "回復", keywords: ["回復", "補血", "復活", "解狀態"] },
+    { id: "party_buff", label: "隊伍輔助", short: "隊輔", keywords: ["隊輔", "隊伍輔助", "輔助", "buff", "保護"] },
+    { id: "self_buff", label: "自身增益", short: "增益", keywords: ["增益", "自身增益", "輔助", "buff"] },
+    { id: "trap", label: "陷阱", short: "陷阱", keywords: ["陷阱"] },
+    { id: "debuff", label: "控場／異常", short: "控場", keywords: ["控場", "異常", "卸除", "驅散", "狀態"] },
+    { id: "aoe_attack", label: "範圍攻擊", short: "範攻", keywords: ["範圍", "範圍攻擊", "群攻", "aoe", "攻擊"] },
+    { id: "attack", label: "單體攻擊", short: "單攻", keywords: ["單體", "單體攻擊", "攻擊"] },
+    { id: "escape", label: "位移／逃生", short: "逃生", keywords: ["位移", "逃生", "隱匿", "瞬移"] },
+    { id: "utility", label: "製作／其他", short: "其他", keywords: ["製作", "其他", "功能"] },
+    { id: "passive", label: "被動", short: "被動", keywords: ["被動"] },
+  ];
+
+  const SKILL_CATEGORY_BY_ID = new Map(SKILL_CATEGORIES.map((c, idx) => [c.id, { ...c, order: idx }]));
+
+  const SOLO_SONG_SKILLS = new Set([
+    "BA_WHISTLE", "BA_ASSASSINCROSS", "BA_POEMBRAGI", "BA_APPLEIDUN", "BA_DISSONANCE",
+    "DC_HUMMING", "DC_DONTFORGETME", "DC_FORTUNEKISS", "DC_SERVICEFORYOU", "DC_UGLYDANCE",
+    "BD_ADAPTATION", "BD_ENCORE",
+  ]);
+
+  const ENSEMBLE_SONG_SKILLS = new Set([
+    "BD_DRUMBATTLEFIELD", "BD_RINGNIBELUNGEN", "BD_SIEGFRIED", "BD_INTOABYSS",
+    "BD_RICHMANKIM", "BD_ROKISWEIL", "BD_LULLABY", "BD_ETERNALCHAOS",
+    "CG_MOONLIT", "CG_HERMODE",
+  ]);
+
+  const FIELD_SKILLS = new Set([
+    "SA_VOLCANO", "SA_DELUGE", "SA_VIOLENTGALE", "SA_LANDPROTECTOR", "PF_FOGWALL",
+    "AL_PNEUMA", "MG_SAFETYWALL", "HP_BASILICA", "WZ_QUAGMIRE", "HW_GANBANTEIN", "HW_GRAVITATION",
+  ]);
+
+  const ENDOW_SKILLS = new Set([
+    "SA_FLAMELAUNCHER", "SA_FROSTWEAPON", "SA_LIGHTNINGLOADER", "SA_SEISMICWEAPON",
+    "SA_ELEMENTFIRE", "SA_ELEMENTWATER", "SA_ELEMENTWIND", "SA_ELEMENTGROUND",
+    "PR_ASPERSIO", "PR_BENEDICTIO", "AS_ENCHANTPOISON", "ASC_EDP",
+  ]);
+
+  const HEAL_CATEGORY_SKILLS = new Set([
+    ...HEAL_SKILLS,
+    "PR_REDEMPTIO", "LK_TENSIONRELAX", "PF_HPCONVERSION", "PF_SOULCHANGE", "MO_ABSORBSPIRITS",
+  ]);
+
+  const PARTY_BUFF_SKILLS = new Set([
+    "AL_BLESSING", "AL_INCAGI", "AL_ANGELUS", "PR_MAGNIFICAT", "PR_GLORIA", "PR_KYRIE",
+    "PR_IMPOSITIO", "PR_SUFFRAGIUM", "HP_ASSUMPTIO", "SN_WINDWALK",
+    "BS_ADRENALINE", "BS_OVERTHRUST", "BS_WEAPONPERFECT",
+    "CR_PROVIDENCE", "CR_DEVOTION", "PA_GOSPEL",
+    "AM_CP_WEAPON", "AM_CP_SHIELD", "AM_CP_ARMOR", "AM_CP_HELM", "CR_FULLPROTECTION",
+    "CG_MARIONETTE", "MO_KITRANSLATION",
+  ]);
+
+  const SELF_BUFF_SKILLS = new Set([
+    "AC_CONCENTRATION", "SN_SIGHT", "HT_FALCON",
+    "KN_TWOHANDQUICKEN", "KN_AUTOCOUNTER", "LK_AURABLADE", "LK_CONCENTRATION",
+    "LK_PARRYING", "LK_BERSERK", "SM_ENDURE", "SM_AUTOBERSERK",
+    "CR_AUTOGUARD", "CR_DEFENDER", "CR_REFLECTSHIELD", "CR_SPEARQUICKEN", "CR_SHRINK",
+    "BS_MAXIMIZE", "WS_CARTBOOST", "WS_MELTDOWN", "WS_OVERTHRUSTMAX", "MC_LOUD",
+    "AS_POISONREACT", "MG_ENERGYCOAT", "MG_SIGHT", "AL_RUWACH", "HW_MAGICPOWER",
+    "PF_DOUBLECASTING", "PF_MEMORIZE", "SA_AUTOSPELL", "SA_MAGICROD", "SA_CASTCANCEL",
+    "MO_CALLSPIRITS", "MO_EXPLOSIONSPIRITS", "MO_STEELBODY", "MO_BLADESTOP", "CH_SOULCOLLECT",
+    "ST_PRESERVE", "ST_REJECTSWORD", "PA_SACRIFICE", "AM_CALLHOMUN", "AM_REST",
+    "HLIF_AVOID", "HAMI_DEFENCE", "HFLI_FLEET", "HFLI_SPEED",
+  ]);
+
+  const TRAP_SKILLS = new Set([
+    "HT_ANKLESNARE", "HT_BLASTMINE", "HT_CLAYMORETRAP", "HT_FLASHER", "HT_FREEZINGTRAP",
+    "HT_LANDMINE", "HT_SANDMAN", "HT_SHOCKWAVE", "HT_SKIDTRAP", "HT_TALKIEBOX",
+  ]);
+
+  const DEBUFF_SKILLS = new Set([
+    "SM_PROVOKE", "AL_DECAGI", "AL_CRUCIS", "PR_LEXAETERNA", "PR_LEXDIVINA",
+    "SA_DISPELL", "SA_SPELLBREAKER", "PF_SOULBURN", "PF_MINDBREAKER", "PF_SPIDERWEB",
+    "MG_FROSTDIVER", "MG_STONECURSE", "WZ_FROSTNOVA", "BS_HAMMERFALL",
+    "BA_FROSTJOKER", "BA_PANGVOICE", "DC_SCREAM", "DC_WINKCHARM", "CG_TAROTCARD",
+    "RG_STRIPWEAPON", "RG_STRIPSHIELD", "RG_STRIPARMOR", "RG_STRIPHELM", "ST_FULLSTRIP",
+    "RG_CLOSECONFINE", "RG_INTIMIDATE", "TF_POISON", "TF_SPRINKLESAND", "AS_VENOMDUST",
+  ]);
+
+  const AOE_ATTACK_SKILLS = new Set([
+    "AC_SHOWER", "AC_CHARGEARROW", "SN_SHARPSHOOTING", "HT_BLITZBEAT",
+    "KN_BOWLINGBASH", "KN_BRANDISHSPEAR", "KN_SPEARSTAB", "SM_MAGNUM",
+    "MC_CARTREVOLUTION", "CR_GRANDCROSS", "AS_GRIMTOOTH", "ASC_METEORASSAULT", "RG_RAID",
+    "MO_BALKYOUNG", "MO_COMBOFINISH", "AM_DEMONSTRATION",
+    "MG_FIREBALL", "MG_NAPALMBEAT", "MG_FIREWALL", "MG_THUNDERSTORM",
+    "WZ_HEAVENDRIVE", "WZ_METEOR", "WZ_STORMGUST", "WZ_VERMILION", "WZ_SIGHTRASHER", "WZ_FIREPILLAR",
+    "HW_NAPALMVULCAN", "PR_MAGNUS",
+  ]);
+
+  const ESCAPE_CATEGORY_SKILLS = new Set([
+    ...ESCAPE_SKILLS,
+    "MO_BODYRELOCATION", "AL_WARP",
+  ]);
+
+  const UTILITY_SKILLS = new Set([
+    "TF_STEAL", "RG_STEALCOIN", "WZ_ESTIMATION", "HT_DETECTING", "HT_REMOVETRAP", "HT_SPRINGTRAP",
+    "AC_MAKINGARROW", "AL_HOLYWATER", "AM_PHARMACY", "AM_CANNIBALIZE", "AM_SPHEREMINE",
+    "CR_CULTIVATION", "ASC_CDP", "SA_CREATECON", "SA_ABRACADABRA",
+    "BS_REPAIRWEAPON", "WS_WEAPONREFINE", "MC_IDENTIFY", "MC_CHANGECART", "MC_VENDING",
+    "ALL_BUYING_STORE", "TF_PICKSTONE", "RG_CLEANER", "RG_GRAFFITI", "RG_FLAGGRAFFITI", "WZ_ICEWALL",
+  ]);
+
+  function classifySkillCategory(skillId) {
+    const id = String(skillId || "");
+    let catId = "attack";
+    if (PASSIVE_SKILLS.has(id)) catId = "passive";
+    else if (SOLO_SONG_SKILLS.has(id)) catId = "solo_song";
+    else if (ENSEMBLE_SONG_SKILLS.has(id)) catId = "ensemble_song";
+    else if (FIELD_SKILLS.has(id)) catId = "field";
+    else if (ENDOW_SKILLS.has(id)) catId = "endow";
+    else if (HEAL_CATEGORY_SKILLS.has(id)) catId = "heal";
+    else if (PARTY_BUFF_SKILLS.has(id)) catId = "party_buff";
+    else if (SELF_BUFF_SKILLS.has(id)) catId = "self_buff";
+    else if (TRAP_SKILLS.has(id)) catId = "trap";
+    else if (DEBUFF_SKILLS.has(id)) catId = "debuff";
+    else if (ESCAPE_CATEGORY_SKILLS.has(id)) catId = "escape";
+    else if (AOE_ATTACK_SKILLS.has(id)) catId = "aoe_attack";
+    else if (UTILITY_SKILLS.has(id)) catId = "utility";
+    else if (BUFF_SKILLS.has(id)) catId = "self_buff";
+    return SKILL_CATEGORY_BY_ID.get(catId) || SKILL_CATEGORY_BY_ID.get("attack");
+  }
+
+  function groupSkillRulesByCategory(skills = []) {
+    const groups = new Map();
+    (Array.isArray(skills) ? skills : []).forEach((sk, idx) => {
+      const cat = classifySkillCategory(sk?.skill);
+      if (!groups.has(cat.id)) {
+        groups.set(cat.id, { category: cat, items: [] });
+      }
+      groups.get(cat.id).items.push({ rule: sk, index: idx });
+    });
+    return [...groups.values()].sort((a, b) => a.category.order - b.category.order);
+  }
 
   const ARCHER_JOBS = /archer|hunter|sniper|bard|clown|dancer|gypsy/i;
   const CASTER_JOBS = /acolyte|priest|high_priest|mage|wizard|high_wizard|sage|professor|alchemist|creator/i;
@@ -270,6 +410,7 @@
       const lv = Number(learned[id]) || 0;
       const passive = isPassiveSkill(id);
       const inferred = inferSkillUse(id);
+      const cat = classifySkillCategory(id);
       const alreadyAdded = existingSet.has(id);
 
       let score = 0;
@@ -292,23 +433,29 @@
         value: id,
         label: name,
         subtitle: `${id}${lv > 0 ? ` · 最高 Lv.${lv}` : ""}`,
-        badge: passive ? "被動" : USE_LABELS[inferred.use],
+        badge: passive ? "被動" : cat.short,
         reason,
         recommended: score >= 50,
         recScore: score,
         inferredUse: inferred.use,
         inferredPercent: inferred.percent,
+        category: cat.id,
+        categoryLabel: cat.label,
+        groupId: cat.id,
+        groupLabel: cat.label,
+        groupOrder: cat.order,
         maxLv: lv || 10,
         tags: [
           lv > 0 && !passive ? "learned" : "",
           score >= 50 ? "rec" : "",
           passive ? "passive" : inferred.use,
+          `cat:${cat.id}`,
         ].filter(Boolean),
-        searchFields: [id, USE_LABELS[inferred.use] || ""],
+        searchFields: [id, USE_LABELS[inferred.use] || "", cat.label, cat.short, ...(cat.keywords || [])],
       });
     }
 
-    options.sort((a, b) => (b.recScore - a.recScore) || a.label.localeCompare(b.label, "zh-Hant"));
+    options.sort((a, b) => (b.recScore - a.recScore) || (a.groupOrder - b.groupOrder) || a.label.localeCompare(b.label, "zh-Hant"));
     return options;
   }
 
@@ -637,6 +784,7 @@
       allowFreeText = false,
       disabled = false,
       compact = false,
+      groupByCategory = false,
       onSelect,
     } = opts;
 
@@ -822,7 +970,31 @@
         }
         return;
       }
-      if (!q && (!activeFilter || activeFilter === "all")) {
+      if (groupByCategory && !q) {
+        const buckets = new Map();
+        const ungrouped = [];
+        rows.forEach((o) => {
+          if (!o.groupLabel) {
+            ungrouped.push(o);
+            return;
+          }
+          const key = o.groupId || o.groupLabel;
+          if (!buckets.has(key)) {
+            buckets.set(key, {
+              label: o.groupLabel,
+              order: Number.isFinite(o.groupOrder) ? o.groupOrder : 999,
+              items: [],
+            });
+          }
+          buckets.get(key).items.push(o);
+        });
+        ungrouped.forEach((o) => listBox.append(renderOptionRow(o)));
+        const sortedBuckets = [...buckets.values()].sort((a, b) => a.order - b.order);
+        sortedBuckets.forEach((b) => {
+          listBox.append(el("div", { class: "qc-combo-group" }, [`${b.label}（${b.items.length}）`]));
+          b.items.forEach((o) => listBox.append(renderOptionRow(o)));
+        });
+      } else if (!q && (!activeFilter || activeFilter === "all")) {
         const recs = rows.filter((r) => r.recommended);
         const others = rows.filter((r) => !r.recommended);
         if (recs.length) {
@@ -875,8 +1047,11 @@
   }
 
   root.QuickConfigSmart = {
+    SKILL_CATEGORIES,
     isPassiveSkill,
     inferSkillUse,
+    classifySkillCategory,
+    groupSkillRulesByCategory,
     classifyEquipSlot,
     scoreTextMatch,
     loadRecent,

@@ -214,7 +214,7 @@ test("monster control pill patch, batch presets, and per-map mapOverrides monste
   assert.equal(cfg.mapOverrides.length, 0);
 });
 
-test("lure_mode, assist_only presets, patchMapOverrideLoot, and buildSkillPresetForCharacter", () => {
+test("lure_mode, assist_only presets, patchMapOverrideLoot, and skill preset removal", () => {
   const mons = [
     { id: 1219, name: "深淵騎士", boss: "" },
     { id: 1268, name: "血腥騎士", boss: "" },
@@ -251,17 +251,9 @@ test("lure_mode, assist_only presets, patchMapOverrideLoot, and buildSkillPreset
   assert.equal(cfg.mapOverrides.length, 1);
   assert.equal(M.getMapOverrideEntry(cfg, "gl_knt02"), null);
 
-  // Skill preset builders
-  const priestLearned = { AL_HEAL: 10, AL_BLESSING: 10, PR_SUFFRAGIUM: 3, PR_MAGNIFICAT: 5 };
-  const pSkills = M.buildSkillPresetForCharacter("priest_support", priestLearned, []);
-  assert.ok(pSkills.some((s) => s.skill === "AL_HEAL" && s.use === "heal"));
-  assert.ok(pSkills.some((s) => s.skill === "PR_SUFFRAGIUM" && s.target === "allies"));
-  assert.ok(pSkills.some((s) => s.skill === "AL_BLESSING" && s.use === "buff"));
-
-  const bardLearned = { BA_POEMBRAGI: 10, BA_ASSASSINCROSS: 10, BD_ADAPTATION: 1 };
-  const bSkills = M.buildSkillPresetForCharacter("bard_dance_rotate", bardLearned, []);
-  assert.deepEqual(bSkills.find((s) => s.skill === "BA_POEMBRAGI").cond, { allyLacks: ["BA_POEMBRAGI"] });
-  assert.deepEqual(bSkills.find((s) => s.skill === "BD_ADAPTATION").cond, { performingSec: 25 });
+  // Skill templates removed from model; core scope & cond definitions preserved
+  assert.equal(M.SKILL_PRESETS, undefined);
+  assert.equal(M.buildSkillPresetForCharacter, undefined);
   assert.equal(M.SUPPORT_SCOPE.PR_MAGNIFICAT, "party");
   assert.ok(M.COND_BLOCK_DEFS.some((b) => b.key === "selfHas"));
   assert.ok(M.COND_BLOCK_DEFS.some((b) => b.key === "allyTargetLacks"));

@@ -3470,6 +3470,114 @@ body {
   color: var(--dim);
 }
 
+/* ==========================================================================
+   v1.27.2 Categorized Auto-Battle Skills List
+   ========================================================================== */
+.qc-sk-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.qc-sk-cat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qc-sk-cat-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: #f2f6fb;
+}
+
+.qc-sk-cat-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.qc-sk-cat-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--title);
+}
+
+.qc-sk-cat-cnt {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--dim);
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e5edf6;
+}
+
+.qc-sk-ord {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.qc-sk-cat-pill {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  background: #eef2f7;
+  color: #475569;
+}
+
+/* Category color coding */
+.qc-sk-cat-dot.is-cat-solo_song { background: #d946ef; }
+.qc-sk-cat-pill.is-cat-solo_song { background: #fae8ff; color: #a21caf; }
+
+.qc-sk-cat-dot.is-cat-ensemble_song { background: #7c3aed; }
+.qc-sk-cat-pill.is-cat-ensemble_song { background: #ede9fe; color: #6d28d9; }
+
+.qc-sk-cat-dot.is-cat-field { background: #0d9488; }
+.qc-sk-cat-pill.is-cat-field { background: #ccfbf1; color: #0f766e; }
+
+.qc-sk-cat-dot.is-cat-endow { background: #d97706; }
+.qc-sk-cat-pill.is-cat-endow { background: #fef3c7; color: #b45309; }
+
+.qc-sk-cat-dot.is-cat-heal { background: #16a34a; }
+.qc-sk-cat-pill.is-cat-heal { background: #dcfce7; color: #15803d; }
+
+.qc-sk-cat-dot.is-cat-party_buff { background: #2563eb; }
+.qc-sk-cat-pill.is-cat-party_buff { background: #dbeafe; color: #1d4ed8; }
+
+.qc-sk-cat-dot.is-cat-self_buff { background: #0284c7; }
+.qc-sk-cat-pill.is-cat-self_buff { background: #e0f2fe; color: #0369a1; }
+
+.qc-sk-cat-dot.is-cat-trap { background: #65a30d; }
+.qc-sk-cat-pill.is-cat-trap { background: #ecfccb; color: #4d7c0f; }
+
+.qc-sk-cat-dot.is-cat-debuff { background: #4f46e5; }
+.qc-sk-cat-pill.is-cat-debuff { background: #e0e7ff; color: #4338ca; }
+
+.qc-sk-cat-dot.is-cat-aoe_attack { background: #ea580c; }
+.qc-sk-cat-pill.is-cat-aoe_attack { background: #ffedd5; color: #c2410c; }
+
+.qc-sk-cat-dot.is-cat-attack { background: #dc2626; }
+.qc-sk-cat-pill.is-cat-attack { background: #fee2e2; color: #b91c1c; }
+
+.qc-sk-cat-dot.is-cat-escape { background: #475569; }
+.qc-sk-cat-pill.is-cat-escape { background: #e2e8f0; color: #334155; }
+
+.qc-sk-cat-dot.is-cat-utility { background: #6b7280; }
+.qc-sk-cat-pill.is-cat-utility { background: #f3f4f6; color: #4b5563; }
+
+
 
 
 

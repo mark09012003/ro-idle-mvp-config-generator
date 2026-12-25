@@ -585,14 +585,6 @@
     { key: "notNearMonsters", label: "身邊沒有這些怪", group: "周圍", type: "monsterList", defaultVal: [] },
   ];
 
-  const SKILL_PRESETS = [
-    { id: "auto_learned", label: "自動帶入已學核心技" },
-    { id: "priest_support", label: "神官輔助範本" },
-    { id: "sniper_dps", label: "神射輸出範本" },
-    { id: "tank_lure", label: "坦克引怪" },
-    { id: "bard_dance_rotate", label: "詩舞自動輪唱" },
-  ];
-
   function clone(value) {
     if (value === undefined) return undefined;
     return JSON.parse(JSON.stringify(value));
@@ -1822,80 +1814,6 @@
     return { ok: true };
   }
 
-  function buildSkillPresetForCharacter(presetId, learnedSkills = {}, existingSkills = [], inferFn = null) {
-    const learned = isPlainObject(learnedSkills) ? learnedSkills : {};
-    const has = (id) => Number(learned[id]) > 0;
-    const lvOf = (id, cap = 10) => clampInt(learned[id] || cap, 1, cap, 10);
-    const out = [];
-    const add = (skill, use, percent, extra = {}) => {
-      if (!has(skill)) return;
-      out.push({ skill, lv: lvOf(skill), use, percent, ...extra });
-    };
-
-    if (presetId === "priest_support") {
-      add("ALL_RESURRECTION", "heal", 100);
-      add("AL_HEAL", "heal", 65);
-      add("AL_BLESSING", "heal", 0);
-      add("PR_STRECOVERY", "heal", 0);
-      add("AL_BLESSING", "buff", 0);
-      add("AL_INCAGI", "buff", 0);
-      add("HP_ASSUMPTIO", "buff", 0);
-      add("PR_KYRIE", "buff", 0);
-      add("PR_MAGNIFICAT", "buff", 0);
-      add("PR_GLORIA", "buff", 0);
-      add("PR_IMPOSITIO", "buff", 0);
-      add("PR_SUFFRAGIUM", "buff", 0, { target: "allies" });
-      add("AL_ANGELUS", "buff", 0);
-      return out.length ? out : clone(existingSkills || []);
-    }
-    if (presetId === "sniper_dps") {
-      add("AC_CONCENTRATION", "buff", 0);
-      add("SN_SIGHT", "buff", 0);
-      add("SN_WINDWALK", "buff", 0);
-      add("SN_SHARPSHOOTING", "attack", 20);
-      add("AC_DOUBLE", "attack", 10);
-      add("SN_FALCONASSAULT", "attack", 25);
-      return out.length ? out : clone(existingSkills || []);
-    }
-    if (presetId === "tank_lure") {
-      add("SM_ENDURE", "buff", 0);
-      add("KN_TWOHANDQUICKEN", "buff", 0);
-      add("LK_AURABLADE", "buff", 0);
-      add("LK_CONCENTRATION", "buff", 0);
-      add("LK_PARRYING", "buff", 0);
-      add("CR_AUTOGUARD", "buff", 0);
-      add("CR_DEFENDER", "buff", 0);
-      add("CR_REFLECTSHIELD", "buff", 0);
-      add("SM_PROVOKE", "attack", 10, { repeat: "once" });
-      add("KN_BOWLINGBASH", "attack", 15);
-      return out.length ? out : clone(existingSkills || []);
-    }
-    if (presetId === "bard_dance_rotate") {
-      const songs = [
-        "BA_POEMBRAGI", "BA_ASSASSINCROSS", "BA_APPLEIDUN", "BA_WHISTLE",
-        "DC_SERVICEFORYOU", "DC_FORTUNEKISS", "DC_HUMMING", "DC_DONTFORGETME",
-      ];
-      songs.forEach((sid) => add(sid, "buff", 0, { cond: { allyLacks: [sid] } }));
-      if (out.length && has("BD_ADAPTATION")) {
-        add("BD_ADAPTATION", "buff", 0, { cond: { performingSec: 25 } });
-      }
-      return out.length ? out : clone(existingSkills || []);
-    }
-    // auto_learned fallback
-    const skipPassive = new Set([
-      "NV_BASIC", "SM_SWORD", "SM_TWOHAND", "SM_RECOVERY", "AC_OWL", "AC_VULTURE",
-      "AL_DP", "AL_DEMONBANE", "MG_SRECOVERY", "TF_DOUBLE", "TF_MISS", "AS_KATAR",
-      "KN_RIDING", "KN_CAVALIERMASTERY", "KN_SPEARMASTERY", "HP_MEDITATIO", "HP_MANARECHARGE",
-    ]);
-    for (const [sid, lv] of Object.entries(learned)) {
-      if (!(Number(lv) > 0) || skipPassive.has(sid)) continue;
-      if (out.length >= 16) break;
-      const info = inferFn ? inferFn(sid) : { use: "attack", percent: 10 };
-      out.push({ skill: sid, lv: clampInt(lv, 1, 10, 10), use: info.use, percent: info.use === "buff" ? 0 : info.percent });
-    }
-    return out.length ? out : clone(existingSkills || []);
-  }
-
   function getMapOverrideMonsterRules(cfg, mapId) {
     const mid = String(mapId || "").trim();
     if (!mid || !Array.isArray(cfg?.mapOverrides)) return [];
@@ -3078,7 +2996,6 @@
     MOB_STATUS_LABELS,
     JOB_FAMILY_OPTIONS,
     COND_BLOCK_DEFS,
-    SKILL_PRESETS,
     SONG_DANCE_SKILLS,
     isSongOrDanceSkill,
     toggleSongAllyLackCond,
@@ -3146,7 +3063,6 @@
     listConfiguredMapOverrides,
     clearMapOverrideSection,
     clearAllMapOverrideSections,
-    buildSkillPresetForCharacter,
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,

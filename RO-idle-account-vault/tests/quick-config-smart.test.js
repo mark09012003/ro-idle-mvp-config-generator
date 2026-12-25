@@ -130,6 +130,60 @@ test("inferSkillUse and buildSkillOptions prioritize unadded active learned skil
   assert.equal(opts[idxOwl].badge, "被動");
 });
 
+test("classifySkillCategory and groupSkillRulesByCategory group solo/ensemble songs, fields, endows, and attacks accurately", () => {
+  assert.equal(S.classifySkillCategory("BA_POEMBRAGI").id, "solo_song");
+  assert.equal(S.classifySkillCategory("DC_SERVICEFORYOU").id, "solo_song");
+  assert.equal(S.classifySkillCategory("BD_ADAPTATION").id, "solo_song");
+  assert.equal(S.classifySkillCategory("BD_DRUMBATTLEFIELD").id, "ensemble_song");
+  assert.equal(S.classifySkillCategory("CG_MOONLIT").id, "ensemble_song");
+  assert.equal(S.classifySkillCategory("SA_LANDPROTECTOR").id, "field");
+  assert.equal(S.classifySkillCategory("SA_VOLCANO").id, "field");
+  assert.equal(S.classifySkillCategory("PF_FOGWALL").id, "field");
+  assert.equal(S.classifySkillCategory("SA_FLAMELAUNCHER").id, "endow");
+  assert.equal(S.classifySkillCategory("PR_ASPERSIO").id, "endow");
+  assert.equal(S.classifySkillCategory("AS_ENCHANTPOISON").id, "endow");
+  assert.equal(S.classifySkillCategory("HT_ANKLESNARE").id, "trap");
+  assert.equal(S.classifySkillCategory("SA_DISPELL").id, "debuff");
+  assert.equal(S.classifySkillCategory("WZ_STORMGUST").id, "aoe_attack");
+  assert.equal(S.classifySkillCategory("AC_DOUBLE").id, "attack");
+
+  const rules = [
+    { skill: "AC_DOUBLE", lv: 10, use: "attack" },
+    { skill: "SA_FLAMELAUNCHER", lv: 5, use: "buff" },
+    { skill: "SA_LANDPROTECTOR", lv: 5, use: "buff" },
+    { skill: "BD_DRUMBATTLEFIELD", lv: 5, use: "buff" },
+    { skill: "BA_POEMBRAGI", lv: 10, use: "buff" },
+    { skill: "SA_VOLCANO", lv: 5, use: "buff" },
+  ];
+  const groups = S.groupSkillRulesByCategory(rules);
+  assert.deepEqual(Array.from(groups, (g) => g.category.id), ["solo_song", "ensemble_song", "field", "endow", "attack"]);
+  const fieldGroup = groups.find((g) => g.category.id === "field");
+  assert.deepEqual(Array.from(fieldGroup.items, (x) => x.index), [2, 5]);
+
+  const richCatalogs = {
+    skills: {
+      BA_POEMBRAGI: "布萊奇之詩",
+      BD_DRUMBATTLEFIELD: "戰鼓震天",
+      SA_LANDPROTECTOR: "地元素領域",
+      SA_FLAMELAUNCHER: "火屬性附加",
+    },
+  };
+  const skillOpts = S.buildSkillOptions({
+    catalogs: richCatalogs,
+    snapshot: { learnedSkills: { BA_POEMBRAGI: 10, BD_DRUMBATTLEFIELD: 5, SA_LANDPROTECTOR: 5, SA_FLAMELAUNCHER: 5 } },
+    draft: { skills: [] },
+  });
+  const bragi = skillOpts.find((o) => o.value === "BA_POEMBRAGI");
+  const lp = skillOpts.find((o) => o.value === "SA_LANDPROTECTOR");
+  const endow = skillOpts.find((o) => o.value === "SA_FLAMELAUNCHER");
+  assert.equal(bragi.category, "solo_song");
+  assert.ok(bragi.tags.includes("cat:solo_song"));
+  assert.equal(lp.groupLabel, "領域／障壁");
+  assert.equal(endow.groupLabel, "屬性附加");
+  assert.ok(S.scoreTextMatch("智者領域", lp.label, [lp.subtitle, ...lp.searchFields]) > 0);
+  assert.ok(S.scoreTextMatch("附加", endow.label, [endow.subtitle, ...endow.searchFields]) > 0);
+});
+
 test("buildEquipOptions filters and prioritizes items matching requested equip slot", () => {
   const inventory = [
     { uid: 1, itemId: 547, refine: 0, cards: [], qty: 50 }, // potion

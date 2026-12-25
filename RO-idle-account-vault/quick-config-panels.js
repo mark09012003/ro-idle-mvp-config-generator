@@ -331,7 +331,7 @@
   }
 
   // ==========================================================================
-  // TAB 4: Compact 1-Line Skills (Official Semantics + Presets) & Equip UID
+  // TAB 4: Compact 1-Line Skills (Categorized by Skill Type) & Equip UID
   // ==========================================================================
   function buildSkillsAndEquipTab(ctx) {
     const {
@@ -341,6 +341,7 @@
     } = ctx;
     const d = qstate.draft;
     const learned = qstate.snapshot?.learnedSkills || {};
+    const skillViewMode = qstate.skillViewMode === "order" ? "order" : "category";
 
     const addSkillRule = (sid, opt) => {
       if (!sid || d.skills.length >= 30) return;
@@ -358,28 +359,9 @@
       }, true);
     };
 
-    const presetOpts = (M.SKILL_PRESETS || []).map((p) => ({
-      value: p.id, label: p.label, subtitle: "依角色已學技能帶入", tags: ["all"], recommended: false, recScore: 0,
-    }));
-    const presetCombo = S ? S.createSmartCombobox(el, {
-      options: presetOpts,
-      value: "",
-      placeholder: "搜尋技能範本…",
-      emptyLabel: "套用職業範本",
-      actionLabel: "套用",
-      compact: true,
-      onSelect: (pid) => {
-        if (!pid) return;
-        const nextSkills = M.buildSkillPresetForCharacter(pid, learned, d.skills, S?.inferSkillUse);
-        if (!nextSkills.length) return;
-        updateDraft((cfg) => { cfg.skills = nextSkills; }, true);
-        if (ctx.setStatus) ctx.setStatus(`✓ 已套用技能範本（共 ${nextSkills.length} 條，確認後點底部套用設定）`, "ok");
-      },
-    }) : null;
-
     const addSkillCombo = buildSmartSkillPicker("", (sid, opt) => addSkillRule(sid, opt), {
       actionLabel: "+ 新增",
-      emptyLabel: "+ 搜尋新增掛機技能（自動辨識用途）…",
+      emptyLabel: "+ 依類型篩選或搜尋新增掛機技能…",
       disabled: d.skills.length >= 30,
       activeSet: new Set(d.skills.map((x) => x.skill)),
     });
@@ -403,10 +385,23 @@
       },
     }, ["⚡ 臨機應變(3秒中斷)"]) : null;
 
+    const viewToggle = d.skills.length ? el("span", { class: "qc-seg", role: "group", "aria-label": "掛機技能檢視方式" }, [
+      el("button", {
+        type: "button",
+        class: `qc-seg-btn${skillViewMode === "category" ? " is-active" : ""}`,
+        onClick: () => { qstate.skillViewMode = "category"; ctx.render(); },
+      }, ["依類型"]),
+      el("button", {
+        type: "button",
+        class: `qc-seg-btn${skillViewMode === "order" ? " is-active" : ""}`,
+        onClick: () => { qstate.skillViewMode = "order"; ctx.render(); },
+      }, ["依順位"]),
+    ]) : null;
+
     const skillCard = el("div", { class: "qc-card" }, [
       el("div", { class: "qc-card-title" }, [
         el("span", {}, ["掛機技能 ", el("span", { class: "qc-pill-tag" }, [`${d.skills.length}/30`])]),
-        presetCombo ? el("div", { style: "width:128px;flex:0 0 auto" }, [presetCombo]) : null,
+        viewToggle,
       ]),
       addSkillCombo,
       interruptQuickBtn ? el("div", { class: "qc-song-quick" }, [
@@ -415,206 +410,228 @@
       ]) : null,
     ]);
 
-    if (!d.skills.length) {
-      skillCard.append(el("span", { class: "qc-hint" }, ["尚無掛機技能規則，可搜尋新增或套用上方職業範本。"]));
-    } else {
-      const listWrap = el("div", { class: "qc-sk-list" });
-      d.skills.forEach((sk, idx) => {
-        const enabled = sk.enabled !== false;
-        const detKey = `skill_edit_${idx}`;
-        const isOpen = Boolean(qstate.openDetails[detKey]);
-        const pctDef = showPercentForSkill(sk);
-        const scope = M.SUPPORT_SCOPE?.[sk.skill] || "";
-        const condCount = sk.cond ? Object.keys(sk.cond).filter((k) => sk.cond[k] !== undefined && (!Array.isArray(sk.cond[k]) || sk.cond[k].length)).length : 0;
-        const useLabel = (SKILL_USE_OPTIONS.find((x) => x[0] === sk.use) || [sk.use, sk.use])[1];
-        const summaryParts = [`${useLabel}`, `Lv${sk.lv || 1}`];
-        if (pctDef) summaryParts.push(`${pctDef.label}${sk.percent ?? 0}%`);
-        if (sk.use === "buff" && sk.cond?.spAbove) summaryParts.push(`SP≥${sk.cond.spAbove}%`);
-        if (sk.target === "self") summaryParts.push("僅自己");
-        else if (sk.target === "allies") summaryParts.push("僅隊友");
-        if (sk.repeat === "once") summaryParts.push("一次");
-        if (Array.isArray(sk.cond?.allyLacks) && sk.cond.allyLacks.includes(sk.skill)) summaryParts.push("隊友無此歌");
-        else if (Array.isArray(sk.cond?.allyAnyLacks) && sk.cond.allyAnyLacks.includes(sk.skill)) summaryParts.push("有隊友無此歌");
-        if (sk.cond?.performingSec) summaryParts.push(`演奏>${sk.cond.performingSec}s`);
-        if (learned[sk.skill] === 0 || (Object.keys(learned).length && !learned[sk.skill])) summaryParts.push("未學");
+    const appendSkillItem = (container, sk, idx, showCatPill) => {
+      const enabled = sk.enabled !== false;
+      const detKey = `skill_edit_${idx}`;
+      const isOpen = Boolean(qstate.openDetails[detKey]);
+      const pctDef = showPercentForSkill(sk);
+      const scope = M.SUPPORT_SCOPE?.[sk.skill] || "";
+      const cat = S?.classifySkillCategory ? S.classifySkillCategory(sk.skill) : null;
+      const condCount = sk.cond ? Object.keys(sk.cond).filter((k) => sk.cond[k] !== undefined && (!Array.isArray(sk.cond[k]) || sk.cond[k].length)).length : 0;
+      const useLabel = (SKILL_USE_OPTIONS.find((x) => x[0] === sk.use) || [sk.use, sk.use])[1];
+      const summaryParts = [`${useLabel}`, `Lv${sk.lv || 1}`];
+      if (pctDef) summaryParts.push(`${pctDef.label}${sk.percent ?? 0}%`);
+      if (sk.use === "buff" && sk.cond?.spAbove) summaryParts.push(`SP≥${sk.cond.spAbove}%`);
+      if (sk.target === "self") summaryParts.push("僅自己");
+      else if (sk.target === "allies") summaryParts.push("僅隊友");
+      if (sk.repeat === "once") summaryParts.push("一次");
+      if (Array.isArray(sk.cond?.allyLacks) && sk.cond.allyLacks.includes(sk.skill)) summaryParts.push("隊友無此歌");
+      else if (Array.isArray(sk.cond?.allyAnyLacks) && sk.cond.allyAnyLacks.includes(sk.skill)) summaryParts.push("有隊友無此歌");
+      if (sk.cond?.performingSec) summaryParts.push(`演奏>${sk.cond.performingSec}s`);
+      if (learned[sk.skill] === 0 || (Object.keys(learned).length && !learned[sk.skill])) summaryParts.push("未學");
 
-        const rowBar = el("div", { class: `qc-sk-bar${enabled ? "" : " is-off"}${isOpen ? " is-open" : ""}` }, [
-          el("input", {
-            type: "checkbox",
-            checked: enabled,
-            title: "啟用／停用",
-            onChange: (e) => updateDraft((cfg) => {
-              if (e.target.checked) delete cfg.skills[idx].enabled;
-              else cfg.skills[idx].enabled = false;
-            }, true),
-          }),
+      const rowBar = el("div", { class: `qc-sk-bar${enabled ? "" : " is-off"}${isOpen ? " is-open" : ""}` }, [
+        el("input", {
+          type: "checkbox",
+          checked: enabled,
+          title: "啟用／停用",
+          onChange: (e) => updateDraft((cfg) => {
+            if (e.target.checked) delete cfg.skills[idx].enabled;
+            else cfg.skills[idx].enabled = false;
+          }, true),
+        }),
+        el("button", {
+          type: "button",
+          class: "qc-sk-main",
+          onClick: () => { qstate.openDetails[detKey] = !isOpen; ctx.render(); },
+        }, [
+          el("span", { class: "qc-sk-ord", title: `施放順位 #${idx + 1}` }, [`#${idx + 1}`]),
+          showCatPill && cat ? el("span", { class: `qc-sk-cat-pill is-cat-${cat.id}` }, [cat.short]) : null,
+          el("span", { class: "qc-sk-name", title: `${skillName(sk.skill)} (${sk.skill})` }, [skillName(sk.skill)]),
+          el("span", { class: "qc-sk-meta" }, [summaryParts.join(" · ")]),
+          condCount ? el("span", { class: "qc-pill-tag warn" }, [`${condCount}條`]) : null,
+        ]),
+        el("span", { class: "qc-sk-acts" }, [
+          el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, title: "上移施放順位", onClick: () => updateDraft((cfg) => { cfg.skills = M.moveItem(cfg.skills, idx, idx - 1); }, true) }, ["↑"]),
+          el("button", { class: "qc-ico-btn", type: "button", disabled: idx === d.skills.length - 1, title: "下移施放順位", onClick: () => updateDraft((cfg) => { cfg.skills = M.moveItem(cfg.skills, idx, idx + 1); }, true) }, ["↓"]),
+          el("button", { class: "qc-ico-btn", type: "button", title: "刪除", onClick: () => updateDraft((cfg) => { cfg.skills.splice(idx, 1); }, true) }, ["×"]),
+        ]),
+      ]);
+
+      container.append(rowBar);
+
+      if (isOpen) {
+        const allyList = Array.isArray(sk.allyNames) ? sk.allyNames : [];
+        const showAllyPicker = (sk.use === "buff" || sk.use === "heal")
+          && (scope === "single" || scope === "others")
+          && sk.target !== "self"
+          && !(sk.skill === "AS_ENCHANTPOISON" && sk.target !== "allies");
+
+        const isSong = Boolean(M.isSongOrDanceSkill?.(sk.skill));
+        const isAdaptation = sk.skill === "BD_ADAPTATION";
+        const hasAllyLacksSelf = Array.isArray(sk.cond?.allyLacks) && sk.cond.allyLacks.includes(sk.skill);
+        const hasAllyAnyLacksSelf = Array.isArray(sk.cond?.allyAnyLacks) && sk.cond.allyAnyLacks.includes(sk.skill);
+        const curPerfSec = Number(sk.cond?.performingSec) || 0;
+
+        const songQuickBar = isSong ? el("div", { class: "qc-song-quick" }, [
+          el("span", { class: "qc-song-lbl" }, ["歌舞快設"]),
           el("button", {
             type: "button",
-            class: "qc-sk-main",
-            onClick: () => { qstate.openDetails[detKey] = !isOpen; ctx.render(); },
-          }, [
-            el("span", { class: "qc-sk-name", title: `${skillName(sk.skill)} (${sk.skill})` }, [skillName(sk.skill)]),
-            el("span", { class: "qc-sk-meta" }, [summaryParts.join(" · ")]),
-            condCount ? el("span", { class: "qc-pill-tag warn" }, [`${condCount}條`]) : null,
+            class: `qc-mc-batch-btn${hasAllyLacksSelf ? " is-accent" : ""}`,
+            title: `設定「隊友身上沒有『${skillName(sk.skill)}』」才演奏（輪唱標準用法）`,
+            onClick: () => updateDraft((cfg) => { M.toggleSongAllyLackCond(cfg.skills[idx], "allyLacks"); }, true),
+          }, [`隊友身上沒有「${skillName(sk.skill)}」`]),
+          el("button", {
+            type: "button",
+            class: `qc-mc-batch-btn${hasAllyAnyLacksSelf ? " is-accent" : ""}`,
+            title: `只要任一位隊友沒有「${skillName(sk.skill)}」就補唱`,
+            onClick: () => updateDraft((cfg) => { M.toggleSongAllyLackCond(cfg.skills[idx], "allyAnyLacks"); }, true),
+          }, ["有隊友沒有"]),
+        ]) : null;
+
+        const interruptBar = isAdaptation ? el("div", { class: "qc-song-quick" }, [
+          el("span", { class: "qc-song-lbl" }, ["中斷唱歌"]),
+          el("span", { class: "qc-seg" }, [3, 5, 10, 25].map((sec) => el("button", {
+            type: "button",
+            class: `qc-seg-btn${curPerfSec === sec ? " is-active" : ""}`,
+            onClick: () => updateDraft((cfg) => {
+              const next = { ...(cfg.skills[idx].cond || {}), performingSec: sec };
+              cfg.skills[idx].cond = M.cleanCondObject(next);
+            }, true),
+          }, [`${sec}秒`]))),
+          el("span", { class: "qc-num-unit" }, [
+            "自訂",
+            makeNumInput(curPerfSec || 3, 1, 300, (v) => updateDraft((cfg) => {
+              const next = { ...(cfg.skills[idx].cond || {}), performingSec: v };
+              cfg.skills[idx].cond = M.cleanCondObject(next);
+            })),
+            "s",
           ]),
-          el("span", { class: "qc-sk-acts" }, [
-            el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, title: "上移", onClick: () => updateDraft((cfg) => { cfg.skills = M.moveItem(cfg.skills, idx, idx - 1); }, true) }, ["↑"]),
-            el("button", { class: "qc-ico-btn", type: "button", disabled: idx === d.skills.length - 1, title: "下移", onClick: () => updateDraft((cfg) => { cfg.skills = M.moveItem(cfg.skills, idx, idx + 1); }, true) }, ["↓"]),
-            el("button", { class: "qc-ico-btn", type: "button", title: "刪除", onClick: () => updateDraft((cfg) => { cfg.skills.splice(idx, 1); }, true) }, ["×"]),
+        ]) : null;
+
+        const editor = el("div", { class: "qc-sk-editor" }, [
+          songQuickBar,
+          interruptBar,
+          el("div", { class: "qc-grid-2" }, [
+            el("label", { class: "qc-field" }, [
+              "用途",
+              makeSelect(SKILL_USE_OPTIONS, sk.use, (v) => updateDraft((cfg) => {
+                cfg.skills[idx].use = v;
+                if (v === "buff") cfg.skills[idx].percent = 0;
+              }, true)),
+            ]),
+            el("label", { class: "qc-field" }, [
+              `施放等級（上限 ${learned[sk.skill] || 10}）`,
+              makeNumInput(sk.lv || 1, 1, Math.max(1, Number(learned[sk.skill]) || 10), (v) => updateDraft((cfg) => { cfg.skills[idx].lv = v; })),
+            ]),
+            pctDef ? el("label", { class: "qc-field" }, [
+              `觸發門檻（${pctDef.label}${pctDef.unit}）`,
+              makeNumInput(sk.percent ?? 0, 0, 100, (v) => updateDraft((cfg) => { cfg.skills[idx].percent = v; })),
+            ]) : null,
+            (sk.use === "buff" || sk.use === "heal") ? el("label", { class: "qc-field" }, [
+              "自己 SP ≥ % 才放（0=不限）",
+              makeNumInput(sk.cond?.spAbove || 0, 0, 100, (v) => updateDraft((cfg) => {
+                const next = { ...(cfg.skills[idx].cond || {}) };
+                if (v > 0) next.spAbove = v; else delete next.spAbove;
+                const clean = M.cleanCondObject(next);
+                if (clean) cfg.skills[idx].cond = clean; else delete cfg.skills[idx].cond;
+              })),
+            ]) : null,
+            sk.use === "buff" && scope === "single" ? el("label", { class: "qc-field" }, [
+              "給誰（施放對象）",
+              makeSelect(targetOptionsForSkill(sk.skill), sk.target || "", (v) => updateDraft((cfg) => {
+                if (v) cfg.skills[idx].target = v; else delete cfg.skills[idx].target;
+              }, true)),
+            ]) : null,
+            sk.use === "buff" && (scope === "single" || scope === "party") ? el("label", { class: "qc-field" }, [
+              scope === "party" ? "全隊施放 Lv（0=沿用）" : "隊友施放 Lv（0=沿用）",
+              makeNumInput(sk.allyLv || 0, 0, Math.max(1, Number(learned[sk.skill]) || 10), (v) => updateDraft((cfg) => {
+                if (v > 0) cfg.skills[idx].allyLv = v; else delete cfg.skills[idx].allyLv;
+              })),
+            ]) : null,
+            sk.use === "attack" ? el("label", { class: "qc-field" }, [
+              "施放頻率",
+              makeSelect(SKILL_REPEAT_OPTIONS, sk.repeat === "once" ? "once" : "continuous", (v) => updateDraft((cfg) => {
+                if (v === "once") cfg.skills[idx].repeat = "once"; else delete cfg.skills[idx].repeat;
+              }, true)),
+            ]) : null,
+            sk.use === "attack" && sk.repeat !== "once" ? el("label", { class: "qc-field" }, [
+              "同怪最多試幾次（0=不限）",
+              makeNumInput(sk.maxAttempts || 0, 0, 99, (v) => updateDraft((cfg) => {
+                if (v > 0) cfg.skills[idx].maxAttempts = v; else delete cfg.skills[idx].maxAttempts;
+              })),
+            ]) : null,
+          ]),
+          showAllyPicker ? el("div", { class: "qc-field" }, [
+            "指定施放隊友（留空＝全部隊友）",
+            allyList.length ? el("div", { class: "qc-sel-pills" }, allyList.map((nm) => el("span", { class: "qc-sel-pill" }, [
+              nm,
+              el("button", {
+                class: "qc-chip-x", type: "button",
+                onClick: () => updateDraft((cfg) => {
+                  const next = (cfg.skills[idx].allyNames || []).filter((x) => x !== nm);
+                  if (next.length) cfg.skills[idx].allyNames = next; else delete cfg.skills[idx].allyNames;
+                }, true),
+              }, ["×"]),
+            ]))) : null,
+            buildSmartTeammatePicker(allyList, (nm) => updateDraft((cfg) => {
+              const cur = Array.isArray(cfg.skills[idx].allyNames) ? cfg.skills[idx].allyNames.slice() : [];
+              const next = cur.includes(nm) ? cur.filter((x) => x !== nm) : [...cur, nm];
+              if (next.length) cfg.skills[idx].allyNames = next; else delete cfg.skills[idx].allyNames;
+            }, true), "+ 選擇或輸入指定隊友…"),
+          ]) : null,
+          sk.use === "heal" && sk.skill === "AM_POTIONPITCHER" ? makeCheckboxRow("藥水投擲也補自己的生命體", Boolean(sk.homun), (v) => updateDraft((cfg) => {
+            if (v) cfg.skills[idx].homun = true; else delete cfg.skills[idx].homun;
+          })) : null,
+          sk.use !== "heal" ? el("div", { class: "qc-field" }, [
+            "連段接著施放",
+            el("div", { class: "qc-row" }, [
+              buildSmartSkillPicker(sk.then?.skill || "", (v, opt) => updateDraft((cfg) => {
+                if (!v) delete cfg.skills[idx].then;
+                else cfg.skills[idx].then = { skill: v, lv: cfg.skills[idx].then?.lv || Number(learned[v]) || opt?.maxLv || 10 };
+              }, true), { allowEmpty: true, emptyLabel: "無連段", compact: true }),
+              sk.then?.skill ? el("span", { class: "qc-num-unit" }, [
+                "Lv",
+                makeNumInput(sk.then.lv || 1, 1, 10, (v) => updateDraft((cfg) => {
+                  if (cfg.skills[idx].then) cfg.skills[idx].then.lv = v;
+                })),
+              ]) : null,
+            ]),
+          ]) : null,
+          el("div", { class: "qc-field" }, [
+            "進階條件積木（全部成立才施放）",
+            buildCondEditor(ctx, sk.cond, (nextCond) => updateDraft((cfg) => {
+              if (nextCond && Object.keys(nextCond).length) cfg.skills[idx].cond = nextCond;
+              else delete cfg.skills[idx].cond;
+            }), { kind: sk.use }),
           ]),
         ]);
+        container.append(editor);
+      }
+    };
 
-        listWrap.append(rowBar);
-
-        if (isOpen) {
-          const allyList = Array.isArray(sk.allyNames) ? sk.allyNames : [];
-          const showAllyPicker = (sk.use === "buff" || sk.use === "heal")
-            && (scope === "single" || scope === "others")
-            && sk.target !== "self"
-            && !(sk.skill === "AS_ENCHANTPOISON" && sk.target !== "allies");
-
-          const isSong = Boolean(M.isSongOrDanceSkill?.(sk.skill));
-          const isAdaptation = sk.skill === "BD_ADAPTATION";
-          const hasAllyLacksSelf = Array.isArray(sk.cond?.allyLacks) && sk.cond.allyLacks.includes(sk.skill);
-          const hasAllyAnyLacksSelf = Array.isArray(sk.cond?.allyAnyLacks) && sk.cond.allyAnyLacks.includes(sk.skill);
-          const curPerfSec = Number(sk.cond?.performingSec) || 0;
-
-          const songQuickBar = isSong ? el("div", { class: "qc-song-quick" }, [
-            el("span", { class: "qc-song-lbl" }, ["歌舞快設"]),
-            el("button", {
-              type: "button",
-              class: `qc-mc-batch-btn${hasAllyLacksSelf ? " is-accent" : ""}`,
-              title: `設定「隊友身上沒有『${skillName(sk.skill)}』」才演奏（輪唱標準用法）`,
-              onClick: () => updateDraft((cfg) => { M.toggleSongAllyLackCond(cfg.skills[idx], "allyLacks"); }, true),
-            }, [`隊友身上沒有「${skillName(sk.skill)}」`]),
-            el("button", {
-              type: "button",
-              class: `qc-mc-batch-btn${hasAllyAnyLacksSelf ? " is-accent" : ""}`,
-              title: `只要任一位隊友沒有「${skillName(sk.skill)}」就補唱`,
-              onClick: () => updateDraft((cfg) => { M.toggleSongAllyLackCond(cfg.skills[idx], "allyAnyLacks"); }, true),
-            }, ["有隊友沒有"]),
-          ]) : null;
-
-          const interruptBar = isAdaptation ? el("div", { class: "qc-song-quick" }, [
-            el("span", { class: "qc-song-lbl" }, ["中斷唱歌"]),
-            el("span", { class: "qc-seg" }, [3, 5, 10, 25].map((sec) => el("button", {
-              type: "button",
-              class: `qc-seg-btn${curPerfSec === sec ? " is-active" : ""}`,
-              onClick: () => updateDraft((cfg) => {
-                const next = { ...(cfg.skills[idx].cond || {}), performingSec: sec };
-                cfg.skills[idx].cond = M.cleanCondObject(next);
-              }, true),
-            }, [`${sec}秒`]))),
-            el("span", { class: "qc-num-unit" }, [
-              "自訂",
-              makeNumInput(curPerfSec || 3, 1, 300, (v) => updateDraft((cfg) => {
-                const next = { ...(cfg.skills[idx].cond || {}), performingSec: v };
-                cfg.skills[idx].cond = M.cleanCondObject(next);
-              })),
-              "s",
-            ]),
-          ]) : null;
-
-          const editor = el("div", { class: "qc-sk-editor" }, [
-            songQuickBar,
-            interruptBar,
-            el("div", { class: "qc-grid-2" }, [
-              el("label", { class: "qc-field" }, [
-                "用途",
-                makeSelect(SKILL_USE_OPTIONS, sk.use, (v) => updateDraft((cfg) => {
-                  cfg.skills[idx].use = v;
-                  if (v === "buff") cfg.skills[idx].percent = 0;
-                }, true)),
-              ]),
-              el("label", { class: "qc-field" }, [
-                `施放等級（上限 ${learned[sk.skill] || 10}）`,
-                makeNumInput(sk.lv || 1, 1, Math.max(1, Number(learned[sk.skill]) || 10), (v) => updateDraft((cfg) => { cfg.skills[idx].lv = v; })),
-              ]),
-              pctDef ? el("label", { class: "qc-field" }, [
-                `觸發門檻（${pctDef.label}${pctDef.unit}）`,
-                makeNumInput(sk.percent ?? 0, 0, 100, (v) => updateDraft((cfg) => { cfg.skills[idx].percent = v; })),
-              ]) : null,
-              (sk.use === "buff" || sk.use === "heal") ? el("label", { class: "qc-field" }, [
-                "自己 SP ≥ % 才放（0=不限）",
-                makeNumInput(sk.cond?.spAbove || 0, 0, 100, (v) => updateDraft((cfg) => {
-                  const next = { ...(cfg.skills[idx].cond || {}) };
-                  if (v > 0) next.spAbove = v; else delete next.spAbove;
-                  const clean = M.cleanCondObject(next);
-                  if (clean) cfg.skills[idx].cond = clean; else delete cfg.skills[idx].cond;
-                })),
-              ]) : null,
-              sk.use === "buff" && scope === "single" ? el("label", { class: "qc-field" }, [
-                "給誰（施放對象）",
-                makeSelect(targetOptionsForSkill(sk.skill), sk.target || "", (v) => updateDraft((cfg) => {
-                  if (v) cfg.skills[idx].target = v; else delete cfg.skills[idx].target;
-                }, true)),
-              ]) : null,
-              sk.use === "buff" && (scope === "single" || scope === "party") ? el("label", { class: "qc-field" }, [
-                scope === "party" ? "全隊施放 Lv（0=沿用）" : "隊友施放 Lv（0=沿用）",
-                makeNumInput(sk.allyLv || 0, 0, Math.max(1, Number(learned[sk.skill]) || 10), (v) => updateDraft((cfg) => {
-                  if (v > 0) cfg.skills[idx].allyLv = v; else delete cfg.skills[idx].allyLv;
-                })),
-              ]) : null,
-              sk.use === "attack" ? el("label", { class: "qc-field" }, [
-                "施放頻率",
-                makeSelect(SKILL_REPEAT_OPTIONS, sk.repeat === "once" ? "once" : "continuous", (v) => updateDraft((cfg) => {
-                  if (v === "once") cfg.skills[idx].repeat = "once"; else delete cfg.skills[idx].repeat;
-                }, true)),
-              ]) : null,
-              sk.use === "attack" && sk.repeat !== "once" ? el("label", { class: "qc-field" }, [
-                "同怪最多試幾次（0=不限）",
-                makeNumInput(sk.maxAttempts || 0, 0, 99, (v) => updateDraft((cfg) => {
-                  if (v > 0) cfg.skills[idx].maxAttempts = v; else delete cfg.skills[idx].maxAttempts;
-                })),
-              ]) : null,
-            ]),
-            showAllyPicker ? el("div", { class: "qc-field" }, [
-              "指定施放隊友（留空＝全部隊友）",
-              allyList.length ? el("div", { class: "qc-sel-pills" }, allyList.map((nm) => el("span", { class: "qc-sel-pill" }, [
-                nm,
-                el("button", {
-                  class: "qc-chip-x", type: "button",
-                  onClick: () => updateDraft((cfg) => {
-                    const next = (cfg.skills[idx].allyNames || []).filter((x) => x !== nm);
-                    if (next.length) cfg.skills[idx].allyNames = next; else delete cfg.skills[idx].allyNames;
-                  }, true),
-                }, ["×"]),
-              ]))) : null,
-              buildSmartTeammatePicker(allyList, (nm) => updateDraft((cfg) => {
-                const cur = Array.isArray(cfg.skills[idx].allyNames) ? cfg.skills[idx].allyNames.slice() : [];
-                const next = cur.includes(nm) ? cur.filter((x) => x !== nm) : [...cur, nm];
-                if (next.length) cfg.skills[idx].allyNames = next; else delete cfg.skills[idx].allyNames;
-              }, true), "+ 選擇或輸入指定隊友…"),
-            ]) : null,
-            sk.use === "heal" && sk.skill === "AM_POTIONPITCHER" ? makeCheckboxRow("藥水投擲也補自己的生命體", Boolean(sk.homun), (v) => updateDraft((cfg) => {
-              if (v) cfg.skills[idx].homun = true; else delete cfg.skills[idx].homun;
-            })) : null,
-            sk.use !== "heal" ? el("div", { class: "qc-field" }, [
-              "連段接著施放",
-              el("div", { class: "qc-row" }, [
-                buildSmartSkillPicker(sk.then?.skill || "", (v, opt) => updateDraft((cfg) => {
-                  if (!v) delete cfg.skills[idx].then;
-                  else cfg.skills[idx].then = { skill: v, lv: cfg.skills[idx].then?.lv || Number(learned[v]) || opt?.maxLv || 10 };
-                }, true), { allowEmpty: true, emptyLabel: "無連段", compact: true }),
-                sk.then?.skill ? el("span", { class: "qc-num-unit" }, [
-                  "Lv",
-                  makeNumInput(sk.then.lv || 1, 1, 10, (v) => updateDraft((cfg) => {
-                    if (cfg.skills[idx].then) cfg.skills[idx].then.lv = v;
-                  })),
-                ]) : null,
-              ]),
-            ]) : null,
-            el("div", { class: "qc-field" }, [
-              "進階條件積木（全部成立才施放）",
-              buildCondEditor(ctx, sk.cond, (nextCond) => updateDraft((cfg) => {
-                if (nextCond && Object.keys(nextCond).length) cfg.skills[idx].cond = nextCond;
-                else delete cfg.skills[idx].cond;
-              }), { kind: sk.use }),
-            ]),
-          ]);
-          listWrap.append(editor);
-        }
+    if (!d.skills.length) {
+      skillCard.append(el("span", { class: "qc-hint" }, ["尚無掛機技能規則，可從上方依技能類型篩選或搜尋新增。"]));
+    } else if (skillViewMode === "category" && S?.groupSkillRulesByCategory) {
+      const groupedWrap = el("div", { class: "qc-sk-groups" });
+      const groups = S.groupSkillRulesByCategory(d.skills);
+      groups.forEach(({ category, items }) => {
+        const groupEl = el("div", { class: "qc-sk-cat-group" }, [
+          el("div", { class: "qc-sk-cat-head" }, [
+            el("span", { class: `qc-sk-cat-dot is-cat-${category.id}`, "aria-hidden": "true" }),
+            el("span", { class: "qc-sk-cat-title" }, [category.label]),
+            el("span", { class: "qc-sk-cat-cnt" }, [`${items.length}`]),
+          ]),
+        ]);
+        const listWrap = el("div", { class: "qc-sk-list" });
+        items.forEach(({ rule, index }) => appendSkillItem(listWrap, rule, index, false));
+        groupEl.append(listWrap);
+        groupedWrap.append(groupEl);
       });
+      skillCard.append(groupedWrap);
+    } else {
+      const listWrap = el("div", { class: "qc-sk-list" });
+      d.skills.forEach((sk, idx) => appendSkillItem(listWrap, sk, idx, true));
       skillCard.append(listWrap);
     }
 
