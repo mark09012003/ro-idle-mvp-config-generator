@@ -6,7 +6,10 @@ const {
   extractCleanupSignals,
   reconcileWatchMobs,
   applyWatch2DWalkIns,
+  mergeSnapshotDelta,
+  extractMapChangeTarget,
   TimelinePacer,
+  SnapshotMapGate,
 } = require("../watch-smooth-pacer.js");
 
 function makeEv(seq, simTime, type = "playerAttack", extra = {}) {
@@ -281,4 +284,138 @@ test("applyWatch2DWalkIns pre-spawns multiple upcoming monsters into free slots 
   const rOff = applyWatch2DWalkIns(mobs, [], { now: 5050, enabled: false });
   assert.deepEqual(rOff.pruned, [20]);
   assert.equal(mobs.some(m => m.uid === 20), false);
+});
+
+test("groupIntoAtomicTicks keeps mapChange separate after kill/combat instead of folding it backward", () => {
+  // Case 1: silent mapChange in a later tick stays in its own tick after MVP kill
+  const ticks1 = groupIntoAtomicTicks([
+    makeEv(1, 8000, "skillHit", { uid: 99, monsterId: 1272 }),
+    makeEv(2, 8500, "kill", { uid: 99, monsterId: 1272 }),
+    makeEv(3, 9000, "mapChange", { to: "gl_cas02", cause: "rotation" }),
+  ]);
+  assert.equal(ticks1.length, 3);
+  assert.equal(ticks1[1].ts, 8500);
+  assert.equal(ticks1[1].events[0].body.type, "kill");
+  assert.equal(ticks1[2].ts, 9000);
+  assert.equal(ticks1[2].events[0].body.type, "mapChange");
+
+  // Case 2: same-timestamp kill + mapChange splits mapChange into a follow-up tick (+650ms)
+  const ticks2 = groupIntoAtomicTicks([
+    makeEv(1, 8500, "skillHit", { uid: 99, monsterId: 1272 }),
+    makeEv(2, 8500, "kill", { uid: 99, monsterId: 1272 }),
+    makeEv(3, 8500, "drop", { itemId: 4147, mvp: true }),
+    makeEv(4, 8500, "mapChange", { to: "gl_cas02", cause: "auto" }),
+  ]);
+  assert.equal(ticks2.length, 2);
+  assert.equal(ticks2[0].ts, 8500);
+  assert.deepEqual(ticks2[0].events.map(e => e.body.type), ["skillHit", "kill", "drop"]);
+  assert.equal(ticks2[1].ts, 9150);
+  assert.deepEqual(ticks2[1].events.map(e => e.body.type), ["mapChange"]);
+});
+
+test("SnapshotMapGate holds mapId until buffered MVP combat finishes and releases cleanly on mapChange", () => {
+  const pacer = new TimelinePacer({ enabled: true });
+  const gate = new SnapshotMapGate();
+
+  // Initial snapshot on Map A (gl_knt02)
+  const s0 = gate.onIncomingSnapshot(
+    { snapshot: { mapId: "gl_knt02", hp: 5000, sp: 800 }, commandRevision: 10 },
+    { now: 0, smoothEnabled: true, hidden: false, hasPendingPreMapCombat: false, hasPendingMapTransition: false },
+  );
+  assert.equal(s0.held, false);
+  assert.equal(s0.payload.snapshot.mapId, "gl_knt02");
+
+  // Server sends 3-second batch: MVP combat + kill + mapChange to gl_cas02
+  const batch = [
+    makeEv(1, 1000, "playerAttack", { uid: 77, monsterId: 1272 }),
+    makeEv(2, 2000, "skillHit", { uid: 77, monsterId: 1272 }),
+    makeEv(3, 2800, "kill", { uid: 77, monsterId: 1272 }),
+    makeEv(4, 3200, "mapChange", { to: "gl_cas02", cause: "auto" }),
+  ];
+  const imm = pacer.enqueue(batch, 1000);
+  assert.equal(imm.length, 1); // tick at 1000 delivered immediately; 2000, 2800, 3200 buffered
+  assert.equal(pacer.hasPendingPreMapCombat(), true);
+  assert.equal(pacer.hasPendingMapTransition(), true);
+
+  // Immediately, SSE snapshot arrives with new mapId = gl_cas02 (and kept: ["sp"])
+  const s1 = gate.onIncomingSnapshot(
+    { snapshot: { mapId: "gl_cas02", hp: 4800 }, kept: ["sp"], commandRevision: 11 },
+    {
+      now: 1010,
+      smoothEnabled: true,
+      hidden: false,
+      hasPendingPreMapCombat: pacer.hasPendingPreMapCombat(),
+      hasPendingMapTransition: pacer.hasPendingMapTransition(),
+    },
+  );
+  // Map change MUST be held on gl_knt02 while hp & commandRevision still update immediately!
+  assert.equal(s1.held, true);
+  assert.equal(s1.payload.snapshot.mapId, "gl_knt02");
+  assert.equal(s1.payload.snapshot.hp, 4800);
+  assert.equal(s1.payload.commandRevision, 11);
+
+  // Next partial SSE snapshot has kept: ["mapId", "sp"] -> must still stay on gl_knt02 while holding
+  const s2 = gate.onIncomingSnapshot(
+    { snapshot: { hp: 4900 }, kept: ["mapId", "sp"], commandRevision: 12 },
+    {
+      now: 1800,
+      smoothEnabled: true,
+      hidden: false,
+      hasPendingPreMapCombat: pacer.hasPendingPreMapCombat(),
+      hasPendingMapTransition: pacer.hasPendingMapTransition(),
+    },
+  );
+  assert.equal(s2.held, true);
+  assert.equal(s2.payload.snapshot.mapId, "gl_knt02");
+  assert.equal(s2.payload.kept.includes("mapId"), false);
+
+  // Advance pacer to MVP kill (t=2800): map MUST STILL be gl_knt02!
+  let released = null;
+  for (let t = 1100; t <= 3400; t += 100) {
+    const due = pacer.step(t);
+    for (const evs of due) {
+      const r = gate.onDeliveredEvents(evs, {
+        now: t,
+        hasPending: pacer.hasPending(),
+        hasPendingMapTransition: pacer.hasPendingMapTransition(),
+        hasPendingPreMapCombat: pacer.hasPendingPreMapCombat(),
+      });
+      if (evs.some(e => e.body.type === "kill")) {
+        // Right when MVP dies, map has NOT switched yet
+        assert.equal(r, null);
+        assert.equal(gate.displayedMapId, "gl_knt02");
+      }
+      if (r) released = r;
+    }
+  }
+
+  // Once mapChange tick is delivered, gate releases full snapshot with real gl_cas02 + latest hp/sp/commandRevision!
+  for (let t = 3500; t <= 5500 && !released; t += 100) {
+    const due = pacer.step(t);
+    for (const evs of due) {
+      const r = gate.onDeliveredEvents(evs, {
+        now: t,
+        hasPending: pacer.hasPending(),
+        hasPendingMapTransition: pacer.hasPendingMapTransition(),
+        hasPendingPreMapCombat: pacer.hasPendingPreMapCombat(),
+      });
+      if (r) released = r;
+    }
+  }
+  assert.ok(released, "expected released snapshot once mapChange delivered");
+  assert.equal(released.snapshot.mapId, "gl_cas02");
+  assert.equal(released.snapshot.hp, 4900);
+  assert.equal(released.snapshot.sp, 800);
+  assert.equal(released.commandRevision, 12);
+  assert.equal(gate.holding, false);
+
+  // Idle manual map move (no pending combat) switches immediately without holding
+  const s3 = gate.onIncomingSnapshot(
+    { snapshot: { mapId: "prontera", hp: 5000 }, kept: ["sp"], commandRevision: 13 },
+    { now: 6000, smoothEnabled: true, hidden: false, hasPendingPreMapCombat: false, hasPendingMapTransition: false },
+  );
+  assert.equal(s3.held, false);
+  assert.equal(s3.payload.snapshot.mapId, "prontera");
+  assert.equal(mergeSnapshotDelta({ hp: 10 }, ["mapId"], { mapId: "prontera" }).mapId, "prontera");
+  assert.equal(extractMapChangeTarget([makeEv(9, 7000, "mapChange", { to: "pay_dun04" })]).targetMapId, "pay_dun04");
 });

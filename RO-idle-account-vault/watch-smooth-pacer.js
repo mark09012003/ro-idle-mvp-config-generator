@@ -19,6 +19,14 @@
     "monsterAttack", "homunAttack", "homunHit", "kill", "statusStart",
   ]);
   const SCENE_BREAK_TYPES = new Set(["mapChange", "teleport", "death", "stop", "respawn"]);
+  const MAP_TRANSITION_TYPES = new Set(["mapChange", "travel", "respawn", "arrive"]);
+  const COMBAT_EVENT_TYPES = new Set([
+    "found", "ambush", "targetSwitch", "playerAttack", "skillHit",
+    "monsterAttack", "mobSkill", "homunAttack", "homunHit", "kill",
+    "drop", "statusStart", "damageReturn",
+  ]);
+  const POST_KILL_MAP_DELAY_MS = 650;
+  const MAX_MAP_HOLD_MS = 10000;
   const CC_STATUS_SET = new Set(["freeze", "stone", "sleep", "stun"]);
 
   function extractEventTime(ev) {
@@ -63,32 +71,70 @@
         rawTicks.push({ ts, events: [ev] });
       }
     }
-    if (rawTicks.length <= 1) return rawTicks;
-
-    const merged = [];
-    let pendingSilent = [];
-    for (let i = 0; i < rawTicks.length; i++) {
-      const tick = rawTicks[i];
-      const allSilent = tick.events.every(isSilentCandidate);
-      if (allSilent) {
-        pendingSilent.push(...tick.events);
-        continue;
+    const merged = rawTicks.length <= 1 ? rawTicks : [];
+    if (rawTicks.length > 1) {
+      let pendingSilent = [];
+      let pendingSilentTs = null;
+      for (let i = 0; i < rawTicks.length; i++) {
+        const tick = rawTicks[i];
+        const allSilent = tick.events.every(isSilentCandidate);
+        if (allSilent) {
+          if (pendingSilent.length === 0) pendingSilentTs = tick.ts;
+          pendingSilent.push(...tick.events);
+          continue;
+        }
+        if (pendingSilent.length > 0) {
+          merged.push({ ts: tick.ts, events: [...pendingSilent, ...tick.events] });
+          pendingSilent = [];
+          pendingSilentTs = null;
+        } else {
+          merged.push(tick);
+        }
       }
       if (pendingSilent.length > 0) {
-        merged.push({ ts: tick.ts, events: [...pendingSilent, ...tick.events] });
-        pendingSilent = [];
-      } else {
-        merged.push(tick);
+        const hasMapTransition = pendingSilent.some((ev) => {
+          const b = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+          return b && MAP_TRANSITION_TYPES.has(b.type);
+        });
+        if (merged.length > 0 && !hasMapTransition) {
+          merged[merged.length - 1].events.push(...pendingSilent);
+        } else {
+          merged.push({ ts: pendingSilentTs ?? rawTicks[rawTicks.length - 1].ts, events: pendingSilent });
+        }
       }
     }
-    if (pendingSilent.length > 0) {
-      if (merged.length > 0) {
-        merged[merged.length - 1].events.push(...pendingSilent);
+
+    // If a single same-timestamp tick ends with mapChange/travel right after combat/kill,
+    // separate the map transition into a short follow-up tick (without reordering past the next tick)
+    // so the player sees the monster/MVP die on its map before switching backdrops.
+    const split = [];
+    for (let i = 0; i < merged.length; i++) {
+      const tick = merged[i];
+      const nextTickTs = i + 1 < merged.length ? merged[i + 1].ts : null;
+      let sawCombat = false;
+      let splitAt = -1;
+      for (let j = 0; j < tick.events.length; j++) {
+        const b = tick.events[j] && typeof tick.events[j].body === "object" && tick.events[j].body
+          ? tick.events[j].body
+          : tick.events[j];
+        if (!b || typeof b !== "object") continue;
+        if (COMBAT_EVENT_TYPES.has(b.type)) sawCombat = true;
+        else if (sawCombat && (b.type === "mapChange" || b.type === "travel")) {
+          splitAt = j;
+          break;
+        }
+      }
+      if (splitAt > 0 && tick.ts !== null) {
+        const delayedTs = nextTickTs !== null
+          ? Math.min(tick.ts + POST_KILL_MAP_DELAY_MS, nextTickTs)
+          : tick.ts + POST_KILL_MAP_DELAY_MS;
+        split.push({ ts: tick.ts, events: tick.events.slice(0, splitAt) });
+        split.push({ ts: delayedTs, events: tick.events.slice(splitAt) });
       } else {
-        merged.push({ ts: rawTicks[rawTicks.length - 1].ts, events: pendingSilent });
+        split.push(tick);
       }
     }
-    return merged;
+    return split;
   }
 
   class TimelinePacer {
@@ -110,6 +156,29 @@
 
     hasPending() {
       return this.queue.length > 0;
+    }
+
+    hasPendingMapTransition() {
+      if (!this.enabled || this.queue.length === 0) return false;
+      for (const tick of this.queue) {
+        for (const ev of tick.events) {
+          const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+          if (body && MAP_TRANSITION_TYPES.has(body.type)) return true;
+        }
+      }
+      return false;
+    }
+
+    hasPendingPreMapCombat() {
+      if (!this.enabled || this.queue.length === 0) return false;
+      for (const tick of this.queue) {
+        for (const ev of tick.events) {
+          const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+          if (!body || typeof body !== "object") continue;
+          if (MAP_TRANSITION_TYPES.has(body.type) || COMBAT_EVENT_TYPES.has(body.type)) return true;
+        }
+      }
+      return false;
     }
 
     /**
@@ -600,6 +669,209 @@
     return { added, upgraded, pruned };
   }
 
+  /**
+   * Exact mirror of playpq.com's `Bu(snapshot, kept, prevSnapshot)` partial snapshot merge.
+   */
+  function mergeSnapshotDelta(snap, kept, prev) {
+    if (!snap || typeof snap !== "object") return prev || null;
+    if (!Array.isArray(kept) || kept.length === 0 || !prev || typeof prev !== "object") {
+      return { ...snap };
+    }
+    const merged = { ...snap };
+    for (const key of kept) {
+      if (key in prev) merged[key] = prev[key];
+    }
+    return merged;
+  }
+
+  /**
+   * Scans a delivered event batch for map-changing scene transitions (`mapChange`, `travel`,
+   * `respawn`, `arrive`) and returns the destination mapId when present.
+   */
+  function extractMapChangeTarget(rawEvents) {
+    let hasSceneMapEvent = false;
+    let targetMapId = null;
+    if (!Array.isArray(rawEvents)) return { hasSceneMapEvent, targetMapId };
+    for (const ev of rawEvents) {
+      const body = ev && typeof ev.body === "object" && ev.body ? ev.body : ev;
+      if (!body || typeof body !== "object") continue;
+      if (MAP_TRANSITION_TYPES.has(body.type)) {
+        hasSceneMapEvent = true;
+        const nextId = typeof body.to === "string" && body.to
+          ? body.to
+          : (typeof body.mapId === "string" && body.mapId ? body.mapId : null);
+        if (nextId) targetMapId = nextId;
+      }
+    }
+    return { hasSceneMapEvent, targetMapId };
+  }
+
+  /**
+   * Synchronizes Watch Mode's displayed `snapshot.mapId` with the paced combat event timeline
+   * so that killing an MVP and auto-switching maps does not swap the map backdrop/3D stage
+   * while the smooth pacer is still finishing the previous map's fight.
+   */
+  class SnapshotMapGate {
+    constructor(options = {}) {
+      this.maxHoldMs = Number.isFinite(options.maxHoldMs) && options.maxHoldMs > 0
+        ? options.maxHoldMs
+        : MAX_MAP_HOLD_MS;
+      this.displayedMapId = null;
+      this.realSnapshot = null;
+      this.latestMeta = {};
+      this.holding = false;
+      this.holdStartedAt = 0;
+    }
+
+    _withExplicitMap(rawPayload, mapId) {
+      if (!rawPayload || typeof rawPayload !== "object") return rawPayload;
+      const kept = Array.isArray(rawPayload.kept)
+        ? rawPayload.kept.filter(k => k !== "mapId")
+        : undefined;
+      return {
+        ...rawPayload,
+        snapshot: { ...(rawPayload.snapshot || {}), mapId },
+        ...(kept !== undefined ? { kept } : {}),
+      };
+    }
+
+    _buildFullReleasePayload(mapId) {
+      if (!this.realSnapshot) return null;
+      return {
+        ...this.latestMeta,
+        snapshot: { ...this.realSnapshot, mapId },
+      };
+    }
+
+    onIncomingSnapshot(rawPayload, {
+      now = 0,
+      smoothEnabled = true,
+      hidden = false,
+      hasPendingPreMapCombat = false,
+      hasPendingMapTransition = false,
+    } = {}) {
+      if (!rawPayload || typeof rawPayload !== "object" || !rawPayload.snapshot || typeof rawPayload.snapshot !== "object") {
+        return { payload: rawPayload, held: false };
+      }
+      const prevWasHolding = this.holding;
+      this.realSnapshot = mergeSnapshotDelta(rawPayload.snapshot, rawPayload.kept, this.realSnapshot);
+      const { snapshot: _s, kept: _k, ...meta } = rawPayload;
+      this.latestMeta = meta;
+      const realMapId = typeof this.realSnapshot?.mapId === "string" && this.realSnapshot.mapId
+        ? this.realSnapshot.mapId
+        : null;
+
+      if (!smoothEnabled || hidden || !realMapId) {
+        this.displayedMapId = realMapId;
+        this.holding = false;
+        this.holdStartedAt = 0;
+        return {
+          payload: prevWasHolding && realMapId ? this._withExplicitMap(rawPayload, realMapId) : rawPayload,
+          held: false,
+        };
+      }
+
+      if (this.displayedMapId === null) {
+        this.displayedMapId = realMapId;
+        this.holding = false;
+        this.holdStartedAt = 0;
+        return { payload: rawPayload, held: false };
+      }
+
+      if (realMapId === this.displayedMapId) {
+        this.holding = false;
+        this.holdStartedAt = 0;
+        return {
+          payload: prevWasHolding ? this._withExplicitMap(rawPayload, realMapId) : rawPayload,
+          held: false,
+        };
+      }
+
+      // Server snapshot moved to a new map while paced combat events may still be playing on the old map
+      const timedOut = this.holding && this.holdStartedAt > 0 && (now - this.holdStartedAt) >= this.maxHoldMs;
+      const shouldHold = !timedOut && Boolean(hasPendingPreMapCombat || hasPendingMapTransition);
+
+      if (shouldHold) {
+        if (!this.holding) {
+          this.holding = true;
+          this.holdStartedAt = now;
+        }
+        return {
+          payload: this._withExplicitMap(rawPayload, this.displayedMapId),
+          held: true,
+        };
+      }
+
+      this.displayedMapId = realMapId;
+      this.holding = false;
+      this.holdStartedAt = 0;
+      return {
+        payload: this._withExplicitMap(rawPayload, realMapId),
+        held: false,
+      };
+    }
+
+    onDeliveredEvents(eventsBatch, {
+      now = 0,
+      hasPending = false,
+      hasPendingMapTransition = false,
+      hasPendingPreMapCombat = false,
+    } = {}) {
+      const { hasSceneMapEvent, targetMapId } = extractMapChangeTarget(eventsBatch);
+      const realMapId = typeof this.realSnapshot?.mapId === "string" && this.realSnapshot.mapId
+        ? this.realSnapshot.mapId
+        : null;
+
+      if (hasSceneMapEvent) {
+        const nextMapId = targetMapId || (!hasPendingMapTransition ? realMapId : null);
+        if (nextMapId && nextMapId !== this.displayedMapId) {
+          this.displayedMapId = nextMapId;
+          if (!realMapId || realMapId === nextMapId) {
+            this.holding = false;
+            this.holdStartedAt = 0;
+          }
+          return this._buildFullReleasePayload(nextMapId);
+        }
+        if (nextMapId && realMapId === nextMapId) {
+          this.holding = false;
+          this.holdStartedAt = 0;
+        }
+        return null;
+      }
+
+      if (!this.holding || !realMapId) return null;
+      const timedOut = this.holdStartedAt > 0 && (now - this.holdStartedAt) >= this.maxHoldMs;
+      if (!hasPending || !hasPendingPreMapCombat || timedOut) {
+        this.displayedMapId = realMapId;
+        this.holding = false;
+        this.holdStartedAt = 0;
+        return this._buildFullReleasePayload(realMapId);
+      }
+      return null;
+    }
+
+    flush() {
+      if (!this.holding || !this.realSnapshot?.mapId) {
+        this.holding = false;
+        this.holdStartedAt = 0;
+        return null;
+      }
+      const nextMapId = this.realSnapshot.mapId;
+      this.displayedMapId = nextMapId;
+      this.holding = false;
+      this.holdStartedAt = 0;
+      return this._buildFullReleasePayload(nextMapId);
+    }
+
+    reset() {
+      this.displayedMapId = null;
+      this.realSnapshot = null;
+      this.latestMeta = {};
+      this.holding = false;
+      this.holdStartedAt = 0;
+    }
+  }
+
   const api = {
     extractEventTime,
     isSilentCandidate,
@@ -607,7 +879,10 @@
     extractCleanupSignals,
     reconcileWatchMobs,
     applyWatch2DWalkIns,
+    mergeSnapshotDelta,
+    extractMapChangeTarget,
     TimelinePacer,
+    SnapshotMapGate,
   };
 
   globalThis.WatchSmoothPacer = api;

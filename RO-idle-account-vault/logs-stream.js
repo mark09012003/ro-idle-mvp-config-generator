@@ -449,7 +449,120 @@
     }
   }
 
-  function createStreamPacerController(stream, listener) {
+  function createStreamMapSync(stream) {
+    const GateClass = globalThis.WatchSmoothPacer?.SnapshotMapGate;
+    const gate = GateClass ? new GateClass() : null;
+    const snapshotListeners = new Set();
+    const eventControllers = new Set();
+    let lastSnapOrigin = location.origin;
+    let lastSnapEventId = "";
+
+    function dispatchToSnapshotListeners(payload, fallbackRawEvent = null) {
+      if (!snapshotListeners.size) return;
+      const msg = payload !== null
+        ? new MessageEvent("snapshot", {
+          data: JSON.stringify(payload),
+          origin: lastSnapOrigin || location.origin,
+          lastEventId: lastSnapEventId || "",
+        })
+        : fallbackRawEvent;
+      if (!msg) return;
+      for (const listener of snapshotListeners) {
+        if (typeof listener === "function") listener.call(stream, msg);
+        else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(msg);
+      }
+    }
+
+    function queryPacerState() {
+      let hasPending = false;
+      let hasPendingPreMapCombat = false;
+      let hasPendingMapTransition = false;
+      for (const ctrl of eventControllers) {
+        if (ctrl.closed || !ctrl.pacer) continue;
+        if (ctrl.pacer.hasPending()) hasPending = true;
+        if (typeof ctrl.pacer.hasPendingPreMapCombat === "function" && ctrl.pacer.hasPendingPreMapCombat()) {
+          hasPendingPreMapCombat = true;
+        }
+        if (typeof ctrl.pacer.hasPendingMapTransition === "function" && ctrl.pacer.hasPendingMapTransition()) {
+          hasPendingMapTransition = true;
+        }
+      }
+      return { hasPending, hasPendingPreMapCombat, hasPendingMapTransition };
+    }
+
+    return {
+      registerEventController(ctrl) {
+        eventControllers.add(ctrl);
+      },
+      unregisterEventController(ctrl) {
+        eventControllers.delete(ctrl);
+      },
+      registerSnapshotListener(listener) {
+        snapshotListeners.add(listener);
+      },
+      unregisterSnapshotListener(listener) {
+        snapshotListeners.delete(listener);
+      },
+      onRawSnapshot(rawEvent) {
+        lastSnapOrigin = rawEvent.origin || location.origin;
+        lastSnapEventId = rawEvent.lastEventId || "";
+        if (!gate) {
+          dispatchToSnapshotListeners(null, rawEvent);
+          return;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawEvent.data);
+        } catch {
+          dispatchToSnapshotListeners(null, rawEvent);
+          return;
+        }
+        const ps = queryPacerState();
+        const res = gate.onIncomingSnapshot(parsed, {
+          now: performance.now(),
+          smoothEnabled: watchSmoothEnabled,
+          hidden: document.hidden,
+          hasPendingPreMapCombat: ps.hasPendingPreMapCombat,
+          hasPendingMapTransition: ps.hasPendingMapTransition,
+        });
+        if (!res || res.payload === parsed) {
+          dispatchToSnapshotListeners(null, rawEvent);
+        } else {
+          dispatchToSnapshotListeners(res.payload);
+        }
+      },
+      onEventsDelivered(eventsBatch) {
+        if (!gate) return;
+        const ps = queryPacerState();
+        const releasePayload = gate.onDeliveredEvents(eventsBatch, {
+          now: performance.now(),
+          hasPending: ps.hasPending,
+          hasPendingMapTransition: ps.hasPendingMapTransition,
+          hasPendingPreMapCombat: ps.hasPendingPreMapCombat,
+        });
+        if (releasePayload) dispatchToSnapshotListeners(releasePayload);
+      },
+      onPacerDrained() {
+        if (!gate || !gate.holding) return;
+        const ps = queryPacerState();
+        if (ps.hasPending && ps.hasPendingPreMapCombat) return;
+        const releasePayload = gate.flush();
+        if (releasePayload) dispatchToSnapshotListeners(releasePayload);
+      },
+      flush() {
+        if (!gate) return;
+        const releasePayload = gate.flush();
+        if (releasePayload) dispatchToSnapshotListeners(releasePayload);
+      },
+      close() {
+        snapshotListeners.clear();
+        eventControllers.clear();
+        if (gate) gate.reset();
+      },
+    };
+  }
+
+  function createStreamPacerController(stream, listener, mapSync = null) {
     const PacerClass = globalThis.WatchSmoothPacer?.TimelinePacer;
     const pacer = PacerClass ? new PacerClass({enabled: watchSmoothEnabled}) : null;
     const ctrl = {
@@ -469,6 +582,7 @@
         if (typeof listener === "function") listener.call(stream, synthetic);
         else if (listener && typeof listener.handleEvent === "function") listener.handleEvent(synthetic);
         noteDeliveredEventsForCleanup(eventsBatch);
+        if (mapSync) mapSync.onEventsDelivered(eventsBatch);
       },
       stopTimers() {
         if (ctrl.rafId) {
@@ -499,6 +613,7 @@
           ctrl.schedule();
         } else {
           ctrl.stopTimers();
+          if (mapSync) mapSync.onPacerDrained();
         }
       },
       schedule() {
@@ -529,6 +644,7 @@
             const passthroughParsed = JSON.parse(rawEvent.data);
             if (Array.isArray(passthroughParsed) && passthroughParsed.length > 0) {
               noteDeliveredEventsForCleanup(passthroughParsed);
+              if (mapSync) mapSync.onEventsDelivered(passthroughParsed);
             }
           } catch {}
           return;
@@ -557,6 +673,7 @@
           ctrl.schedule();
         } else {
           ctrl.stopTimers();
+          if (mapSync) mapSync.onPacerDrained();
         }
       },
       flush() {
@@ -564,15 +681,18 @@
         if (ctrl.closed || !ctrl.pacer) return;
         const combined = ctrl.pacer.flushAll();
         if (combined.length) ctrl.deliver(combined);
+        if (mapSync) mapSync.flush();
       },
       close() {
         ctrl.closed = true;
         ctrl.stopTimers();
         if (ctrl.pacer) ctrl.pacer.reset();
         resetPendingMobCleanup();
+        if (mapSync) mapSync.unregisterEventController(ctrl);
         activeStreamControllers.delete(ctrl);
       },
     };
+    if (mapSync) mapSync.registerEventController(ctrl);
     activeStreamControllers.add(ctrl);
     return ctrl;
   }
@@ -647,14 +767,27 @@
           });
 
           // Pace the game's own "events" listener smoothly along real simulation time
+          // and hold Watch Mode's snapshot.mapId until buffered pre-switch combat finishes
+          const mapSync = createStreamMapSync(stream);
           const listenerControllers = new Map();
+          let snapshotNativeBound = false;
+          const nativeSnapshotProxy = event => mapSync.onRawSnapshot(event);
+
           stream.addEventListener = function(type, listener, options) {
             if (type === "events" && (typeof listener === "function" || (listener && typeof listener.handleEvent === "function"))) {
               if (listenerControllers.has(listener)) return;
-              const ctrl = createStreamPacerController(stream, listener);
+              const ctrl = createStreamPacerController(stream, listener, mapSync);
               const wrapped = event => ctrl.onRawEvent(event);
               listenerControllers.set(listener, {ctrl, wrapped});
               return nativeAddEventListener.call(this, type, wrapped, options);
+            }
+            if (type === "snapshot" && (typeof listener === "function" || (listener && typeof listener.handleEvent === "function"))) {
+              mapSync.registerSnapshotListener(listener);
+              if (!snapshotNativeBound) {
+                snapshotNativeBound = true;
+                nativeAddEventListener.call(this, "snapshot", nativeSnapshotProxy, options);
+              }
+              return;
             }
             return nativeAddEventListener.call(this, type, listener, options);
           };
@@ -665,6 +798,10 @@
               entry.ctrl.close();
               return nativeRemoveEventListener.call(this, type, entry.wrapped, options);
             }
+            if (type === "snapshot") {
+              mapSync.unregisterSnapshotListener(listener);
+              return;
+            }
             return nativeRemoveEventListener.call(this, type, listener, options);
           };
           stream.close = function() {
@@ -672,6 +809,7 @@
               entry.ctrl.close();
             }
             listenerControllers.clear();
+            mapSync.close();
             return nativeClose.call(this);
           };
         }
