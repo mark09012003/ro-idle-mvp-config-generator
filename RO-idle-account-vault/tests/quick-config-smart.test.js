@@ -17,10 +17,10 @@ function loadSmart() {
   sandbox.globalThis = sandbox;
   vm.runInNewContext(modelCode, sandbox);
   vm.runInNewContext(code, sandbox);
-  return sandbox.QuickConfigSmart;
+  return { S: sandbox.QuickConfigSmart, M: sandbox.QuickConfigModel };
 }
 
-const S = loadSmart();
+const { S, M } = loadSmart();
 
 const sampleCatalogs = {
   maps: [
@@ -186,6 +186,15 @@ test("recordRecent and loadRecent persist MRU ordering", () => {
 });
 
 test("buildMapOptions filters closed maps by worldSwitches unless includeClosed or referenced", () => {
+  M.setWorldMeta({
+    stages: [
+      { stage: 2, ep: "EP 1.5", title: "Stage 2", mapsPattern: "^gl_" },
+      { stage: 7, ep: "EP 6.0", title: "Stage 7", mapsPattern: "^ama_" },
+      { stage: 11, ep: "EP 10.2", title: "Stage 11", mapsPattern: "^lhz_" },
+      { stage: 16, ep: "EP 11.3", title: "Stage 16", mapsPattern: "^abbey" },
+    ],
+    regionRules: [],
+  });
   const maps = [
     { id: "gl_knt02", name: "古城騎士團 2樓", region: "克雷斯特漢姆古城", monsters: [{ id: 1219, name: "深淵騎士", kind: "normal" }] },
     { id: "ama_dun01", name: "天津町 榻榻米迷宮", region: "天津町", monsters: [] },

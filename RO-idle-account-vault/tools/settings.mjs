@@ -10,6 +10,7 @@ export const storageKeys = {
   marketPresets: "market-presets-v1",
   mailPrefs: "mail-prefs-v1",
   blackjackPrefs: "blackjack-prefs-v1",
+  casinoPrefs: "casino-prefs-v1",
   handoffOptions: "handoff-options-v1",
 };
 
@@ -58,6 +59,61 @@ export function sanitizeMailPrefs(raw) {
 
 const validBjBets = new Set([10000, 100000, 1000000, 5000000]);
 const validBjStrategies = new Set(["basic", "basic_no_double", "conservative"]);
+const validCasinoGames = new Set(["blackjack", "dice", "slot", "mary", "crown"]);
+const validDiceStrategies = new Set(["big", "small", "alternate", "follow_last", "reverse_last"]);
+const validSlotBets = new Set([100000, 1000000]);
+const validMaryUnits = new Set([1000, 10000]);
+const validMaryPresets = new Set(["all_max", "all_10", "high_only", "low_steady", "bar_jackpot", "custom"]);
+const validMaryDoubleModes = new Set(["off", "all", "half"]);
+const validMaryDoubleGuesses = new Set(["big", "small", "alternate"]);
+const validCrownBets = new Set([10000, 100000, 1000000]);
+
+export function sanitizeCasinoPrefs(raw) {
+  const activeGame = validCasinoGames.has(raw?.activeGame) ? raw.activeGame : "blackjack";
+  const diceBetRaw = Math.floor(Number(raw?.dice?.bet) || 0);
+  const diceBet = diceBetRaw >= 10000 ? Math.min(20000000, Math.floor(diceBetRaw / 10000) * 10000) : 1000000;
+  const slotBet = Number(raw?.slot?.bet);
+  const slotDelay = Number(raw?.slot?.delayMs);
+  const maryUnit = Number(raw?.mary?.unit);
+  const maryDelay = Number(raw?.mary?.delayMs);
+  const maryDoubleMax = Number(raw?.mary?.doubleMax);
+  const maryCustom = Array.isArray(raw?.mary?.customBets)
+    ? Array.from({length: 8}, (_, i) => Math.max(0, Math.min(50, Math.floor(Number(raw.mary.customBets[i]) || 0))))
+    : [50, 50, 50, 50, 50, 50, 50, 50];
+  const crownBet = Number(raw?.crown?.bet);
+  const crownDelay = Number(raw?.crown?.delayMs);
+  const maxRounds = Number(raw?.maxRounds);
+  const stopProfit = Number(raw?.stopProfit);
+  const stopLoss = Number(raw?.stopLoss);
+  return {
+    activeGame,
+    maxRounds: Number.isInteger(maxRounds) && maxRounds >= 0 && maxRounds <= 100000 ? maxRounds : 50,
+    stopProfit: Number.isSafeInteger(stopProfit) && stopProfit >= 0 ? stopProfit : 0,
+    stopLoss: Number.isSafeInteger(stopLoss) && stopLoss >= 0 ? stopLoss : 0,
+    dice: {
+      bet: diceBet,
+      strategy: validDiceStrategies.has(raw?.dice?.strategy) ? raw.dice.strategy : "big",
+    },
+    slot: {
+      bet: validSlotBets.has(slotBet) ? slotBet : 100000,
+      buy: raw?.slot?.buy === true,
+      delayMs: Number.isFinite(slotDelay) ? Math.min(5000, Math.max(1050, Math.round(slotDelay))) : 1200,
+    },
+    mary: {
+      unit: validMaryUnits.has(maryUnit) ? maryUnit : 10000,
+      preset: validMaryPresets.has(raw?.mary?.preset) ? raw.mary.preset : "all_max",
+      customBets: maryCustom.every(v => v === 0) ? [0, 0, 0, 0, 0, 0, 0, 10] : maryCustom,
+      doubleMode: validMaryDoubleModes.has(raw?.mary?.doubleMode) ? raw.mary.doubleMode : "off",
+      doubleGuess: validMaryDoubleGuesses.has(raw?.mary?.doubleGuess) ? raw.mary.doubleGuess : "big",
+      doubleMax: Number.isInteger(maryDoubleMax) && maryDoubleMax >= 0 && maryDoubleMax <= 5 ? maryDoubleMax : 0,
+      delayMs: Number.isFinite(maryDelay) ? Math.min(5000, Math.max(1550, Math.round(maryDelay))) : 1700,
+    },
+    crown: {
+      bet: validCrownBets.has(crownBet) ? crownBet : 1000000,
+      delayMs: Number.isFinite(crownDelay) ? Math.min(5000, Math.max(1250, Math.round(crownDelay))) : 1400,
+    },
+  };
+}
 
 export function sanitizeBlackjackPrefs(raw) {
   const bet = Number(raw?.bet);
@@ -150,6 +206,7 @@ export function exportAllSettings(store) {
     marketPresets: (Array.isArray(presetsRaw) ? presetsRaw : []).map(sanitizeMarketPreset).filter(Boolean),
     mailPrefs: sanitizeMailPrefs(readJson(store, storageKeys.mailPrefs)),
     blackjackPrefs: sanitizeBlackjackPrefs(readJson(store, storageKeys.blackjackPrefs)),
+    casinoPrefs: sanitizeCasinoPrefs(readJson(store, storageKeys.casinoPrefs)),
     handoffOptions: sanitizeHandoffOptions(readJson(store, storageKeys.handoffOptions)),
   };
 }
@@ -196,6 +253,9 @@ export function importAllSettings(jsonText, store) {
   store.setItem(storageKeys.mailPrefs, JSON.stringify(sanitizeMailPrefs(parsed.mailPrefs)));
   if (parsed.blackjackPrefs) {
     store.setItem(storageKeys.blackjackPrefs, JSON.stringify(sanitizeBlackjackPrefs(parsed.blackjackPrefs)));
+  }
+  if (parsed.casinoPrefs) {
+    store.setItem(storageKeys.casinoPrefs, JSON.stringify(sanitizeCasinoPrefs(parsed.casinoPrefs)));
   }
   store.setItem(storageKeys.handoffOptions, JSON.stringify(sanitizeHandoffOptions(parsed.handoffOptions)));
   return exportAllSettings(store);

@@ -2,12 +2,18 @@
   const M = root.QuickConfigModel;
   const IMG_ID_RE = /\/(?:item|card|collection)\/(\d+)\.(?:png|webp|jpg|gif)(?:[?#]|$)/i;
   const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
-  const TOWN_MAP_IDS = new Set([
-    "alberta", "aldebaran", "amatsu", "ayothaya", "comodo", "einbech", "einbroch",
-    "geffen", "gonryun", "hugel", "izlude", "lighthalzen", "louyang", "moc_ruins",
-    "morocc", "niflheim", "pay_arche", "payon", "prontera", "rachel", "umbala",
-    "xmas", "yuno",
-  ]);
+  let dynamicTownMapIds = new Set();
+  function setTownMapIds(towns) {
+    if (towns instanceof Set) {
+      dynamicTownMapIds = new Set([...towns].map((t) => String(t || "").trim().toLowerCase()).filter(Boolean));
+    } else if (Array.isArray(towns)) {
+      dynamicTownMapIds = new Set(towns.map((t) => String(t || "").trim().toLowerCase()).filter(Boolean));
+    } else if (towns && typeof towns === "object") {
+      dynamicTownMapIds = new Set(Object.keys(towns).map((t) => String(t || "").trim().toLowerCase()).filter(Boolean));
+    } else {
+      dynamicTownMapIds = new Set();
+    }
+  }
   const DEFAULT_AUTO_GUARD = ["refined", "carded", "forged", "egg"];
   const GUARD_LABELS = {
     card: "卡片",
@@ -178,8 +184,12 @@
     return actions;
   }
 
-  function isTownMap(mapId) {
-    return TOWN_MAP_IDS.has(String(mapId || "").trim().toLowerCase());
+  function isTownMap(mapId, townIds = null) {
+    const key = String(mapId || "").trim().toLowerCase();
+    if (!key) return false;
+    if (townIds instanceof Set) return townIds.has(key);
+    if (Array.isArray(townIds)) return townIds.includes(key);
+    return dynamicTownMapIds.has(key);
   }
 
   function guardHas(guard, key, id) {
@@ -533,7 +543,7 @@
   const exported = {
     hasItemConfig,
     itemRuleStatus,
-    TOWN_MAP_IDS,
+    setTownMapIds,
     isTownMap,
     isEquippableItem,
     canCharacterEquip,
@@ -695,12 +705,15 @@
     catalogLoading = (async () => {
       const res = await chrome.runtime.sendMessage({
         type: "ro-vault:get-catalogs",
-        keys: ["itemLabels", "dropCatalog", "equipReq"],
+        keys: ["itemLabels", "dropCatalog", "equipReq", "marketTowns"],
       }).catch(() => null);
       const data = res?.ok && res.catalogs ? res.catalogs : {};
       const labels = Array.isArray(data.itemLabels) ? data.itemLabels : [];
       const dc = data.dropCatalog && typeof data.dropCatalog === "object" ? data.dropCatalog : null;
       const eqReq = data.equipReq && typeof data.equipReq === "object" ? data.equipReq : null;
+      if (data.marketTowns && typeof data.marketTowns === "object") {
+        setTownMapIds(data.marketTowns);
+      }
       dropCatalogCache = dc;
       equipReqCache = eqReq;
       lookupIndex = buildItemLookupIndex(labels, dc);

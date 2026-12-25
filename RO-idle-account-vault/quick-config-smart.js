@@ -114,7 +114,7 @@
         } else if (txt.includes(tok)) {
           best = Math.max(best, 60 * weight);
         } else if (tok.length >= 2) {
-          // Fuzzy subsequence check (e.g. "古2" -> "克雷斯特漢姆古城 2樓", "knt2" -> "gl_knt02")
+          // Fuzzy subsequence check (e.g. "knt2" -> "gl_knt02")
           let ti = 0;
           for (let ci = 0; ci < txt.length && ti < tok.length; ci += 1) {
             if (txt[ci] === tok[ti]) ti += 1;

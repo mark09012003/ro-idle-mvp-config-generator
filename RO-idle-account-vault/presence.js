@@ -2,7 +2,7 @@
   if (globalThis.__roVaultIdentityWatcher) return;
   globalThis.__roVaultIdentityWatcher = true;
 
-  const TRACKED_PATH_RE = /^(?:client\/(?:item|monster|skill)\/|client\/backdrop\/map\/|avatar\/manifest\.json)/;
+  const TRACKED_PATH_RE = /^(?:client\/(?:item|monster|skill|map)\/|client\/backdrop\/map\/|avatar\/manifest\.json)/;
 
   async function readLocalResourcePackIndex(watchManifest = {}) {
     try {

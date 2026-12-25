@@ -21,6 +21,51 @@
     return rules;
   }
 
+  function parseContentStagesFromGameplay(gameplaySrc) {
+    const stages = [];
+    if (typeof gameplaySrc !== "string" || !gameplaySrc) return stages;
+    const re = /\{stage:(\d+),[^}]*?ep:[`'"]([^`'"]+)[`'"],title:[`'"]([^`'"]*)[`'"],[^}]*?maps:\/([^/]+)\/([a-z]*)/g;
+    let m;
+    while ((m = re.exec(gameplaySrc)) !== null) {
+      const stage = Number(m[1]);
+      if (!Number.isInteger(stage) || stage <= 0) continue;
+      try {
+        new RegExp(m[4], m[5] || "");
+        stages.push({ stage, ep: m[2], title: m[3], mapsPattern: m[4], mapsFlags: m[5] || "" });
+      } catch {}
+    }
+    stages.sort((a, b) => a.stage - b.stage);
+    return stages;
+  }
+
+  function parseWorldSwitchesFromGameplay(gameplaySrc) {
+    const src = String(gameplaySrc || "");
+    if (!src) return null;
+    let stage = undefined;
+    const mStage = src.match(/RO_CONTENT_STAGE\s*\?\s*Number\([^)]+\)\s*:\s*null\s*:\s*(\d+|null)\s*\}/)
+      || src.match(/WORLD_STAGE\s*=\s*(\d+|null)\b/);
+    if (mStage) {
+      stage = mStage[1] === "null" ? null : Number(mStage[1]);
+    }
+    let mapRegions = null;
+    const mReg = src.match(/mapRegions\s*:\s*\{([^}]+)\}/);
+    if (mReg) {
+      mapRegions = {};
+      const entryRe = /(?:"([^"]+)"|'([^']+)'|([^\s:,{}]+))\s*:\s*(!0|!1|true|false)/g;
+      let match;
+      while ((match = entryRe.exec(mReg[1])) !== null) {
+        const name = match[1] || match[2] || match[3];
+        const val = match[4] === "!0" || match[4] === "true";
+        if (name) mapRegions[name] = val;
+      }
+    }
+    if (stage === undefined && !mapRegions) return null;
+    return {
+      stage: stage === undefined ? null : stage,
+      mapRegions: mapRegions || {},
+    };
+  }
+
   function regionOfMap(mapId, regionRules = []) {
     const id = String(mapId || "");
     for (const [name, re] of regionRules) {
@@ -321,11 +366,13 @@
     const items = readKey("items", []);
     const monsters = readKey("monsters", []);
     const maps = readKey("maps", []);
+    const jobs = readKey("jobs", []);
     const skills = readKey("skills", []);
     const shops = readKey("shops", []);
-    const refine = readKey("refine", {});
+    const homunculi = readKey("homunculi", []);
+    const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, skills, shops, refine, refineServices };
+    return { items, monsters, maps, jobs, skills, shops, homunculi, refine, refineServices };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -445,6 +492,8 @@
 
     const hideRegions = mapMask.size > 0;
     const hideStatuses = skillMask.size > 0;
+    const hideJobs = !has("avatar/manifest.json");
+    const hideHomuns = hideStatuses || monsterMask.size > 0;
 
     return {
       itemName(it) {
@@ -469,8 +518,21 @@
         if (!mp) return "";
         return mapMask.get(mp.id) ?? String(mp.name ?? mp.id);
       },
+      jobName(job) {
+        if (!job) return "";
+        const id = typeof job === "string" ? job : job.id;
+        const name = typeof job === "string" ? job : (job.name ?? job.id);
+        return hideJobs ? hashMask(`job/${id}`) : String(name);
+      },
+      homunName(h) {
+        if (!h) return "";
+        return hideHomuns ? hashMask(`homun/${h.id}`) : String(h.name ?? h.id);
+      },
       regionName(region) {
         return hideRegions ? hashMask(`region/${region}`) : region;
+      },
+      stageTitle(title) {
+        return hideRegions ? "" : String(title || "");
       },
       statusName(id, raw) {
         return hideStatuses ? hashMask(`status/${id}`) : raw;
@@ -482,6 +544,7 @@
       stats: {
         patched: Boolean(unlockedPaths && unlockedPaths.size > 0),
         unlockedCount: unlockedPaths ? unlockedPaths.size : 0,
+        hideJobs,
         maskedItems: itemMask.size,
         maskedMonsters: monsterMask.size,
         maskedSkills: skillMask.size,
@@ -504,13 +567,15 @@
     return String(it.category || "etc");
   }
 
-  function buildAllCatalogs(pack, petLabels = { statuses: {}, buffs: {} }, unlockedPaths = null, regionRules = []) {
+  function buildAllCatalogs(pack, petLabels = { statuses: {}, buffs: {} }, unlockedPaths = null, regionRules = [], stageDefs = [], defaultSwitches = null) {
     const resolver = createNameResolver(pack, unlockedPaths);
     const items = Array.isArray(pack.items) ? pack.items : [];
     const monsters = Array.isArray(pack.monsters) ? pack.monsters : [];
     const maps = Array.isArray(pack.maps) ? pack.maps : [];
+    const jobs = Array.isArray(pack.jobs) ? pack.jobs : [];
     const skills = Array.isArray(pack.skills) ? pack.skills : [];
     const shops = Array.isArray(pack.shops) ? pack.shops : [];
+    const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
 
@@ -752,6 +817,53 @@
       }
     }
 
+    // 7. jobLabels, homunLabels, worldMeta
+    const jobLabels = {};
+    for (const j of jobs) {
+      if (j && j.id) jobLabels[String(j.id)] = resolver.jobName(j);
+    }
+
+    const HOMUN_PREFIX_BY_KEY = {
+      lif: "HLIF",
+      amistr: "HAMI",
+      filir: "HFLI",
+      vanilmirth: "HVAN",
+    };
+    const homunLabels = {};
+    for (const h of homunculi) {
+      if (!h || h.id == null) continue;
+      const disp = resolver.homunName(h);
+      homunLabels[String(h.id)] = disp;
+      const pref = HOMUN_PREFIX_BY_KEY[String(h.key || "").toLowerCase()];
+      if (pref && !homunLabels[pref]) homunLabels[pref] = disp;
+    }
+
+    const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
+      stage: s.stage,
+      ep: s.ep || "",
+      title: resolver.stageTitle(s.title),
+      mapsPattern: s.mapsPattern || "",
+      ...(s.mapsFlags ? { mapsFlags: s.mapsFlags } : {}),
+    }));
+    const worldRegionRules = (Array.isArray(regionRules) ? regionRules : []).map(([rawName, re]) => [
+      resolver.regionName(rawName),
+      re instanceof RegExp ? re.source : String(re || ""),
+      hashMask(`region/${rawName}`),
+    ]);
+    const hashedMapRegions = {};
+    if (defaultSwitches?.mapRegions && typeof defaultSwitches.mapRegions === "object") {
+      for (const [k, v] of Object.entries(defaultSwitches.mapRegions)) {
+        hashedMapRegions[hashMask(`region/${k}`)] = Boolean(v);
+      }
+    }
+    const worldMeta = {
+      stages: worldStages,
+      regionRules: worldRegionRules,
+      defaultSwitches: defaultSwitches
+        ? { stage: defaultSwitches.stage, mapRegionsHashed: hashedMapRegions }
+        : null,
+    };
+
     return {
       meta: resolver.stats,
       roCatalog,
@@ -759,6 +871,9 @@
       monsterLabels,
       monsterMeta,
       skillLabels,
+      jobLabels,
+      homunLabels,
+      worldMeta,
       itemLabels,
       logEventLabels: {
         skills: skillLabels,
@@ -811,6 +926,8 @@
     restoreDropSlots,
     hashMask,
     parseRegionRulesFromGameplay,
+    parseContentStagesFromGameplay,
+    parseWorldSwitchesFromGameplay,
     regionOfMap,
     parseJsLiteral,
     parsePackAsset,

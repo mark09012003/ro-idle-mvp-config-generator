@@ -75,6 +75,7 @@ test("applyItemMenuActionToSnapshot supports toggle (self), add (all chars), cle
 });
 
 test("isTownMap & planInventoryBulkAction support discardAll anywhere and sellAll only in town with guard skips", () => {
+  Ctx.setTownMapIds(["prontera", "pay_arche", "geffen", "payon"]);
   assert.equal(Ctx.isTownMap("prontera"), true);
   assert.equal(Ctx.isTownMap("pay_arche"), true);
   assert.equal(Ctx.isTownMap("prt_fild08"), false);
@@ -277,6 +278,7 @@ test("favorite and type lock independently follow the exact ID", () => {
   assert.deepEqual(actions.map(a => a.body), [
     { op: "fav", ids: [909], on: false }, { op: "lock", ids: [909], on: true },
   ]);
+  Ctx.setTownMapIds(["prontera"]);
   const snap = { mapId: "prontera", inventory: [{ uid: 22, qty: 2, itemId: 909 }] };
   for (const key of ["fav", "lock"]) {
     for (const type of ["sellAll", "discardAll"]) {

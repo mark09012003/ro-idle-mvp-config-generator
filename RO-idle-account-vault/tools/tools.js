@@ -10,6 +10,30 @@ import {
   summarizeSettledHand,
 } from "./blackjack.mjs";
 import {
+  buildCrownCommand,
+  buildDiceCommand,
+  buildMaryCommand,
+  buildMaryDoubleCommand,
+  buildSlotCommand,
+  CASINO_GAME_META,
+  computeCasinoEfficiency,
+  computeDicePhase,
+  CROWN_MIN_INTERVAL_MS,
+  decideDiceSide,
+  decideMaryDoubleGuess,
+  MARY_DOUBLE_INTERVAL_MS,
+  MARY_MIN_INTERVAL_MS,
+  marySpinCost,
+  resolveMaryBets,
+  sanitizeDiceBet,
+  SLOT_MIN_INTERVAL_MS,
+  slotSpinCost,
+  summarizeCrownResult,
+  summarizeDiceSettlement,
+  summarizeMaryResult,
+  summarizeSlotResult,
+} from "./casino.mjs";
+import {
   DEFAULT_MAX_MAIL_ITEMS,
   formatMailItemName,
   isStackableMailItem,
@@ -22,7 +46,7 @@ import {
 } from "./mail.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
 import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLocation, equipmentPlan, groupWaveForRefineTo, guardedCommand, matchesEquipment, nextRefineCommand, nextRefineToCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel} from "./refine.mjs";
-import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeBlackjackPrefs, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
+import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeBlackjackPrefs, sanitizeCasinoPrefs, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
 const host = "https://playpq.com";
@@ -100,6 +124,28 @@ const bjGoalCardText = $("bj-goal-card-text");
 const bjGoalCardBar = $("bj-goal-card-bar");
 const bjGoalOreText = $("bj-goal-ore-text");
 const bjGoalOreBar = $("bj-goal-ore-bar");
+const casinoSubtabsEl = $("casino-subtabs");
+const casinoGameTitleEl = $("casino-game-title");
+const casinoEffLineEl = $("casino-eff-line");
+const diceBetInput = $("dice-bet");
+const diceStrategySelect = $("dice-strategy");
+const diceQuickChipsEl = $("dice-quick-chips");
+const slotBetSelect = $("slot-bet");
+const slotModeSelect = $("slot-mode");
+const slotDelayInput = $("slot-delay");
+const slotCostPreviewEl = $("slot-cost-preview");
+const maryUnitSelect = $("mary-unit");
+const maryPresetSelect = $("mary-preset");
+const maryCustomGridEl = $("mary-custom-grid");
+const maryDoubleModeSelect = $("mary-double-mode");
+const maryDoubleExtraEl = $("mary-double-extra");
+const maryDoubleGuessSelect = $("mary-double-guess");
+const maryDoubleMaxInput = $("mary-double-max");
+const maryDelayInput = $("mary-delay");
+const maryCostNoteEl = $("mary-cost-note");
+const crownBetSelect = $("crown-bet");
+const crownDelayInput = $("crown-delay");
+const crownJpNoteEl = $("crown-jp-note");
 const results = $("results");
 function status(message, scope = "global") {
   const line = $("status");
@@ -107,7 +153,7 @@ function status(message, scope = "global") {
   line.textContent = message;
   line.hidden = scope !== "global" && $("panel-" + scope).hidden;
 }
-let catalog, marketSlots, marketTowns, marketWeights, mailItems, tabId, view, storage, activeRole;
+let catalog, marketSlots, marketTowns, marketWeights, mailItems, jobLabels = {}, tabId, view, storage, activeRole;
 let marketPreview;
 let marketPresets = [];
 let mailList = [];
@@ -117,12 +163,17 @@ let mailStorageFees = null;
 let mailMetaRoleId = null;
 let mailCancelled = false;
 let bjState = null;
+let diceState = null;
+let slotState = null;
+let maryState = null;
+let crownState = null;
+let activeCasinoGame = "blackjack";
 let bjBalance = null;
 let bjPoints = null;
 let bjMilestones = null;
 let bjAddedWonSinceSync = 0;
 let bjStopMode = ""; // "" | "after_round" | "immediate"
-let bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0};
+let bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0, startedAt: 0};
 let bjLogs = [];
 const BJ_MAX_LOG_ROWS = 12;
 const marketAutoStoreKey = storageKeys.marketAutoStore;
@@ -329,8 +380,8 @@ async function findGameTab() {
 }
 
 const previewToolsState = {
-  characters: [{ id: 1, name: "範例鐵匠" }],
-  activeName: "範例鐵匠",
+  characters: [{ id: 1, name: "範例角色" }],
+  activeName: "範例角色",
   characterId: 1,
   running: false,
   snapshot: {
@@ -338,7 +389,7 @@ const previewToolsState = {
     weight: 1200,
     weightPercent: 40,
     derived: { weightMax: 3000 },
-    character: { id: 1, name: "範例鐵匠", job: "whitesmith", baseLv: 88, jobLv: 60, zeny: 2450000, sp: 450, skills: { WS_WEAPONREFINE: 10 } },
+    character: { id: 1, name: "範例角色", job: "whitesmith", baseLv: 88, jobLv: 60, zeny: 2450000, sp: 450, skills: { WS_WEAPONREFINE: 10 } },
     equipment: { weapon: 5001 },
     inventory: [
       { uid: 5001, itemId: 1301, refine: 4, cards: [], qty: 1 },
@@ -365,11 +416,27 @@ function previewGameRequest(path, payload) {
     return { characters: previewToolsState.characters, activeName: previewToolsState.activeName };
   }
   if (path.endsWith("/mail")) return { friends: [], fee: 1000, maxItems: 5, maxNote: 200 };
-  if (path.endsWith("/blackjack")) return { blackjack: { current: null, hands: [] }, chipBalance: 500000 };
+  if (path.endsWith("/blackjack")) return { blackjack: { current: null, hands: [] }, chipBalance: 50000000 };
+  if (path.endsWith("/dice")) {
+    const now = Date.now();
+    return {
+      dice: {
+        chips: 50000000,
+        roundCap: 20000000,
+        roundWagered: 0,
+        current: null,
+        round: { id: 10001, betOpenMs: now - 1000, betCloseMs: now + 9000, endsMs: now + 19000 },
+        rounds: [{ id: 10000, dice: [4, 5, 3], total: 12, result: "大" }],
+      },
+    };
+  }
+  if (path.endsWith("/slot")) return { slot: { spins: [] }, chipBalance: 50000000 };
+  if (path.endsWith("/mary")) return { mary: { armedUnit: null, double: null, spins: [] }, chipBalance: 50000000 };
+  if (path.endsWith("/crown")) return { crown: { jackpot: 350000000, spins: [] }, chipBalance: 50000000 };
   if (path.endsWith("/chips")) {
     return {
       chips: {
-        chips: 500000,
+        chips: 50000000,
         points: {
           balance: 12000,
           milestones: {
@@ -380,6 +447,23 @@ function previewGameRequest(path, payload) {
         },
       },
     };
+  }
+  if (path.endsWith("/commands") && payload?.command) {
+    const cmd = payload.command;
+    if (cmd.type === "slotSpin") {
+      const cost = cmd.buy ? cmd.bet * 50 : cmd.bet;
+      const total = Math.round(cost * 1.4);
+      return { chipBalance: 50000000 + (total - cost), slotResult: { bet: cmd.bet, bought: Boolean(cmd.buy), cost, total, freeSpins: cmd.buy ? 10 : 0 } };
+    }
+    if (cmd.type === "marySpin") {
+      const cost = cmd.unit * (cmd.bets || []).reduce((a, b) => a + b, 0);
+      const total = Math.round(cost * 1.2);
+      return { chipBalance: 50000000 + (total - cost), mary: { armedUnit: null, double: null }, maryResult: { cost, total, wins: [{ cell: 0 }], bets: cmd.bets } };
+    }
+    if (cmd.type === "crownSpin") {
+      const total = cmd.bet * 2;
+      return { chipBalance: 50000000 + (total - cmd.bet), crown: { jackpot: 355000000 }, crownResult: { bet: cmd.bet, total, wins: [[1, 1, 1]], jackpot: false } };
+    }
   }
   if (path.startsWith("/api/vending?")) return { shops: [] };
   if (path.startsWith("/api/characters/1")) {
@@ -525,7 +609,13 @@ function updateRefineOptionsSummary() {
   if (refineShopMetals.checked) parts.push("商店金屬");
   if (refineBuyMaterials.checked) {
     const armor = mode.value === "armor";
-    const labels = {984: "神金", 985: "鋁", 1010: "1級", 1011: "2級"};
+    const matName = (id, fallback) => mailItems?.names?.[String(id)] || fallback;
+    const labels = {
+      984: matName(984, "武器材料"),
+      985: matName(985, "防具材料"),
+      1010: matName(1010, "1級"),
+      1011: matName(1011, "2級"),
+    };
     const activeCaps = refineMaxInputs
       .filter(([id]) => armor ? id === 985 : id !== 985)
       .map(([id, input]) => {
@@ -777,8 +867,9 @@ function updateMode(preserve) {
   const previousLevel = preserve ? Number(target.value) : 0;
   const cap = usesSkill ? skillLevel(view) : 10;
   const hasNpc = catalog.refineTowns.includes(view.snapshot.mapId);
+  const wsJobName = jobLabels?.whitesmith || "";
   $("mode-help").textContent = usesSkill
-    ? "使用神工匠的武器精練技能（每級消耗 1 份材料與 5 SP，享 Job Lv 加成，需逐級精練）。"
+    ? `使用${wsJobName ? `${wsJobName}的` : ""}武器精練技能（每級消耗 1 份材料與 5 SP，享 Job Lv 加成，需逐級精練）。`
     : "須在有精練師的城鎮，使用伺服器快速精練（refineTo）一次到位；超過安全值須角色可穿戴，無須手動換裝。";
   target.replaceChildren(new Option("安全值 100%", "0"));
   for (let level = 1; level <= cap; level++) target.add(new Option(`+${level}`, level));
@@ -2269,7 +2360,148 @@ function activateToolTab(active, focus = false) {
     void ensureMailMeta();
   }
   if (active.id === "tab-blackjack" && !busy && !needsRefresh) {
-    void ensureBlackjackState();
+    void ensureActiveCasinoState();
+  }
+}
+
+function readMaryCustomBetsFromUi() {
+  if (!maryCustomGridEl) return [50, 50, 50, 50, 50, 50, 50, 50];
+  const inputs = [...maryCustomGridEl.querySelectorAll("input[data-mary-idx]")];
+  const arr = Array(8).fill(0);
+  for (const inp of inputs) {
+    const idx = Number(inp.dataset.maryIdx);
+    if (Number.isInteger(idx) && idx >= 0 && idx < 8) {
+      arr[idx] = Math.max(0, Math.min(50, Math.floor(Number(inp.value) || 0)));
+    }
+  }
+  return arr;
+}
+
+function readCasinoPrefsFromUi() {
+  return sanitizeCasinoPrefs({
+    activeGame: activeCasinoGame,
+    maxRounds: Number(bjMaxRounds?.value),
+    stopProfit: Number(bjStopProfit?.value),
+    stopLoss: Number(bjStopLoss?.value),
+    dice: {
+      bet: Number(diceBetInput?.value),
+      strategy: diceStrategySelect?.value,
+    },
+    slot: {
+      bet: Number(slotBetSelect?.value),
+      buy: slotModeSelect?.value === "buy",
+      delayMs: Number(slotDelayInput?.value),
+    },
+    mary: {
+      unit: Number(maryUnitSelect?.value),
+      preset: maryPresetSelect?.value,
+      customBets: readMaryCustomBetsFromUi(),
+      doubleMode: maryDoubleModeSelect?.value,
+      doubleGuess: maryDoubleGuessSelect?.value,
+      doubleMax: Number(maryDoubleMaxInput?.value),
+      delayMs: Number(maryDelayInput?.value),
+    },
+    crown: {
+      bet: Number(crownBetSelect?.value),
+      delayMs: Number(crownDelayInput?.value),
+    },
+  });
+}
+
+function updateCasinoConfigHelpers() {
+  if (slotCostPreviewEl && slotBetSelect && slotModeSelect) {
+    const cost = slotSpinCost(Number(slotBetSelect.value), slotModeSelect.value === "buy");
+    slotCostPreviewEl.textContent = `${formatChipsShort(cost)} 籌碼`;
+  }
+  if (maryCustomGridEl && maryPresetSelect) {
+    maryCustomGridEl.hidden = maryPresetSelect.value !== "custom";
+  }
+  if (maryDoubleExtraEl && maryDoubleModeSelect) {
+    maryDoubleExtraEl.hidden = maryDoubleModeSelect.value === "off";
+  }
+  if (maryCostNoteEl && maryUnitSelect && maryPresetSelect) {
+    const unit = Number(maryUnitSelect.value) || 10000;
+    const bets = resolveMaryBets(maryPresetSelect.value, readMaryCustomBetsFromUi());
+    const pts = bets.reduce((a, b) => a + b, 0);
+    const cost = marySpinCost(unit, bets);
+    const armed = maryState?.armedUnit != null ? `｜🔥 彩金連莊中（1分=${formatChipsShort(maryState.armedUnit)}，BAR滿50分即有機率拉彩金）` : "";
+    maryCostNoteEl.textContent = `每轉花費：${formatChipsShort(cost)} 籌碼（${pts} 分 × ${unit.toLocaleString()}）${armed}`;
+  }
+  if (crownJpNoteEl) {
+    const jp = Number(crownState?.jackpot);
+    crownJpNoteEl.textContent = Number.isFinite(jp) && jp > 0
+      ? `目前王冠彩金池：${formatChipsShort(jp)}（${jp.toLocaleString()}）｜冷卻 1.2 秒，中線三王冠拉彩金。`
+      : "三軸五線，伺服器冷卻 1.2 秒，中線三王冠拉彩金（200×～500×）。";
+  }
+}
+
+function saveCasinoPrefs() {
+  saveBlackjackPrefs();
+  try {
+    localStorage.setItem(storageKeys.casinoPrefs, JSON.stringify(readCasinoPrefsFromUi()));
+  } catch {}
+  updateCasinoConfigHelpers();
+}
+
+function loadCasinoPrefs() {
+  loadBlackjackPrefs();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(storageKeys.casinoPrefs) ?? "null"); } catch {}
+  const prefs = sanitizeCasinoPrefs(saved);
+  if (diceBetInput) diceBetInput.value = String(prefs.dice.bet);
+  if (diceStrategySelect) diceStrategySelect.value = prefs.dice.strategy;
+  if (slotBetSelect) slotBetSelect.value = String(prefs.slot.bet);
+  if (slotModeSelect) slotModeSelect.value = prefs.slot.buy ? "buy" : "normal";
+  if (slotDelayInput) slotDelayInput.value = String(prefs.slot.delayMs);
+  if (maryUnitSelect) maryUnitSelect.value = String(prefs.mary.unit);
+  if (maryPresetSelect) maryPresetSelect.value = prefs.mary.preset;
+  if (maryCustomGridEl) {
+    for (const inp of maryCustomGridEl.querySelectorAll("input[data-mary-idx]")) {
+      const idx = Number(inp.dataset.maryIdx);
+      if (Number.isInteger(idx) && idx >= 0 && idx < 8) {
+        inp.value = String(prefs.mary.customBets[idx] ?? 0);
+      }
+    }
+  }
+  if (maryDoubleModeSelect) maryDoubleModeSelect.value = prefs.mary.doubleMode;
+  if (maryDoubleGuessSelect) maryDoubleGuessSelect.value = prefs.mary.doubleGuess;
+  if (maryDoubleMaxInput) maryDoubleMaxInput.value = String(Math.max(1, prefs.mary.doubleMax || 1));
+  if (maryDelayInput) maryDelayInput.value = String(prefs.mary.delayMs);
+  if (crownBetSelect) crownBetSelect.value = String(prefs.crown.bet);
+  if (crownDelayInput) crownDelayInput.value = String(prefs.crown.delayMs);
+  selectCasinoGame(prefs.activeGame, false);
+  updateCasinoConfigHelpers();
+}
+
+function selectCasinoGame(gameId, persist = true) {
+  const valid = CASINO_GAME_META[gameId] ? gameId : "blackjack";
+  if (busy && valid !== activeCasinoGame) return;
+  activeCasinoGame = valid;
+  const meta = CASINO_GAME_META[valid];
+  if (casinoGameTitleEl) casinoGameTitleEl.textContent = `${meta.title}（娛樂城）`;
+  if (bjStart) bjStart.textContent = `開始${meta.title}`;
+  if (casinoSubtabsEl) {
+    for (const btn of casinoSubtabsEl.querySelectorAll("[data-casino-game]")) {
+      const isCur = btn.dataset.casinoGame === valid;
+      btn.setAttribute("aria-selected", String(isCur));
+      btn.tabIndex = isCur ? 0 : -1;
+    }
+  }
+  for (const id of Object.keys(CASINO_GAME_META)) {
+    const pane = $(`casino-cfg-${id}`);
+    if (pane) pane.hidden = id !== valid;
+  }
+  updateCasinoConfigHelpers();
+  if (persist) saveCasinoPrefs();
+  if (!busy && !needsRefresh && !$("panel-blackjack")?.hidden) {
+    void ensureActiveCasinoState();
+  }
+}
+
+function setCasinoSubtabsDisabled(disabled) {
+  if (!casinoSubtabsEl) return;
+  for (const btn of casinoSubtabsEl.querySelectorAll("[data-casino-game]")) {
+    btn.disabled = disabled;
   }
 }
 
@@ -2339,6 +2571,19 @@ function renderBlackjackMilestones() {
     bjGoalOreText.textContent = `${o.pct.toFixed(1)}% · ${capTxt} · 差 ${formatChipsShort(o.toNext)}`;
     bjGoalOreText.classList.toggle("is-ready", o.left > 0 && o.used < o.limit);
     bjGoalOreBar.style.width = `${o.pct.toFixed(1)}%`;
+  }
+  if (casinoEffLineEl) {
+    const elapsedMs = bjStats.startedAt ? Math.max(0, Date.now() - bjStats.startedAt) : 0;
+    const eff = computeCasinoEfficiency({ won: bjStats.won || 0, net: bjStats.net || 0, elapsedMs });
+    if (eff.lossPerWonPct === null) {
+      casinoEffLineEl.textContent = "本輪實測效率：尚無贏局資料（開始遊玩後自動計算實際耗損率與推速）";
+    } else {
+      const rateTxt = eff.lossPerWonPct > 0
+        ? `每推 1 億耗損 ${formatChipsShort(Math.round(eff.lossPerWonPct * 1e6))}（${eff.lossPerWonPct.toFixed(1)}%）`
+        : `目前淨賺（+${formatChipsShort(Math.abs(bjStats.net))}）`;
+      const speedTxt = eff.wonPerHour != null ? ` · 預估 ${formatChipsShort(Math.round(eff.wonPerHour))}／時` : "";
+      casinoEffLineEl.textContent = `本輪實測效率：${rateTxt}${speedTxt}`;
+    }
   }
 }
 
@@ -2414,7 +2659,65 @@ async function ensureBlackjackState() {
   }
 }
 
+async function ensureActiveCasinoState() {
+  if (!activeRole || !bjTableEl) return null;
+  if (activeCasinoGame === "blackjack") return ensureBlackjackState();
+  try {
+    const endpoint = `/api/characters/${activeRole.id}/${activeCasinoGame}`;
+    const [data] = await Promise.all([
+      gameRequest(endpoint),
+      syncBlackjackChips(activeRole.id),
+    ]);
+    if (typeof data?.chipBalance === "number") bjBalance = data.chipBalance;
+    else if (typeof data?.chips === "number") bjBalance = data.chips;
+    if (activeCasinoGame === "dice") {
+      diceState = data?.dice || null;
+      if (typeof diceState?.chips === "number") bjBalance = diceState.chips;
+      const latest = diceState?.rounds?.[0];
+      if (!busy) {
+        bjTableEl.textContent = latest
+          ? `骰子就緒｜上局 #${latest.id}：${(latest.dice || []).join("・")}＝${latest.total}（${latest.result}），本局還可押 ${formatChipsShort(Math.max(0, (diceState?.roundCap || 2e7) - (diceState?.roundWagered || 0)))}。`
+          : "骰子比大小就緒，點擊下方「開始自動骰子比大小」開始每局自動押注。";
+      }
+    } else if (activeCasinoGame === "slot") {
+      slotState = data?.slot || null;
+      if (!busy) bjTableEl.textContent = "賽特老虎機就緒，點擊下方「開始自動賽特老虎機」開始自動旋轉。";
+    } else if (activeCasinoGame === "mary") {
+      maryState = data?.mary || null;
+      updateCasinoConfigHelpers();
+      if (!busy) {
+        bjTableEl.textContent = maryState?.armedUnit != null
+          ? `小瑪莉就緒｜偵測到彩金連莊中（1 分 ${formatChipsShort(maryState.armedUnit)}），點擊下方按鈕開始。`
+          : "小瑪莉就緒，點擊下方「開始自動小瑪莉」開始自動跑燈。";
+      }
+    } else if (activeCasinoGame === "crown") {
+      crownState = data?.crown || null;
+      updateCasinoConfigHelpers();
+      if (!busy) {
+        const jp = Number(crownState?.jackpot);
+        bjTableEl.textContent = Number.isFinite(jp) && jp > 0
+          ? `幸運王冠就緒｜目前彩金池 ${formatChipsShort(jp)}，點擊下方「開始自動幸運王冠」開始。`
+          : "幸運王冠就緒，點擊下方「開始自動幸運王冠」開始。";
+      }
+    }
+    renderBlackjackStats();
+    return data;
+  } catch (error) {
+    if (bjTableEl && !busy) bjTableEl.textContent = `讀取${CASINO_GAME_META[activeCasinoGame]?.label || "娛樂場"}狀態失敗：${error.message}`;
+    return null;
+  }
+}
+
 const bjSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function sleepInterruptible(ms) {
+  let left = Math.max(0, Math.round(ms));
+  while (left > 0 && bjStopMode !== "immediate") {
+    const chunk = Math.min(350, left);
+    await bjSleep(chunk);
+    left -= chunk;
+  }
+}
 
 async function sendBlackjackCommand(roleId, command) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -2424,6 +2727,13 @@ async function sendBlackjackCommand(roleId, command) {
       if (typeof reply?.chipBalance === "number") bjBalance = reply.chipBalance;
       if (typeof reply?.casinoPoints === "number") bjPoints = reply.casinoPoints;
       if (reply?.blackjack) bjState = normalizeBlackjackState(reply.blackjack);
+      if (reply?.dice) {
+        diceState = reply.dice;
+        if (typeof reply.dice.chips === "number") bjBalance = reply.dice.chips;
+      }
+      if (reply?.slot) slotState = reply.slot;
+      if (reply?.mary) maryState = reply.mary;
+      if (reply?.crown) crownState = reply.crown;
       return reply;
     } catch (error) {
       const msg = String(error?.message || "");
@@ -2461,20 +2771,404 @@ function recordSettledBlackjackRound(hand) {
   return sum;
 }
 
-async function runBlackjackAuto() {
-  if (busy || !activeRole || needsRefresh) return;
-  saveBlackjackPrefs();
-  const prefs = readBlackjackPrefsFromUi();
-  const roleId = activeRole.id;
+function beginCasinoSessionUi(label) {
   busy = true;
   bjStopMode = "";
+  if (!bjStats.startedAt) bjStats.startedAt = Date.now();
   bjStart.disabled = true;
   bjStop.disabled = false;
   bjStop.textContent = "本局後停止";
   bjFields.disabled = true;
+  setCasinoSubtabsDisabled(true);
   mode.disabled = target.disabled = gear.disabled = start.disabled = mailStart.disabled = $("market-fields").disabled = true;
   refresh.disabled = true;
-  status("自動 21 點執行中…", "blackjack");
+  status(`${label}執行中…`, "blackjack");
+}
+
+function endCasinoSessionUi(roleId) {
+  busy = false;
+  bjStopMode = "";
+  bjStop.disabled = true;
+  bjStop.textContent = "本局後停止";
+  refresh.disabled = false;
+  setCasinoSubtabsDisabled(false);
+  if (bjFields) bjFields.disabled = needsRefresh;
+  if (bjStart) bjStart.disabled = needsRefresh;
+  mode.disabled = $("market-fields").disabled = needsRefresh;
+  if (!needsRefresh) {
+    updateMode(true);
+    renderMailItems(true);
+    void syncBlackjackChips(roleId);
+  }
+  updateCasinoConfigHelpers();
+  renderBlackjackStats();
+}
+
+async function runDiceAuto() {
+  if (busy || !activeRole || needsRefresh) return;
+  saveCasinoPrefs();
+  const prefs = readCasinoPrefsFromUi();
+  const roleId = activeRole.id;
+  beginCasinoSessionUi("自動骰子比大小");
+  let stopReason = "";
+  let pendingBet = null; // { roundId, side, bet }
+
+  try {
+    await ensureActiveCasinoState();
+    while (bjStopMode !== "immediate") {
+      const data = await gameRequest(`/api/characters/${roleId}/dice`);
+      const st = data?.dice;
+      if (!st?.round) throw new Error("無法取得骰子牌局資訊。");
+      diceState = st;
+      if (typeof st.chips === "number") bjBalance = st.chips;
+      renderBlackjackStats();
+
+      // 1. Settle previously bet round if server already resolved it
+      if (pendingBet) {
+        const hit = (st.rounds || []).find(r => r.id === pendingBet.roundId);
+        if (hit) {
+          const sum = summarizeDiceSettlement(hit, pendingBet);
+          bjStats.rounds += 1;
+          if (sum.win) bjStats.wins += 1;
+          else bjStats.losses += 1;
+          bjStats.net += sum.net;
+          bjStats.won = (bjStats.won || 0) + sum.won;
+          if (sum.won > 0) bjAddedWonSinceSync += sum.won;
+          const sideLbl = sum.side === "big" ? "大" : "小";
+          const sign = sum.net > 0 ? "+" : "";
+          pushBlackjackLog(
+            `#${bjStats.rounds} [骰子 #${hit.id}] ${sum.dice.join("・")}=${sum.total}(${sum.result}) 押${sideLbl} ${formatChipsShort(sum.bet)} → ${sign}${formatChipsShort(sum.net)}`,
+            sum.net
+          );
+          pendingBet = null;
+          if (bjStats.rounds % 3 === 0) void syncBlackjackChips(roleId);
+          if (bjStopMode === "after_round") {
+            stopReason = "已於本局開獎後停止。";
+            break;
+          }
+        }
+      }
+
+      // 2. If already bet in current round, wait until it settles
+      if (st.current && st.round.id) {
+        if (!pendingBet || pendingBet.roundId !== st.round.id) {
+          pendingBet = { roundId: st.round.id, side: st.current.side, bet: st.current.bet };
+        }
+        const leftSec = Math.max(1, Math.ceil(((st.round.endsMs || 0) - Date.now()) / 1000));
+        bjTableEl.textContent = `骰子第 #${st.round.id} 局已押${st.current.side === "big" ? "大" : "小"} ${formatChipsShort(st.current.bet)}，等待開獎（約 ${leftSec} 秒）…`;
+        await sleepInterruptible(Math.min(2000, Math.max(700, (st.round.endsMs || 0) - Date.now() + 500)));
+        continue;
+      }
+
+      if (bjStopMode === "after_round" && !pendingBet) {
+        stopReason = "已停止自動骰子。";
+        break;
+      }
+
+      // 3. Check guards before placing next bet
+      const remainingCap = Math.max(0, (Number(st.roundCap) || 2e7) - (Number(st.roundWagered) || 0));
+      const targetBet = sanitizeDiceBet(Math.min(prefs.dice.bet, remainingCap || prefs.dice.bet));
+      const guard = checkAutoStop({
+        roundsPlayed: bjStats.rounds,
+        maxRounds: prefs.maxRounds,
+        netChips: bjStats.net,
+        stopProfit: prefs.stopProfit,
+        stopLoss: prefs.stopLoss,
+        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        neededBet: targetBet,
+      });
+      if (guard.stop) {
+        stopReason = guard.reason;
+        break;
+      }
+
+      const phaseInfo = computeDicePhase(st.round, Date.now());
+      if (phaseInfo.phase === "open" && remainingCap >= targetBet) {
+        const lastRes = st.rounds?.[0]?.result || "";
+        const side = decideDiceSide(prefs.dice.strategy, bjStats.rounds, lastRes);
+        const sideLbl = side === "big" ? "大" : "小";
+        bjTableEl.textContent = `骰子第 #${st.round.id} 局下注中：押${sideLbl} ${formatChipsShort(targetBet)}…`;
+        await sendBlackjackCommand(roleId, buildDiceCommand(side, targetBet));
+        pendingBet = { roundId: st.round.id, side, bet: targetBet };
+        bjTableEl.textContent = `骰子第 #${st.round.id} 局已押${sideLbl} ${formatChipsShort(targetBet)}，等待開獎…`;
+        await sleepInterruptible(1600);
+      } else {
+        const sec = Math.max(1, Math.ceil(phaseInfo.waitMs / 1000));
+        bjTableEl.textContent = phaseInfo.phase === "wait_open"
+          ? `骰子開獎展示中，約 ${sec} 秒後進入下注…`
+          : `骰子第 #${st.round.id} 局已封盤，約 ${sec} 秒後開獎進入下局…`;
+        await sleepInterruptible(Math.min(1800, phaseInfo.waitMs));
+      }
+    }
+    if (!stopReason && bjStopMode === "immediate") stopReason = "已強制停止自動骰子。";
+    bjTableEl.textContent = stopReason || "自動骰子比大小已結束。";
+    status(stopReason || "自動骰子比大小已結束。", "blackjack");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    bjTableEl.textContent = `已停止：${msg}`;
+    status(`自動骰子中斷：${msg}`, "blackjack");
+  } finally {
+    endCasinoSessionUi(roleId);
+  }
+}
+
+async function runSlotAuto() {
+  if (busy || !activeRole || needsRefresh) return;
+  saveCasinoPrefs();
+  const prefs = readCasinoPrefsFromUi();
+  const roleId = activeRole.id;
+  beginCasinoSessionUi("自動賽特老虎機");
+  let stopReason = "";
+  let lastSpinAt = 0;
+
+  try {
+    await ensureActiveCasinoState();
+    const cost = slotSpinCost(prefs.slot.bet, prefs.slot.buy);
+    const intervalMs = Math.max(SLOT_MIN_INTERVAL_MS + 80, prefs.slot.delayMs);
+
+    while (bjStopMode !== "immediate") {
+      if (bjStopMode === "after_round") {
+        stopReason = "已於本轉結束後停止。";
+        break;
+      }
+      const guard = checkAutoStop({
+        roundsPlayed: bjStats.rounds,
+        maxRounds: prefs.maxRounds,
+        netChips: bjStats.net,
+        stopProfit: prefs.stopProfit,
+        stopLoss: prefs.stopLoss,
+        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        neededBet: cost,
+      });
+      if (guard.stop) {
+        stopReason = guard.reason;
+        break;
+      }
+
+      const waitMs = lastSpinAt ? Math.max(0, lastSpinAt + intervalMs - Date.now()) : 0;
+      if (waitMs > 0) await sleepInterruptible(waitMs);
+      if (bjStopMode === "immediate") break;
+
+      const modeTag = prefs.slot.buy ? "買免費遊戲" : "普通轉";
+      bjTableEl.textContent = `賽特第 ${bjStats.rounds + 1} 轉（${modeTag} ${formatChipsShort(cost)}）…`;
+      const reply = await sendBlackjackCommand(roleId, buildSlotCommand(prefs.slot.bet, prefs.slot.buy));
+      lastSpinAt = Date.now();
+      const sum = summarizeSlotResult(reply?.slotResult, cost);
+      bjStats.rounds += 1;
+      if (sum.freeSpins > 0 && !sum.bought) bjStats.blackjacks += 1;
+      else if (sum.payout >= sum.cost * 10 && sum.cost > 0) bjStats.blackjacks += 1;
+      if (sum.win) bjStats.wins += 1;
+      else if (sum.push) bjStats.pushes += 1;
+      else bjStats.losses += 1;
+      bjStats.net += sum.net;
+      bjStats.won = (bjStats.won || 0) + sum.won;
+      if (sum.won > 0) bjAddedWonSinceSync += sum.won;
+      const sign = sum.net > 0 ? "+" : "";
+      const fsTag = sum.freeSpins > 0 ? ` [免${sum.freeSpins}轉]` : "";
+      pushBlackjackLog(
+        `#${bjStats.rounds} [賽特${sum.bought ? "買免" : ""}] 押${formatChipsShort(sum.cost)} 拿${formatChipsShort(sum.payout)}${fsTag} → ${sign}${formatChipsShort(sum.net)}`,
+        sum.net
+      );
+      bjTableEl.textContent = `賽特第 ${bjStats.rounds} 轉完成：押 ${formatChipsShort(sum.cost)} 拿回 ${formatChipsShort(sum.payout)}（${sign}${formatChipsShort(sum.net)}）`;
+      if (prefs.slot.buy || bjStats.rounds % 10 === 0) void syncBlackjackChips(roleId);
+    }
+    if (!stopReason && bjStopMode === "immediate") stopReason = "已強制停止自動賽特。";
+    bjTableEl.textContent = stopReason || "自動賽特老虎機已結束。";
+    status(stopReason || "自動賽特老虎機已結束。", "blackjack");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    bjTableEl.textContent = `已停止：${msg}`;
+    status(`自動賽特中斷：${msg}`, "blackjack");
+  } finally {
+    endCasinoSessionUi(roleId);
+  }
+}
+
+async function runMaryAuto() {
+  if (busy || !activeRole || needsRefresh) return;
+  saveCasinoPrefs();
+  const prefs = readCasinoPrefsFromUi();
+  const roleId = activeRole.id;
+  beginCasinoSessionUi("自動小瑪莉");
+  let stopReason = "";
+  let lastActAt = 0;
+
+  try {
+    await ensureActiveCasinoState();
+    const bets = resolveMaryBets(prefs.mary.preset, prefs.mary.customBets);
+    const cost = marySpinCost(prefs.mary.unit, bets);
+    const intervalMs = Math.max(MARY_MIN_INTERVAL_MS + 80, prefs.mary.delayMs);
+
+    while (bjStopMode !== "immediate") {
+      if (bjStopMode === "after_round") {
+        stopReason = "已於本局結束後停止。";
+        break;
+      }
+      const guard = checkAutoStop({
+        roundsPlayed: bjStats.rounds,
+        maxRounds: prefs.maxRounds,
+        netChips: bjStats.net,
+        stopProfit: prefs.stopProfit,
+        stopLoss: prefs.stopLoss,
+        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        neededBet: cost,
+      });
+      if (guard.stop) {
+        stopReason = guard.reason;
+        break;
+      }
+
+      const waitMs = lastActAt ? Math.max(0, lastActAt + intervalMs - Date.now()) : 0;
+      if (waitMs > 0) await sleepInterruptible(waitMs);
+      if (bjStopMode === "immediate") break;
+
+      bjTableEl.textContent = `小瑪莉第 ${bjStats.rounds + 1} 局（押 ${formatChipsShort(cost)}）…`;
+      const reply = await sendBlackjackCommand(roleId, buildMaryCommand(prefs.mary.unit, bets));
+      lastActAt = Date.now();
+      const sum = summarizeMaryResult(reply?.maryResult, cost);
+      let roundNet = sum.net;
+      let roundWon = sum.won;
+      let dblNote = "";
+
+      // Optional auto-double if user explicitly enabled it
+      if (prefs.mary.doubleMode !== "off" && prefs.mary.doubleMax > 0 && reply?.mary?.double && bjStopMode !== "immediate") {
+        for (let step = 0; step < prefs.mary.doubleMax; step++) {
+          const dblState = maryState?.double;
+          if (!dblState || bjStopMode === "immediate") break;
+          const stake = prefs.mary.doubleMode === "half" ? Number(dblState.half) : Number(dblState.all);
+          if (!stake || (Number.isFinite(bjBalance) && bjBalance < stake)) break;
+          const waitDbl = Math.max(0, lastActAt + MARY_DOUBLE_INTERVAL_MS + 100 - Date.now());
+          if (waitDbl > 0) await sleepInterruptible(waitDbl);
+          if (bjStopMode === "immediate") break;
+          const guess = decideMaryDoubleGuess(prefs.mary.doubleGuess, step);
+          bjTableEl.textContent = `小瑪莉比倍第 ${step + 1} 次（${prefs.mary.doubleMode === "half" ? "一半" : "全部"} ${formatChipsShort(stake)} 猜${guess === "big" ? "大" : "小"}）…`;
+          const dReply = await sendBlackjackCommand(roleId, buildMaryDoubleCommand(prefs.mary.doubleMode, guess));
+          lastActAt = Date.now();
+          const dr = dReply?.maryDouble;
+          if (!dr) break;
+          const dNet = (Number(dr.payout) || 0) - (Number(dr.stake) || stake);
+          roundNet += dNet;
+          if (dNet > 0) roundWon += dNet;
+          dblNote += ` 比${step + 1}:${dr.win ? "中" : "輸"}(${dr.roll})`;
+          if (!dr.win) break;
+        }
+      }
+
+      bjStats.rounds += 1;
+      if (sum.jackpot) bjStats.blackjacks += 1;
+      if (roundNet > 0) bjStats.wins += 1;
+      else if (roundNet === 0) bjStats.pushes += 1;
+      else bjStats.losses += 1;
+      bjStats.net += roundNet;
+      bjStats.won = (bjStats.won || 0) + roundWon;
+      if (roundWon > 0) bjAddedWonSinceSync += roundWon;
+      const sign = roundNet > 0 ? "+" : "";
+      const jpTag = sum.jackpot ? ` [彩金${formatChipsShort(sum.jackpot.amount)}]` : "";
+      pushBlackjackLog(
+        `#${bjStats.rounds} [小瑪莉] 押${formatChipsShort(sum.cost)} 拿${formatChipsShort(sum.payout)}${jpTag}${dblNote} → ${sign}${formatChipsShort(roundNet)}`,
+        roundNet
+      );
+      updateCasinoConfigHelpers();
+      bjTableEl.textContent = `小瑪莉第 ${bjStats.rounds} 局完成：拿回 ${formatChipsShort(sum.payout)}（淨 ${sign}${formatChipsShort(roundNet)}）`;
+      if (bjStats.rounds % 10 === 0) void syncBlackjackChips(roleId);
+    }
+    if (!stopReason && bjStopMode === "immediate") stopReason = "已強制停止自動小瑪莉。";
+    bjTableEl.textContent = stopReason || "自動小瑪莉已結束。";
+    status(stopReason || "自動小瑪莉已結束。", "blackjack");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    bjTableEl.textContent = `已停止：${msg}`;
+    status(`自動小瑪莉中斷：${msg}`, "blackjack");
+  } finally {
+    endCasinoSessionUi(roleId);
+  }
+}
+
+async function runCrownAuto() {
+  if (busy || !activeRole || needsRefresh) return;
+  saveCasinoPrefs();
+  const prefs = readCasinoPrefsFromUi();
+  const roleId = activeRole.id;
+  beginCasinoSessionUi("自動幸運王冠");
+  let stopReason = "";
+  let lastSpinAt = 0;
+
+  try {
+    await ensureActiveCasinoState();
+    const bet = prefs.crown.bet;
+    const intervalMs = Math.max(CROWN_MIN_INTERVAL_MS + 80, prefs.crown.delayMs);
+
+    while (bjStopMode !== "immediate") {
+      if (bjStopMode === "after_round") {
+        stopReason = "已於本轉結束後停止。";
+        break;
+      }
+      const guard = checkAutoStop({
+        roundsPlayed: bjStats.rounds,
+        maxRounds: prefs.maxRounds,
+        netChips: bjStats.net,
+        stopProfit: prefs.stopProfit,
+        stopLoss: prefs.stopLoss,
+        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        neededBet: bet,
+      });
+      if (guard.stop) {
+        stopReason = guard.reason;
+        break;
+      }
+
+      const waitMs = lastSpinAt ? Math.max(0, lastSpinAt + intervalMs - Date.now()) : 0;
+      if (waitMs > 0) await sleepInterruptible(waitMs);
+      if (bjStopMode === "immediate") break;
+
+      bjTableEl.textContent = `幸運王冠第 ${bjStats.rounds + 1} 轉（押 ${formatChipsShort(bet)}）…`;
+      const reply = await sendBlackjackCommand(roleId, buildCrownCommand(bet));
+      lastSpinAt = Date.now();
+      const sum = summarizeCrownResult(reply?.crownResult, bet);
+      bjStats.rounds += 1;
+      if (sum.jackpot || (sum.cost > 0 && sum.payout >= sum.cost * 10)) bjStats.blackjacks += 1;
+      if (sum.win) bjStats.wins += 1;
+      else if (sum.push) bjStats.pushes += 1;
+      else bjStats.losses += 1;
+      bjStats.net += sum.net;
+      bjStats.won = (bjStats.won || 0) + sum.won;
+      if (sum.won > 0) bjAddedWonSinceSync += sum.won;
+      const sign = sum.net > 0 ? "+" : "";
+      const jpTag = sum.jackpot ? " [王冠彩金!]" : sum.hitLines > 0 ? ` [${sum.hitLines}線]` : "";
+      pushBlackjackLog(
+        `#${bjStats.rounds} [王冠] 押${formatChipsShort(sum.cost)} 拿${formatChipsShort(sum.payout)}${jpTag} → ${sign}${formatChipsShort(sum.net)}`,
+        sum.net
+      );
+      updateCasinoConfigHelpers();
+      bjTableEl.textContent = `幸運王冠第 ${bjStats.rounds} 轉完成：拿回 ${formatChipsShort(sum.payout)}（${sign}${formatChipsShort(sum.net)}）`;
+      if (bjStats.rounds % 10 === 0) void syncBlackjackChips(roleId);
+    }
+    if (!stopReason && bjStopMode === "immediate") stopReason = "已強制停止自動幸運王冠。";
+    bjTableEl.textContent = stopReason || "自動幸運王冠已結束。";
+    status(stopReason || "自動幸運王冠已結束。", "blackjack");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    bjTableEl.textContent = `已停止：${msg}`;
+    status(`自動幸運王冠中斷：${msg}`, "blackjack");
+  } finally {
+    endCasinoSessionUi(roleId);
+  }
+}
+
+function runActiveCasinoAuto() {
+  if (activeCasinoGame === "dice") return runDiceAuto();
+  if (activeCasinoGame === "slot") return runSlotAuto();
+  if (activeCasinoGame === "mary") return runMaryAuto();
+  if (activeCasinoGame === "crown") return runCrownAuto();
+  return runBlackjackAuto();
+}
+
+async function runBlackjackAuto() {
+  if (busy || !activeRole || needsRefresh) return;
+  saveCasinoPrefs();
+  const prefs = readBlackjackPrefsFromUi();
+  const roleId = activeRole.id;
+  beginCasinoSessionUi("自動 21 點");
 
   const actionNames = {hit: "要牌", stand: "停牌", double: "加倍"};
   let stopReason = "";
@@ -2572,28 +3266,30 @@ async function runBlackjackAuto() {
     bjTableEl.textContent = `已停止：${msg}`;
     status(`自動 21 點中斷：${msg}`, "blackjack");
   } finally {
-    busy = false;
-    bjStopMode = "";
-    bjStop.disabled = true;
-    bjStop.textContent = "本局後停止";
-    refresh.disabled = false;
-    if (bjFields) bjFields.disabled = needsRefresh;
-    if (bjStart) bjStart.disabled = needsRefresh;
-    mode.disabled = $("market-fields").disabled = needsRefresh;
-    if (!needsRefresh) {
-      updateMode(true);
-      renderMailItems(true);
-      void syncBlackjackChips(roleId);
-    }
-    renderBlackjackStats();
+    endCasinoSessionUi(roleId);
   }
 }
 
-if (bjFields) {
-  bjFields.oninput = saveBlackjackPrefs;
-  bjFields.onchange = saveBlackjackPrefs;
+if (casinoSubtabsEl) {
+  casinoSubtabsEl.onclick = event => {
+    const btn = event.target.closest("[data-casino-game]");
+    if (!btn || btn.disabled) return;
+    selectCasinoGame(btn.dataset.casinoGame);
+  };
 }
-if (bjStart) bjStart.onclick = runBlackjackAuto;
+if (diceQuickChipsEl && diceBetInput) {
+  diceQuickChipsEl.onclick = event => {
+    const btn = event.target.closest("[data-dice-bet]");
+    if (!btn || bjFields?.disabled) return;
+    diceBetInput.value = btn.dataset.diceBet;
+    saveCasinoPrefs();
+  };
+}
+if (bjFields) {
+  bjFields.oninput = saveCasinoPrefs;
+  bjFields.onchange = saveCasinoPrefs;
+}
+if (bjStart) bjStart.onclick = runActiveCasinoAuto;
 if (bjStop) {
   bjStop.onclick = () => {
     if (!busy) return;
@@ -2604,18 +3300,18 @@ if (bjStop) {
     } else {
       bjStopMode = "after_round";
       bjStop.textContent = "立即強制停止";
-      status("已排程於本局打完後停止（再按一次可強制立即停止）", "blackjack");
+      status("已排程於本局結束後停止（再按一次可強制立即停止）", "blackjack");
     }
   };
 }
 if (bjResetStats) {
   bjResetStats.onclick = () => {
-    bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0};
+    bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0, startedAt: 0};
     bjLogs = [];
     renderBlackjackStats();
   };
 }
-loadBlackjackPrefs();
+loadCasinoPrefs();
 renderBlackjackStats();
 
 try {
@@ -2694,7 +3390,7 @@ $("settings-import").onclick = async () => {
     updateRefineSupplyVisibility();
     loadMarketPrefs();
     loadMailPrefs();
-    loadBlackjackPrefs();
+    loadCasinoPrefs();
     const savedTab = tabs.find(tab => tab.id === imported.activeTab);
     if (savedTab) activateToolTab(savedTab);
     $("settings-status").textContent = "已匯入並套用所有設定。";
@@ -2752,6 +3448,25 @@ if (!isPreview) {
   chrome.tabs?.onActivated?.addListener(() => scheduleSync(true));
 }
 
+function applyDynamicToolLabels() {
+  const wsName = jobLabels?.whitesmith || "";
+  const weaponOpt = mode?.querySelector?.('option[value="weapon"]');
+  if (weaponOpt) weaponOpt.textContent = wsName ? `武器 · ${wsName}` : "武器 · 精練技能";
+  const labelFallbacks = {
+    984: "3/4級武器材料",
+    985: "防具材料",
+    1010: "一級金屬",
+    1011: "二級金屬",
+  };
+  for (const [id, fallback] of Object.entries(labelFallbacks)) {
+    const lblEl = $(`refine-label-${id}`);
+    if (!lblEl) continue;
+    const dyn = mailItems?.names?.[id] || "";
+    lblEl.textContent = `${dyn || fallback}上限`;
+  }
+  updateRefineOptionsSummary();
+}
+
 async function initialize(preserve = false) {
   refresh.disabled = true;
   document.body.classList.toggle("floating", floating);
@@ -2775,7 +3490,7 @@ async function initialize(preserve = false) {
     if (!isPreview) syncKeepAwakeTimer(true);
     const catReply = await chrome.runtime.sendMessage({
       type: "ro-vault:get-catalogs",
-      keys: ["toolsCatalog", "marketSlots", "marketTowns", "marketWeights", "mailItems"],
+      keys: ["toolsCatalog", "marketSlots", "marketTowns", "marketWeights", "mailItems", "jobLabels"],
     });
     if (!catReply?.ok || !catReply.catalogs?.toolsCatalog) {
       throw new Error(catReply?.error || "無法載入遊戲資料快取，請先開啟 playpq.com 後按更新。");
@@ -2785,6 +3500,8 @@ async function initialize(preserve = false) {
     marketTowns = catReply.catalogs.marketTowns || {};
     marketWeights = catReply.catalogs.marketWeights || {};
     mailItems = catReply.catalogs.mailItems || {noTradeIds: [], nonStackableIds: [], categories: {}, names: {}};
+    jobLabels = catReply.catalogs.jobLabels && typeof catReply.catalogs.jobLabels === "object" ? catReply.catalogs.jobLabels : {};
+    applyDynamicToolLabels();
     setRefineSupplyDisabled(false);
     await loadGear(preserve);
   } catch (error) {

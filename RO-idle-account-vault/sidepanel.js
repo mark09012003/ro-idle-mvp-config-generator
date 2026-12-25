@@ -393,19 +393,19 @@ const previewScenes = {
     account: null,
     accountId: 900001,
     characters: [
-      { id: 1, name: "範例騎士", baseLv: 60, jobLv: 50, job: "lord_knight", jobLabel: "騎士領主", running: true },
-      { id: 2, name: "範例神官", baseLv: 65, jobLv: 50, job: "high_priest", jobLabel: "神官", running: true },
+      { id: 1, name: "範例角色 A", baseLv: 60, jobLv: 50, job: "lord_knight", jobLabel: "職業 A", running: true },
+      { id: 2, name: "範例角色 B", baseLv: 65, jobLv: 50, job: "high_priest", jobLabel: "職業 B", running: true },
     ],
-    partyLeader: { leaderId: 1, leaderName: "範例騎士", partyId: 1, partyName: "主隊推王", expShare: "even", itemShare: "random" },
+    partyLeader: { leaderId: 1, leaderName: "範例角色 A", partyId: 1, partyName: "主隊推王", expShare: "even", itemShare: "random" },
     cookies: [{ name: "session", value: "alpha-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     localStorageData: { "ro-idle:display": "{\"fontSize\":14}" },
-    activeCharacterName: "範例騎士",
+    activeCharacterName: "範例角色 A",
   },
   beta: {
     loggedIn: true,
     account: null,
     accountId: 900002,
-    characters: [{ id: 3, name: "範例鐵匠", baseLv: 61, job: "blacksmith", jobLabel: "鐵匠", running: false }],
+    characters: [{ id: 3, name: "範例角色 C", baseLv: 61, job: "blacksmith", jobLabel: "職業 C", running: false }],
     partyLeader: null,
     cookies: [{ name: "session", value: "beta-session", domain: "playpq.com", hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     localStorageData: { "ro-idle:display": "{\"fontSize\":16}" },
@@ -546,11 +546,11 @@ const chromeApi = {
 async function buildPreviewProfiles() {
   const alphaPrint = await AccountVault.fingerprintCookies(previewScenes.alpha.cookies);
   const cast = [
-    ["範例騎士", "lord_knight", "騎士領主"],
-    ["範例流氓", "rogue", "流氓"],
-    ["範例盜賊", "rogue", "流氓"],
-    ["範例獵人", "hunter", "獵人"],
-    ["範例武僧", "monk", "武僧"],
+    ["範例角色 A", "lord_knight", "職業 A"],
+    ["範例角色 B", "rogue", "職業 B"],
+    ["範例角色 C", "rogue", "職業 C"],
+    ["範例角色 D", "hunter", "職業 D"],
+    ["範例角色 E", "monk", "職業 E"],
   ];
   const squads = ["主隊", "練功隊", "倉庫隊"];
   return Array.from({ length: 24 }, (_, index) => {
@@ -566,10 +566,10 @@ async function buildPreviewProfiles() {
         ? previewScenes.alpha.characters.map((ch) => ({ ...ch }))
         : index === 4 ? [] : index === 2 ? [
         { id: 201, name, baseLv: 42, jobLv: 18, job, jobLabel, running: true },
-        { id: 202, name: "測試盜賊 A", baseLv: 30, jobLv: 24, job: "thief", jobLabel: "盜賊", running: true },
-        { id: 203, name: "測試初心者 B", baseLv: 12, jobLv: 8, job: "novice", jobLabel: "初學者", running: false },
-        { id: 204, name: "測試刺客 C", baseLv: 55, jobLv: 40, job: "assassin", jobLabel: "刺客", running: false },
-        { id: 205, name: "測試初心者 D", baseLv: 7, jobLv: 3, job: "novice", jobLabel: "初學者", running: false },
+        { id: 202, name: "測試角色 A", baseLv: 30, jobLv: 24, job: "thief", jobLabel: "職業 1", running: true },
+        { id: 203, name: "測試角色 B", baseLv: 12, jobLv: 8, job: "novice", jobLabel: "職業 2", running: false },
+        { id: 204, name: "測試角色 C", baseLv: 55, jobLv: 40, job: "assassin", jobLabel: "職業 3", running: false },
+        { id: 205, name: "測試角色 D", baseLv: 7, jobLv: 3, job: "novice", jobLabel: "職業 2", running: false },
       ] : [{ id: index + 1, name, baseLv: 40 + (index % 21), jobLv: 10 + (index % 40), job, jobLabel, running: index % 5 === 0 }],
       cookies: index === 0
         ? previewScenes.alpha.cookies
@@ -1039,14 +1039,11 @@ function renderProfileRow(profile) {
   head.append(el("span", { class: "row-count" }, [shownDetail(profile)]));
   const actions = el("div", { class: "row-actions" });
   if (AccountVault.isGoogleAccount(profile)) {
-    actions.append(el("img", {
+    actions.append(el("span", {
       class: "google-account-icon",
-      src: "icons/google-account.png",
-      alt: "Google 帳號",
       title: "Google 帳號（手動登入）",
-      width: "18",
-      height: "18",
-    }));
+      "aria-label": "Google 帳號",
+    }, ["G"]));
   } else {
     actions.append(el("button", {
       class: "btn tiny switch",
@@ -3052,7 +3049,7 @@ function buildPreviewSnapshot(charId, charName) {
       autoReturnAfterWing: true,
       combat: { skillOnly: false, unavailable: "recover" },
       partyAssist: true,
-      partyAssistNames: ["主坦騎士"],
+      partyAssistNames: ["範例隊友"],
       partySupport: true,
       autoBerserk: false,
       autoResumeAfterDeath: true,
@@ -3083,7 +3080,7 @@ function buildPreviewSnapshot(charId, charName) {
     };
     previewQuickConfigStore.set(key, {
       ok: true,
-      name: charName || "P大神官Q",
+      name: charName || "範例角色",
       job: "sniper",
       baseLv: 99,
       statPoints: 250,
@@ -3550,6 +3547,25 @@ async function bindItemShortcuts() {
   });
   consume();
 }
+async function syncJobLabelsFromCatalog() {
+  if (preview || !globalThis.chrome?.runtime?.sendMessage) return;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "ro-vault:get-catalogs", keys: ["jobLabels"] });
+    if (res?.ok && res.catalogs?.jobLabels && typeof AccountVault?.setJobLabels === "function") {
+      AccountVault.setJobLabels(res.catalogs.jobLabels);
+      render();
+    }
+  } catch {}
+}
+if (!preview) {
+  void syncJobLabelsFromCatalog();
+  if (globalThis.chrome?.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.pq_cat_meta_v1) void syncJobLabelsFromCatalog();
+    });
+  }
+}
+
 if (!preview && quickConfigController) bindItemShortcuts().catch(error => setToast(error.message));
 
 const openToolsBtn = document.querySelector("#open-tools");

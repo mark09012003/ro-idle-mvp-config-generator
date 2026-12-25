@@ -254,6 +254,100 @@ body, button, input, select, textarea {
 #bj-goal-ore-bar {
   background: #2b8a3e;
 }
+.casino-subtabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface-3, #e5e9f0);
+}
+.casino-subtab {
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.casino-subtab[aria-selected="true"] {
+  background: var(--accent, #2563eb);
+  color: var(--surface, #fff);
+}
+.casino-subtab:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.casino-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.casino-chip-btn {
+  padding: 2px 7px;
+  min-height: 24px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface-2, #f8fafc);
+  color: var(--text);
+  cursor: pointer;
+}
+.casino-chip-btn:hover:not(:disabled) {
+  border-color: var(--accent, #2563eb);
+}
+.mary-custom-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+.mary-custom-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  min-width: 0;
+}
+.mary-custom-cell input {
+  padding: 3px 4px;
+  min-height: 28px;
+  font-size: 12px;
+  text-align: center;
+}
+.casino-eff-line {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border, #d7e0eb);
+  font-variant-numeric: tabular-nums;
+}
+.casino-roi-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  margin-top: 4px;
+}
+.casino-roi-table th,
+.casino-roi-table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  text-align: left;
+  vertical-align: top;
+}
+.casino-roi-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
 @media(max-width: 360px) {
   .bj-guards { grid-template-columns: 1fr 1fr; }
   .bj-guards > :first-child { grid-column: 1 / -1; }

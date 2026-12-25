@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
-  <title>PQ小助手 · 實用工具（精練・攤位・寄信・21點）</title>
+  <title>PQ小助手 · 實用工具（精練・攤位・寄信・娛樂場）</title>
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="tools.css">
   <script defer src="tools-bootstrap.js"></script>
@@ -14,7 +14,7 @@
     <header class="tool-header">
       <div class="brand">
         <h1>PQ小助手 工具</h1>
-        <span class="version-pill">v1.25.0</span>
+        <span class="version-pill">v1.26.0</span>
       </div>
       <div class="header-actions">
         <button id="keep-awake" class="btn-pill" type="button" hidden title="懸浮視窗開啟時定時模擬滑鼠滑動，避免頁面進入休息">● 防休息</button>
@@ -40,7 +40,7 @@
       <button id="tab-refine" type="button" role="tab" aria-controls="panel-refine" aria-selected="true">🔨 精練</button>
       <button id="tab-market" type="button" role="tab" aria-controls="panel-market" aria-selected="false" tabindex="-1">🛒 攤位</button>
       <button id="tab-mail" type="button" role="tab" aria-controls="panel-mail" aria-selected="false" tabindex="-1">✉ 寄信</button>
-      <button id="tab-blackjack" type="button" role="tab" aria-controls="panel-blackjack" aria-selected="false" tabindex="-1">🃏 21點</button>
+      <button id="tab-blackjack" type="button" role="tab" aria-controls="panel-blackjack" aria-selected="false" tabindex="-1">🎰 娛樂場</button>
     </nav>
 
     <main class="app-main">
@@ -50,7 +50,7 @@
             <label class="field">
               <span class="field-label">精練方式</span>
               <select id="mode" disabled>
-                <option value="weapon">武器 · 神工匠</option>
+                <option value="weapon">武器 · 精練技能</option>
                 <option value="weapon-npc">武器 · 精練師</option>
                 <option value="armor">防具 · 精練師</option>
               </select>
@@ -70,10 +70,10 @@
               <label class="check-row"><input id="refine-shop-metals" type="checkbox" disabled><span>倉庫缺一／二級金屬時自動從商店買</span></label>
               <label class="check-row"><input id="refine-buy-materials" type="checkbox" disabled><span>缺材料時自動從目前城鎮攤位購買</span></label>
               <div id="refine-buy-options" class="refine-buy-options" hidden>
-                <label class="field" data-refine-mat="984"><span class="field-label">神之金屬上限</span><input id="refine-max-984" type="number" min="1" step="1" placeholder="留空不買"></label>
-                <label class="field" data-refine-mat="985"><span class="field-label">鋁上限</span><input id="refine-max-985" type="number" min="1" step="1" placeholder="留空不買"></label>
-                <label class="field" data-refine-mat="1010"><span class="field-label">一級金屬上限</span><input id="refine-max-1010" type="number" min="1" step="1" placeholder="留空不買"></label>
-                <label class="field" data-refine-mat="1011"><span class="field-label">二級金屬上限</span><input id="refine-max-1011" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="984"><span class="field-label" id="refine-label-984">3/4級武器材料上限</span><input id="refine-max-984" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="985"><span class="field-label" id="refine-label-985">防具材料上限</span><input id="refine-max-985" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="1010"><span class="field-label" id="refine-label-1010">一級金屬上限</span><input id="refine-max-1010" type="number" min="1" step="1" placeholder="留空不買"></label>
+                <label class="field" data-refine-mat="1011"><span class="field-label" id="refine-label-1011">二級金屬上限</span><input id="refine-max-1011" type="number" min="1" step="1" placeholder="留空不買"></label>
               </div>
               <label id="auto-equip-option" class="check-row" hidden><input id="auto-equip" type="checkbox"><span>自動穿戴防具後精練，完成後換回原裝</span></label>
             </div>
@@ -222,45 +222,194 @@
       </section>
 
       <section id="panel-blackjack" class="tool-panel" role="tabpanel" aria-labelledby="tab-blackjack" hidden>
+        <nav id="casino-subtabs" class="casino-subtabs" role="tablist" aria-label="娛樂場遊戲切換">
+          <button type="button" class="casino-subtab" data-casino-game="blackjack" role="tab" aria-selected="true">21點</button>
+          <button type="button" class="casino-subtab" data-casino-game="dice" role="tab" aria-selected="false">骰子</button>
+          <button type="button" class="casino-subtab" data-casino-game="slot" role="tab" aria-selected="false">賽特</button>
+          <button type="button" class="casino-subtab" data-casino-game="mary" role="tab" aria-selected="false">小瑪莉</button>
+          <button type="button" class="casino-subtab" data-casino-game="crown" role="tab" aria-selected="false">王冠</button>
+        </nav>
+
         <div class="card">
           <div class="card-head">
-            <h2>自動 21 點（娛樂城）</h2>
+            <h2 id="casino-game-title">自動 21 點（娛樂城）</h2>
             <span id="bj-balance" class="badge-soft">籌碼：—</span>
           </div>
           <fieldset id="bj-fields" class="bare-fieldset" disabled>
-            <div class="field-grid-2">
-              <label class="field">
-                <span class="field-label">每門押注</span>
-                <select id="bj-bet">
-                  <option value="10000">1 萬籌碼</option>
-                  <option value="100000">10 萬籌碼</option>
-                  <option value="1000000">100 萬籌碼</option>
-                  <option value="5000000">500 萬籌碼</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="field-label">同時押幾門</span>
-                <select id="bj-hands">
-                  <option value="1">1 門</option>
-                  <option value="2">2 門</option>
-                  <option value="3">3 門</option>
-                </select>
-              </label>
+            <div id="casino-cfg-blackjack" class="casino-cfg-pane">
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">每門押注</span>
+                  <select id="bj-bet">
+                    <option value="10000">1 萬籌碼</option>
+                    <option value="100000">10 萬籌碼</option>
+                    <option value="1000000">100 萬籌碼</option>
+                    <option value="5000000">500 萬籌碼</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">同時押幾門</span>
+                  <select id="bj-hands">
+                    <option value="1">1 門（最省籌碼）</option>
+                    <option value="2">2 門</option>
+                    <option value="3">3 門</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">打法策略</span>
+                  <select id="bj-strategy">
+                    <option value="basic">基本策略（H17 含加倍）</option>
+                    <option value="basic_no_double">穩健基本策略（不加倍）</option>
+                    <option value="conservative">保守策略（硬15+ 停牌）</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">動作間隔（毫秒）</span>
+                  <input id="bj-delay" type="number" min="300" max="5000" step="100" value="600">
+                </label>
+              </div>
+              <p class="helper-text">8 副牌重洗、莊軟 17 必拿、BJ 賠 1.2 倍、贏抽 5%（含加倍基本策略 RTP ≈ 95.5%）。若有未打完牌局會先自動接完。</p>
             </div>
-            <div class="field-grid-2">
-              <label class="field">
-                <span class="field-label">打法策略</span>
-                <select id="bj-strategy">
-                  <option value="basic">基本策略（H17 含加倍）</option>
-                  <option value="basic_no_double">穩健基本策略（不加倍）</option>
-                  <option value="conservative">保守策略（硬15+ 停牌）</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="field-label">動作間隔（毫秒）</span>
-                <input id="bj-delay" type="number" min="300" max="5000" step="100" value="600">
-              </label>
+
+            <div id="casino-cfg-dice" class="casino-cfg-pane" hidden>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">每局押注（1萬～2000萬）</span>
+                  <input id="dice-bet" type="number" min="10000" max="20000000" step="10000" value="1000000">
+                </label>
+                <label class="field">
+                  <span class="field-label">押注方向策略</span>
+                  <select id="dice-strategy">
+                    <option value="big">固定押大（11～17）</option>
+                    <option value="small">固定押小（4～10）</option>
+                    <option value="alternate">交替押注（大↔小）</option>
+                    <option value="follow_last">順勢（跟上局開獎）</option>
+                    <option value="reverse_last">反打（反上局開獎）</option>
+                  </select>
+                </label>
+              </div>
+              <div class="casino-quick-chips" id="dice-quick-chips">
+                <button type="button" class="casino-chip-btn" data-dice-bet="100000">10萬</button>
+                <button type="button" class="casino-chip-btn" data-dice-bet="1000000">100萬</button>
+                <button type="button" class="casino-chip-btn" data-dice-bet="5000000">500萬</button>
+                <button type="button" class="casino-chip-btn" data-dice-bet="10000000">1000萬</button>
+                <button type="button" class="casino-chip-btn" data-dice-bet="20000000">2000萬(滿)</button>
+              </div>
+              <p class="helper-text">固定 25 秒一局、豹子通殺、贏賠 1.95 倍（精確 RTP = 94.79%）。會自動抓每局下注倒數送出並追蹤開獎。</p>
             </div>
+
+            <div id="casino-cfg-slot" class="casino-cfg-pane" hidden>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">基準押注</span>
+                  <select id="slot-bet">
+                    <option value="100000">10 萬籌碼</option>
+                    <option value="1000000">100 萬籌碼</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">模式</span>
+                  <select id="slot-mode">
+                    <option value="normal">普通轉（1× 押注）</option>
+                    <option value="buy">買免費遊戲（50× 押注）</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">轉動間隔（毫秒，≥1050）</span>
+                  <input id="slot-delay" type="number" min="1050" max="5000" step="50" value="1200">
+                </label>
+                <div class="field">
+                  <span class="field-label">每轉實際花費</span>
+                  <span id="slot-cost-preview" class="meta-chip">10 萬</span>
+                </div>
+              </div>
+              <p class="helper-text">伺服器冷卻 1 秒。買免費遊戲單次押注可達 5,000 萬、推速全場最快，但波動極大請務必設定停損。</p>
+            </div>
+
+            <div id="casino-cfg-mary" class="casino-cfg-pane" hidden>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">每分籌碼</span>
+                  <select id="mary-unit">
+                    <option value="1000">1,000 籌碼／分</option>
+                    <option value="10000" selected>10,000 籌碼／分</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">押注組合</span>
+                  <select id="mary-preset">
+                    <option value="all_max">8 格全滿（400 分）</option>
+                    <option value="all_10">8 格均押（80 分）</option>
+                    <option value="high_only">高倍 4 格（170 分）</option>
+                    <option value="low_steady">穩健低倍 4 格（150 分）</option>
+                    <option value="bar_jackpot">專攻 BAR 彩金（50 分）</option>
+                    <option value="custom">自訂 8 格分數…</option>
+                  </select>
+                </label>
+              </div>
+              <div id="mary-custom-grid" class="mary-custom-grid" hidden>
+                <label class="mary-custom-cell"><span>BAR ×100</span><input type="number" data-mary-idx="0" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>77 ×40</span><input type="number" data-mary-idx="1" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>⭐ ×30</span><input type="number" data-mary-idx="2" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>🍉 ×20</span><input type="number" data-mary-idx="3" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>🔔 ×20</span><input type="number" data-mary-idx="4" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>🍋 ×15</span><input type="number" data-mary-idx="5" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>🍊 ×10</span><input type="number" data-mary-idx="6" min="0" max="50" value="50"></label>
+                <label class="mary-custom-cell"><span>🍎 ×5</span><input type="number" data-mary-idx="7" min="0" max="50" value="50"></label>
+              </div>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">贏錢自動比倍</span>
+                  <select id="mary-double-mode">
+                    <option value="off">不比倍（建議，避免 7.69% 抽水）</option>
+                    <option value="all">全部比倍</option>
+                    <option value="half">一半比倍</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">動作間隔（毫秒，≥1550）</span>
+                  <input id="mary-delay" type="number" min="1550" max="5000" step="50" value="1700">
+                </label>
+              </div>
+              <div id="mary-double-extra" class="field-grid-2" hidden>
+                <label class="field">
+                  <span class="field-label">比倍猜法</span>
+                  <select id="mary-double-guess">
+                    <option value="big">固定猜大（8～13）</option>
+                    <option value="small">固定猜小（1～6）</option>
+                    <option value="alternate">交替（大↔小）</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">最多連比次數（1～5）</span>
+                  <input id="mary-double-max" type="number" min="1" max="5" step="1" value="1">
+                </label>
+              </div>
+              <p id="mary-cost-note" class="helper-text">每轉花費：400 萬籌碼（400 分 × 1 萬）。比倍 7 莊家吃（勝率 6/13），刷進度建議維持不比倍。</p>
+            </div>
+
+            <div id="casino-cfg-crown" class="casino-cfg-pane" hidden>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">每轉押注</span>
+                  <select id="crown-bet">
+                    <option value="10000">1 萬籌碼</option>
+                    <option value="100000">10 萬籌碼</option>
+                    <option value="1000000" selected>100 萬籌碼</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">轉動間隔（毫秒，≥1250）</span>
+                  <input id="crown-delay" type="number" min="1250" max="5000" step="50" value="1400">
+                </label>
+              </div>
+              <p id="crown-jp-note" class="helper-text">三軸五線，伺服器冷卻 1.2 秒，中線三王冠拉彩金（200×～500×）。</p>
+            </div>
+
             <div class="bj-guards">
               <label class="field">
                 <span class="field-label">最多局數（0=不限）</span>
@@ -276,7 +425,6 @@
               </label>
             </div>
           </fieldset>
-          <p class="helper-text">規則：8 副牌每局重洗、莊家軟 17 必拿（H17）、無分牌／保險／投降、贏錢抽 5% 手續費。若已有未打完的牌局會先自動打完再繼續。</p>
         </div>
 
         <div class="card">
@@ -302,6 +450,25 @@
             </div>
             <div class="bj-goal-track"><i id="bj-goal-ore-bar" style="width:0%"></i></div>
           </div>
+          <p id="casino-eff-line" class="casino-eff-line">本輪實測效率：尚無資料（開始遊玩後自動計算實際耗損率與推速）</p>
+          <details class="accordion">
+            <summary>📊 各遊戲「累計贏」進度條效益對照</summary>
+            <div class="accordion-body">
+              <table class="casino-roi-table">
+                <thead>
+                  <tr><th>遊戲</th><th>成本／RTP</th><th>最高推速</th><th>進度條評價</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><b>21點 1門</b></td><td>RTP ~95.5%<br>耗損 ~10.3%</td><td>~6,000萬+/分</td><td>★ 省籌碼首選（基本含加倍）</td></tr>
+                  <tr><td><b>21點 3門</b></td><td>RTP ~95.4%<br>淨贏抵銷較多</td><td>~1.1億+/分</td><td>快，若算單局淨贏較 1 門貴</td></tr>
+                  <tr><td><b>骰子</b></td><td>RTP 94.79%<br>耗損 ~11.3%</td><td>~2,200萬/分</td><td>穩但慢（25秒限1局）</td></tr>
+                  <tr><td><b>賽特買免</b></td><td>伺服器權重<br>極高波動</td><td>極快(5千萬/秒)</td><td>速刷天花板，風險最大</td></tr>
+                  <tr><td><b>小瑪莉</b></td><td>伺服器權重<br>忌玩比倍</td><td>~400萬押/1.5秒</td><td>比倍抽水 7.69% 勿開</td></tr>
+                  <tr><td><b>王冠</b></td><td>伺服器權重<br>上限100萬</td><td>~4,200萬押/分</td><td>推速偏慢，適合搶滿彩金</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
         </div>
 
         <div class="card">
@@ -311,10 +478,10 @@
           </div>
           <div id="bj-stats" class="bj-stats">
             <span class="bj-stat">局數：<b id="bj-stat-rounds">0</b></span>
-            <span class="bj-stat">勝／BJ／平／敗：<b id="bj-stat-wpl">0 / 0 / 0 / 0</b></span>
+            <span class="bj-stat">勝／特獎／平／敗：<b id="bj-stat-wpl">0 / 0 / 0 / 0</b></span>
             <span class="bj-stat">淨損益：<b id="bj-stat-net">0</b></span>
           </div>
-          <p id="bj-table" class="callout callout-info">尚未開始，點擊下方「開始自動 21 點」。</p>
+          <p id="bj-table" class="callout callout-info">尚未開始，選擇遊戲後點擊下方按鈕啟動。</p>
           <div id="bj-log" class="bj-log" aria-live="polite"></div>
         </div>
 

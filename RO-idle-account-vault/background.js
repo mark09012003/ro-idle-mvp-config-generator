@@ -6,11 +6,19 @@ const CATALOG_SLICE_PREFIX = "pq_cat_slice_";
 const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
 const CATALOG_SLICE_NAMES = [
   "roCatalog", "mapDrops", "monsterLabels", "monsterMeta", "skillLabels",
+  "jobLabels", "homunLabels", "worldMeta",
   "itemLabels", "logEventLabels", "dropCatalog", "equipReq", "toolsCatalog",
   "mailItems", "marketSlots", "marketTowns", "marketWeights",
 ];
 let catalogSyncInFlight = null;
 let lastPackSyncTriggerAt = 0;
+
+chrome.storage.local.get(CATALOG_SLICE_PREFIX + "jobLabels").then(raw => {
+  const jl = raw?.[CATALOG_SLICE_PREFIX + "jobLabels"];
+  if (jl && typeof jl === "object" && typeof AccountVault?.setJobLabels === "function") {
+    AccountVault.setJobLabels(jl);
+  }
+}).catch(() => {});
 
 async function readResourcePackFromOpenTabs(watchManifest = {}) {
   try {
@@ -114,8 +122,13 @@ async function syncRuntimeCatalogs(forceRefresh = false) {
       const parsedPack = CatalogCache.parsePackAsset(packText);
       const petLabels = CatalogCache.parsePetStatusAndBuffLabels(petText);
       const regionRules = CatalogCache.parseRegionRulesFromGameplay(gameplayText);
+      const stageDefs = CatalogCache.parseContentStagesFromGameplay(gameplayText);
+      const defaultSwitches = CatalogCache.parseWorldSwitchesFromGameplay(gameplayText);
       const unlockedPaths = new Set(packState.paths || []);
-      const built = CatalogCache.buildAllCatalogs(parsedPack, petLabels, unlockedPaths, regionRules);
+      const built = CatalogCache.buildAllCatalogs(parsedPack, petLabels, unlockedPaths, regionRules, stageDefs, defaultSwitches);
+      if (built.jobLabels && typeof AccountVault?.setJobLabels === "function") {
+        AccountVault.setJobLabels(built.jobLabels);
+      }
 
       const nextMeta = {
         assetKey,

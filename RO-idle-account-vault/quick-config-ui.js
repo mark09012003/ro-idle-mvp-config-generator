@@ -2,15 +2,15 @@
   const M = root.QuickConfigModel;
   const S = root.QuickConfigSmart;
 
-  const ESCAPE_ACTIONS = [
+  const ESCAPE_ACTION_BASE = [
     ["none", "不逃"],
-    ["fly", "蒼蠅翅膀"],
-    ["butterfly", "蝴蝶翅膀"],
+    ["fly", "隨機瞬移", 601],
+    ["butterfly", "返回城鎮", 602],
   ];
-  const DANGER_ACTIONS = [
+  const DANGER_ACTION_BASE = [
     ["none", "不逃"],
-    ["fly", "蒼蠅翅膀"],
-    ["butterfly", "蝴蝶翅膀"],
+    ["fly", "隨機瞬移", 601],
+    ["butterfly", "返回城鎮", 602],
     ["teleport", "瞬間移動"],
   ];
   const REPAIR_MODES = [
@@ -254,7 +254,7 @@
       catalogs.loading = (async () => {
         const res = await root.chrome?.runtime?.sendMessage?.({
           type: "ro-vault:get-catalogs",
-          keys: ["roCatalog", "mapDrops", "dropCatalog", "itemLabels", "monsterLabels", "monsterMeta", "skillLabels"],
+          keys: ["roCatalog", "mapDrops", "dropCatalog", "itemLabels", "monsterLabels", "monsterMeta", "skillLabels", "jobLabels", "homunLabels", "worldMeta"],
         }).catch(() => null);
         const data = res?.ok && res.catalogs ? res.catalogs : {};
         const maps = Array.isArray(data.roCatalog) ? data.roCatalog : [];
@@ -264,6 +264,25 @@
         const monstersObj = data.monsterLabels && typeof data.monsterLabels === "object" ? data.monsterLabels : {};
         const monsterMetaObj = data.monsterMeta && typeof data.monsterMeta === "object" ? data.monsterMeta : {};
         const skills = data.skillLabels && typeof data.skillLabels === "object" ? data.skillLabels : {};
+        catalogs.jobLabels = data.jobLabels && typeof data.jobLabels === "object" ? data.jobLabels : {};
+        catalogs.homunLabels = data.homunLabels && typeof data.homunLabels === "object" ? data.homunLabels : {};
+        catalogs.worldMeta = data.worldMeta && typeof data.worldMeta === "object" ? data.worldMeta : null;
+        if (Object.keys(catalogs.jobLabels).length && root.AccountVault?.setJobLabels) {
+          root.AccountVault.setJobLabels(catalogs.jobLabels);
+        }
+        if (catalogs.worldMeta && M.setWorldMeta) {
+          M.setWorldMeta(catalogs.worldMeta);
+          if (catalogs.worldMeta.defaultSwitches && catalogs.worldSwitches.source === "default") {
+            catalogs.worldSwitches = {
+              stage: catalogs.worldMeta.defaultSwitches.stage,
+              mapRegions: {},
+              mapRegionsHashed: catalogs.worldMeta.defaultSwitches.mapRegionsHashed || {},
+              source: "catalog",
+              bundleUrl: "",
+              checkedAt: Date.now(),
+            };
+          }
+        }
         catalogs.maps = Array.isArray(maps) ? maps : [];
         catalogs.mapById = new Map(catalogs.maps.map((m) => [m.id, m]));
         catalogs.mapDrops = mapDrops && typeof mapDrops === "object" ? mapDrops : {};
@@ -330,6 +349,15 @@
         void detectLiveWorldSwitches(false);
       })();
       return catalogs.loading;
+    }
+
+    function resolveActionOptions(baseList) {
+      return baseList.map(([val, fallback, itemId]) => {
+        if (!itemId) return [val, fallback];
+        const entry = catalogs.itemById.get(itemId);
+        const name = entry?.name || "";
+        return [val, name && !/^#[0-9A-Z]{6,}$/.test(name) ? name : fallback];
+      });
     }
 
     function itemName(id) {
@@ -2583,14 +2611,16 @@
         ]),
       ]);
 
+      const escapeActions = resolveActionOptions(ESCAPE_ACTION_BASE);
+      const dangerActions = resolveActionOptions(DANGER_ACTION_BASE);
       const escapeCard = el("div", { class: "qc-card" }, [
         el("h3", { class: "qc-card-title" }, ["逃生與安全防護"]),
-        el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["低 HP", makeNumInput(esc.lowHp.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowHp.belowPercent = v; })), "%"]), makeSelect(ESCAPE_ACTIONS, esc.lowHp.action, (v) => updateDraft((cfg) => { cfg.escape.lowHp.action = v; }))]),
-        el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["被圍攻", makeNumInput(d.siegeThreshold, 1, 20, (v) => updateDraft((cfg) => { cfg.siegeThreshold = v; })), "隻"]), makeSelect(ESCAPE_ACTIONS, esc.siege, (v) => updateDraft((cfg) => { cfg.escape.siege = v; }))]),
-        el("div", { class: "qc-row" }, ["危險怪", makeSelect(DANGER_ACTIONS, esc.danger, (v) => updateDraft((cfg) => { cfg.escape.danger = v; }))]),
+        el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["低 HP", makeNumInput(esc.lowHp.belowPercent, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowHp.belowPercent = v; })), "%"]), makeSelect(escapeActions, esc.lowHp.action, (v) => updateDraft((cfg) => { cfg.escape.lowHp.action = v; }))]),
+        el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["被圍攻", makeNumInput(d.siegeThreshold, 1, 20, (v) => updateDraft((cfg) => { cfg.siegeThreshold = v; })), "隻"]), makeSelect(escapeActions, esc.siege, (v) => updateDraft((cfg) => { cfg.escape.siege = v; }))]),
+        el("div", { class: "qc-row" }, ["危險怪", makeSelect(dangerActions, esc.danger, (v) => updateDraft((cfg) => { cfg.escape.danger = v; }))]),
         el("div", { class: "qc-row-wrap" }, [
           makeCheckboxRow("避開 MVP", esc.avoidMvp, (v) => updateDraft((cfg) => { cfg.escape.avoidMvp = v; })),
-          makeCheckboxRow("蝴蝶回城自動重返", d.autoReturnAfterWing, (v) => updateDraft((cfg) => { cfg.autoReturnAfterWing = v; })),
+          makeCheckboxRow("回城逃生自動重返", d.autoReturnAfterWing, (v) => updateDraft((cfg) => { cfg.autoReturnAfterWing = v; })),
         ]),
         el("details", { class: "qc-details", open: Boolean(qstate.openDetails.escAdv) }, [
           el("summary", { onClick: (e) => { qstate.openDetails.escAdv = !e.currentTarget.parentElement.open; } }, ["進階逃生（等級差／低 SP／重擊／連 Miss）", el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
@@ -2599,10 +2629,10 @@
               el("label", { class: "qc-field" }, ["危險等級差", makeNumInput(esc.dangerLvGap, 0, 99, (v) => updateDraft((cfg) => { cfg.escape.dangerLvGap = v; }))]),
               el("label", { class: "qc-field" }, ["先撿秒數", makeNumInput(esc.lootFirstSec, 0, 60, (v) => updateDraft((cfg) => { cfg.escape.lootFirstSec = v; }))]),
             ]),
-            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["無怪", makeNumInput(esc.searchTimeoutSec, 1, 300, (v) => updateDraft((cfg) => { cfg.escape.searchTimeoutSec = v; })), "秒"]), makeSelect(ESCAPE_ACTIONS, esc.noTarget, (v) => updateDraft((cfg) => { cfg.escape.noTarget = v; }))]),
-            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["低 SP", makeNumInput(esc.lowSp?.belowPercent || 10, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowSp = { action: cfg.escape.lowSp?.action || "none", belowPercent: v }; })), "%"]), makeSelect(ESCAPE_ACTIONS, esc.lowSp?.action || "none", (v) => updateDraft((cfg) => { if (v === "none") delete cfg.escape.lowSp; else cfg.escape.lowSp = { action: v, belowPercent: cfg.escape.lowSp?.belowPercent || 10 }; }))]),
-            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["重擊 ≥", makeNumInput(esc.bigHit?.damage || 3000, 1, 999999, (v) => updateDraft((cfg) => { cfg.escape.bigHit = { action: cfg.escape.bigHit?.action || "none", damage: v }; }), true)]), makeSelect(ESCAPE_ACTIONS, esc.bigHit?.action || "none", (v) => updateDraft((cfg) => { if (v === "none") delete cfg.escape.bigHit; else cfg.escape.bigHit = { action: v, damage: cfg.escape.bigHit?.damage || 3000 }; }))]),
-            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["連 Miss ≥", makeNumInput(esc.missStreak?.count || 5, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.missStreak = { action: cfg.escape.missStreak?.action || "none", count: v }; })), "次"]), makeSelect(ESCAPE_ACTIONS, esc.missStreak?.action || "none", (v) => updateDraft((cfg) => { if (v === "none") delete cfg.escape.missStreak; else cfg.escape.missStreak = { action: v, count: cfg.escape.missStreak?.count || 5 }; }))]),
+            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["無怪", makeNumInput(esc.searchTimeoutSec, 1, 300, (v) => updateDraft((cfg) => { cfg.escape.searchTimeoutSec = v; })), "秒"]), makeSelect(escapeActions, esc.noTarget, (v) => updateDraft((cfg) => { cfg.escape.noTarget = v; }))]),
+            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["低 SP", makeNumInput(esc.lowSp?.belowPercent || 10, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.lowSp = { action: cfg.escape.lowSp?.action || "none", belowPercent: v }; })), "%"]), makeSelect(escapeActions, esc.lowSp?.action || "none", (v) => updateDraft((cfg) => { if (v === "none") delete cfg.escape.lowSp; else cfg.escape.lowSp = { action: v, belowPercent: cfg.escape.lowSp?.belowPercent || 10 }; }))]),
+            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["重擊 ≥", makeNumInput(esc.bigHit?.damage || 3000, 1, 999999, (v) => updateDraft((cfg) => { cfg.escape.bigHit = { action: cfg.escape.bigHit?.action || "none", damage: v }; }), true)]), makeSelect(escapeActions, esc.bigHit?.action || "none", (v) => updateDraft((cfg) => { if (v === "none") delete cfg.escape.bigHit; else cfg.escape.bigHit = { action: v, damage: cfg.escape.bigHit?.damage || 3000 }; }))]),
+            el("div", { class: "qc-row" }, [el("span", { class: "qc-num-unit" }, ["連 Miss ≥", makeNumInput(esc.missStreak?.count || 5, 1, 99, (v) => updateDraft((cfg) => { cfg.escape.missStreak = { action: cfg.escape.missStreak?.action || "none", count: v }; })), "次"]), makeSelect(escapeActions, esc.missStreak?.action || "none", (v) => updateDraft((cfg) => { if (v === "none") delete cfg.escape.missStreak; else cfg.escape.missStreak = { action: v, count: cfg.escape.missStreak?.count || 5 }; }))]),
           ]),
         ]),
       ]);
@@ -3236,21 +3266,22 @@
       const renderQuickChips = (presets) => el("div", { class: "qc-sel-pills" }, presets.map((p) => {
         const active = configuredIds.has(p.id);
         const srcLbl = p.source === "townBuy" ? "商店" : "倉庫";
+        const chipLabel = itemName(p.id);
         return el("button", {
           type: "button",
           class: `qc-mc-pill${active ? " is-active" : ""}`,
-          title: active ? `點擊移除「${p.label}」補給` : `一鍵加入：${srcLbl} 少於 ${p.below} 補到 ${p.qty}`,
+          title: active ? `點擊移除「${chipLabel}」補給` : `一鍵加入：${srcLbl} 少於 ${p.below} 補到 ${p.qty}`,
           onClick: () => {
             if (active) {
               updateDraft((cfg) => { M.setSupplyRule(cfg, p.id, { source: "remove" }); }, true);
-              setSupMsg(`已移除 ${p.label} 補給`, "ok");
+              setSupMsg(`已移除 ${chipLabel} 補給`, "ok");
             } else {
               let linked = null;
               updateDraft((cfg) => { linked = M.setSupplyRule(cfg, p.id, { source: p.source, below: p.below, qty: p.qty }).autoLinkedArrow; }, true);
-              setSupMsg(`✓ 已加入 ${p.label}（${srcLbl} <${p.below}→${p.qty}）${linked ? `，並自動勾選開「${itemName(linked)}」筒` : ""}`, "ok");
+              setSupMsg(`✓ 已加入 ${chipLabel}（${srcLbl} <${p.below}→${p.qty}）${linked ? `，並自動勾選開「${itemName(linked)}」筒` : ""}`, "ok");
             }
           },
-        }, [active ? `✓ ${p.label}` : `+ ${p.label}`]);
+        }, [active ? `✓ ${chipLabel}` : `+ ${chipLabel}`]);
       }));
 
       // Card 1: Unified Potions / Wings / Gems / Consumables Supply (Always First!)
@@ -3335,7 +3366,7 @@
           el("div", { class: "qc-details-body" }, [
             el("div", { class: "qc-sel-pills" }, M.QUIVER_ARROWS.map((a) => {
               const on = (d.autoBuy.quivers || []).includes(a.id);
-              return el("button", { type: "button", class: `qc-mc-pill${on ? " is-active" : ""}`, onClick: () => updateDraft((cfg) => { cfg.autoBuy.quivers = M.toggleIdInList(cfg.autoBuy.quivers, a.id); }, true) }, [a.name]);
+              return el("button", { type: "button", class: `qc-mc-pill${on ? " is-active" : ""}`, onClick: () => updateDraft((cfg) => { cfg.autoBuy.quivers = M.toggleIdInList(cfg.autoBuy.quivers, a.id); }, true) }, [itemName(a.id)]);
             })),
           ]),
         ]),

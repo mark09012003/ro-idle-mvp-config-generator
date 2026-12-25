@@ -852,7 +852,23 @@ input[type="search"],
 .google-account-toggle { display:inline-flex; align-items:center; gap:5px; margin:3px 0; }
 #remember-current[hidden], .new-account-form .field[hidden] { display:none; }
 
-.row-actions .google-account-icon { grid-column: 4; justify-self: center; display: block; }
+.row-actions .google-account-icon {
+  grid-column: 4;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #e8f0fe;
+  color: #1a73e8;
+  border: 1px solid #c6dafc;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  user-select: none;
+}
 
 /* 巡迴配置批次套用卡片 */
 .route-apply {

@@ -49,53 +49,20 @@ function cookieSetDetails(cookie) {
     return details;
   }
 
-const JOBS = {
-  novice: "初學者",
-  supernovice: "超級初心者",
-  swordman: "劍士",
-  mage: "魔法師",
-  archer: "弓箭手",
-  acolyte: "服事",
-  merchant: "商人",
-  thief: "盜賊",
-  knight: "騎士",
-  wizard: "巫師",
-  hunter: "獵人",
-  priest: "祭司",
-  blacksmith: "鐵匠",
-  assassin: "刺客",
-  crusader: "十字軍",
-  sage: "賢者",
-  rogue: "流氓",
-  alchemist: "鍊金術師",
-  monk: "武道家",
-  bard: "吟遊詩人",
-  dancer: "舞孃",
-  novice_high: "初學者",
-  swordman_high: "劍士",
-  mage_high: "魔法師",
-  archer_high: "弓箭手",
-  acolyte_high: "服事",
-  merchant_high: "商人",
-  thief_high: "盜賊",
-  lord_knight: "騎士領主",
-  assassin_cross: "十字刺客",
-  sniper: "神射手",
-  high_priest: "神官",
-  high_wizard: "超魔導師",
-  whitesmith: "神工匠",
-  paladin: "聖殿十字軍",
-  stalker: "神行太保",
-  clown: "搞笑藝人",
-  gypsy: "冷豔舞姬",
-  champion: "武術宗師",
-  professor: "智者",
-  creator: "創造者",
-};
+let dynamicJobLabels = {};
+
+function setJobLabels(labels) {
+  dynamicJobLabels = labels && typeof labels === "object" ? { ...labels } : {};
+}
+
+function getJobLabels() {
+  return dynamicJobLabels;
+}
 
 function jobName(job) {
   if (typeof job !== "string") return "";
-  return JOBS[job.trim()] || "";
+  const key = job.trim();
+  return dynamicJobLabels[key] || "";
 }
 
 function authBags(me) {
@@ -176,7 +143,7 @@ function pickCharacters(payload) {
       baseLv: typeof level === "number" ? level : null,
       jobLv: typeof jobLevel === "number" ? jobLevel : null,
       job,
-      jobLabel: job ? (JOBS[job] || job) : null,
+      jobLabel: job ? (jobName(job) || job) : null,
       running: Boolean(character && character.running),
     };
   });
@@ -611,6 +578,8 @@ function mergeVaultBackup(current, backup) {
     updateGoogleCharacters,
     pickGoogleAccount,
     jobName,
+    setJobLabels,
+    getJobLabels,
     combineCharacters,
     pickCharacters,
     profileMatchesLogin,

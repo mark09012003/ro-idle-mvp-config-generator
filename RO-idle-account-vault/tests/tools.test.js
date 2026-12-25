@@ -140,3 +140,91 @@ test("blackjack H17 basic strategy, hand totals, settlement summary, and auto-st
   assert.equal(m.card.left, 0);
   assert.equal(m.card.toNext, 2950000000);
 });
+
+test("casino modules: dice, slot, mary, crown helpers, efficiency metrics, and settings sync", async () => {
+  const Casino = await import("../tools/casino.mjs");
+  const {exportAllSettings, importAllSettings, sanitizeCasinoPrefs} = await import("../tools/settings.mjs");
+
+  // Dice
+  assert.equal(Casino.sanitizeDiceBet(5000), 10000);
+  assert.equal(Casino.sanitizeDiceBet(25000000), 20000000);
+  assert.equal(Casino.sanitizeDiceBet(123456), 120000);
+  assert.equal(Casino.decideDiceSide("big", 0, "小"), "big");
+  assert.equal(Casino.decideDiceSide("small", 0, "大"), "small");
+  assert.equal(Casino.decideDiceSide("alternate", 0, ""), "big");
+  assert.equal(Casino.decideDiceSide("alternate", 1, ""), "small");
+  assert.equal(Casino.decideDiceSide("follow_last", 2, "小"), "small");
+  assert.equal(Casino.decideDiceSide("reverse_last", 2, "大"), "small");
+
+  const dWin = Casino.summarizeDiceSettlement({ dice: [4, 5, 6], total: 15, result: "大" }, { side: "big", bet: 1000000 });
+  assert.equal(dWin.win, true);
+  assert.equal(dWin.payout, 1950000);
+  assert.equal(dWin.fee, 50000);
+  assert.equal(dWin.net, 950000);
+  assert.equal(dWin.won, 950000);
+
+  const dTriple = Casino.summarizeDiceSettlement({ dice: [4, 4, 4], total: 12, result: "豹子" }, { side: "big", bet: 1000000 });
+  assert.equal(dTriple.win, false);
+  assert.equal(dTriple.payout, 0);
+  assert.equal(dTriple.net, -1000000);
+  assert.equal(dTriple.won, 0);
+
+  const now = 100000;
+  assert.equal(Casino.computeDicePhase({ betOpenMs: now + 2000, betCloseMs: now + 12000, endsMs: now + 22000 }, now).phase, "wait_open");
+  assert.equal(Casino.computeDicePhase({ betOpenMs: now - 1000, betCloseMs: now + 9000, endsMs: now + 19000 }, now).phase, "open");
+  assert.equal(Casino.computeDicePhase({ betOpenMs: now - 12000, betCloseMs: now - 1000, endsMs: now + 9000 }, now).phase, "locked");
+
+  // Slot
+  assert.equal(Casino.slotSpinCost(1000000, false), 1000000);
+  assert.equal(Casino.slotSpinCost(1000000, true), 50000000);
+  assert.deepEqual(Casino.buildSlotCommand(1000000, true), { type: "slotSpin", bet: 1000000, buy: true });
+  const sRes = Casino.summarizeSlotResult({ bet: 1000000, bought: true, total: 65000000, freeSpins: 10 });
+  assert.equal(sRes.cost, 50000000);
+  assert.equal(sRes.net, 15000000);
+  assert.equal(sRes.won, 15000000);
+  assert.equal(sRes.win, true);
+
+  // Mary
+  const mMax = Casino.resolveMaryBets("all_max");
+  assert.deepEqual(mMax, [50, 50, 50, 50, 50, 50, 50, 50]);
+  assert.equal(Casino.marySpinCost(10000, mMax), 4000000);
+  assert.deepEqual(Casino.buildMaryCommand(10000, [0, 0, 0, 0, 0, 0, 0, 0]), {
+    type: "marySpin", unit: 10000, bets: [0, 0, 0, 0, 0, 0, 0, 10],
+  });
+  assert.deepEqual(Casino.buildMaryDoubleCommand("half", "small"), { type: "maryDouble", mode: "half", guess: "small" });
+  const mSum = Casino.summarizeMaryResult({ cost: 4000000, total: 12000000, wins: [{ cell: 1 }], jackpot: { amount: 5000000 } });
+  assert.equal(mSum.net, 8000000);
+  assert.equal(mSum.won, 8000000);
+  assert.equal(mSum.jackpot.amount, 5000000);
+
+  // Crown
+  assert.deepEqual(Casino.buildCrownCommand(1000000), { type: "crownSpin", bet: 1000000 });
+  const cSum = Casino.summarizeCrownResult({ bet: 1000000, total: 5000000, wins: [[1, 1, 1]], jackpot: false });
+  assert.equal(cSum.net, 4000000);
+  assert.equal(cSum.hitLines, 1);
+
+  // Efficiency metrics
+  const eff = Casino.computeCasinoEfficiency({ won: 100000000, net: -10300000, elapsedMs: 600000 });
+  assert.ok(Math.abs(eff.lossPerWonPct - 10.3) < 0.01);
+  assert.equal(Math.round(eff.wonPerHour), 600000000);
+
+  // Casino settings sanitize + export/import round-trip
+  const cp = sanitizeCasinoPrefs({ activeGame: "slot", slot: { bet: 1000000, buy: true, delayMs: 500 }, dice: { bet: 99999999, strategy: "alternate" } });
+  assert.equal(cp.activeGame, "slot");
+  assert.equal(cp.slot.buy, true);
+  assert.equal(cp.slot.delayMs, 1050);
+  assert.equal(cp.dice.bet, 20000000);
+  assert.equal(cp.dice.strategy, "alternate");
+
+  const mem = new Map();
+  const fakeStore = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: k => mem.delete(k) };
+  fakeStore.setItem("casino-prefs-v1", JSON.stringify(cp));
+  const exported = exportAllSettings(fakeStore);
+  assert.equal(exported.casinoPrefs.activeGame, "slot");
+  assert.equal(exported.casinoPrefs.slot.buy, true);
+  const mem2 = new Map();
+  const fakeStore2 = { getItem: k => mem2.get(k) ?? null, setItem: (k, v) => mem2.set(k, v), removeItem: k => mem2.delete(k) };
+  const imported = importAllSettings(JSON.stringify(exported), fakeStore2);
+  assert.equal(imported.casinoPrefs.activeGame, "slot");
+  assert.equal(imported.casinoPrefs.dice.strategy, "alternate");
+});

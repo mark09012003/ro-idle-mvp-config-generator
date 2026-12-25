@@ -14,8 +14,8 @@
   ];
   const UNAVAILABLE_MODES = [
     ["recover", "安全回復"],
-    ["fly", "蒼蠅瞬移"],
-    ["butterfly", "蝴蝶回城"],
+    ["fly", "隨機瞬移"],
+    ["butterfly", "返回城鎮"],
     ["teleport", "瞬移技能"],
   ];
   const EQUIP_SLOTS = [
@@ -118,18 +118,19 @@
         ]);
       } else if (def.type === "jobList") {
         const list = Array.isArray(val) ? val : [];
-        const jobOpts = M.JOB_FAMILY_OPTIONS.map(([jid, jlabel]) => ({
+        const famPairs = M.getJobFamilyOptions ? M.getJobFamilyOptions(catalogs.jobLabels) : M.JOB_FAMILY_OPTIONS;
+        const jobOpts = famPairs.map(([jid, jlabel]) => ({
           value: jid, label: jlabel, subtitle: jid, tags: ["all"], recommended: false, recScore: 0,
         }));
         editorNode = el("div", { class: "qc-cond-multi" }, [
           list.length ? el("div", { class: "qc-sel-pills" }, list.map((jid) => el("span", { class: "qc-sel-pill" }, [
-            buildEnumSummary([jid], M.JOB_FAMILY_OPTIONS),
+            buildEnumSummary([jid], famPairs),
             el("button", { class: "qc-chip-x", type: "button", onClick: () => patch(key, list.filter((x) => x !== jid), true) }, ["×"]),
           ]))) : null,
           S ? S.createSmartCombobox(el, {
             options: jobOpts,
             value: "",
-            placeholder: "搜尋職業（如 騎士、祭司、神射）…",
+            placeholder: "搜尋職業…",
             emptyLabel: "+ 加入職業…",
             actionLabel: "+ 加",
             activeSet: new Set(list),
@@ -1004,10 +1005,16 @@
     ]);
 
     // Homun (collapsible)
-    const homunSkillSel = makeSelect(M.HOMUN_SKILLS, M.HOMUN_SKILLS[0][0], () => {});
+    const formatHomunSkillOption = (sid, prefix) => {
+      const skName = ctx.skillName ? ctx.skillName(sid) : (catalogs.skills?.[sid] || sid);
+      const spName = catalogs.homunLabels?.[prefix] || "";
+      return spName && !/^#[0-9A-Z]{6,}$/.test(spName) ? `${skName}（${spName}）` : skName;
+    };
+    const homunSkillOptions = M.HOMUN_SKILLS.map(([sid, prefix]) => [sid, formatHomunSkillOption(sid, prefix)]);
+    const homunSkillSel = makeSelect(homunSkillOptions, homunSkillOptions[0][0], () => {});
     const homunDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.homunCard) }, [
       el("summary", { onClick: () => { qstate.openDetails.homunCard = !homunDet.open; } }, [
-        "人工生命體（鍊金／創造）",
+        "人工生命體",
         el("span", { class: "qc-pill-tag" }, [`${(d.homun.skills || []).length} 技`]),
       ]),
       el("div", { class: "qc-details-body" }, [
@@ -1017,7 +1024,7 @@
         ]),
         makeCheckboxRow("無食物且飢餓危險時自動安息", d.homun.restWhenStarving, (v) => updateDraft((cfg) => { cfg.homun.restWhenStarving = v; })),
         ...(d.homun.skills || []).map((hs, idx) => {
-          const label = (M.HOMUN_SKILLS.find((x) => x[0] === hs.skill) || [hs.skill, hs.skill])[1];
+          const label = (homunSkillOptions.find((x) => x[0] === hs.skill) || [hs.skill, ctx.skillName ? ctx.skillName(hs.skill) : hs.skill])[1];
           return el("div", { class: "qc-sk-bar" }, [
             el("span", { class: "qc-sk-name" }, [label]),
             el("span", { class: "qc-num-unit" }, ["Lv", makeNumInput(hs.lv || 5, 1, 5, (v) => updateDraft((cfg) => { cfg.homun.skills[idx].lv = v; }))]),
@@ -1492,8 +1499,13 @@
               valWidgets.push(el("input", { type: "text", class: "qc-search", style: "width:110px", placeholder: "目標巨集名", value: st.name || "", onChange: (e) => updateDraft((cfg) => { cfg.macros[idx].steps[sIdx].name = e.target.value; }) }));
             }
 
+            const macroStepOpts = M.MACRO_STEP_DEFS.map((x) => {
+              if (!x.itemId) return [x.do, x.label];
+              const name = catalogs.itemById?.get?.(x.itemId)?.name || "";
+              return [x.do, name && !/^#[0-9A-Z]{6,}$/.test(name) ? name : x.label];
+            });
             return el("div", { class: "qc-picker-item", style: "flex-wrap:wrap" }, [
-              makeSelect(M.MACRO_STEP_DEFS.map((x) => [x.do, x.label]), st.do, (nextDo) => updateDraft((cfg) => {
+              makeSelect(macroStepOpts, st.do, (nextDo) => updateDraft((cfg) => {
                 const defaults = {
                   wait: { do: "wait", sec: 3 },
                   profile: { do: "profile", name: profNames[0] || "01" },

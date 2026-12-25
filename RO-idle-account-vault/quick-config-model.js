@@ -145,19 +145,19 @@
   ]);
 
   const QUIVER_ARROWS = [
-    { id: 1750, name: "箭矢" },
-    { id: 1770, name: "鐵箭矢" },
-    { id: 1753, name: "鋼鐵箭矢" },
-    { id: 1765, name: "神之金屬箭矢" },
-    { id: 1752, name: "火箭矢" },
-    { id: 1751, name: "銀箭矢" },
-    { id: 1755, name: "風靈箭矢" },
-    { id: 1756, name: "地靈箭矢" },
-    { id: 1754, name: "水靈箭矢" },
-    { id: 1767, name: "影子箭矢" },
-    { id: 1757, name: "無形箭矢" },
-    { id: 1762, name: "鐵鏽箭矢" },
-    { id: 1772, name: "神聖箭矢" },
+    { id: 1750 },
+    { id: 1770 },
+    { id: 1753 },
+    { id: 1765 },
+    { id: 1752 },
+    { id: 1751 },
+    { id: 1755 },
+    { id: 1756 },
+    { id: 1754 },
+    { id: 1767 },
+    { id: 1757 },
+    { id: 1762 },
+    { id: 1772 },
   ];
 
   const QUIVER_TO_ARROW = {
@@ -184,94 +184,128 @@
     return Boolean(ARROW_TO_QUIVER[Number(itemId)]);
   }
 
-  // Official playpq.com content stage definitions (src/game/data/contentStages.ts & mapRegions.ts)
-  const DEFAULT_WORLD_STAGE = 7;
+  // Runtime-populated world stage & region definitions (parsed dynamically from playpq.com gameplay bundle)
+  const DEFAULT_WORLD_STAGE = 8;
 
-  const CONTENT_STAGES = [
-    { stage: 1, ep: "EP 1.0", title: "基礎大陸", maps: /^(prontera|prt_|izlude|iz_|geffen|gef_|orcsdun|payon|pay_|morocc|moc_(fild|pryd)|in_sphinx|anthell|alberta|treasure|mjolnir_|mjo_dun)/ },
-    { stage: 2, ep: "EP 1.5", title: "艾爾帕蘭、古城", maps: /^(aldebaran|alde_|c_tower|glast_|gl_)/ },
-    { stage: 3, ep: "EP 2.0", title: "薑餅城", maps: /^xmas/ },
-    { stage: 4, ep: "EP 3.0", title: "克魔島", maps: /^(comodo|cmd_|beach_dun)/ },
-    { stage: 5, ep: "EP 4.0", title: "烏龜島、公會密穴", maps: /^(tur_dun|gld_dun)/ },
-    { stage: 6, ep: "EP 5.0", title: "朱諾、2-2 二轉", maps: /^(yuno$|yuno_fild0[1-4]$|mag_dun)/ },
-    { stage: 7, ep: "EP 6.0", title: "天津町、崑崙", maps: /^(amatsu|ama_|gonryun|gon_)/ },
-    { stage: 8, ep: "EP 8.0", title: "汶巴拉、尼芙菲姆", maps: /^(umbala|um_|yggdrasil|niflheim|nif_)/ },
-    { stage: 9, ep: "EP 8.5", title: "龍之城", maps: /^(louyang|lou_)/ },
-    { stage: 10, ep: "EP 10.1", title: "哎喲泰雅、艾音布羅克", maps: /^(ayothaya|ayo_|einbroch|einbech|ein_|yuno_fild(0[5679]|1[0-2])$)/ },
-    { stage: 11, ep: "EP 10.2", title: "里希塔樂鎮、優配擂斯", maps: /^(lighthalzen|lhz_|juperos|jupe_)/ },
-    { stage: 12, ep: "EP 10.3", title: "機械娃娃工廠、深淵湖水", maps: /^(kh_dun|yuno_fild08$|abyss_|hu_fild05$)/ },
-    { stage: 13, ep: "EP 10.4", title: "毀葛、奧丁神殿", maps: /^(hugel|hu_fild0[234678]$|odin_)/ },
-    { stage: 14, ep: "EP 11.1", title: "拉赫、冰洞", maps: /^(rachel|ra_|ice_dun)/ },
-    { stage: 15, ep: "EP 11.2", title: "菲音斯、托爾火山", maps: /^(veins|ve_|thor_)/ },
-    { stage: 16, ep: "EP 11.3", title: "無名島", maps: /^(nameless|abbey)/ },
-    { stage: 17, ep: "EP 12", title: "金字塔營地、莫斯科維亞", maps: /^(moc_ruins|moscovia|mosk_)/ },
-    { stage: 18, ep: "EP 13.2", title: "魔怒克", maps: /^(manuk|man_)/ },
-  ];
-
-  const LAST_CONTENT_STAGE = CONTENT_STAGES[CONTENT_STAGES.length - 1].stage;
-
-  const MAP_REGION_RULES = [
-    ["普隆德拉", /^(prontera|prt_)/],
-    ["依斯魯得島", /^(izlude|iz_)/],
-    ["公會地下密穴", /^gld_dun/],
-    ["吉芬", /^(geffen|gef_|orcsdun)/],
-    ["斐揚", /^(payon|pay_(?!fild04$))/],
-    ["夢羅克", /^(morocc|moc_|in_sphinx|anthell|pay_fild04$)/],
-    ["艾爾貝塔", /^(alberta|treasure|tur_dun)/],
-    ["艾爾帕蘭", /^(aldebaran|alde_|c_tower)/],
-    ["妙勒尼山脈", /^(mjolnir_|mjo_dun)/],
-    ["克雷斯特漢姆古城", /^(glast_|gl_)/],
-    ["克魔島", /^(comodo|cmd_|beach_dun)/],
-    ["朱諾", /^(yuno|mag_dun|kh_dun)/],
-    ["汶巴拉", /^(umbala|um_|yggdrasil)/],
-    ["尼芙菲姆", /^(niflheim|nif_)/],
-    ["天津町", /^(amatsu|ama_)/],
-    ["崑崙", /^(gonryun|gon_)/],
-    ["薑餅城", /^xmas/],
-    ["龍之城", /^(louyang|lou_)/],
-    ["艾音布羅克", /^(einbroch|einbech|ein_)/],
-    ["哎喲泰雅", /^(ayothaya|ayo_)/],
-    ["里希塔樂鎮", /^(lighthalzen|lhz_)/],
-    ["優配擂斯", /^(juperos|jupe_)/],
-    ["毀葛", /^(hugel|hu_|abyss_|odin_)/],
-    ["拉赫", /^(rachel|ra_|ice_dun)/],
-    ["菲音斯", /^(veins|ve_|thor_)/],
-    ["無名島", /^(nameless|abbey)/],
-    ["莫斯科維亞", /^(moscovia|mosk_)/],
-    ["魔怒克", /^(manuk|man_)/],
-  ];
-
-  function getMapStage(mapId) {
-    const id = String(mapId || "");
-    const hit = CONTENT_STAGES.find((s) => s.maps.test(id));
-    return hit ? hit.stage : LAST_CONTENT_STAGE;
+  function hashMaskRegion(rawName) {
+    const str = `region/${String(rawName)}`;
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    }
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return "#" + ((h ^ (h >>> 16)) >>> 0).toString(36).toUpperCase().padStart(7, "0");
   }
 
-  function getMapRegion(mapId) {
+  let runtimeWorldMeta = {
+    stages: [],
+    regionRules: [],
+    defaultSwitches: null,
+  };
+
+  function compileWorldMeta(meta) {
+    if (!meta || typeof meta !== "object") {
+      return { stages: [], regionRules: [], defaultSwitches: null };
+    }
+    const stages = [];
+    for (const s of (Array.isArray(meta.stages) ? meta.stages : [])) {
+      if (!s || !Number.isInteger(Number(s.stage))) continue;
+      let maps = s.maps instanceof RegExp ? s.maps : null;
+      if (!maps && typeof s.mapsPattern === "string" && s.mapsPattern) {
+        try { maps = new RegExp(s.mapsPattern, s.mapsFlags || ""); } catch {}
+      }
+      if (!maps) continue;
+      stages.push({
+        stage: Number(s.stage),
+        ep: String(s.ep || ""),
+        title: String(s.title || ""),
+        maps,
+      });
+    }
+    stages.sort((a, b) => a.stage - b.stage);
+    const regionRules = [];
+    for (const r of (Array.isArray(meta.regionRules) ? meta.regionRules : [])) {
+      if (!Array.isArray(r) || r.length < 2) continue;
+      let re = r[1] instanceof RegExp ? r[1] : null;
+      if (!re && typeof r[1] === "string" && r[1]) {
+        try { re = new RegExp(r[1]); } catch {}
+      }
+      if (!re) continue;
+      const disp = String(r[0] || "");
+      const hashed = typeof r[2] === "string" && r[2] ? r[2] : hashMaskRegion(disp);
+      regionRules.push([disp, re, hashed]);
+    }
+    return {
+      stages,
+      regionRules,
+      defaultSwitches: meta.defaultSwitches && typeof meta.defaultSwitches === "object"
+        ? meta.defaultSwitches
+        : null,
+    };
+  }
+
+  function setWorldMeta(meta) {
+    runtimeWorldMeta = compileWorldMeta(meta);
+    return runtimeWorldMeta;
+  }
+
+  function getWorldMeta() {
+    return runtimeWorldMeta;
+  }
+
+  function getMapStage(mapId, meta = null) {
+    const src = meta ? compileWorldMeta(meta) : runtimeWorldMeta;
+    if (!src.stages.length) return null;
     const id = String(mapId || "");
-    const hit = MAP_REGION_RULES.find(([, re]) => re.test(id));
+    const hit = src.stages.find((s) => s.maps.test(id));
+    return hit ? hit.stage : src.stages[src.stages.length - 1].stage;
+  }
+
+  function getMapRegionEntry(mapId, meta = null) {
+    const src = meta ? compileWorldMeta(meta) : runtimeWorldMeta;
+    const id = String(mapId || "");
+    return src.regionRules.find(([, re]) => re.test(id)) || null;
+  }
+
+  function getMapRegion(mapId, meta = null) {
+    const hit = getMapRegionEntry(mapId, meta);
     return hit ? hit[0] : "其他";
   }
 
-  function getStageLabel(stage) {
+  function getStageLabel(stage, meta = null) {
     if (stage === null) return "全階段開放";
-    const def = CONTENT_STAGES.find((s) => s.stage === Number(stage));
-    return def ? `階段 ${def.stage}（${def.title}）` : `階段 ${stage}`;
+    const src = meta ? compileWorldMeta(meta) : runtimeWorldMeta;
+    const def = src.stages.find((s) => s.stage === Number(stage));
+    if (def?.title) return `階段 ${def.stage}（${def.title}）`;
+    if (def?.ep) return `階段 ${def.stage}（${def.ep}）`;
+    return `階段 ${stage}`;
   }
 
-  function isMapOpenInWorld(mapId, worldSwitches = null) {
+  function isMapOpenInWorld(mapId, worldSwitches = null, meta = null) {
     if (!mapId) return true;
+    const src = meta ? compileWorldMeta(meta) : runtimeWorldMeta;
     const sw = worldSwitches && typeof worldSwitches === "object"
       ? worldSwitches
-      : { stage: DEFAULT_WORLD_STAGE, mapRegions: {} };
-    if (sw.mapRegions && typeof sw.mapRegions === "object") {
-      const reg = getMapRegion(mapId);
-      if (sw.mapRegions[reg] === false) return false;
+      : (src.defaultSwitches || { stage: DEFAULT_WORLD_STAGE, mapRegions: {} });
+    const regEntry = getMapRegionEntry(mapId, meta);
+    if (regEntry) {
+      const [disp, , hashed] = regEntry;
+      if (sw.mapRegionsHashed && typeof sw.mapRegionsHashed === "object") {
+        if (sw.mapRegionsHashed[hashed] === false) return false;
+      }
+      if (sw.mapRegions && typeof sw.mapRegions === "object") {
+        if (sw.mapRegions[disp] === false || sw.mapRegions[hashed] === false) return false;
+        for (const [k, v] of Object.entries(sw.mapRegions)) {
+          if (v === false && hashMaskRegion(k) === hashed) return false;
+        }
+      }
     }
     if (sw.stage !== null && sw.stage !== undefined) {
       const stageNum = Number(sw.stage);
       if (Number.isInteger(stageNum) && stageNum >= 1) {
-        if (getMapStage(mapId) > stageNum) return false;
+        const mapStage = getMapStage(mapId, meta);
+        if (mapStage !== null && mapStage > stageNum) return false;
       }
     }
     return true;
@@ -325,9 +359,9 @@
   };
 
   const GEMSTONE_ITEMS = [
-    { id: 715, name: "黃色魔力礦石" },
-    { id: 716, name: "紅色魔力礦石" },
-    { id: 717, name: "藍色魔力礦石" },
+    { id: 715 },
+    { id: 716 },
+    { id: 717 },
   ];
 
   const STAT_KEYS = [
@@ -355,8 +389,8 @@
     { do: "equip", label: "換上裝備" },
     { do: "unequip", label: "卸下部位" },
     { do: "wait", label: "等待秒數" },
-    { do: "fly", label: "蒼蠅翅膀" },
-    { do: "butterfly", label: "蝴蝶翅膀" },
+    { do: "fly", label: "隨機瞬移", itemId: 601 },
+    { do: "butterfly", label: "返回城鎮", itemId: 602 },
     { do: "town", label: "回城補給" },
     { do: "map", label: "切換地圖" },
     { do: "profile", label: "切換配置檔" },
@@ -366,20 +400,21 @@
     { do: "stop", label: "停止掛機" },
   ];
 
+  // Homunculus skill IDs paired with their species prefix (display names resolved from runtime catalog cache).
   const HOMUN_SKILLS = [
-    ["HLIF_HEAL", "治癒之手（麗芙）"],
-    ["HLIF_AVOID", "緊急迴避（麗芙）"],
-    ["HLIF_CHANGE", "智力變換（麗芙）"],
-    ["HAMI_CASTLE", "位置互換（艾米斯可魯）"],
-    ["HAMI_DEFENCE", "防禦（艾米斯可魯）"],
-    ["HAMI_BLOODLUST", "血的渴望（艾米斯可魯）"],
-    ["HFLI_MOON", "月光（飛里樂）"],
-    ["HFLI_FLEET", "橫越速度（飛里樂）"],
-    ["HFLI_SPEED", "緊急加速（飛里樂）"],
-    ["HFLI_SBR44", "S.B.R.44（飛里樂）"],
-    ["HVAN_CAPRICE", "善變（巴尼米樂斯）"],
-    ["HVAN_CHAOTIC", "混亂的祈福（巴尼米樂斯）"],
-    ["HVAN_EXPLOSION", "生物自爆（巴尼米樂斯）"],
+    ["HLIF_HEAL", "HLIF"],
+    ["HLIF_AVOID", "HLIF"],
+    ["HLIF_CHANGE", "HLIF"],
+    ["HAMI_CASTLE", "HAMI"],
+    ["HAMI_DEFENCE", "HAMI"],
+    ["HAMI_BLOODLUST", "HAMI"],
+    ["HFLI_MOON", "HFLI"],
+    ["HFLI_FLEET", "HFLI"],
+    ["HFLI_SPEED", "HFLI"],
+    ["HFLI_SBR44", "HFLI"],
+    ["HVAN_CAPRICE", "HVAN"],
+    ["HVAN_CHAOTIC", "HVAN"],
+    ["HVAN_EXPLOSION", "HVAN"],
   ];
 
   // Official SUPPORT_SCOPE matching ro-src/src/game/combat/skillEffects.ts
@@ -462,14 +497,36 @@
     stripArmor: "卸除鎧甲", stripHelm: "卸除頭盔",
   };
 
-  const JOB_FAMILY_OPTIONS = [
-    ["swordman", "劍士系"], ["knight", "騎士／領主"], ["crusader", "十字軍／聖殿"],
-    ["mage", "法師系"], ["wizard", "巫師／超魔導"], ["sage", "賢者／智者"],
-    ["archer", "弓箭手系"], ["hunter", "獵人／神射手"], ["bard", "詩人／丑角"], ["dancer", "舞孃／冷豔"],
-    ["acolyte", "服事系"], ["priest", "祭司／神官"], ["monk", "武僧／武術"],
-    ["merchant", "商人系"], ["blacksmith", "鐵匠／神工匠"], ["alchemist", "鍊金／創造"],
-    ["thief", "盜賊系"], ["assassin", "刺客／十字刺"], ["rogue", "流氓／神行"],
+  // Job family IDs paired with optional transcendent counterpart (labels resolved from runtime jobLabels).
+  const JOB_FAMILY_DEFS = [
+    ["swordman", null], ["knight", "lord_knight"], ["crusader", "paladin"],
+    ["mage", null], ["wizard", "high_wizard"], ["sage", "professor"],
+    ["archer", null], ["hunter", "sniper"], ["bard", "clown"], ["dancer", "gypsy"],
+    ["acolyte", null], ["priest", "high_priest"], ["monk", "champion"],
+    ["merchant", null], ["blacksmith", "whitesmith"], ["alchemist", "creator"],
+    ["thief", null], ["assassin", "assassin_cross"], ["rogue", "stalker"],
   ];
+
+  function formatJobFamilyLabel(jobId, jobLabels = null) {
+    const id = String(jobId || "");
+    const labels = jobLabels && typeof jobLabels === "object"
+      ? jobLabels
+      : (root.AccountVault?.getJobLabels?.() || {});
+    const def = JOB_FAMILY_DEFS.find(([base]) => base === id);
+    const baseName = labels[id] || "";
+    if (!def) return baseName || id;
+    const [, transId] = def;
+    if (!transId) return baseName ? `${baseName}系` : id;
+    const transName = labels[transId] || "";
+    if (baseName && transName && baseName !== transName) return `${baseName}／${transName}`;
+    return baseName || transName || id;
+  }
+
+  function getJobFamilyOptions(jobLabels = null) {
+    return JOB_FAMILY_DEFS.map(([id]) => [id, formatJobFamilyLabel(id, jobLabels)]);
+  }
+
+  const JOB_FAMILY_OPTIONS = JOB_FAMILY_DEFS.map(([id]) => [id, id]);
 
   // Official add-on-demand condition blocks matching ConditionBlocks.tsx
   const COND_BLOCK_DEFS = [
@@ -532,7 +589,7 @@
     { id: "auto_learned", label: "自動帶入已學核心技" },
     { id: "priest_support", label: "神官輔助範本" },
     { id: "sniper_dps", label: "神射輸出範本" },
-    { id: "tank_lure", label: "騎士／十字坦引怪" },
+    { id: "tank_lure", label: "坦克引怪" },
     { id: "bard_dance_rotate", label: "詩舞自動輪唱" },
   ];
 
@@ -2520,24 +2577,24 @@
   ]);
 
   const QUICK_SUPPLY_ITEMS = [
-    { id: 601, label: "蒼蠅翅膀", source: "townBuy", below: 20, qty: 100 },
-    { id: 602, label: "蝴蝶翅膀", source: "townBuy", below: 5, qty: 20 },
-    { id: 504, label: "白水", source: "townBuy", below: 30, qty: 120 },
-    { id: 547, label: "纖細白水", source: "restock", below: 30, qty: 150 },
-    { id: 505, label: "藍水", source: "restock", below: 15, qty: 60 },
-    { id: 656, label: "覺醒藥水", source: "townBuy", below: 3, qty: 15 },
-    { id: 657, label: "菠色克", source: "townBuy", below: 3, qty: 15 },
-    { id: 717, label: "藍礦", source: "townBuy", below: 20, qty: 100 },
-    { id: 506, label: "綠水", source: "restock", below: 10, qty: 30 },
+    { id: 601, source: "townBuy", below: 20, qty: 100 },
+    { id: 602, source: "townBuy", below: 5, qty: 20 },
+    { id: 504, source: "townBuy", below: 30, qty: 120 },
+    { id: 547, source: "restock", below: 30, qty: 150 },
+    { id: 505, source: "restock", below: 15, qty: 60 },
+    { id: 656, source: "townBuy", below: 3, qty: 15 },
+    { id: 657, source: "townBuy", below: 3, qty: 15 },
+    { id: 717, source: "townBuy", below: 20, qty: 100 },
+    { id: 506, source: "restock", below: 10, qty: 30 },
   ];
 
   const QUICK_ARROW_ITEMS = [
-    { id: 1751, label: "銀箭矢", source: "townBuy", below: 200, qty: 1000 },
-    { id: 1752, label: "火箭矢", source: "townBuy", below: 200, qty: 1000 },
-    { id: 1753, label: "鋼鐵箭矢", source: "restock", below: 200, qty: 1000 },
-    { id: 12009, label: "銀箭筒", source: "restock", below: 2, qty: 10 },
-    { id: 12008, label: "火箭筒", source: "restock", below: 2, qty: 10 },
-    { id: 12006, label: "鋼鐵箭筒", source: "restock", below: 2, qty: 10 },
+    { id: 1751, source: "townBuy", below: 200, qty: 1000 },
+    { id: 1752, source: "townBuy", below: 200, qty: 1000 },
+    { id: 1753, source: "restock", below: 200, qty: 1000 },
+    { id: 12009, source: "restock", below: 2, qty: 10 },
+    { id: 12008, source: "restock", below: 2, qty: 10 },
+    { id: 12006, source: "restock", below: 2, qty: 10 },
   ];
 
   // Numeric pet monster ID -> food item ID mapping (display names resolved from runtime catalog cache).
@@ -2993,12 +3050,17 @@
     ARROW_TO_QUIVER,
     hasArrowQuiver,
     DEFAULT_WORLD_STAGE,
-    CONTENT_STAGES,
+    setWorldMeta,
+    getWorldMeta,
+    hashMaskRegion,
     getMapStage,
     getMapRegion,
     getStageLabel,
     isMapOpenInWorld,
     parseWorldSwitchesFromBundle,
+    JOB_FAMILY_DEFS,
+    formatJobFamilyLabel,
+    getJobFamilyOptions,
     OVERRIDE_PICK_MAX,
     OVERRIDE_LOOT_MAX,
     GLOBAL_LOOT_MAX,

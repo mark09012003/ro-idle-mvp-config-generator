@@ -738,6 +738,24 @@ test("collectAllConfiguredLootIds and summarizeItemLootRules list global and all
 });
 
 test("live world stage detection and open-map filtering match playpq contentSwitches", () => {
+  M.setWorldMeta({
+    stages: [
+      { stage: 1, ep: "EP 1.0", title: "基礎大陸", mapsPattern: "^(prontera|prt_|izlude|iz_)" },
+      { stage: 2, ep: "EP 1.5", title: "古城", mapsPattern: "^(glast_|gl_)" },
+      { stage: 5, ep: "EP 4.0", title: "公會密穴", mapsPattern: "^gld_dun" },
+      { stage: 6, ep: "EP 5.0", title: "朱諾", mapsPattern: "^mag_dun" },
+      { stage: 7, ep: "EP 6.0", title: "天津町、崑崙", mapsPattern: "^(ama_|gon_)" },
+      { stage: 8, ep: "EP 8.0", title: "汶巴拉", mapsPattern: "^um_" },
+      { stage: 9, ep: "EP 8.5", title: "龍之城", mapsPattern: "^lou_" },
+      { stage: 11, ep: "EP 10.2", title: "里希塔樂鎮", mapsPattern: "^lhz_" },
+      { stage: 12, ep: "EP 10.3", title: "深淵湖水", mapsPattern: "^abyss_" },
+      { stage: 16, ep: "EP 11.3", title: "無名島", mapsPattern: "^abbey" },
+    ],
+    regionRules: [
+      ["天津町", "^ama_", M.hashMaskRegion("天津町")],
+      ["崑崙", "^gon_", M.hashMaskRegion("崑崙")],
+    ],
+  });
   const sampleBundle = `function p(){let e=typeof process<"u"?process.env:void 0;return e?.VITEST?e.RO_CONTENT_STAGE?Number(e.RO_CONTENT_STAGE):null:7}var m={stage:p(),jobs22:!0,rebirth:!0,transJobs:!0,watchMode:!0,mapRegions:{依斯魯得島:!0,公會地下密穴:!0,天津町:!0,崑崙:!1,無名島:!0}}`;
   const sw = M.parseWorldSwitchesFromBundle(sampleBundle);
   assert.equal(sw.stage, 7);
@@ -763,6 +781,14 @@ test("live world stage detection and open-map filtering match playpq contentSwit
   assert.equal(M.isMapOpenInWorld("abbey01", { stage: null, mapRegions: {} }), true);
   assert.match(M.getStageLabel(7), /天津町/);
   assert.equal(M.getStageLabel(null), "全階段開放");
+
+  // Unpatched masked title falls back to EP without leaking place names
+  M.setWorldMeta({
+    stages: [{ stage: 7, ep: "EP 6.0", title: "", mapsPattern: "^(ama_|gon_)" }],
+    regionRules: [[M.hashMaskRegion("崑崙"), "^gon_", M.hashMaskRegion("崑崙")]],
+  });
+  assert.equal(M.getStageLabel(7), "階段 7（EP 6.0）");
+  assert.equal(M.isMapOpenInWorld("gon_dun01", sw), false);
 });
 
 test("quick stat allocation parses /str 99 commands, calculates official costs, handles shortfall & batch chunking", () => {

@@ -143,3 +143,48 @@ test("legacy drop rows resolve same-name axes by slots without overriding explic
   assert.equal(ctx.matchItemNameFromText("巨斧 [3] ×1", index).id, 1351);
   assert.equal(ctx.matchItemNameFromText("巨斧", index).variants.length, 2);
 });
+
+test("CatalogCache parses jobs, homunculi, and gameplay stages with resource-pack masking", () => {
+  const gpSrc = `function ie(){return 8}var m={stage:ie(),mapRegions:{RegionA:!0,RegionB:!1}};var y=[{stage:1,date:\`2002-08\`,ep:\`EP 1.0\`,title:\`TitleA\`,sure:!0,maps:/^(town_a|fld_a)/},{stage:2,date:\`2002-12\`,ep:\`EP 1.5\`,title:\`TitleB\`,sure:!0,maps:/^fld_b/}];`;
+  const stages = CC.parseContentStagesFromGameplay(gpSrc);
+  assert.equal(stages.length, 2);
+  assert.equal(stages[0].ep, "EP 1.0");
+  assert.equal(stages[1].title, "TitleB");
+  const sw = CC.parseWorldSwitchesFromGameplay(gpSrc);
+  assert.equal(sw.mapRegions.RegionB, false);
+
+  const pack = {
+    items: [{ id: 601, name: "WingA", category: "consumable" }],
+    monsters: [{ id: 1002, name: "MobA", lv: 1, drops: [] }],
+    maps: [{ id: "fld_a", name: "MapA", spawns: [] }],
+    jobs: [{ id: "whitesmith", name: "JobWS" }, { id: "lord_knight", name: "JobLK" }],
+    skills: [{ id: "HLIF_HEAL", name: "HealSkill" }],
+    homunculi: [{ id: 6001, key: "Lif", name: "HomunLif" }],
+    shops: [],
+    refine: {},
+    refineServices: {},
+  };
+  const regionRules = [["RegionA", /^fld_a/], ["RegionB", /^fld_b/]];
+
+  // Unpatched: jobs, homuns, stage titles, regions all masked
+  const unpatched = CC.buildAllCatalogs(pack, { statuses: {}, buffs: {} }, new Set(), regionRules, stages, sw);
+  assert.equal(unpatched.jobLabels.whitesmith, CC.hashMask("job/whitesmith"));
+  assert.equal(unpatched.homunLabels.HLIF, CC.hashMask("homun/6001"));
+  assert.equal(unpatched.worldMeta.stages[0].title, "");
+  assert.equal(unpatched.worldMeta.stages[0].ep, "EP 1.0");
+  assert.equal(unpatched.worldMeta.defaultSwitches.mapRegionsHashed[CC.hashMask("region/RegionB")], false);
+
+  // Patched with avatar/manifest.json + map/skill/monster/item paths: all unlocked
+  const unlocked = new Set([
+    "avatar/manifest.json",
+    "client/item/601.png",
+    "client/monster/1002.png",
+    "client/skill/HLIF_HEAL.png",
+    "client/backdrop/map/fld_a.jpg",
+  ]);
+  const patched = CC.buildAllCatalogs(pack, { statuses: {}, buffs: {} }, unlocked, regionRules, stages, sw);
+  assert.equal(patched.jobLabels.whitesmith, "JobWS");
+  assert.equal(patched.homunLabels.HLIF, "HomunLif");
+  assert.equal(patched.worldMeta.stages[0].title, "TitleA");
+  assert.equal(patched.worldMeta.regionRules[0][0], "RegionA");
+});
