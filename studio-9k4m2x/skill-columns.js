@@ -7,7 +7,7 @@
 // - 1st-job "預覽二轉（轉職試算）" mode with live Job Lv recommendation
 // - Optional real 24x24 skill icons from Studio's local resource pack
 
-import { getSkillIconUrl, getSkillIconUrlSync } from "./resource-pack.js?v=pq-76a5343c9-7";
+import { getSkillIconUrl, getSkillIconUrlSync } from "./resource-pack.js?v=pq-76a5343c9-9";
 
 const SHOW_NOVICE_KEY = "ro-idle-studio-show-novice-v1";
 const TIER_PREFIXES = ["初學", "一轉", "二轉", "三轉"];

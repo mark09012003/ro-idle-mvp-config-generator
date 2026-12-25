@@ -1384,7 +1384,22 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number, s
     (state.character.skills?.WS_CARTTERMINATION ?? 0) > 0 ||
     (state.character.skills?.MC_CARTREVOLUTION ?? 0) > 0,
   );
-  if (needsCart) state.cart = { items: [], nextUid: 1 };
+  if (needsCart) {
+    const rawCart = snap.cart as { items?: { uid?: number; itemId: number; qty: number }[]; weight?: number; overrideWeight?: boolean } | null | undefined;
+    const w = Math.max(0, Math.min(8000, Math.round(Number(rawCart?.weight) || 0)));
+    if (rawCart?.overrideWeight && w > 0) {
+      state.cart = { items: [{ uid: 1, itemId: 520, qty: w }], nextUid: 2 };
+    } else if (rawCart?.overrideWeight) {
+      state.cart = { items: [], nextUid: 1 };
+    } else if (Array.isArray(rawCart?.items) && rawCart.items.length > 0) {
+      const items = rawCart.items.map((it, idx) => ({ uid: it.uid ?? (idx + 1), itemId: it.itemId, qty: it.qty }));
+      state.cart = { items, nextUid: Math.max(0, ...items.map((i) => i.uid)) + 1 };
+    } else if (w > 0) {
+      state.cart = { items: [{ uid: 1, itemId: 520, qty: w }], nextUid: 2 };
+    } else {
+      state.cart = { items: [{ uid: 1, itemId: 520, qty: 8000 }], nextUid: 2 };
+    }
+  }
 
   if (snap.pet?.mob) {
     const petDef = petOf(snap.pet.mob);

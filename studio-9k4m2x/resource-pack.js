@@ -595,7 +595,43 @@ function resolveBodyKey(bodyMap, jobId, sex, riding = false) {
   return null;
 }
 
-export async function loadBattleAvatarBundle(jobId, sex = "m", hair = 1, hairColor = 0, weaponId = null, { riding = false } = {}) {
+async function loadFxOverlayLayers(manifest, { cart = false, falcon = false, jobId = "", dir = 7 } = {}) {
+  const behind = [];
+  const front = [];
+  if (!manifest?.fx) return { behind, front };
+  const readDirTuple = (entry, d) => entry?.d?.[d] ?? [0, entry.left, entry.top, entry.w, entry.h, entry.ax, entry.ay];
+  const CART_OFF = [[0, -30], [30, -10], [40, 0], [30, 10], [0, 20], [-30, 10], [-40, 0], [-30, -10]];
+  const FALCON_OFF = [0, -44];
+
+  if (cart && manifest.fx.cart) {
+    const t = readDirTuple(manifest.fx.cart, dir);
+    const url = await getAssetUrl("avatar/fx/cart.png");
+    if (url && t && t[3] > 0 && t[4] > 0) {
+      const off = CART_OFF[dir] || CART_OFF[7];
+      behind.push({ url, sx: t[0], left: t[1] + off[0], top: t[2] + off[1], w: t[3], h: t[4] });
+    }
+  }
+  if (falcon) {
+    const fKey = String(jobId).toLowerCase() === "sniper" && manifest.fx.falcon2 ? "falcon2" : "falcon";
+    const fEntry = manifest.fx[fKey];
+    const url = await getAssetUrl(`avatar/fx/${fKey}.png`);
+    if (fEntry && url) {
+      const nFrames = fEntry.n || 1;
+      const t = readDirTuple(fEntry, dir * nFrames);
+      if (t && t[3] > 0 && t[4] > 0) {
+        front.push({ url, sx: t[0], left: t[1] + FALCON_OFF[0], top: t[2] + FALCON_OFF[1], w: t[3], h: t[4] });
+      }
+    }
+  }
+  return { behind, front };
+}
+
+export async function loadBattleAvatarBundle(jobId, sex = "m", hair = 1, hairColor = 0, weaponId = null, {
+  riding = false,
+  headgear = {},
+  cart = false,
+  falcon = false,
+} = {}) {
   const idx = await getAssetJson("avatar/battle/index.json");
   if (!idx || !idx.body) return null;
   const resolved = resolveBodyKey(idx.body, jobId, sex, riding);
@@ -611,16 +647,43 @@ export async function loadBattleAvatarBundle(jobId, sex = "m", hair = 1, hairCol
   const headAnim = finalHeadKey ? idx.head?.[finalHeadKey] : null;
   const headUrl = finalHeadKey ? await getAssetUrl(`avatar/battle/head/${finalHeadKey}.png`) : null;
 
+  // Equipped headgear layers (low -> mid -> top)
+  const accLayers = [];
+  const seenAcc = new Set();
+  for (const itemId of [headgear?.low, headgear?.mid, headgear?.top]) {
+    if (itemId == null) continue;
+    const accId = idx.items?.[itemId];
+    if (accId == null || seenAcc.has(accId)) continue;
+    seenAcc.add(accId);
+    const accKey = `${accId}_${finalSex}`;
+    const accAnim = idx.acc?.[accKey] || await getAssetJson(`avatar/battle/acc/${accKey}.json`);
+    const accUrl = accAnim ? await getAssetUrl(`avatar/battle/acc/${accKey}.png`) : null;
+    if (accAnim && accUrl) accLayers.push({ anim: accAnim, url: accUrl });
+  }
+
+  // Equipped weapon + slash trail layers
   let weaponAnim = null;
   let weaponUrl = null;
+  let trailAnim = null;
+  let trailUrl = null;
+  let swing = "attack";
   if (weaponId != null && idx.weaponItems?.[weaponId] !== undefined) {
     const wCode = idx.weaponItems[weaponId];
     const wKey = `${bodyKey}_${wCode}`;
     if (idx.weapon?.[wKey]) {
       weaponAnim = idx.weapon[wKey];
       weaponUrl = await getAssetUrl(`avatar/battle/weapon/${wKey}.png`);
+      if (weaponAnim.swing === "attack3") swing = "attack3";
+    }
+    if (idx.trail?.[wKey]) {
+      trailAnim = idx.trail[wKey];
+      trailUrl = await getAssetUrl(`avatar/battle/trail/${wKey}.png`);
     }
   }
+
+  // Optional cart / falcon FX overlays from standing manifest
+  const manifest = (cart || falcon) ? await getAssetJson("avatar/manifest.json") : null;
+  const fx = manifest ? await loadFxOverlayLayers(manifest, { cart, falcon, jobId, dir: 7 }) : { behind: [], front: [] };
 
   return {
     kind: "battle",
@@ -628,8 +691,14 @@ export async function loadBattleAvatarBundle(jobId, sex = "m", hair = 1, hairCol
     bodyUrl,
     headAnim,
     headUrl,
+    accLayers,
     weaponAnim,
     weaponUrl,
+    trailAnim,
+    trailUrl,
+    swing,
+    fxBehind: fx.behind,
+    fxFront: fx.front,
   };
 }
 
@@ -637,6 +706,8 @@ export async function loadBattleAvatarBundle(jobId, sex = "m", hair = 1, hairCol
 export async function loadStandingAvatarBundle(jobId, sex = "m", hair = 1, hairColor = 0, {
   riding = false,
   headgear = {},
+  cart = false,
+  falcon = false,
   dir = 7, // 7 = 右前 (facing right toward target monster)
 } = {}) {
   const manifest = await getAssetJson("avatar/manifest.json");
@@ -653,7 +724,8 @@ export async function loadStandingAvatarBundle(jobId, sex = "m", hair = 1, hairC
   const bodyUrl = await getAssetUrl(bodyPath);
   if (!bodyUrl) return null;
 
-  const layers = [{
+  const fx = await loadFxOverlayLayers(manifest, { cart, falcon, jobId, dir });
+  const layers = [...fx.behind, {
     url: bodyUrl,
     sx: g[0],
     left: g[1],
@@ -703,5 +775,6 @@ export async function loadStandingAvatarBundle(jobId, sex = "m", hair = 1, hairC
     }
   }
 
+  layers.push(...fx.front);
   return { kind: "standing", layers };
 }

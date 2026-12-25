@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-76a5343c9-7">
-  <script type="module" src="popup.js?v=pq-76a5343c9-8"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-76a5343c9-9">
+  <script type="module" src="popup.js?v=pq-76a5343c9-9"></script>
 </head>
 <body>
   <div class="shell">
@@ -291,6 +291,21 @@
               <label id="build-falcon-wrap" class="check" hidden>
                 <input id="build-falcon" type="checkbox"> 攜帶獵鷹（普攻自動閃電衝擊）
               </label>
+              <div id="build-cart-wrap" class="build-cart-box" hidden>
+                <label class="check">
+                  <input id="build-cart" type="checkbox"> 攜帶手推車（手推車攻擊／終結技必備，並在戰鬥舞台顯示推車）
+                </label>
+                <div id="build-cart-weight-row" class="build-cart-weight-row" hidden>
+                  <label class="field field-compact">
+                    <span>手推車負重（0～<b id="build-cart-max-weight">8000</b>）</span>
+                    <div class="inline-input-btn">
+                      <input id="build-cart-weight" type="number" min="0" max="8000" step="100" value="8000">
+                      <button id="build-cart-weight-full" class="btn btn-outline btn-sm" type="button">滿載</button>
+                    </div>
+                  </label>
+                  <input id="build-cart-weight-range" type="range" min="0" max="8000" step="100" value="8000" aria-label="手推車負重拉桿">
+                </div>
+              </div>
             </div>
 
             <div class="pet-picker-box">

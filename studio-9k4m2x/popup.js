@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-3";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-7";
-import {createDpsStageController} from "./dps-stage.js?v=pq-76a5343c9-8";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-7";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-9";
+import {createDpsStageController} from "./dps-stage.js?v=pq-76a5343c9-9";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-9";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -82,6 +82,27 @@ const LEFT_HAND_TYPES = new Set(["dagger", "1hSword", "1hAxe"]);
 const HEAD_SLOTS = ["headTop", "headMid", "headLow"];
 const RIDING_JOBS = new Set(["knight", "lord_knight", "crusader", "paladin"]);
 const FALCON_JOBS = new Set(["hunter", "sniper"]);
+const CART_JOBS = new Set(["merchant", "merchant_high", "blacksmith", "whitesmith", "alchemist", "creator"]);
+
+function cartMaxWeightFor(skills) {
+  const lv = Math.max(1, Math.min(10, Math.floor(Number(skills?.MC_PUSHCART) || 10)));
+  return lv * 800;
+}
+
+function readCartWeightFromSnapshot(snap) {
+  if (!snap?.cart) return 0;
+  if (snap.cart.overrideWeight && Number.isFinite(Number(snap.cart.weight))) {
+    return Math.max(0, Math.min(8000, Math.round(Number(snap.cart.weight))));
+  }
+  if (Array.isArray(snap.cart.items) && snap.cart.items.length > 0 && itemMap.size > 0) {
+    const sum = snap.cart.items.reduce((acc, it) => acc + (Number(itemMap.get(it.itemId)?.weight) || 0) * (Number(it.qty) || 0), 0);
+    return Math.max(0, Math.min(8000, Math.round(sum)));
+  }
+  if (Number.isFinite(Number(snap.cart.weight))) {
+    return Math.max(0, Math.min(8000, Math.round(Number(snap.cart.weight))));
+  }
+  return 8000;
+}
 const NORMAL_TO_UPPER = {
   novice:"novice_high", swordman:"swordman_high", mage:"mage_high", archer:"archer_high",
   acolyte:"acolyte_high", thief:"thief_high", merchant:"merchant_high",
@@ -467,7 +488,7 @@ function createCustomSnapshot({
     equipment: {},
     buffs: [],
     ailments: [],
-    cart: null,
+    cart: CART_JOBS.has(jId) ? {items: [], weight: 8000, overrideWeight: true} : null,
     config,
     mapId: "prt_fild08",
     heldItems: [],
@@ -1031,10 +1052,28 @@ function renderBuildTab() {
 
   const showRiding = RIDING_JOBS.has(c.job);
   const showFalcon = FALCON_JOBS.has(c.job);
+  const showCart = CART_JOBS.has(c.job);
   $("build-riding-wrap").hidden = !showRiding;
   if (showRiding) $("build-riding").checked = Boolean(c.riding);
   $("build-falcon-wrap").hidden = !showFalcon;
   if (showFalcon) $("build-falcon").checked = Boolean(c.falcon);
+  if ($("build-cart-wrap")) {
+    $("build-cart-wrap").hidden = !showCart;
+    if (showCart) {
+      const hasCart = Boolean(snapshot.cart);
+      const maxW = cartMaxWeightFor(c.skills);
+      const curW = Math.min(maxW, readCartWeightFromSnapshot(snapshot));
+      $("build-cart").checked = hasCart;
+      $("build-cart-weight-row").hidden = !hasCart;
+      $("build-cart-max-weight").textContent = String(maxW);
+      $("build-cart-weight").max = String(maxW);
+      $("build-cart-weight-range").max = String(maxW);
+      if (hasCart) {
+        $("build-cart-weight").value = String(curW);
+        $("build-cart-weight-range").value = String(curW);
+      }
+    }
+  }
 
   $("revert-imported-char").hidden = !originalImportedSnapshot;
   $("char-source-hint").textContent = originalImportedSnapshot
@@ -1565,6 +1604,8 @@ async function handleJobOrLevelChange({jobChanged = false} = {}) {
       c.skills = nextSkills;
       if (!RIDING_JOBS.has(c.job)) delete c.riding;
       if (!FALCON_JOBS.has(c.job)) delete c.falcon;
+      if (!CART_JOBS.has(c.job)) snapshot.cart = null;
+      else if (!snapshot.cart) snapshot.cart = {items: [], weight: 8000, overrideWeight: true};
       // Clean auto-cast skills that no longer exist
       if (snapshot.config?.skills) {
         snapshot.config.skills = snapshot.config.skills.filter(s => (c.skills[s.skill] ?? 0) > 0);
@@ -2996,16 +3037,46 @@ function createGearSlotIcon(slotId, def, slotName = slotId) {
   wrap.dataset.icon = key;
   wrap.setAttribute("role", "img");
   wrap.setAttribute("aria-label", def ? `${def.name}，${slotName}` : `${slotName} 圖示（預覽占位）`);
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("focusable", "false");
-  svg.classList.add("gear-slot-icon-svg");
-  for (const d of GEAR_ICON_PATHS[key] ?? GEAR_ICON_PATHS.unknown) {
-    const path = document.createElementNS(NS, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
+
+  const renderSvgFallback = () => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("focusable", "false");
+    svg.classList.add("gear-slot-icon-svg");
+    for (const d of GEAR_ICON_PATHS[key] ?? GEAR_ICON_PATHS.unknown) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    wrap.replaceChildren(svg);
+    wrap.classList.remove("has-item-img");
+  };
+
+  const renderPackImg = url => {
+    const img = document.createElement("img");
+    img.className = "gear-slot-icon-img";
+    img.src = url;
+    img.alt = "";
+    img.width = 28;
+    img.height = 28;
+    wrap.replaceChildren(img);
+    wrap.classList.add("has-item-img");
+  };
+
+  if (def?.id) {
+    const syncUrl = getItemIconUrlSync(def.id);
+    if (syncUrl) {
+      renderPackImg(syncUrl);
+      return wrap;
+    }
+    renderSvgFallback();
+    getItemIconUrl(def.id).then(url => {
+      if (url && wrap.isConnected) renderPackImg(url);
+    });
+    return wrap;
   }
-  wrap.append(svg);
+
+  renderSvgFallback();
   return wrap;
 }
 
@@ -3088,29 +3159,7 @@ function buildGearSlotCard(id, name, blocked) {
   if (def) {
     const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
     const slotStr = def.cardSlots > 0 ? ` [${def.cardSlots}]` : "";
-    const labelText = `${refStr}${def.name}${slotStr}${entry.broken ? "（損壞）" : ""}`;
-    const cachedUrl = getItemIconUrlSync(entry.itemId);
-    if (cachedUrl) {
-      const icon = document.createElement("img");
-      icon.className = "rpack-item-icon";
-      icon.src = cachedUrl;
-      icon.alt = "";
-      icon.width = 20;
-      icon.height = 20;
-      title.append(icon, document.createTextNode(labelText));
-    } else {
-      title.textContent = labelText;
-      getItemIconUrl(entry.itemId).then(url => {
-        if (!url || !title.isConnected || title.querySelector(".rpack-item-icon")) return;
-        const icon = document.createElement("img");
-        icon.className = "rpack-item-icon";
-        icon.src = url;
-        icon.alt = "";
-        icon.width = 20;
-        icon.height = 20;
-        title.prepend(icon);
-      });
-    }
+    title.textContent = `${refStr}${def.name}${slotStr}${entry.broken ? "（損壞）" : ""}`;
   } else if (blockedBy) {
     title.textContent = `（${blockedBy}）`;
   } else {
@@ -6708,6 +6757,9 @@ function show(result, {scroll = false} = {}) {
     const maxSpStat = lastPreview?.stats?.find?.(s => s.label === "MaxSP")?.value;
     const firstHp = result.timeline?.find?.(e => Number.isFinite(Number(e.hp)) && Number(e.hp) > 0)?.hp;
     const firstSp = result.timeline?.find?.(e => Number.isFinite(Number(e.sp)) && Number(e.sp) > 0)?.sp;
+    const weaponEntry = effectiveSlotEntry("weapon");
+    const weaponDef = weaponEntry ? itemMap.get(weaponEntry.itemId) : null;
+    const shieldEntry = effectiveSlotEntry("shield");
     dpsStageCtrl?.loadSimulation(result, {
       charName: snapshot?.character?.name || "冒險者",
       jobId: snapshot?.character?.job || "novice",
@@ -6715,12 +6767,16 @@ function show(result, {scroll = false} = {}) {
       hair: snapshot?.appearance?.hair ?? snapshot?.character?.hair ?? 1,
       hairColor: snapshot?.appearance?.hairColor ?? snapshot?.character?.hairColor ?? 0,
       riding: Boolean(snapshot?.character?.riding),
+      cart: Boolean(snapshot?.cart),
+      falcon: Boolean(snapshot?.character?.falcon),
       headgear: {
         top: effectiveSlotEntry("headTop")?.itemId,
         mid: effectiveSlotEntry("headMid")?.itemId,
         low: effectiveSlotEntry("headLow")?.itemId,
       },
-      weaponId: effectiveSlotEntry("weapon")?.itemId ?? null,
+      weaponId: weaponEntry?.itemId ?? null,
+      weaponType: weaponDef?.weaponType || "",
+      hasShield: Boolean(shieldEntry),
       monsterId: Number($("monster")?.value) || 0,
       mapId: snapshot?.config?.lockMap || "",
       maxHp: Number(maxHpStat) || Number(firstHp) || 10000,
@@ -7703,6 +7759,40 @@ $("build-falcon").onchange = () => {
   snapshot.character.falcon = $("build-falcon").checked;
   scheduleStats();
 };
+if ($("build-cart")) {
+  const applyCartWeight = rawVal => {
+    if (!snapshot) return;
+    const maxW = cartMaxWeightFor(snapshot.character.skills);
+    const w = Math.max(0, Math.min(maxW, Math.round(Number(rawVal) || 0)));
+    $("build-cart-weight").value = String(w);
+    $("build-cart-weight-range").value = String(w);
+    if ($("build-cart").checked) {
+      snapshot.cart = {items: [], weight: w, overrideWeight: true};
+    }
+    scheduleStats();
+  };
+  $("build-cart").onchange = () => {
+    if (!snapshot) return;
+    const on = $("build-cart").checked;
+    $("build-cart-weight-row").hidden = !on;
+    if (on) {
+      const maxW = cartMaxWeightFor(snapshot.character.skills);
+      const curW = Math.min(maxW, Math.max(0, Math.round(Number($("build-cart-weight").value) || maxW)));
+      snapshot.cart = {items: [], weight: curW, overrideWeight: true};
+      $("build-cart-weight").value = String(curW);
+      $("build-cart-weight-range").value = String(curW);
+    } else {
+      snapshot.cart = null;
+    }
+    scheduleStats();
+  };
+  $("build-cart-weight").oninput = () => applyCartWeight($("build-cart-weight").value);
+  $("build-cart-weight-range").oninput = () => applyCartWeight($("build-cart-weight-range").value);
+  $("build-cart-weight-full").onclick = () => {
+    if (!snapshot) return;
+    applyCartWeight(cartMaxWeightFor(snapshot.character.skills));
+  };
+}
 $("build-pet-search").oninput = renderPetSelector;
 $("build-pet").onchange = () => {
   if (!snapshot) return;

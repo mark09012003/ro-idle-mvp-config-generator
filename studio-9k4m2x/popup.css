@@ -5026,3 +5026,41 @@ html[data-theme="dark"] .st-sk-desc-rel.is-unlock {
 html[data-theme="dark"] .st-sk-mini-btn.is-clear:not(:disabled) {
   color: #f87171;
 }
+
+
+/* ── Equipment single-image replacement & Blacksmith Cart Weight controls ── */
+.gear-slot-icon.has-item-img {
+  background: var(--surface-2, rgba(148, 163, 184, 0.1));
+}
+
+.gear-slot-icon-img {
+  width: 26px;
+  height: 26px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  display: block;
+}
+
+.build-cart-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.3));
+  background: var(--surface-2, rgba(148, 163, 184, 0.06));
+}
+
+.build-cart-weight-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.build-cart-weight-row input[type="range"] {
+  flex: 1;
+  min-width: 150px;
+  accent-color: var(--accent, #2563eb);
+  margin-bottom: 6px;
+}
