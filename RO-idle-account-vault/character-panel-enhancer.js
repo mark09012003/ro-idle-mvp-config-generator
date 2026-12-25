@@ -846,7 +846,6 @@
         y: ax.ly - 4,
         "text-anchor": "middle",
         class: "pq-radar-lbl-name",
-        fill: ax.color,
       });
       nameTxt.textContent = ax.label;
       const valTxt = svgEl("text", {
@@ -1146,7 +1145,6 @@
 
       const nameEl = document.createElement("span");
       nameEl.className = "pq-char-stat-name";
-      nameEl.style.color = meta.color;
       nameEl.textContent = meta.label;
 
       const valWrap = document.createElement("div");

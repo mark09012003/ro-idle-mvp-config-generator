@@ -75,9 +75,8 @@
 
 .pq-bag-pill.is-active,
 .pq-bag-preset.is-active {
-  background: #2563eb !important;
-  border-color: #3b82f6 !important;
-  color: #ffffff !important;
+  background: var(--tab-on, rgba(90, 127, 184, 0.22)) !important;
+  border-color: var(--select, #5a7fb8) !important;
   font-weight: 700;
 }
 
@@ -99,7 +98,7 @@
 
 .pq-bag-q-item.is-self {
   font-weight: 800;
-  color: #60a5fa;
+  color: var(--select, #5a7fb8);
 }
 
 .pq-bag-checks {
@@ -164,9 +163,8 @@
 }
 
 .pq-bag-save-btn.is-dirty {
-  background: #2563eb !important;
-  border-color: #3b82f6 !important;
-  color: #ffffff !important;
+  background: var(--tab-on, rgba(90, 127, 184, 0.24)) !important;
+  border-color: var(--select, #5a7fb8) !important;
   font-weight: 700;
 }
 
