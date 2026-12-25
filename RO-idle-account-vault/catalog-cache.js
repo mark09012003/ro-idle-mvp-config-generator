@@ -674,10 +674,20 @@
       ];
     }
 
-    // 3. skillLabels
+    // 3. skillLabels & skillDetails
     const skillLabels = {};
+    const skillDetails = {};
     for (const s of skills) {
       skillLabels[s.id] = resolver.skillName(s);
+      const statusKind = String(s.status?.kind || "ready");
+      const detail = {
+        descs: Array.isArray(s.descs) ? s.descs.map((d) => String(d || "")) : [],
+      };
+      if (statusKind !== "ready") {
+        detail.status = statusKind;
+        if (s.status?.reason) detail.reason = String(s.status.reason);
+      }
+      skillDetails[s.id] = detail;
     }
 
     // 4. itemLabels, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
@@ -895,6 +905,7 @@
       monsterLabels,
       monsterMeta,
       skillLabels,
+      skillDetails,
       skillTrees,
       jobLabels,
       homunLabels,

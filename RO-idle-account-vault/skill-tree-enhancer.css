@@ -1,20 +1,24 @@
 .pq-sk-panel {
+  clear: both;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .pq-sk-panel > h4 {
-  order: 0;
+  order: 1;
 }
 
 .pq-sk-toolbar {
-  order: 1;
+  order: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 4px 0 6px;
-  padding: 4px 6px;
+  margin: 2px 0 6px;
+  padding: 4px 7px;
   border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));
   border-radius: 6px;
   background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));
@@ -23,6 +27,12 @@
 
 .pq-sk-panel > ul.pq-sk-list {
   order: 2;
+}
+
+.pq-sk-panel.pq-sk-hide-native > h4,
+.pq-sk-panel.pq-sk-hide-native > ul,
+.pq-sk-hidden-tablist {
+  display: none !important;
 }
 
 .pq-sk-mode-btn[aria-pressed="true"] {
@@ -46,6 +56,355 @@
   font-size: 10.5px;
 }
 
+/* ── 3-Column Skill Board (初學 | 一轉 | 二轉) ───────────────────────────── */
+.pq-sk-board-wrap {
+  order: 1;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  container-type: inline-size;
+  padding-bottom: 2px;
+}
+
+.pq-sk-board {
+  display: grid;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.pq-sk-board.pq-sk-cols-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pq-sk-board.pq-sk-cols-2 {
+  grid-template-columns: minmax(175px, 0.78fr) minmax(240px, 1.22fr);
+}
+
+.pq-sk-board.pq-sk-cols-3 {
+  grid-template-columns: minmax(156px, 0.68fr) minmax(215px, 1.16fr) minmax(215px, 1.16fr);
+}
+
+.pq-sk-board.pq-sk-cols-4 {
+  grid-template-columns: minmax(140px, 0.62fr) repeat(3, minmax(195px, 1fr));
+}
+
+@container (max-width: 660px) {
+  .pq-sk-board.pq-sk-cols-2,
+  .pq-sk-board.pq-sk-cols-3,
+  .pq-sk-board.pq-sk-cols-4 {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(228px, 82cqw);
+  }
+}
+
+.pq-sk-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.4)));
+  border-radius: 7px;
+  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.05)));
+  overflow: hidden;
+}
+
+.pq-sk-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));
+  background: var(--tab-on, rgba(148, 163, 184, 0.14));
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pq-sk-col-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-sk-col-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pq-sk-col-spent {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-dim, #94a3b8);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-sk-col-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--select, #2563eb);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.pq-sk-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 5px 6px;
+}
+
+.pq-sk-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.32));
+  background: var(--face, rgba(255, 255, 255, 0.03));
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.pq-sk-card:hover {
+  border-color: rgba(59, 130, 246, 0.65);
+}
+
+.pq-sk-card.is-child {
+  margin-left: calc(var(--pq-sk-depth, 1) * 12px);
+  border-left: 2.5px solid rgba(59, 130, 246, 0.48);
+}
+
+.pq-sk-card.is-child::before {
+  content: "└";
+  position: absolute;
+  left: -11px;
+  top: 5px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-dim, #64748b);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.pq-sk-card.is-maxed {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.pq-sk-card.is-muted {
+  opacity: 0.6;
+}
+
+.pq-sk-card.is-pinned {
+  border-color: var(--select, #3b82f6);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.3);
+}
+
+.pq-sk-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pq-sk-card-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pq-sk-name-txt {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-sk-tag {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.22);
+  color: var(--text-dim, #64748b);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.pq-sk-card-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.pq-sk-lv {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-right: 1px;
+}
+
+.pq-sk-lv.is-preview {
+  color: var(--select, #2563eb);
+  font-weight: 700;
+}
+
+.pq-sk-lv.is-max {
+  color: var(--ok, #16a34a);
+  font-weight: 700;
+}
+
+.pq-sk-mini-btn {
+  min-width: 22px !important;
+  height: 22px !important;
+  padding: 0 5px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  font-weight: 700;
+}
+
+.pq-sk-card-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pq-sk-card-desc {
+  margin-top: 3px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.38;
+}
+
+/* ── Floating Hover Tooltip ───────────────────────────────────────────────── */
+.pq-sk-tooltip {
+  position: fixed;
+  z-index: 2147483635;
+  max-width: 310px;
+  min-width: 210px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  background: rgba(15, 23, 42, 0.96);
+  color: #f1f5f9;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  font-size: 11.5px;
+  line-height: 1.4;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.pq-sk-tooltip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 12.5px;
+}
+
+.pq-sk-tooltip-lv {
+  font-size: 11px;
+  color: #93c5fd;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pq-sk-tooltip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pq-sk-desc-row {
+  word-break: break-word;
+}
+
+.pq-sk-desc-tag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(59, 130, 246, 0.22);
+  color: var(--select, #60a5fa);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pq-sk-tooltip .pq-sk-desc-tag {
+  color: #93c5fd;
+}
+
+.pq-sk-desc-tag.is-next {
+  background: rgba(34, 197, 94, 0.2);
+  color: var(--ok, #16a34a);
+}
+
+.pq-sk-tooltip .pq-sk-desc-tag.is-next {
+  color: #86efac;
+}
+
+.pq-sk-desc-empty {
+  color: var(--text-dim, #94a3b8);
+}
+
+.pq-sk-desc-warn {
+  color: var(--danger, #f87171);
+  font-weight: 600;
+}
+
+.pq-sk-tooltip .pq-sk-desc-warn {
+  color: #fca5a5;
+}
+
+.pq-sk-desc-rel {
+  font-size: 10.5px;
+  color: #b45309;
+}
+
+.pq-sk-desc-rel.is-unlock {
+  color: #0369a1;
+}
+
+.pq-sk-tooltip .pq-sk-desc-rel {
+  color: #fcd34d;
+}
+
+.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {
+  color: #7dd3fc;
+}
+
+.pq-sk-tooltip-foot {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 10px;
+  color: #94a3b8;
+  text-align: right;
+}
+
+/* ── Native Tab Fallback Enhancements ─────────────────────────────────────── */
 .pq-sk-list.pq-sk-tree-mode {
   display: flex;
   flex-direction: column;
@@ -114,7 +473,6 @@
   border-radius: 4px;
   font-weight: 700;
   font-size: 10px;
-  letter-spacing: 0.02em;
   flex-shrink: 0;
 }
 
@@ -128,22 +486,23 @@
   color: #0284c7;
 }
 
+/* ── Shared Chips & Cross-Column Highlights ───────────────────────────────── */
 .pq-sk-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 0 5px;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.45);
   background: transparent;
   color: inherit;
-  font-size: 10.5px;
-  line-height: 1.35;
+  font-size: 10px;
+  line-height: 1.45;
   cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  transition: filter 0.1s ease, border-color 0.1s ease;
 }
 
 .pq-sk-chip:hover {
-  filter: brightness(1.06);
+  filter: brightness(1.08);
   border-color: var(--select, #3b82f6);
 }
 
@@ -166,20 +525,63 @@
   color: #0369a1;
 }
 
+.pq-sk-card.pq-sk-hl-self,
+.pq-sk-row.pq-sk-hl-self {
+  border-color: var(--select, #3b82f6);
+}
+
+.pq-sk-card.pq-sk-hl-prereq,
 .pq-sk-row.pq-sk-hl-prereq {
-  background: rgba(245, 158, 11, 0.11);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: #f59e0b;
   box-shadow: inset 3px 0 0 #f59e0b;
 }
 
+.pq-sk-card[data-pq-req-badge]::after {
+  content: attr(data-pq-req-badge);
+  position: absolute;
+  top: -8px;
+  right: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #d97706;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pq-sk-card.pq-sk-hl-unlock,
 .pq-sk-row.pq-sk-hl-unlock {
-  background: rgba(14, 165, 233, 0.11);
+  background: rgba(14, 165, 233, 0.14);
+  border-color: #0ea5e9;
   box-shadow: inset 3px 0 0 #0ea5e9;
+}
+
+.pq-sk-card[data-pq-unlock-badge]::after {
+  content: attr(data-pq-unlock-badge);
+  position: absolute;
+  top: -8px;
+  right: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 2;
 }
 
 @keyframes pqSkFlashAnim {
   0% {
     background: rgba(59, 130, 246, 0.34);
-    box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.8);
+    box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.85);
   }
   100% {
     background: transparent;
@@ -187,11 +589,11 @@
   }
 }
 
+.pq-sk-card.pq-sk-flash,
 .pq-sk-row.pq-sk-flash {
   animation: pqSkFlashAnim 1.4s ease-out;
 }
 
-/* Keep the native preview confirm/reset bar handy while scrolling tall skill trees */
 div[role="region"][aria-label="技能點預覽"] {
   position: sticky;
   bottom: 8px;
@@ -202,11 +604,13 @@ div[role="region"][aria-label="技能點預覽"] {
 @media (prefers-color-scheme: dark) {
   .pq-sk-prereq-btn,
   .pq-sk-line-prereq .pq-sk-line-label,
-  .pq-sk-chip.is-unmet {
+  .pq-sk-chip.is-unmet,
+  .pq-sk-desc-rel {
     color: #fbbf24;
   }
   .pq-sk-line-unlock .pq-sk-line-label,
-  .pq-sk-chip.is-downstream {
+  .pq-sk-chip.is-downstream,
+  .pq-sk-desc-rel.is-unlock {
     color: #38bdf8;
   }
   .pq-sk-chip.is-met,
@@ -215,22 +619,35 @@ div[role="region"][aria-label="技能點預覽"] {
   }
 }
 
+html.night .pq-sk-prereq-btn,
+html.night .pq-sk-line-prereq .pq-sk-line-label,
+html.night .pq-sk-chip.is-unmet,
+html.night .pq-sk-desc-rel,
 html[data-theme="dark"] .pq-sk-prereq-btn,
 html[data-theme="dark"] .pq-sk-line-prereq .pq-sk-line-label,
 html[data-theme="dark"] .pq-sk-chip.is-unmet,
+html[data-theme="dark"] .pq-sk-desc-rel,
 body.dark .pq-sk-prereq-btn,
 body.dark .pq-sk-line-prereq .pq-sk-line-label,
-body.dark .pq-sk-chip.is-unmet {
+body.dark .pq-sk-chip.is-unmet,
+body.dark .pq-sk-desc-rel {
   color: #fbbf24;
 }
 
+html.night .pq-sk-line-unlock .pq-sk-line-label,
+html.night .pq-sk-chip.is-downstream,
+html.night .pq-sk-desc-rel.is-unlock,
 html[data-theme="dark"] .pq-sk-line-unlock .pq-sk-line-label,
 html[data-theme="dark"] .pq-sk-chip.is-downstream,
+html[data-theme="dark"] .pq-sk-desc-rel.is-unlock,
 body.dark .pq-sk-line-unlock .pq-sk-line-label,
-body.dark .pq-sk-chip.is-downstream {
+body.dark .pq-sk-chip.is-downstream,
+body.dark .pq-sk-desc-rel.is-unlock {
   color: #38bdf8;
 }
 
+html.night .pq-sk-chip.is-met,
+html.night .pq-sk-chip.is-unlocked,
 html[data-theme="dark"] .pq-sk-chip.is-met,
 html[data-theme="dark"] .pq-sk-chip.is-unlocked,
 body.dark .pq-sk-chip.is-met,

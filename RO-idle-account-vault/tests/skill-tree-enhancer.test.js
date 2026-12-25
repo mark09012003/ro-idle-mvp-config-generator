@@ -190,4 +190,35 @@ test("CatalogCache.buildAllCatalogs exposes runtime skillTrees with requires and
     { id: "SM_MAGNUM", maxLv: 10, requires: { SM_BASH: 5 } },
     { id: "SM_FATALBLOW", maxLv: 1, questJobLv: 25 },
   ]);
+  assert.ok(built.skillDetails.SM_BASH);
+});
+
+test("evaluateSkillState and simulateSkillPreview track cross-tier unlocks, cascading undo, and quest skills", () => {
+  const g = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+  const details = {
+    SM_BASH: { descs: ["130% 物理傷害", "160% 物理傷害"] },
+    KN_TWOHANDQUICKEN: { status: "ready", descs: ["提升攻速"] },
+  };
+  // Preview SM_SWORD (0->1), SM_TWOHAND (0->1), KN_TWOHANDQUICKEN (0->2)
+  const preview = ["SM_SWORD", "SM_TWOHAND", "KN_TWOHANDQUICKEN", "KN_TWOHANDQUICKEN"];
+  const sim = Sk.simulateSkillPreview(g, {}, 10, preview, { skillDetails: details, jobLv: 30 });
+  assert.equal(sim.levels.SM_SWORD, 1);
+  assert.equal(sim.levels.SM_TWOHAND, 1);
+  assert.equal(sim.levels.KN_TWOHANDQUICKEN, 2);
+  assert.equal(sim.remainingPoints, 6);
+  assert.equal(sim.spentPoints, 4);
+
+  // Removing SM_TWOHAND cascades and drops KN_TWOHANDQUICKEN from preview!
+  const afterRemove = Sk.simulateSkillPreview(g, {}, 10, ["SM_SWORD", "KN_TWOHANDQUICKEN", "KN_TWOHANDQUICKEN"], { skillDetails: details, jobLv: 30 });
+  assert.equal(afterRemove.levels.SM_SWORD, 1);
+  assert.equal(afterRemove.levels.SM_TWOHAND || 0, 0);
+  assert.equal(afterRemove.levels.KN_TWOHANDQUICKEN || 0, 0);
+  assert.equal(afterRemove.remainingPoints, 9);
+  assert.deepEqual(afterRemove.validPreview, ["SM_SWORD"]);
+
+  // Quest skill in novice tier is free (0 pts) for knight
+  const withQuest = Sk.simulateSkillPreview(g, {}, 5, ["NV_FIRSTAID"], { skillDetails: details, jobLv: 10 });
+  assert.equal(withQuest.levels.NV_FIRSTAID, 1);
+  assert.equal(withQuest.remainingPoints, 5);
+  assert.equal(withQuest.spentPoints, 0);
 });
