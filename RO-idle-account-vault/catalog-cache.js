@@ -852,6 +852,12 @@
           if (e.questJobLv != null && Number.isFinite(Number(e.questJobLv))) {
             out.questJobLv = Number(e.questJobLv);
           }
+          if (e.minJobLv != null && Number.isFinite(Number(e.minJobLv))) {
+            out.minJobLv = Number(e.minJobLv);
+          }
+          if (Array.isArray(e.questOneOf) && e.questOneOf.length) {
+            out.questOneOf = e.questOneOf.map(String);
+          }
           return out;
         }),
       };

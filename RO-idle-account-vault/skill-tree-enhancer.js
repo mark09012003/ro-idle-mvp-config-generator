@@ -65,6 +65,8 @@
           name: String(labels[id] || id),
           maxLv: Number(entry.maxLv) || 1,
           questJobLv: entry.questJobLv != null ? Number(entry.questJobLv) : null,
+          minJobLv: entry.minJobLv != null ? Number(entry.minJobLv) : null,
+          questOneOf: Array.isArray(entry.questOneOf) ? entry.questOneOf.map(String) : null,
           tierIndex: tier.tierIndex,
           tierJobId: tier.jobId,
           tierJobName: tier.jobName,
@@ -312,6 +314,25 @@
         quest: node.questJobLv != null,
       };
     }
+    if (node.minJobLv != null && typeof jobLv === "number" && Number.isFinite(jobLv) && jobLv < node.minJobLv) {
+      return {
+        kind: "locked",
+        lockedBy: "min_job_lv",
+        reason: `需要 Job Lv ${node.minJobLv}（目前 ${jobLv}）`,
+        quest: node.questJobLv != null,
+      };
+    }
+    if (Array.isArray(node.questOneOf) && node.questOneOf.length) {
+      const taken = node.questOneOf.find((oid) => (Number(levels?.[oid]) || 0) > 0);
+      if (taken) {
+        return {
+          kind: "locked",
+          lockedBy: "quest_one_of",
+          reason: "任務技能只能學其中一種",
+          quest: true,
+        };
+      }
+    }
     if (node.questJobLv != null) {
       const isCurrentTopTier = node.tierIndex >= totalTiers - 1;
       if (isCurrentTopTier && typeof jobLv === "number" && Number.isFinite(jobLv) && jobLv < node.questJobLv) {
@@ -421,7 +442,26 @@
       const reqLv = needed.get(id) || 0;
       const curLv = Math.max(0, Math.floor(Number(baseLevels[id]) || 0));
       if (curLv >= reqLv) continue;
-      if (node.questJobLv != null) {
+      if (node.minJobLv != null && typeof jobLv === "number" && Number.isFinite(jobLv) && jobLv < node.minJobLv) {
+      return {
+        kind: "locked",
+        lockedBy: "min_job_lv",
+        reason: `需要 Job Lv ${node.minJobLv}（目前 ${jobLv}）`,
+        quest: node.questJobLv != null,
+      };
+    }
+    if (Array.isArray(node.questOneOf) && node.questOneOf.length) {
+      const taken = node.questOneOf.find((oid) => (Number(levels?.[oid]) || 0) > 0);
+      if (taken) {
+        return {
+          kind: "locked",
+          lockedBy: "quest_one_of",
+          reason: "任務技能只能學其中一種",
+          quest: true,
+        };
+      }
+    }
+    if (node.questJobLv != null) {
         return {
           ok: false,
           steps: [],
@@ -446,6 +486,68 @@
     return { ok: true, steps, totalCost, blockedReason: "" };
   }
 
+  // Exact mirror of playpq.com sm(character): 1st-job points required before 2nd-job skills can be committed
+  function computeFirstJobQuota(skillTrees, graph, levels, remainingPoints, jobLv) {
+    if (!skillTrees || !graph || !graph.jobId) return null;
+    const job = skillTrees[graph.jobId];
+    const fromId = job?.from;
+    if (!fromId || fromId === "novice" || fromId === "novice_high") return null;
+    const fromJob = skillTrees[fromId];
+    if (!fromJob || !Array.isArray(fromJob.entries)) return null;
+    if (typeof remainingPoints !== "number" || !Number.isFinite(remainingPoints)) return null;
+    if (typeof jobLv !== "number" || !Number.isFinite(jobLv) || jobLv < 1) return null;
+
+    const lvMap = levels && typeof levels === "object" ? levels : {};
+    const firstEntries = fromJob.entries.filter((e) => e.id !== "NV_BASIC" && e.questJobLv == null);
+    const allEntries = (job.entries || []).filter((e) => e.id !== "NV_BASIC" && e.questJobLv == null);
+    const totalPool = allEntries.reduce((sum, e) => sum + Math.max(0, Math.floor(Number(lvMap[e.id]) || 0)), remainingPoints);
+    const required = Math.min(49, Math.max(0, totalPool - (jobLv - 1)));
+    const spent = firstEntries.reduce((sum, e) => sum + Math.max(0, Math.floor(Number(lvMap[e.id]) || 0)), 0);
+    const remaining = Math.max(0, required - spent);
+    const firstTierIndex = graph.tiers.find((t) => t.jobId === fromId)?.tierIndex ?? 1;
+    return { required, spent, remaining, met: spent >= required, firstTierIndex, firstJobId: fromId };
+  }
+
+  // Build server-valid learnSkills array: tier 0 -> tier 1 (all 1st-job pts first!) -> tier 2+ in topological order
+  function buildCommitSkillList(graph, baseSkills, targetLevels) {
+    if (!graph) return [];
+    const base = baseSkills && typeof baseSkills === "object" ? baseSkills : {};
+    const target = targetLevels && typeof targetLevels === "object" ? targetLevels : {};
+    const cur = {};
+    for (const [id, lv] of Object.entries(base)) cur[id] = Math.max(0, Math.floor(Number(lv) || 0));
+
+    const out = [];
+    for (const tier of graph.tiers) {
+      const pending = new Set();
+      for (const e of tier.entries) {
+        const want = Math.max(0, Math.floor(Number(target[e.id]) || 0));
+        const have = cur[e.id] || 0;
+        if (want > have) pending.add(e.id);
+      }
+      let guard = 0;
+      while (pending.size > 0 && guard < 100) {
+        guard += 1;
+        let progressed = false;
+        for (const sid of [...pending]) {
+          const node = graph.nodes.get(sid);
+          if (!node) { pending.delete(sid); continue; }
+          const want = Math.max(0, Math.floor(Number(target[sid]) || 0));
+          const reqMet = node.prereqs.every((p) => (cur[p.id] || 0) >= p.needLv);
+          if (!reqMet) continue;
+          const have = cur[sid] || 0;
+          for (let lv = have; lv < want; lv += 1) {
+            out.push(sid);
+            cur[sid] = lv + 1;
+          }
+          pending.delete(sid);
+          progressed = true;
+        }
+        if (!progressed) break;
+      }
+    }
+    return out;
+  }
+
   const exported = {
     parseSkillLevelText,
     formatTierLabel,
@@ -455,6 +557,8 @@
     evaluateSkillState,
     simulateSkillPreview,
     planPrereqSteps,
+    computeFirstJobQuota,
+    buildCommitSkillList,
   };
 
   root.PQSkillTreeEnhancer = exported;
@@ -483,6 +587,8 @@
   let viewMode = "columns"; // "columns" (clean 3-col like ro.ntome.com) | "native"
   let enhancing = false;
   let allocating = false;
+  let committing = false;
+  let commitError = "";
   let scheduleTimer = 0;
   let tooltipEl = null;
   let hoveredSkillId = null;
@@ -498,6 +604,10 @@
 
   function setViewMode(next) {
     viewMode = next === "native" ? "native" : "columns";
+    if (viewMode === "native") {
+      localPreviewList = [];
+      commitError = "";
+    }
     try {
       window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
     } catch {}
@@ -698,8 +808,10 @@
         observedLevelsByChar.clear();
         localPreviewList = [];
         pinnedSkillIds.clear();
+        commitError = "";
       } else if (prevSkillsJson && prevSkillsJson !== nextSkillsJson) {
         localPreviewList = [];
+        commitError = "";
       }
       if (findSkillPanel()) scheduleEnhance();
     }
@@ -809,8 +921,8 @@
   }
 
   function computeEffectiveState(graph, rowInfos) {
-    const hasPreviewBar = Boolean(document.querySelector('[role="region"][aria-label="技能點預覽"]'));
-    if (!hasPreviewBar) {
+    const hasNativePreviewBar = Boolean(document.querySelector('[role="region"][aria-label="技能點預覽"]'));
+    if (viewMode === "native" && !hasNativePreviewBar) {
       localPreviewList = [];
       const obs = getObservedLevelsMap();
       for (const k of Object.keys(obs)) delete obs[k];
@@ -830,12 +942,12 @@
 
     const basePoints = typeof liveSnapshot?.character?.skillPoints === "number"
       ? liveSnapshot.character.skillPoints
-      : null;
+      : detectRemainingPointsFromDom();
     const jobLv = typeof liveSnapshot?.character?.jobLv === "number"
       ? liveSnapshot.character.jobLv
       : null;
 
-    if (hasPreviewBar) {
+    if (viewMode === "native" && hasNativePreviewBar) {
       for (const info of rowInfos) {
         if (!info.skillId) continue;
         const curCount = localPreviewList.filter((id) => id === info.skillId).length;
@@ -859,24 +971,43 @@
     });
     localPreviewList = sim.validPreview;
 
-    const observed = getObservedLevelsMap();
-    for (const info of rowInfos) {
-      if (!info.skillId) continue;
-      sim.levels[info.skillId] = info.currentLv;
-      sim.addedBySkill[info.skillId] = info.previewAdded;
-      if (hasPreviewBar) observed[info.skillId] = info.currentLv;
+    if (viewMode === "native") {
+      const observed = getObservedLevelsMap();
+      for (const info of rowInfos) {
+        if (!info.skillId) continue;
+        sim.levels[info.skillId] = info.currentLv;
+        sim.addedBySkill[info.skillId] = info.previewAdded;
+        if (hasNativePreviewBar) observed[info.skillId] = info.currentLv;
+      }
     }
 
-    const domPts = detectRemainingPointsFromDom();
-    const remainingPoints = domPts != null ? domPts : sim.remainingPoints;
+    const remainingPoints = viewMode === "native"
+      ? (detectRemainingPointsFromDom() ?? sim.remainingPoints)
+      : sim.remainingPoints;
+    const firstJobQuota = computeFirstJobQuota(skillTreesCache, graph, sim.levels, remainingPoints, jobLv);
+
+    let draftHasSecondJob = false;
+    if (firstJobQuota) {
+      for (const [sid, add] of Object.entries(sim.addedBySkill)) {
+        if (!(add > 0)) continue;
+        const n = graph.nodes.get(sid);
+        if (n && n.tierIndex > firstJobQuota.firstTierIndex && n.questJobLv == null) {
+          draftHasSecondJob = true;
+          break;
+        }
+      }
+    }
 
     return {
+      baseSkills,
       levels: sim.levels,
       addedBySkill: sim.addedBySkill,
       spentPoints: sim.spentPoints,
       remainingPoints,
       jobLv,
-      hasPreviewBar,
+      hasPreviewBar: localPreviewList.length > 0 || hasNativePreviewBar,
+      firstJobQuota,
+      draftHasSecondJob,
     };
   }
 
@@ -959,13 +1090,15 @@
     return added;
   }
 
-  // Smart add (just like ro.ntome.com): auto-fills any missing prerequisites first, then levels up to targetLv!
+  // Instant draft allocation in 3-column mode (allows drafting 2nd-job skills before 1st-job quota is filled!)
   async function runSmartAllocate(skillId, mode) {
-    if (allocating || !currentGraph) return;
+    if (allocating || committing || !currentGraph) return;
     const node = currentGraph.nodes.get(skillId);
     if (!node) return;
     const panel = findSkillPanel();
     if (!panel) return;
+    commitError = "";
+
     const rowInfos = collectMappedRows(panel, currentGraph);
     const eff = computeEffectiveState(currentGraph, rowInfos);
     const curLv = eff.levels[skillId] || 0;
@@ -975,9 +1108,19 @@
     const prereqPlan = planPrereqSteps(currentGraph, eff.levels, skillId);
     if (!prereqPlan.ok) return;
 
+    if (viewMode === "columns") {
+      const nextPreview = [...localPreviewList];
+      for (const step of prereqPlan.steps) {
+        for (let k = 0; k < step.addLv; k += 1) nextPreview.push(step.id);
+      }
+      for (let lv = curLv; lv < targetLv; lv += 1) nextPreview.push(skillId);
+      localPreviewList = nextPreview;
+      await enhanceVisiblePanel();
+      return;
+    }
+
     allocating = true;
     try {
-      // 1. Auto-fill missing prerequisites in ascending tier order
       for (const step of prereqPlan.steps) {
         const curPanel = findSkillPanel();
         if (!curPanel) break;
@@ -988,7 +1131,6 @@
         const afterRow = findNativeRowBySkill(activePanel, currentGraph, step.id);
         if (!afterRow || afterRow.currentLv < step.toLv) return;
       }
-      // 2. Level up the target skill itself
       const curPanel = findSkillPanel();
       if (!curPanel) return;
       await switchNativeTab(curPanel, node.tierIndex);
@@ -1002,9 +1144,20 @@
   }
 
   async function runRemoveOne(skillId) {
-    if (allocating || !currentGraph) return;
+    if (allocating || committing || !currentGraph) return;
     const node = currentGraph.nodes.get(skillId);
     if (!node) return;
+    commitError = "";
+
+    if (viewMode === "columns") {
+      const idx = localPreviewList.lastIndexOf(skillId);
+      if (idx >= 0) {
+        localPreviewList.splice(idx, 1);
+        await enhanceVisiblePanel();
+      }
+      return;
+    }
+
     allocating = true;
     try {
       const panel = findSkillPanel();
@@ -1022,6 +1175,78 @@
       if (idx >= 0) localPreviewList.splice(idx, 1);
     } finally {
       allocating = false;
+      await enhanceVisiblePanel();
+    }
+  }
+
+  async function runResetDraft() {
+    if (committing) return;
+    localPreviewList = [];
+    commitError = "";
+    await enhanceVisiblePanel();
+  }
+
+  async function runCommitDraft() {
+    if (committing || !currentGraph || !localPreviewList.length) return;
+    const panel = findSkillPanel();
+    if (!panel) return;
+    const rowInfos = collectMappedRows(panel, currentGraph);
+    const eff = computeEffectiveState(currentGraph, rowInfos);
+    if (eff.draftHasSecondJob && eff.firstJobQuota && !eff.firstJobQuota.met) {
+      commitError = `一轉還差 ${eff.firstJobQuota.remaining} 點（已點 ${eff.firstJobQuota.spent} / 需 ${eff.firstJobQuota.required}）`;
+      await enhanceVisiblePanel();
+      return;
+    }
+
+    const orderedSkills = buildCommitSkillList(currentGraph, eff.baseSkills, eff.levels);
+    if (!orderedSkills.length) {
+      localPreviewList = [];
+      await enhanceVisiblePanel();
+      return;
+    }
+
+    committing = true;
+    commitError = "";
+    await enhanceVisiblePanel();
+    try {
+      let charId = liveSnapshot?.character?.id;
+      if (charId == null) {
+        await ensureFallbackSnapshot();
+        charId = liveSnapshot?.character?.id;
+      }
+      if (charId == null) throw new Error("無法確認目前角色 ID，請稍後再試");
+
+      const commandId = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const res = await fetch(`/api/characters/${encodeURIComponent(charId)}/commands`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-ro-client": "1",
+          "x-ro-config-level": "11",
+        },
+        body: JSON.stringify({ commandId, command: { type: "learnSkills", skills: orderedSkills } }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await res.text();
+      let body = {};
+      try { body = text ? JSON.parse(text) : {}; } catch {}
+      if (!res.ok) {
+        throw new Error(body?.error?.message || `套用技能失敗（HTTP ${res.status}）`);
+      }
+      if (body?.snapshot?.character) {
+        liveSnapshot = body.snapshot;
+        const ch = body.snapshot.character;
+        lastSnapSig = JSON.stringify([ch.id, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+      }
+      localPreviewList = [];
+      commitError = "";
+    } catch (err) {
+      commitError = err?.message || String(err);
+    } finally {
+      committing = false;
       await enhanceVisiblePanel();
     }
   }
@@ -1274,7 +1499,11 @@
       eff.spentPoints,
       eff.jobLv,
       eff.hasPreviewBar,
+      eff.draftHasSecondJob,
+      eff.firstJobQuota,
       allocating,
+      committing,
+      commitError,
       skillIconEpoch,
       [...pinnedSkillIds].sort(),
       graph.tiers.map((t) => t.entries.map((e) => [e.id, eff.levels[e.id] || 0, eff.addedBySkill[e.id] || 0])),
@@ -1475,19 +1704,84 @@
       colTitle.className = "pq-sk-col-title";
       colTitle.textContent = tier.shortLabel;
       const spentBadge = document.createElement("span");
-      spentBadge.className = "pq-sk-col-spent";
-      spentBadge.textContent = `已點 ${spentInTier}`;
+      const isFirstJobWithQuota = Boolean(eff.firstJobQuota && tier.tierIndex === eff.firstJobQuota.firstTierIndex && eff.firstJobQuota.required > 0);
+      if (isFirstJobWithQuota) {
+        const q = eff.firstJobQuota;
+        spentBadge.className = `pq-sk-col-spent ${q.met ? "is-quota-met" : "is-quota-short"}`;
+        spentBadge.textContent = q.met
+          ? `已點 ${q.spent}/${q.required} ✓`
+          : `已點 ${q.spent}/${q.required}（差 ${q.remaining}）`;
+      } else {
+        spentBadge.className = "pq-sk-col-spent";
+        spentBadge.textContent = `已點 ${spentInTier}`;
+      }
       colHead.append(colTitle, spentBadge);
 
       const colBody = document.createElement("div");
       colBody.className = "pq-sk-col-body";
       colBody.append(cardsFrag);
 
-      col.append(colHead, colBody);
+      col.append(colHead);
+      if (isFirstJobWithQuota && !eff.firstJobQuota.met) {
+        const q = eff.firstJobQuota;
+        const notice = document.createElement("div");
+        notice.className = "pq-sk-quota-note";
+        notice.textContent = `需點滿 ${q.required} 點才能套用二轉技能（尚差 ${q.remaining} 點，可先試點二轉）`;
+        col.append(notice);
+      }
+      col.append(colBody);
       board.append(col);
     }
 
-    wrap.replaceChildren(board);
+    const frag = document.createDocumentFragment();
+    frag.append(board);
+
+    if (localPreviewList.length > 0 || commitError) {
+      const draftBar = document.createElement("div");
+      draftBar.className = "pq-sk-draft-bar";
+      draftBar.setAttribute("role", "region");
+      draftBar.setAttribute("aria-label", "三欄技能配點預覽");
+
+      const msg = document.createElement("span");
+      msg.className = "pq-sk-draft-msg";
+      const quotaBlocked = Boolean(eff.draftHasSecondJob && eff.firstJobQuota && !eff.firstJobQuota.met);
+      if (commitError) {
+        msg.classList.add("is-error");
+        msg.textContent = commitError;
+      } else if (quotaBlocked) {
+        msg.classList.add("is-warn");
+        msg.textContent = `預覽共 ${eff.spentPoints} 點 · 一轉尚差 ${eff.firstJobQuota.remaining} 點（${eff.firstJobQuota.spent}/${eff.firstJobQuota.required}），補滿即可按確定`;
+      } else {
+        msg.textContent = `預覽中（共 ${eff.spentPoints} 點）：按「確定學習」一次套用`;
+      }
+
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "xp-btn small pq-sk-confirm-btn";
+      confirmBtn.textContent = committing ? "套用中…" : "確定學習";
+      confirmBtn.disabled = committing || quotaBlocked || localPreviewList.length === 0;
+      confirmBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void runCommitDraft();
+      });
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "xp-btn small";
+      resetBtn.textContent = "重設";
+      resetBtn.disabled = committing;
+      resetBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void runResetDraft();
+      });
+
+      draftBar.append(msg, confirmBtn, resetBtn);
+      frag.append(draftBar);
+    }
+
+    wrap.replaceChildren(frag);
   }
 
   function enhanceNativeListView(panel, graph, rowInfos) {

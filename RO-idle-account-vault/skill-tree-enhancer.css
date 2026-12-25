@@ -136,6 +136,63 @@
   font-variant-numeric: tabular-nums;
 }
 
+.pq-sk-col-spent.is-quota-short {
+  color: #d97706;
+  font-weight: 700;
+}
+
+.pq-sk-col-spent.is-quota-met {
+  color: var(--ok, #16a34a);
+  font-weight: 700;
+}
+
+.pq-sk-quota-note {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.pq-sk-draft-bar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));
+  background: var(--face-2, #1e293b);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+}
+
+.pq-sk-draft-msg {
+  flex: 1;
+  min-width: 180px;
+  color: var(--select, #2563eb);
+  font-weight: 600;
+}
+
+.pq-sk-draft-msg.is-warn {
+  color: #d97706;
+}
+
+.pq-sk-draft-msg.is-error {
+  color: var(--danger, #ef4444);
+}
+
+.pq-sk-confirm-btn {
+  font-weight: 700;
+  color: var(--select, #2563eb);
+}
+
 .pq-sk-col-body {
   display: flex;
   flex-direction: column;
@@ -461,13 +518,25 @@ div[role="region"][aria-label="技能點預覽"] {
 }
 
 @media (prefers-color-scheme: dark) {
-  .pq-sk-desc-rel { color: #fbbf24; }
+  .pq-sk-desc-rel,
+  .pq-sk-col-spent.is-quota-short,
+  .pq-sk-quota-note,
+  .pq-sk-draft-msg.is-warn { color: #fbbf24; }
   .pq-sk-desc-rel.is-unlock { color: #38bdf8; }
 }
 
 html.night .pq-sk-desc-rel,
+html.night .pq-sk-col-spent.is-quota-short,
+html.night .pq-sk-quota-note,
+html.night .pq-sk-draft-msg.is-warn,
 html[data-theme="dark"] .pq-sk-desc-rel,
-body.dark .pq-sk-desc-rel {
+html[data-theme="dark"] .pq-sk-col-spent.is-quota-short,
+html[data-theme="dark"] .pq-sk-quota-note,
+html[data-theme="dark"] .pq-sk-draft-msg.is-warn,
+body.dark .pq-sk-desc-rel,
+body.dark .pq-sk-col-spent.is-quota-short,
+body.dark .pq-sk-quota-note,
+body.dark .pq-sk-draft-msg.is-warn {
   color: #fbbf24;
 }
 

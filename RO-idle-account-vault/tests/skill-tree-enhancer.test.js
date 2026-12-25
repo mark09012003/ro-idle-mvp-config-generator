@@ -222,3 +222,57 @@ test("evaluateSkillState and simulateSkillPreview track cross-tier unlocks, casc
   assert.equal(withQuest.remainingPoints, 5);
   assert.equal(withQuest.spentPoints, 0);
 });
+
+test("computeFirstJobQuota matches playpq sm() formula and buildCommitSkillList orders 1st-job skills before 2nd-job skills", () => {
+  const g = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+  // Knight Job 35 after skill reset (Job 50 job-change -> 49 1st-job pts + 34 2nd-job pts = 83 pts)
+  const qReset = Sk.computeFirstJobQuota(SAMPLE_TREES, g, { NV_BASIC: 9 }, 83, 35);
+  assert.deepEqual(qReset, {
+    required: 49,
+    spent: 0,
+    remaining: 49,
+    met: false,
+    firstTierIndex: 1,
+    firstJobId: "swordman",
+  });
+
+  // Job 40 job-change (39 1st-job pts + 19 2nd-job pts = 58 pts at Knight Job 20)
+  const qJob40 = Sk.computeFirstJobQuota(SAMPLE_TREES, g, { NV_BASIC: 9 }, 58, 20);
+  assert.equal(qJob40.required, 39);
+  assert.equal(qJob40.remaining, 39);
+
+  // 1st-job character has no 1st-job quota gate
+  const gSwd = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "swordman");
+  assert.equal(Sk.computeFirstJobQuota(SAMPLE_TREES, gSwd, { NV_BASIC: 9 }, 20, 21), null);
+
+  // User drafts 2nd-job KN_BRANDISHSPEAR FIRST, then fills 1st-job skills to 49
+  const targetLevels = {
+    NV_BASIC: 9,
+    SM_SWORD: 10,
+    SM_TWOHAND: 10,
+    SM_BASH: 10,
+    SM_MAGNUM: 10,
+    SM_PROVOKE: 5,
+    SM_ENDURE: 4,
+    KN_SPEARMASTERY: 1,
+    KN_PIERCE: 3,
+    KN_RIDING: 1,
+    KN_BRANDISHSPEAR: 10,
+  };
+  const qMet = Sk.computeFirstJobQuota(SAMPLE_TREES, g, targetLevels, 83 - 64, 35);
+  assert.equal(qMet.spent, 49);
+  assert.equal(qMet.met, true);
+
+  // buildCommitSkillList MUST emit all 49 1st-job points BEFORE any 2nd-job skill, respecting prereqs!
+  const commitList = Sk.buildCommitSkillList(g, { NV_BASIC: 9 }, targetLevels);
+  assert.equal(commitList.length, 64);
+  const first49 = commitList.slice(0, 49);
+  const rest15 = commitList.slice(49);
+  assert.equal(first49.every((id) => id.startsWith("SM_")), true);
+  assert.equal(rest15.every((id) => id.startsWith("KN_")), true);
+  assert.ok(first49.indexOf("SM_SWORD") < first49.indexOf("SM_TWOHAND"));
+  assert.ok(first49.lastIndexOf("SM_BASH") < first49.indexOf("SM_MAGNUM"));
+  assert.ok(first49.lastIndexOf("SM_PROVOKE") < first49.indexOf("SM_ENDURE"));
+  assert.ok(rest15.indexOf("KN_SPEARMASTERY") < rest15.indexOf("KN_PIERCE"));
+  assert.ok(rest15.lastIndexOf("KN_PIERCE") < rest15.indexOf("KN_BRANDISHSPEAR"));
+});
