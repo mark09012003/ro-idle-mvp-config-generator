@@ -817,10 +817,34 @@
       }
     }
 
-    // 7. jobLabels, homunLabels, worldMeta
+    // 7. jobLabels, skillTrees, homunLabels, worldMeta
     const jobLabels = {};
+    const skillTrees = {};
     for (const j of jobs) {
-      if (j && j.id) jobLabels[String(j.id)] = resolver.jobName(j);
+      if (!j || !j.id) continue;
+      const jid = String(j.id);
+      const jName = resolver.jobName(j);
+      jobLabels[jid] = jName;
+      skillTrees[jid] = {
+        id: jid,
+        name: jName,
+        from: j.jobChange?.from ? String(j.jobChange.from) : null,
+        entries: (Array.isArray(j.skillTree) ? j.skillTree : []).map((e) => {
+          const out = { id: String(e.id), maxLv: Number(e.maxLv) || 1 };
+          if (e.requires && typeof e.requires === "object" && Object.keys(e.requires).length) {
+            const req = {};
+            for (const [rk, rv] of Object.entries(e.requires)) {
+              const lv = Number(rv);
+              if (rk && Number.isFinite(lv) && lv > 0) req[String(rk)] = lv;
+            }
+            if (Object.keys(req).length) out.requires = req;
+          }
+          if (e.questJobLv != null && Number.isFinite(Number(e.questJobLv))) {
+            out.questJobLv = Number(e.questJobLv);
+          }
+          return out;
+        }),
+      };
     }
 
     const HOMUN_PREFIX_BY_KEY = {
@@ -871,6 +895,7 @@
       monsterLabels,
       monsterMeta,
       skillLabels,
+      skillTrees,
       jobLabels,
       homunLabels,
       worldMeta,

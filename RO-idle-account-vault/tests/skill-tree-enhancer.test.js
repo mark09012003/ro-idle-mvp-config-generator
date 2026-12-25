@@ -1,0 +1,193 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Sk = require("../skill-tree-enhancer.js");
+const CatalogCache = require("../catalog-cache.js");
+
+const SAMPLE_TREES = {
+  novice: {
+    id: "novice",
+    name: "初心者",
+    from: null,
+    entries: [
+      { id: "NV_BASIC", maxLv: 9 },
+      { id: "NV_FIRSTAID", maxLv: 1, questJobLv: 4 },
+    ],
+  },
+  swordman: {
+    id: "swordman",
+    name: "劍士",
+    from: "novice",
+    entries: [
+      { id: "NV_BASIC", maxLv: 9 },
+      { id: "NV_FIRSTAID", maxLv: 1, questJobLv: 4 },
+      { id: "SM_SWORD", maxLv: 10 },
+      { id: "SM_TWOHAND", maxLv: 10, requires: { SM_SWORD: 1 } },
+      { id: "SM_BASH", maxLv: 10 },
+      { id: "SM_MAGNUM", maxLv: 10, requires: { SM_BASH: 5 } },
+      { id: "SM_PROVOKE", maxLv: 10 },
+      { id: "SM_ENDURE", maxLv: 10, requires: { SM_PROVOKE: 5 } },
+    ],
+  },
+  knight: {
+    id: "knight",
+    name: "騎士",
+    from: "swordman",
+    entries: [
+      { id: "NV_BASIC", maxLv: 9 },
+      { id: "NV_FIRSTAID", maxLv: 1, questJobLv: 4 },
+      { id: "SM_SWORD", maxLv: 10 },
+      { id: "SM_TWOHAND", maxLv: 10, requires: { SM_SWORD: 1 } },
+      { id: "SM_BASH", maxLv: 10 },
+      { id: "SM_MAGNUM", maxLv: 10, requires: { SM_BASH: 5 } },
+      { id: "SM_PROVOKE", maxLv: 10 },
+      { id: "SM_ENDURE", maxLv: 10, requires: { SM_PROVOKE: 5 } },
+      { id: "KN_SPEARMASTERY", maxLv: 10 },
+      { id: "KN_PIERCE", maxLv: 10, requires: { KN_SPEARMASTERY: 1 } },
+      { id: "KN_RIDING", maxLv: 1, requires: { SM_ENDURE: 1 } },
+      { id: "KN_BRANDISHSPEAR", maxLv: 10, requires: { KN_RIDING: 1, KN_PIERCE: 3 } },
+      { id: "KN_TWOHANDQUICKEN", maxLv: 10, requires: { SM_TWOHAND: 1 } },
+    ],
+  },
+};
+
+const SAMPLE_LABELS = {
+  NV_BASIC: "基本技能",
+  NV_FIRSTAID: "緊急治療",
+  SM_SWORD: "單手劍使用熟練度",
+  SM_TWOHAND: "雙手劍使用熟練度",
+  SM_BASH: "狂擊",
+  SM_MAGNUM: "怒爆",
+  SM_PROVOKE: "挑釁",
+  SM_ENDURE: "霸體",
+  KN_SPEARMASTERY: "長矛使用熟練度",
+  KN_PIERCE: "連刺攻擊",
+  KN_RIDING: "騎鳥術",
+  KN_BRANDISHSPEAR: "騎乘攻擊",
+  KN_TWOHANDQUICKEN: "雙手劍攻擊速度增加",
+};
+
+test("buildJobSkillGraph builds tier chain, reverse unlocks across tiers, and ancestor/descendant closures", () => {
+  const g = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+  assert.ok(g);
+  assert.deepEqual(g.tiers.map((t) => t.jobId), ["novice", "swordman", "knight"]);
+  assert.equal(g.tiers[1].shortLabel, "一轉・劍士");
+  assert.equal(g.tiers[2].shortLabel, "二轉・騎士");
+
+  // 1st-job skill SM_TWOHAND unlocks 2nd-job skill KN_TWOHANDQUICKEN
+  const twohand = g.nodes.get("SM_TWOHAND");
+  assert.deepEqual(twohand.unlocks.map((u) => [u.id, u.needLv, u.tierIndex]), [
+    ["KN_TWOHANDQUICKEN", 1, 2],
+  ]);
+
+  // Multi-prereq DAG skill KN_BRANDISHSPEAR has ancestors spanning 1st & 2nd jobs
+  const brandish = g.nodes.get("KN_BRANDISHSPEAR");
+  assert.deepEqual(brandish.prereqs.map((p) => p.id), ["KN_PIERCE", "KN_RIDING"]);
+  assert.equal(brandish.ancestors.has("SM_PROVOKE"), true);
+  assert.equal(brandish.ancestors.has("SM_ENDURE"), true);
+  assert.equal(brandish.ancestors.has("KN_SPEARMASTERY"), true);
+  assert.equal(g.nodes.get("SM_PROVOKE").descendants.has("KN_BRANDISHSPEAR"), true);
+});
+
+test("resolveJobIdFromDom resolves exact job from snapshot or DOM tabs/heading/rows", () => {
+  assert.equal(
+    Sk.resolveJobIdFromDom(SAMPLE_TREES, SAMPLE_LABELS, {
+      snapshotJobId: "knight",
+      headingText: "劍士技能",
+      tabTexts: ["初心者", "一轉・劍士（可學 3）", "二轉・騎士（可學 2）"],
+      rowSkillNames: ["狂擊", "怒爆"],
+    }),
+    "knight"
+  );
+
+  // Without snapshotJobId, falls back cleanly to DOM tabs & rows
+  assert.equal(
+    Sk.resolveJobIdFromDom(SAMPLE_TREES, SAMPLE_LABELS, {
+      headingText: "騎士技能",
+      tabTexts: ["初心者", "一轉・劍士", "二轉・騎士"],
+      rowSkillNames: ["長矛使用熟練度", "連刺攻擊", "騎乘攻擊"],
+    }),
+    "knight"
+  );
+});
+
+test("computeTierTreeLayout groups in-tab children immediately under primary parent with tree depth", () => {
+  const g = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+  const knightTier = g.tiers[2];
+  const layout = Sk.computeTierTreeLayout(knightTier.entries, g);
+
+  const ordered = [...layout.values()].sort((a, b) => a.order - b.order);
+  assert.deepEqual(
+    ordered.map((x) => [x.id, x.depth]),
+    [
+      ["KN_SPEARMASTERY", 0],
+      ["KN_PIERCE", 1],
+      ["KN_BRANDISHSPEAR", 2],
+      ["KN_RIDING", 0],
+      ["KN_TWOHANDQUICKEN", 0],
+    ]
+  );
+  assert.equal(layout.get("KN_BRANDISHSPEAR").parentId, "KN_PIERCE");
+});
+
+test("planPrereqSteps computes topological cross-tier prerequisite upgrades and total skill point cost", () => {
+  const g = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+  // Currently have SM_PROVOKE Lv 3, KN_SPEARMASTERY Lv 1 -> want KN_BRANDISHSPEAR
+  // Needs: SM_PROVOKE 3->5 (+2), SM_ENDURE 0->1 (+1), KN_PIERCE 0->3 (+3), KN_RIDING 0->1 (+1) = 7 pts
+  const plan = Sk.planPrereqSteps(g, { SM_PROVOKE: 3, KN_SPEARMASTERY: 1 }, "KN_BRANDISHSPEAR");
+  assert.equal(plan.ok, true);
+  assert.equal(plan.totalCost, 7);
+  assert.deepEqual(
+    plan.steps.map((s) => [s.id, s.fromLv, s.toLv, s.tierIndex]),
+    [
+      ["SM_PROVOKE", 3, 5, 1],
+      ["SM_ENDURE", 0, 1, 1],
+      ["KN_PIERCE", 0, 3, 2],
+      ["KN_RIDING", 0, 1, 2],
+    ]
+  );
+
+  // Already satisfied -> empty steps, 0 cost
+  const done = Sk.planPrereqSteps(g, {
+    SM_PROVOKE: 5,
+    SM_ENDURE: 1,
+    KN_SPEARMASTERY: 1,
+    KN_PIERCE: 3,
+    KN_RIDING: 1,
+  }, "KN_BRANDISHSPEAR");
+  assert.equal(done.ok, true);
+  assert.equal(done.totalCost, 0);
+  assert.deepEqual(done.steps, []);
+});
+
+test("CatalogCache.buildAllCatalogs exposes runtime skillTrees with requires and questJobLv", () => {
+  const built = CatalogCache.buildAllCatalogs({
+    jobs: [
+      {
+        id: "swordman",
+        key: "Swordman",
+        name: "劍士",
+        jobChange: { from: "novice" },
+        skillTree: [
+          { id: "SM_BASH", maxLv: 10 },
+          { id: "SM_MAGNUM", maxLv: 10, requires: { SM_BASH: 5 } },
+          { id: "SM_FATALBLOW", maxLv: 1, questJobLv: 25 },
+        ],
+      },
+    ],
+    skills: [
+      { id: "SM_BASH", name: "狂擊" },
+      { id: "SM_MAGNUM", name: "怒爆" },
+    ],
+    items: [],
+    monsters: [],
+    maps: [],
+  }, { statuses: {}, buffs: {} }, new Set(["job/Swordman"]));
+
+  assert.ok(built.skillTrees.swordman);
+  assert.equal(built.skillTrees.swordman.from, "novice");
+  assert.deepEqual(built.skillTrees.swordman.entries, [
+    { id: "SM_BASH", maxLv: 10 },
+    { id: "SM_MAGNUM", maxLv: 10, requires: { SM_BASH: 5 } },
+    { id: "SM_FATALBLOW", maxLv: 1, questJobLv: 25 },
+  ]);
+});

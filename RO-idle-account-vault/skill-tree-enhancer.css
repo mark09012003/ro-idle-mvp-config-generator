@@ -1,0 +1,239 @@
+.pq-sk-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.pq-sk-panel > h4 {
+  order: 0;
+}
+
+.pq-sk-toolbar {
+  order: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));
+  border-radius: 6px;
+  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));
+  font-size: 11px;
+}
+
+.pq-sk-panel > ul.pq-sk-list {
+  order: 2;
+}
+
+.pq-sk-mode-btn[aria-pressed="true"] {
+  background: var(--tab-on, rgba(59, 130, 246, 0.18));
+  font-weight: 700;
+}
+
+.pq-sk-pts-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.38);
+  color: var(--select, #2563eb);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-sk-hint {
+  margin-left: auto;
+  color: var(--text-dim, #64748b);
+  font-size: 10.5px;
+}
+
+.pq-sk-list.pq-sk-tree-mode {
+  display: flex;
+  flex-direction: column;
+}
+
+.pq-sk-row {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pq-sk-list.pq-sk-tree-mode > .pq-sk-row.pq-sk-is-child {
+  padding-left: calc(var(--pq-sk-depth, 1) * 18px + 6px);
+  border-left: 2px solid rgba(59, 130, 246, 0.32);
+  margin-left: 6px;
+}
+
+.pq-sk-list.pq-sk-tree-mode > .pq-sk-row.pq-sk-is-child::before {
+  content: "└";
+  position: absolute;
+  left: calc(var(--pq-sk-depth, 1) * 18px - 10px);
+  top: 7px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-dim, #64748b);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.pq-sk-action-btn {
+  padding: 0 7px !important;
+  font-size: 11px !important;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pq-sk-max-btn {
+  color: var(--select, #2563eb);
+}
+
+.pq-sk-prereq-btn {
+  color: #b45309;
+}
+
+.pq-sk-meta {
+  order: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.pq-sk-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+.pq-sk-line-label {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.pq-sk-line-prereq .pq-sk-line-label {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.pq-sk-line-unlock .pq-sk-line-label {
+  background: rgba(14, 165, 233, 0.16);
+  color: #0284c7;
+}
+
+.pq-sk-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: transparent;
+  color: inherit;
+  font-size: 10.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.pq-sk-chip:hover {
+  filter: brightness(1.06);
+  border-color: var(--select, #3b82f6);
+}
+
+.pq-sk-chip.is-met,
+.pq-sk-chip.is-unlocked {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.48);
+  color: var(--ok, #15803d);
+}
+
+.pq-sk-chip.is-unmet {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #b45309;
+}
+
+.pq-sk-chip.is-downstream {
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(14, 165, 233, 0.45);
+  color: #0369a1;
+}
+
+.pq-sk-row.pq-sk-hl-prereq {
+  background: rgba(245, 158, 11, 0.11);
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+.pq-sk-row.pq-sk-hl-unlock {
+  background: rgba(14, 165, 233, 0.11);
+  box-shadow: inset 3px 0 0 #0ea5e9;
+}
+
+@keyframes pqSkFlashAnim {
+  0% {
+    background: rgba(59, 130, 246, 0.34);
+    box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.8);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+
+.pq-sk-row.pq-sk-flash {
+  animation: pqSkFlashAnim 1.4s ease-out;
+}
+
+/* Keep the native preview confirm/reset bar handy while scrolling tall skill trees */
+div[role="region"][aria-label="技能點預覽"] {
+  position: sticky;
+  bottom: 8px;
+  z-index: 20;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+}
+
+@media (prefers-color-scheme: dark) {
+  .pq-sk-prereq-btn,
+  .pq-sk-line-prereq .pq-sk-line-label,
+  .pq-sk-chip.is-unmet {
+    color: #fbbf24;
+  }
+  .pq-sk-line-unlock .pq-sk-line-label,
+  .pq-sk-chip.is-downstream {
+    color: #38bdf8;
+  }
+  .pq-sk-chip.is-met,
+  .pq-sk-chip.is-unlocked {
+    color: #4ade80;
+  }
+}
+
+html[data-theme="dark"] .pq-sk-prereq-btn,
+html[data-theme="dark"] .pq-sk-line-prereq .pq-sk-line-label,
+html[data-theme="dark"] .pq-sk-chip.is-unmet,
+body.dark .pq-sk-prereq-btn,
+body.dark .pq-sk-line-prereq .pq-sk-line-label,
+body.dark .pq-sk-chip.is-unmet {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .pq-sk-line-unlock .pq-sk-line-label,
+html[data-theme="dark"] .pq-sk-chip.is-downstream,
+body.dark .pq-sk-line-unlock .pq-sk-line-label,
+body.dark .pq-sk-chip.is-downstream {
+  color: #38bdf8;
+}
+
+html[data-theme="dark"] .pq-sk-chip.is-met,
+html[data-theme="dark"] .pq-sk-chip.is-unlocked,
+body.dark .pq-sk-chip.is-met,
+body.dark .pq-sk-chip.is-unlocked {
+  color: #4ade80;
+}
