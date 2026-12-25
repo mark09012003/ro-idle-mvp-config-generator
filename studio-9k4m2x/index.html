@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-4">
-  <script type="module" src="popup.js?v=pq-2ac9b5484-4"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-5">
+  <script type="module" src="popup.js?v=pq-2ac9b5484-5"></script>
 </head>
 <body>
   <div class="shell">
@@ -162,7 +162,22 @@
           </details>
         </div>
 
-        <div class="sidebar-footer desktop-only">
+        <div class="sidebar-footer">
+          <div id="rail-dps-card" class="rail-dps-card" aria-live="polite">
+            <div class="rail-dps-head">
+              <span id="rail-dps-label" class="rail-dps-label">即時試算 DPS</span>
+              <div class="rail-dps-head-actions">
+                <span id="rail-dps-busy" class="rail-dps-busy" hidden>計算中…</span>
+                <button id="rail-dps-set-base" class="rail-dps-base-btn" type="button" title="將目前數值設為比較基準，方便觀察接下來的配點或換裝變化">設基準</button>
+              </div>
+            </div>
+            <div class="rail-dps-val-row">
+              <strong id="rail-dps-val" class="rail-dps-val">—</strong>
+              <span id="rail-dps-delta" class="compare-delta" hidden></span>
+            </div>
+            <div id="rail-dps-sub" class="rail-dps-sub">配點、技能、裝備或 Buff 變更時自動即時試算</div>
+            <div id="rail-dps-zeny" class="rail-dps-zeny" hidden></div>
+          </div>
           <button id="quick-go-sim" class="btn btn-primary btn-full" type="button">前往 DPS 試算 →</button>
         </div>
       </aside>
@@ -719,11 +734,11 @@
 
           <div class="sim-workspace-grid">
           <div class="sim-col-left">
-          <section id="dps-quick-gear" class="panel quick-gear-panel" aria-label="DPS 頁快速換裝">
+          <section id="dps-quick-gear" class="panel quick-gear-panel" aria-label="DPS 頁直接調整裝備與卡片">
             <div class="panel-head quick-gear-head">
               <div>
-                <h2>快速換裝與記憶切換</h2>
-                <p id="quick-gear-hint" class="hint">已釘選部位可直接點選曾用裝備秒換並自動重算；按「細調」可展開搜尋、精煉與換卡。</p>
+                <h2>直接換裝・精煉・插卡</h2>
+                <p id="quick-gear-hint" class="hint">點選下方任一部位即可直接在 DPS 頁更換裝備、調整精煉與插拔卡片，並即時重算 DPS。</p>
               </div>
               <div class="panel-head-actions quick-gear-toolbar">
                 <select id="quick-gear-add-slot" class="quick-gear-add-select" aria-label="加入釘選部位">
@@ -735,6 +750,8 @@
               </div>
             </div>
             <div id="dps-weapon-bar" class="dps-weapon-bar" aria-label="目前裝備武器能力（滑鼠移上檢視詳情）"></div>
+            <div id="dps-gear-strip" class="dps-gear-strip" role="group" aria-label="10 部位直接換裝與插卡"></div>
+            <div id="dps-inline-slot-editor-host" class="dps-inline-slot-editor-host" hidden></div>
             <div class="loadouts-bar" id="dps-loadouts-bar" aria-label="整套配裝快切">
               <span class="loadouts-bar-label">整套配裝</span>
               <div id="dps-loadouts-list" class="loadouts-list"></div>

@@ -962,6 +962,7 @@ async function readCharacterFromExtension() {
 // =========================================================================
 
 function switchTab(tabId) {
+  const prevTab = activeTab;
   activeTab = tabId;
   for (const btn of document.querySelectorAll(".tab-btn")) {
     const active = btn.dataset.tab === tabId;
@@ -971,9 +972,17 @@ function switchTab(tabId) {
   for (const panel of document.querySelectorAll(".tab-panel")) {
     panel.hidden = panel.id !== `tab-${tabId}`;
   }
-  if (tabId !== "gear" && selectedSlot) {
+  if (prevTab !== tabId && selectedSlot) {
     closeSlotEditor();
-    if (equipCatalog) renderGearGrid();
+    if (equipCatalog) {
+      renderGearGrid();
+      renderDpsGearStrip();
+    }
+  }
+  mountSlotEditorForTab(tabId);
+  const goSimBtn = $("quick-go-sim");
+  if (goSimBtn) {
+    goSimBtn.textContent = tabId === "simulate" ? "完整 16 場重算 ↻" : "前往 DPS 試算 →";
   }
   if (tabId === "simulate" && simDirty && $("auto-sim-toggle")?.checked && snapshot && !batchSimRunning) {
     scheduleAutoSim(90);
@@ -3135,10 +3144,24 @@ function createGearSlotIcon(slotId, def, slotName = slotId) {
 
 const slotEditorOverlayQuery = window.matchMedia("(width < 1220px)");
 
+function mountSlotEditorForTab(tabId = activeTab) {
+  const editor = $("slot-editor");
+  const dpsHost = $("dps-inline-slot-editor-host");
+  const gearHost = document.querySelector(".gear-workspace-grid");
+  if (!editor) return;
+  if (tabId === "simulate" && dpsHost) {
+    if (editor.parentElement !== dpsHost) dpsHost.append(editor);
+    dpsHost.hidden = !selectedSlot || editor.hidden;
+  } else if (gearHost) {
+    if (editor.parentElement !== gearHost) gearHost.append(editor);
+    if (dpsHost) dpsHost.hidden = true;
+  }
+}
+
 function setSlotEditorOverlay(open) {
   const backdrop = $("slot-editor-backdrop");
   if (!backdrop) return;
-  const show = Boolean(open && slotEditorOverlayQuery.matches);
+  const show = Boolean(open && activeTab === "gear" && slotEditorOverlayQuery.matches);
   backdrop.hidden = !show;
   document.body.classList.toggle("slot-editor-open", show);
 }
@@ -3147,6 +3170,8 @@ function closeSlotEditor({clearSelection = true} = {}) {
   if (clearSelection) selectedSlot = null;
   const editor = $("slot-editor");
   if (editor) editor.hidden = true;
+  const dpsHost = $("dps-inline-slot-editor-host");
+  if (dpsHost) dpsHost.hidden = true;
   setSlotEditorOverlay(false);
 }
 
@@ -4302,6 +4327,7 @@ function renderSlotEditor(slot, {preserveSearch = false} = {}) {
   const isPinned = pinnedSlots.has(slot);
 
   $("slot-editor").hidden = false;
+  mountSlotEditorForTab(activeTab);
   setSlotEditorOverlay(true);
   $("slot-editor-title").textContent = `編輯部位：${slotInfo?.name ?? slot}`;
   const currentLabel = currentDef
@@ -5094,6 +5120,85 @@ function getQuickGearSlotState(slot) {
   return state;
 }
 
+function openDpsSlotEditor(slotId, view = "equipment") {
+  if (!equipCatalog || !slotId) return;
+  hideItemHoverTooltip();
+  if (selectedSlot === slotId && !$("slot-editor").hidden && view === "equipment") {
+    closeSlotEditor();
+    renderDpsGearStrip();
+    return;
+  }
+  selectedSlot = slotId;
+  mountSlotEditorForTab("simulate");
+  renderSlotEditor(slotId, {preserveSearch: false});
+  if (view === "cards") setSlotView("cards");
+  renderDpsGearStrip();
+  $("dps-inline-slot-editor-host")?.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+
+function renderDpsGearStrip() {
+  const strip = $("dps-gear-strip");
+  if (!strip || !equipCatalog) return;
+  const blocked = computeBlockedSlots();
+  const slotById = new Map(equipCatalog.slots.map(s => [s.id, s]));
+  const ordered = GEAR_DISPLAY_ORDER.map(id => slotById.get(id)).filter(Boolean);
+  for (const s of equipCatalog.slots) {
+    if (!ordered.some(x => x.id === s.id)) ordered.push(s);
+  }
+  const frag = document.createDocumentFragment();
+  for (const slot of ordered) {
+    const entry = effectiveSlotEntry(slot.id);
+    const def = entry ? itemMap.get(entry.itemId) : null;
+    const isSelected = activeTab === "simulate" && selectedSlot === slot.id && !$("slot-editor")?.hidden;
+    const isModified = Object.hasOwn(equipOverrides, slot.id);
+    const blockedBy = blocked.get(slot.id);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `dps-gear-slot-btn${def ? "" : " is-empty"}${isSelected ? " is-selected" : ""}${isModified ? " is-modified" : ""}${blockedBy && !def ? " is-blocked" : ""}`;
+    btn.dataset.dpsSlot = slot.id;
+    btn.setAttribute("aria-pressed", String(isSelected));
+    btn.append(createGearSlotIcon(slot.id, def, slot.name));
+
+    const text = document.createElement("div");
+    text.className = "dps-gear-slot-text";
+    const top = document.createElement("div");
+    top.className = "dps-gear-slot-top";
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = slot.name;
+    top.append(labelSpan);
+
+    const maxS = def?.cardSlots ?? 0;
+    if (maxS > 0) {
+      const filled = (entry?.cards ?? []).filter(Boolean).length;
+      const dot = document.createElement("span");
+      dot.className = `dps-gear-slot-card-dot${filled ? "" : " is-empty-slot"}`;
+      dot.textContent = `${filled}/${maxS}卡`;
+      top.append(dot);
+    }
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "dps-gear-slot-name";
+    if (def) {
+      const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
+      nameEl.textContent = `${refStr}${def.name}`;
+    } else if (blockedBy) {
+      nameEl.textContent = "已封鎖";
+    } else {
+      nameEl.textContent = "未裝備";
+    }
+    text.append(top, nameEl);
+    btn.append(text);
+
+    if (def) {
+      attachItemHoverTooltip(btn, () => ({def, entry, slotId: slot.id, slotName: slot.name}), {placement: "below", delay: 280});
+    }
+    btn.onclick = () => openDpsSlotEditor(slot.id, "equipment");
+    frag.append(btn);
+  }
+  strip.replaceChildren(frag);
+}
+
 function renderDpsWeaponBar() {
   const bar = $("dps-weapon-bar");
   if (!bar || !equipCatalog) return;
@@ -5104,8 +5209,9 @@ function renderDpsWeaponBar() {
 
   const makeEquipBadge = (slotId, label, entry, def) => {
     const chip = document.createElement("div");
-    chip.className = `dps-weapon-chip${def ? "" : " is-empty"}`;
+    chip.className = `dps-weapon-chip is-clickable${def ? "" : " is-empty"}`;
     chip.tabIndex = 0;
+    chip.setAttribute("role", "button");
     chip.append(createGearSlotIcon(slotId, def, label));
     const body = document.createElement("div");
     body.className = "dps-weapon-chip-body";
@@ -5135,13 +5241,20 @@ function renderDpsWeaponBar() {
       const cText = formatCardNamesCompact(entry.cards);
       if (cText) parts.push(`卡：${cText}`);
       else if (def.cardSlots > 0) parts.push(`${def.cardSlots} 空洞`);
-      line2.textContent = `${parts.join(" · ")}（移上檢視能力）`;
+      line2.textContent = `${parts.join(" · ")}（移上檢視 · 點擊調整）`;
       attachItemHoverTooltip(chip, () => ({def, entry, slotId, slotName: label}), {placement: "below", delay: 150, always: true});
     } else {
-      line2.textContent = "點擊右側按鈕前往裝備頁選擇武器";
+      line2.textContent = "點擊直接在此頁選擇武器";
     }
     body.append(line1, line2);
     chip.append(body);
+    chip.onclick = () => openDpsSlotEditor(slotId, "equipment");
+    chip.onkeydown = e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openDpsSlotEditor(slotId, "equipment");
+      }
+    };
     return chip;
   };
 
@@ -5157,20 +5270,23 @@ function renderDpsWeaponBar() {
   const editWBtn = document.createElement("button");
   editWBtn.type = "button";
   editWBtn.className = "btn btn-outline btn-sm";
-  editWBtn.textContent = "換武器／插卡";
-  editWBtn.onclick = () => {
-    hideItemHoverTooltip();
-    switchTab("gear");
-    selectedSlot = "weapon";
-    renderGearGrid();
-    renderSlotEditor("weapon", {preserveSearch: false});
-  };
+  editWBtn.textContent = "換武器";
+  editWBtn.onclick = () => openDpsSlotEditor("weapon", "equipment");
+  actions.append(editWBtn);
+  if ((wDef?.cardSlots ?? 0) > 0) {
+    const cardWBtn = document.createElement("button");
+    cardWBtn.type = "button";
+    cardWBtn.className = "btn btn-outline btn-sm";
+    cardWBtn.textContent = "武器插卡";
+    cardWBtn.onclick = () => openDpsSlotEditor("weapon", "cards");
+    actions.append(cardWBtn);
+  }
   const pinWBtn = document.createElement("button");
   pinWBtn.type = "button";
   pinWBtn.className = `btn btn-ghost btn-sm${pinnedSlots.has("weapon") ? " is-active" : ""}`;
-  pinWBtn.textContent = pinnedSlots.has("weapon") ? "✓ 已釘選武器" : "＋ 釘選武器";
+  pinWBtn.textContent = pinnedSlots.has("weapon") ? "✓ 已釘選" : "＋ 釘選";
   pinWBtn.onclick = () => togglePinSlot("weapon");
-  actions.append(editWBtn, pinWBtn);
+  actions.append(pinWBtn);
   frag.append(actions);
 
   bar.replaceChildren(frag);
@@ -5178,6 +5294,7 @@ function renderDpsWeaponBar() {
 
 function renderDpsQuickGear() {
   renderDpsWeaponBar();
+  renderDpsGearStrip();
   const grid = $("quick-gear-grid");
   const addSelect = $("quick-gear-add-slot");
   const clearBtn = $("quick-gear-clear");
@@ -5201,8 +5318,8 @@ function renderDpsQuickGear() {
   grid.hidden = !hasPinned;
   if (head) head.classList.toggle("has-items", hasPinned);
   $("quick-gear-hint").textContent = hasPinned
-    ? `已釘選 ${orderedPinned.length} 個部位，可直接在此換裝、精煉與換卡；變更會同步至裝備頁與左側即時能力。`
-    : "在「裝備／卡片」頁點擊「釘選」，或從右側選單加入部位，即可在此頁直接更換裝備、精煉與卡片並比較 DPS。";
+    ? `點選上方任一部位即可直接換裝／精煉／插卡；下方已釘選 ${orderedPinned.length} 個部位可快速切換記憶配裝。`
+    : "點選下方任一部位即可直接在 DPS 頁更換裝備、調整精煉與插拔卡片，並即時重算 DPS。";
 
   if (!hasPinned) {
     grid.replaceChildren();
@@ -6939,6 +7056,160 @@ function scheduleStats() {
   simDirty = true;
   clearTimeout(statsTimeout);
   statsTimeout = setTimeout(() => { void showStats(); }, 130);
+  // Keep left-rail live DPS preview & delta synced on Build/Skills/Gear/Buffs tabs
+  if (activeTab !== "simulate" || !$("auto-sim-toggle")?.checked) {
+    scheduleRailDps(280);
+  }
+}
+
+// ── Left Sidebar Live DPS Preview & Delta Engine ───────────────────────────
+let railDpsBaseline = null;
+let railDpsLast = null;
+let railDpsTimer = null;
+let railDpsSeq = 0;
+
+function railContextKey(options) {
+  const charId = activeSavedKey || snapshot?.character?.name || "custom";
+  const job = snapshot?.character?.job || "";
+  const isSupport = options?.mode === "support";
+  return `${charId}|${job}|${isSupport ? `sup:${options?.supportSkill || ""}` : `mob:${options?.monsterId || DUMMY_MONSTER_ID}`}`;
+}
+
+function buildSafeRailSimOptions() {
+  const opts = buildCurrentSimOptions({reroll: false});
+  if (opts.mode === "skill") {
+    const sk = skills.find(s => s.id === opts.skill);
+    if (!sk || sk.lv < 1) {
+      if (skills.length > 0 && skills[0].lv > 0) {
+        opts.skill = skills[0].id;
+        opts.level = skills[0].lv;
+      } else {
+        opts.mode = "auto";
+        opts.skill = undefined;
+        opts.level = undefined;
+      }
+    } else if (!Number.isInteger(opts.level) || opts.level < 1 || opts.level > sk.lv) {
+      opts.level = sk.lv;
+    }
+  } else if (opts.mode === "support") {
+    const sup = supportSkillList.find(s => s.id === opts.supportSkill);
+    if (!sup || sup.lv < 1) {
+      opts.mode = "auto";
+      opts.supportSkill = undefined;
+      opts.supportLevel = undefined;
+    } else if (!Number.isInteger(opts.supportLevel) || opts.supportLevel < 1 || opts.supportLevel > sup.lv) {
+      opts.supportLevel = sup.lv;
+    }
+  }
+  opts.trials = 6;
+  return opts;
+}
+
+function updateRailDpsCard(result, options, {busy = false} = {}) {
+  const card = $("rail-dps-card");
+  if (!card) return;
+  const busyEl = $("rail-dps-busy");
+  if (busyEl) busyEl.hidden = !busy;
+  if (!result) return;
+
+  const ctxKey = railContextKey(options);
+  const isSupport = Boolean(result.supportReport);
+  const val = isSupport ? result.supportReport.primaryPerSecond : result.dps;
+  const unit = isSupport ? ` ${result.supportReport.primaryRateUnit}` : "";
+  const zenyPerKill = !isSupport ? (result.zeny?.cartTermination?.perKill ?? result.zeny?.perKill ?? null) : null;
+  const zenyIsCart = Boolean(result.zeny?.cartTermination);
+  const zenyEst = Boolean(result.zeny?.perKillEstimated);
+
+  const cur = {dps: val, unit, zenyPerKill, zenyIsCart, zenyEst, contextKey: ctxKey, result, options};
+  railDpsLast = cur;
+  if (!railDpsBaseline || railDpsBaseline.contextKey !== ctxKey) {
+    railDpsBaseline = {dps: val, unit, zenyPerKill, contextKey: ctxKey};
+  }
+
+  $("rail-dps-label").textContent = isSupport
+    ? `即時 ${result.supportReport.skillName}`
+    : `即時試算 DPS（${result.monster.name}）`;
+  $("rail-dps-val").textContent = `${format(val)}${unit}`;
+
+  const deltaEl = $("rail-dps-delta");
+  if (deltaEl) {
+    const baseVal = railDpsBaseline.dps;
+    const diff = val - baseVal;
+    const pct = baseVal > 0 ? (diff / baseVal) * 100 : (diff > 0 ? 100 : 0);
+    deltaEl.hidden = false;
+    if (Math.abs(diff) < 0.5) {
+      deltaEl.className = "compare-delta is-flat";
+      deltaEl.textContent = "= 基準";
+    } else {
+      const sign = diff > 0 ? "+" : "";
+      deltaEl.className = `compare-delta ${diff > 0 ? "is-up" : "is-down"}`;
+      deltaEl.textContent = `${sign}${format(diff)} (${sign}${pct.toFixed(1)}%)`;
+    }
+  }
+
+  const subParts = [];
+  if (isSupport) {
+    subParts.push(`Lv.${result.supportReport.level}`);
+    subParts.push(`基準 ${format(railDpsBaseline.dps)}`);
+  } else {
+    const modeDesc = options?.mode === "skill" && options?.skill
+      ? `${skills.find(s => s.id === options.skill)?.name ?? options.skill} Lv.${options.level}`
+      : "掛機設定";
+    subParts.push(modeDesc);
+    if (result.averageKill != null) subParts.push(`首殺 ${seconds(result.averageKill)}`);
+    subParts.push(`基準 ${format(railDpsBaseline.dps)}`);
+  }
+  $("rail-dps-sub").textContent = subParts.join(" · ");
+
+  const zenyEl = $("rail-dps-zeny");
+  if (zenyEl) {
+    if (zenyPerKill != null) {
+      zenyEl.hidden = false;
+      const prefix = zenyIsCart ? "推車單殺 " : "單殺 ";
+      zenyEl.replaceChildren(`${prefix}${zenyEst ? "約 " : ""}${Math.round(zenyPerKill).toLocaleString("zh-TW")} Z`);
+      if (railDpsBaseline.zenyPerKill != null) {
+        const zDiff = zenyPerKill - railDpsBaseline.zenyPerKill;
+        if (Math.abs(zDiff) >= 1) {
+          const zs = document.createElement("span");
+          zs.className = `compare-delta ${zDiff < 0 ? "is-up" : "is-down"}`;
+          zs.style.marginLeft = "0";
+          zs.textContent = `${zDiff > 0 ? "+" : ""}${Math.round(zDiff).toLocaleString("zh-TW")} Z`;
+          zenyEl.append(zs);
+        }
+      }
+    } else {
+      zenyEl.hidden = true;
+    }
+  }
+}
+
+function scheduleRailDps(delay = 280) {
+  if (!snapshot || restoringDpsSettings || batchSimRunning) return;
+  clearTimeout(railDpsTimer);
+  railDpsTimer = setTimeout(() => {
+    railDpsTimer = null;
+    void runRailDpsPreview();
+  }, delay);
+}
+
+async function runRailDpsPreview() {
+  if (!snapshot || batchSimRunning) return;
+  if (activeTab === "simulate" && $("auto-sim-toggle")?.checked) return;
+  const seq = ++railDpsSeq;
+  let opts;
+  try {
+    opts = buildSafeRailSimOptions();
+  } catch {
+    return;
+  }
+  updateRailDpsCard(null, opts, {busy: true});
+  try {
+    const res = await engine("simulate", opts);
+    if (seq !== railDpsSeq) return;
+    updateRailDpsCard(res, opts, {busy: false});
+  } catch {
+    if (seq === railDpsSeq) updateRailDpsCard(null, opts, {busy: false});
+  }
 }
 
 function showEquipment({equipment, ammo, weaponType, attackElement, missingRuleAmmo}) {
@@ -8461,7 +8732,26 @@ for (const stepBtn of document.querySelectorAll("[data-progress-tab]")) {
 if ($("gear-autofill-btn")) {
   $("gear-autofill-btn").onclick = () => { void autoFillRecommendedGear(); };
 }
-$("quick-go-sim").onclick = () => switchTab("simulate");
+$("quick-go-sim").onclick = () => {
+  if (activeTab === "simulate") {
+    void runSimulation({reroll: false, scrollToResult: true, silent: false});
+  } else {
+    switchTab("simulate");
+  }
+};
+$("rail-dps-set-base")?.addEventListener("click", () => {
+  if (!railDpsLast) {
+    void runRailDpsPreview();
+    return;
+  }
+  railDpsBaseline = {
+    dps: railDpsLast.dps,
+    unit: railDpsLast.unit,
+    zenyPerKill: railDpsLast.zenyPerKill,
+    contextKey: railDpsLast.contextKey,
+  };
+  updateRailDpsCard(railDpsLast.result, railDpsLast.options, {busy: false});
+});
 
 // Build tab events
 $("build-name").oninput = () => {
@@ -8728,15 +9018,18 @@ slotEditorOverlayQuery.addEventListener("change", () => setSlotEditorOverlay(!$(
 $("slot-editor-close")?.addEventListener("click", () => {
   closeSlotEditor();
   renderGearGrid();
+  renderDpsGearStrip();
 });
 $("slot-editor-backdrop")?.addEventListener("click", () => {
   closeSlotEditor();
   renderGearGrid();
+  renderDpsGearStrip();
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !$("slot-editor")?.hidden) {
     closeSlotEditor();
     renderGearGrid();
+    renderDpsGearStrip();
   }
 });
 $("gear-reset-all").onclick = () => {
@@ -9216,6 +9509,7 @@ async function runSimulation({reroll = false, scrollToResult = false, silent = f
   if ($("live-sim-run")) $("live-sim-run").disabled = true;
   if ($("live-sim-reroll")) $("live-sim-reroll").disabled = true;
   updateLiveDpsBar({busy: true});
+  updateRailDpsCard(null, options, {busy: true});
   if (!silent) {
     $("compare-record-feedback").textContent = "";
     $("status").textContent = isSupport ? "正在本機模擬輔助技能循環…" : "正在本機模擬 16 場戰鬥…";
@@ -9229,6 +9523,7 @@ async function runSimulation({reroll = false, scrollToResult = false, silent = f
     if (!result.supportReport) $("summary").append(` · 亂數種子 ${result.seed}`);
     lastSimContext = captureSimContext(result, options);
     updateLiveDpsBar({busy: false});
+    updateRailDpsCard(result, options, {busy: false});
     if ($("compare-auto-record")?.checked) {
       recordCurrentComparison({auto: true});
     }
@@ -9241,6 +9536,7 @@ async function runSimulation({reroll = false, scrollToResult = false, silent = f
       if ($("live-sim-run")) $("live-sim-run").disabled = false;
       if ($("live-sim-reroll")) $("live-sim-reroll").disabled = false;
       updateLiveDpsBar({busy: false});
+      updateRailDpsCard(null, options, {busy: false});
     }
   }
 }

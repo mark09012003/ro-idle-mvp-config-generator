@@ -291,7 +291,19 @@ textarea { min-height: 72px; resize: vertical; font-family: ui-monospace, SFMono
 }
 
 /* Live Stats Sidebar */
-.stats-sidebar { position: sticky; top: 12px; }
+.stats-sidebar {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 24px);
+}
+.stats-detail-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
 .stats-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .stats-kpi {
   display: grid;
@@ -2590,11 +2602,11 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-alig
 @media (max-width: 959px) {
   .studio-layout { grid-template-columns: minmax(0, 1fr); }
   .stats-builder-layout { grid-template-columns: minmax(0, 1fr); }
-  .stats-sidebar { position: static; }
+  .stats-sidebar { position: static; max-height: none; display: block; }
   .mobile-only { display: inline-flex; }
   .desktop-only { display: none; }
   .stats-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
-  .stats-detail-wrap { display: none; margin-top: 10px; }
+  .stats-detail-wrap { display: none; margin-top: 10px; overflow: visible; }
   .stats-sidebar.is-expanded .stats-detail-wrap { display: block; }
   .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .import-grid { grid-template-columns: minmax(0, 1fr); }
@@ -5832,4 +5844,233 @@ html[data-theme="dark"] .kpi-card.kpi-zeny .kpi-val {
 
 html[data-theme="dark"] .damage-zeny-tag {
   color: #fcd34d;
+}
+
+/* ── Left Sidebar Live DPS Preview & Delta Card ─────────────────────────── */
+.sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rail-dps-card {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 38%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft, rgba(37, 99, 235, 0.1)) 65%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rail-dps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rail-dps-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted, #64748b);
+}
+
+.rail-dps-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rail-dps-busy {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent, #2563eb);
+}
+
+.rail-dps-base-btn {
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.4));
+  background: var(--surface, transparent);
+  color: var(--muted, #64748b);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rail-dps-base-btn:hover {
+  border-color: var(--accent, #2563eb);
+  color: var(--accent, #2563eb);
+}
+
+.rail-dps-val-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.rail-dps-val {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--accent, #2563eb);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-dps-val-row .compare-delta {
+  margin-left: 0;
+  font-size: 11.5px;
+}
+
+.rail-dps-sub {
+  font-size: 11px;
+  color: var(--muted, #64748b);
+  line-height: 1.35;
+}
+
+.rail-dps-zeny {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold, #b45309);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+}
+
+html[data-theme="dark"] .rail-dps-zeny {
+  color: #fcd34d;
+}
+
+/* ── DPS Page 10-Slot Direct Equipment Strip & Inline Editor Host ───────── */
+.dps-gear-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 520px) {
+  .dps-gear-strip { grid-template-columns: minmax(0, 1fr); }
+}
+
+.dps-gear-slot-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.35));
+  background: var(--surface, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+
+.dps-gear-slot-btn:hover {
+  border-color: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 6%, var(--surface));
+}
+
+.dps-gear-slot-btn.is-selected {
+  border-color: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 11%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2563eb) 22%, transparent);
+}
+
+.dps-gear-slot-btn.is-empty {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.dps-gear-slot-btn.is-blocked {
+  opacity: 0.58;
+}
+
+.dps-gear-slot-btn .gear-slot-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.dps-gear-slot-btn .gear-slot-icon img {
+  width: 22px;
+  height: 22px;
+}
+
+.dps-gear-slot-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.dps-gear-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted, #64748b);
+  white-space: nowrap;
+}
+
+.dps-gear-slot-card-dot {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  color: var(--accent, #2563eb);
+}
+
+.dps-gear-slot-card-dot.is-empty-slot {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--muted, #64748b);
+}
+
+.dps-gear-slot-name {
+  font-size: 11.2px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dps-gear-slot-btn.is-modified .dps-gear-slot-top span:first-child::after {
+  content: "●";
+  margin-left: 3px;
+  color: var(--accent, #2563eb);
+  font-size: 8px;
+  vertical-align: middle;
+}
+
+.dps-inline-slot-editor-host {
+  margin-bottom: 10px;
+}
+
+.dps-inline-slot-editor-host .slot-editor {
+  margin-top: 0;
+  position: static;
+  max-height: none;
+  overflow: visible;
+  border: 1.5px solid color-mix(in srgb, var(--accent, #2563eb) 45%, var(--border));
+  background: var(--surface, transparent);
+}
+
+.dps-weapon-chip.is-clickable {
+  cursor: pointer;
+}
+
+.dps-weapon-chip.is-clickable:hover {
+  border-color: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 6%, var(--surface));
 }
