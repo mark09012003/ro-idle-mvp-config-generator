@@ -3,12 +3,13 @@ import {
   getMapBackdropUrl,
   getPackSummary,
   loadBattleAvatarBundle,
+  loadDamageNumberSprites,
   loadEffectBundle,
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-76a5343c9-10";
-import { createSkillFxEngine } from "./skill-fx.js?v=pq-76a5343c9-10";
+} from "./resource-pack.js?v=pq-76a5343c9-11";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-76a5343c9-11";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -64,7 +65,7 @@ export function parseSimTimeline(timeline, { monsterHp = 10000, playerMaxHp = 10
       const effective = effM ? parseNum(effM[1]) : Math.min(rawDamage, curMobHp);
       curMobHp = Math.max(0, curMobHp - effective);
       totalDamage += effective;
-      const isNormal = skillName === "普攻" || skillName === "二刀連擊";
+      const isNormal = skillName === "普攻" || skillName === "角色普攻" || skillName === "二刀連擊";
       events.push({
         at,
         type: "playerHit",
@@ -280,6 +281,368 @@ function formatNum(n) {
   return Math.round(Number(n) || 0).toLocaleString("en-US");
 }
 
+// ── Authentic RO Damage Numbers & Hit Sparks (matches RO Damage.js & watch-ro-fx) ──
+const RO_SIN60 = Math.sin(Math.PI / 3);
+const RO_CELL_PX = 11.5;
+const RO_POP_LIFE_MS = {
+  damage: 1350,
+  crit: 1450,
+  taken: 1350,
+  heal: 1350,
+  miss: 820,
+  guard: 820,
+  combo: 2200,
+  banner: 1050,
+};
+const RO_SPARK_LIFE_MS = {
+  normal: 190,
+  crit: 260,
+  taken: 190,
+  heal: 360,
+  comboFinal: 240,
+};
+
+const RO_SKILL_MULTI_HITS = {
+  AS_SONICBLOW: () => 8,
+  AC_DOUBLE: () => 2,
+  CR_HOLYCROSS: () => 2,
+  LK_SPIRALPIERCE: () => 5,
+  PA_SHIELDCHAIN: () => 5,
+  CG_ARROWVULCAN: () => 9,
+  MO_TRIPLEATTACK: () => 3,
+  MO_CHAINCOMBO: () => 4,
+  CH_TIGERFIST: () => 3,
+  CH_CHAINCRUSH: () => 5,
+  MG_FIREBOLT: (lv) => Math.max(1, Math.min(10, lv || 10)),
+  MG_COLDBOLT: (lv) => Math.max(1, Math.min(10, lv || 10)),
+  MG_LIGHTNINGBOLT: (lv) => Math.max(1, Math.min(10, lv || 10)),
+  MG_SOULSTRIKE: (lv) => Math.max(1, Math.min(5, Math.ceil((lv || 10) / 2))),
+  WZ_JUPITEL: (lv) => Math.max(3, Math.min(12, (lv || 10) + 2)),
+  HW_NAPALMVULCAN: (lv) => Math.max(1, Math.min(5, lv || 5)),
+  HT_BLITZBEAT: (lv) => Math.max(1, Math.min(5, lv || 5)),
+  CR_ACIDDEMONSTRATION: (lv) => Math.max(1, Math.min(10, lv || 10)),
+  MO_FINGEROFFENSIVE: (lv) => Math.max(1, Math.min(5, lv || 5)),
+};
+
+function expandSkillParts(ev, sid, sLv) {
+  if (ev.parts && ev.parts.length >= 2) return ev.parts;
+  const hitFn = sid ? RO_SKILL_MULTI_HITS[sid] : null;
+  if (!hitFn) return null;
+  const hits = Math.max(1, Math.min(12, Math.trunc(hitFn(sLv) || 1)));
+  if (hits < 2 || ev.damage < hits) return null;
+  const perHit = Math.floor(ev.damage / hits);
+  const rem = ev.damage - perHit * hits;
+  return Array.from({ length: hits }, (_, idx) => (idx === hits - 1 ? perHit + rem : perHit));
+}
+
+function tintSpriteGreen(img) {
+  if (!img || typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth || img.width || 10;
+  c.height = img.naturalHeight || img.height || 13;
+  const gctx = c.getContext("2d");
+  if (!gctx) return null;
+  gctx.drawImage(img, 0, 0);
+  try {
+    const idata = gctx.getImageData(0, 0, c.width, c.height);
+    const d = idata.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      const lum = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      if (lum > 40) {
+        d[i] = Math.round(lum * 0.35);
+        d[i + 1] = Math.min(255, Math.round(lum * 1.05));
+        d[i + 2] = Math.round(lum * 0.42);
+      }
+    }
+    gctx.putImageData(idata, 0, 0);
+  } catch {}
+  return c;
+}
+
+function evalRoPopFrame(pop, nowMs) {
+  const elapsed = nowMs - pop.at;
+  if (elapsed < 0 || elapsed >= pop.life) return null;
+  const r = elapsed / pop.life;
+
+  if (pop.style === "banner") {
+    return {
+      dx: 0,
+      dy: 6.0 + r * 2.2,
+      scale: r < 0.14 ? 0.8 + (r / 0.14) * 0.35 : 1.15,
+      alpha: r < 0.65 ? 1 : Math.max(0, 1 - (r - 0.65) / 0.35),
+    };
+  }
+  if (pop.style === "combo") {
+    if (!pop.final && r > 0.95) return null;
+    const popIn = r < 0.08 ? 0.65 + (r / 0.08) * 0.95 : r < 0.18 ? 1.6 - ((r - 0.08) / 0.1) * 0.25 : 1.35;
+    const alpha = pop.final ? (r < 0.72 ? 1 : Math.max(0, 1 - (r - 0.72) / 0.28)) : 1;
+    return { dx: 0, dy: 5.8 + r * 1.6, scale: popIn, alpha };
+  }
+  if (pop.style === "heal") {
+    const scale = Math.max(0.95, 1.55 - r * 1.1);
+    const dy = 2.4 + (r < 0.35 ? r * 2.2 : 0.77 + (r - 0.35) * 4.2);
+    return { dx: 0, dy, scale, alpha: r < 0.65 ? 1 : Math.max(0, 1 - (r - 0.65) / 0.35) };
+  }
+  if (pop.style === "miss" || pop.style === "guard") {
+    return {
+      dx: (pop.dir || 1) * r * 1.1,
+      dy: 3.0 + r * 4.8,
+      scale: 1.15,
+      alpha: Math.max(0, 1 - r * r),
+    };
+  }
+
+  // Classic RO Damage.js parabolic arc: pops big, arcs outward left/right, shrinks as it drops
+  const arc = Math.sin(-Math.PI / 2 + Math.PI * (0.5 + r * 1.5)) * 4.4;
+  const dir = pop.dir || 1;
+  const stackLift = (Number(pop.hitIndex) || 0) * 0.45;
+  const baseScale = pop.style === "crit" ? 1.5 : 1.22;
+  const scale = Math.max(0.72, (1 - r * 0.52) * baseScale);
+  return {
+    dx: dir * r * 3.4,
+    dy: 2.2 + stackLift + arc - r * 3.1 * RO_SIN60,
+    scale,
+    alpha: r < 0.62 ? 1 : Math.max(0, 1 - (r - 0.62) / 0.38),
+  };
+}
+
+function drawRoCritStarburst(ctx, x, y, radius, alpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = alpha * 0.86;
+  const spikes = 12;
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i += 1) {
+    const ang = (i * Math.PI) / spikes - Math.PI / 2;
+    const rad = i % 2 === 0 ? radius * (i % 4 === 0 ? 1.18 : 0.96) : radius * 0.48;
+    const px = Math.cos(ang) * rad * 1.22;
+    const py = Math.sin(ang) * rad * 0.88;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const grad = ctx.createRadialGradient(0, 0, radius * 0.1, 0, 0, radius * 1.15);
+  grad.addColorStop(0, "#fff59d");
+  grad.addColorStop(0.45, "#ff7043");
+  grad.addColorStop(1, "#c62828");
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "#5c0000";
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRoHitSpark(ctx, x, y, spark, nowMs) {
+  const elapsed = nowMs - spark.at;
+  if (elapsed < 0 || elapsed >= spark.life) return false;
+  const r = elapsed / spark.life;
+  const easeOut = 1 - (1 - r) * (1 - r);
+  const alpha = r < 0.25 ? r / 0.25 : Math.max(0, 1 - (r - 0.25) / 0.75);
+  const ringAlpha = Math.max(0, 1 - r * 1.25);
+  const rad = (spark.kind === "crit" ? 30 : spark.kind === "comboFinal" ? 24 : 18) * (0.45 + easeOut * 0.85);
+  const seed = Number(spark.seed) || 1;
+  const baseAngle = ((seed * 37) % 360) * (Math.PI / 180);
+
+  ctx.save();
+  ctx.translate(x, y);
+  if (spark.kind === "heal") {
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < 5; i += 1) {
+      const ox = Math.sin(seed + i * 1.9) * 18;
+      const oy = -easeOut * (22 + i * 5) + (i % 2) * 8;
+      const sz = (1 - r * 0.4) * 4.5;
+      ctx.strokeStyle = i % 2 === 0 ? "#8dff9a" : "#ffffff";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ox - sz, oy); ctx.lineTo(ox + sz, oy);
+      ctx.moveTo(ox, oy - sz); ctx.lineTo(ox, oy + sz);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return true;
+  }
+
+  const isCrit = spark.kind === "crit";
+  const isTaken = spark.kind === "taken";
+  const isCombo = spark.kind === "comboFinal";
+  const primary = isCrit ? "#ff6b3d" : isTaken ? "#ff4040" : isCombo ? "#ffd84a" : "#fff7c2";
+  const core = isCrit ? "#fff59d" : "#ffffff";
+
+  if ((isCrit || isCombo) && ringAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = ringAlpha * 0.72;
+    ctx.strokeStyle = isCrit ? "#ffab40" : "#ffe066";
+    ctx.lineWidth = isCrit ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 1.05, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.globalAlpha = alpha;
+  const slashes = isCrit ? 2 : 1;
+  for (let s = 0; s < slashes; s += 1) {
+    const ang = baseAngle + (s === 0 ? -0.65 : 0.72);
+    const len = rad * (isCrit ? 1.45 : 1.15);
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.quadraticCurveTo(0, -(isCrit ? 4.2 : 2.8) * (1 - r * 0.5), len, 0);
+    ctx.quadraticCurveTo(0, (isCrit ? 4.2 : 2.8) * (1 - r * 0.5), -len, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const starR = rad * (1 - r * 0.55) * 0.85;
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i * Math.PI) / 4;
+    const rr = i % 2 === 0 ? starR : starR * 0.22;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  const count = isCrit ? 6 : 4;
+  ctx.strokeStyle = primary;
+  ctx.lineWidth = isCrit ? 1.8 : 1.4;
+  for (let i = 0; i < count; i += 1) {
+    const a = baseAngle + (i * Math.PI * 2) / count + 0.3;
+    const d0 = rad * (0.35 + easeOut * 0.55);
+    const d1 = d0 + (isCrit ? 7 : 5) * (1 - r * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * d0, Math.sin(a) * d0);
+    ctx.lineTo(Math.cos(a) * d1, Math.sin(a) * d1);
+    ctx.stroke();
+  }
+  ctx.restore();
+  return true;
+}
+
+function drawRoPop(ctx, x, y, pop, frame, sprites) {
+  ctx.save();
+  ctx.globalAlpha = frame.alpha;
+  ctx.imageSmoothingEnabled = false;
+  const sc = frame.scale;
+
+  if (pop.style === "banner") {
+    const fontSize = Math.round(15 * sc);
+    ctx.font = `900 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.6;
+    ctx.strokeStyle = "#000000";
+    ctx.strokeText(pop.label || "", x, y);
+    ctx.fillStyle = pop.color || "#ffd54f";
+    ctx.fillText(pop.label || "", x, y);
+    ctx.restore();
+    return;
+  }
+
+  // 1. Crit starburst backdrop (pack critbg.png or procedural RO 12-spike gradient)
+  if (pop.style === "crit") {
+    if (sprites?.critbg) {
+      const bw = (sprites.critbg.naturalWidth || 70) * sc * 0.88;
+      const bh = (sprites.critbg.naturalHeight || 60) * sc * 0.88;
+      ctx.save();
+      ctx.globalAlpha = frame.alpha * 0.78;
+      ctx.drawImage(sprites.critbg, x - bw / 2, y - bh / 2, bw, bh);
+      ctx.restore();
+    } else {
+      drawRoCritStarburst(ctx, x, y, 22 * sc, frame.alpha);
+    }
+  }
+
+  // 2. Miss / Guard
+  if (pop.style === "miss" || pop.style === "guard") {
+    const sprite = pop.style === "guard" ? sprites?.guard : sprites?.miss;
+    if (sprite) {
+      const w = (sprite.naturalWidth || 32) * sc * 1.1;
+      const h = (sprite.naturalHeight || 10) * sc * 1.1;
+      ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+      ctx.restore();
+      return;
+    }
+    const txt = pop.style === "guard" ? "Guard" : "Miss";
+    ctx.font = `900 ${Math.round(13 * sc)}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = "#000000";
+    ctx.strokeText(txt, x, y);
+    ctx.fillStyle = pop.style === "guard" ? "#9ee7ff" : "#d8dde6";
+    ctx.fillText(txt, x, y);
+    ctx.restore();
+    return;
+  }
+
+  // 3. Pure RO integer digits (no commas): resource-pack pixel sprites when loaded, else RO bold typography
+  const digitsStr = String(Math.max(0, Math.trunc(Number(pop.value) || 0)));
+  const spriteBank = pop.style === "crit" || pop.style === "combo"
+    ? (sprites?.critical?.length === 10 ? sprites.critical : null)
+    : pop.style === "taken"
+      ? (sprites?.red?.length === 10 ? sprites.red : null)
+      : pop.style === "heal"
+        ? (sprites?.green?.length === 10 ? sprites.green : null)
+        : (sprites?.classic?.length === 10 ? sprites.classic : null);
+
+  if (spriteBank) {
+    const mult = pop.style === "combo" ? sc * 1.14 : sc * 1.04;
+    const widths = [];
+    let totalW = 0;
+    for (let i = 0; i < digitsStr.length; i += 1) {
+      const img = spriteBank[Number(digitsStr[i])];
+      const w = (img.naturalWidth || img.width || 10) * mult;
+      widths.push(w);
+      totalW += w;
+    }
+    let cx = x - totalW / 2;
+    for (let i = 0; i < digitsStr.length; i += 1) {
+      const img = spriteBank[Number(digitsStr[i])];
+      const w = widths[i];
+      const h = (img.naturalHeight || img.height || 13) * mult;
+      ctx.drawImage(img, cx, y - h / 2, w, h);
+      cx += w;
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Crisp RO vector fallback (classic white / yellow-orange gradient crit & combo / red taken / green heal)
+  const fontSize = Math.round((pop.style === "combo" ? 19 : pop.style === "crit" ? 17 : 14) * sc);
+  ctx.font = `900 ${fontSize}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = Math.max(3, fontSize * 0.22);
+  ctx.strokeStyle = "#000000";
+  ctx.strokeText(digitsStr, x, y);
+
+  if (pop.style === "combo" || pop.style === "crit") {
+    const grad = ctx.createLinearGradient(0, y - fontSize * 0.5, 0, y + fontSize * 0.5);
+    grad.addColorStop(0, "#fffde7");
+    grad.addColorStop(0.55, "#ffd54f");
+    grad.addColorStop(1, "#ff9100");
+    ctx.fillStyle = grad;
+  } else if (pop.style === "taken") {
+    ctx.fillStyle = "#ff5252";
+  } else if (pop.style === "heal") {
+    ctx.fillStyle = "#69f0ae";
+  } else {
+    ctx.fillStyle = "#ffffff";
+  }
+  ctx.fillText(digitsStr, x, y);
+  ctx.restore();
+}
+
 export function createDpsStageController(containerEl, { onRequestImportPack } = {}) {
   if (!containerEl) return null;
 
@@ -423,8 +786,10 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     mobAnims: null,
     mobPortraitImg: null,
     avatar: null, // { bodyImg, bodyAnim, headImg, headAnim, weaponImg, weaponAnim }
+    numberSprites: null,
   };
   let assetLoadToken = 0;
+  let popSeq = 0;
 
   function updatePackHint() {
     const sum = getPackSummary();
@@ -447,12 +812,12 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     updatePackHint();
     const sum = getPackSummary();
     if (!sum.loaded) {
-      assets = { bgImg: null, mobKind: "none", mobSheetImg: null, mobAnims: null, mobPortraitImg: null, avatar: null };
+      assets = { bgImg: null, mobKind: "none", mobSheetImg: null, mobAnims: null, mobPortraitImg: null, avatar: null, numberSprites: null };
       drawFrame(performance.now());
       return;
     }
 
-    const [bgUrl, mobBundle, battleAv] = await Promise.all([
+    const [bgUrl, mobBundle, battleAv, numUrls] = await Promise.all([
       getMapBackdropUrl(meta.mapId),
       loadMobSpriteBundle(meta.monsterId),
       loadBattleAvatarBundle(meta.jobId, meta.sex, meta.hair, meta.hairColor, meta.weaponId, {
@@ -461,6 +826,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         cart: meta.cart,
         falcon: meta.falcon,
       }),
+      loadDamageNumberSprites(),
     ]);
     if (token !== assetLoadToken) return;
 
@@ -474,7 +840,8 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       : null;
     if (token !== assetLoadToken) return;
 
-    const [bgImg, mobSheetImg, mobPortraitImg, bodyImg, headImg, weaponImg, trailImg, accImgs, fxBehindImgs, fxFrontImgs, standingImgs] = await Promise.all([
+    const loadImgArr = (arr) => (Array.isArray(arr) ? Promise.all(arr.map(loadImage)) : Promise.resolve(null));
+    const [bgImg, mobSheetImg, mobPortraitImg, bodyImg, headImg, weaponImg, trailImg, accImgs, fxBehindImgs, fxFrontImgs, standingImgs, numClassic, numCritical, numRed, numMiss, numGuard, numCritbg] = await Promise.all([
       loadImage(bgUrl),
       mobBundle?.kind === "sheet" ? loadImage(mobBundle.sheetUrl) : Promise.resolve(null),
       mobBundle?.kind === "portrait" ? loadImage(mobBundle.portraitUrl) : Promise.resolve(null),
@@ -486,8 +853,27 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       battleAv?.fxBehind?.length ? Promise.all(battleAv.fxBehind.map((l) => loadImage(l.url))) : Promise.resolve([]),
       battleAv?.fxFront?.length ? Promise.all(battleAv.fxFront.map((l) => loadImage(l.url))) : Promise.resolve([]),
       standingAv?.layers ? Promise.all(standingAv.layers.map((l) => loadImage(l.url))) : Promise.resolve(null),
+      loadImgArr(numUrls?.classic),
+      loadImgArr(numUrls?.critical),
+      loadImgArr(numUrls?.red),
+      loadImage(numUrls?.miss),
+      loadImage(numUrls?.guard),
+      loadImage(numUrls?.critbg),
     ]);
     if (token !== assetLoadToken) return;
+
+    const readyClassic = numClassic?.every(Boolean) ? numClassic : null;
+    const numberSprites = (readyClassic || numCritical?.every(Boolean) || numRed?.every(Boolean) || numMiss || numGuard || numCritbg)
+      ? {
+        classic: readyClassic,
+        green: readyClassic ? readyClassic.map(tintSpriteGreen) : null,
+        critical: numCritical?.every(Boolean) ? numCritical : null,
+        red: numRed?.every(Boolean) ? numRed : null,
+        miss: numMiss || null,
+        guard: numGuard || null,
+        critbg: numCritbg || null,
+      }
+      : null;
 
     let avatarObj = null;
     if (bodyImg) {
@@ -522,6 +908,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       mobAnims: mobBundle?.anims || null,
       mobPortraitImg,
       avatar: avatarObj,
+      numberSprites,
     };
     drawFrame(performance.now());
   }
@@ -531,42 +918,14 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     void reloadAssets();
   });
 
-  function spawnPop({ x, y, text, tone = "normal", delayMs = 0, big = false, riseOnly = false }) {
-    const now = performance.now() + delayMs;
-    const vx = riseOnly ? 0 : (Math.random() - 0.5) * 44;
-    pops.push({
-      x: x + (Math.random() - 0.5) * 24,
-      y,
-      text: String(text),
-      tone,
-      big,
-      riseOnly,
-      vx,
-      vy: big ? -168 : (riseOnly ? -46 : -136),
-      bornAt: now,
-      lifeMs: big ? 980 : 820,
-    });
-    if (pops.length > 48) pops.splice(0, pops.length - 48);
+  function pushPop(pop) {
+    pops.push(pop);
+    if (pops.length > 64) pops.splice(0, pops.length - 64);
   }
 
-  function spawnSpark(x, y, { color = "#f8fafc", count = 7, slash = true, ring = false } = {}) {
-    const now = performance.now();
-    sparks.push({
-      x,
-      y,
-      color,
-      slash,
-      ring,
-      angle: -0.7 + (Math.random() - 0.5) * 0.5,
-      particles: Array.from({ length: count }, (_, i) => {
-        const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-        const spd = 45 + Math.random() * 75;
-        return { vx: Math.cos(a) * spd, vy: Math.sin(a) * spd };
-      }),
-      bornAt: now,
-      lifeMs: 300,
-    });
-    if (sparks.length > 20) sparks.splice(0, sparks.length - 20);
+  function pushSpark(x, y, kind, at, seed) {
+    sparks.push({ x, y, kind, at, life: RO_SPARK_LIFE_MS[kind] || 190, seed });
+    if (sparks.length > 32) sparks.splice(0, sparks.length - 32);
   }
 
   function triggerEvent(ev, now) {
@@ -590,47 +949,60 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       playerCast = null;
       playerAnim = { kind: "attack", startedAt: now, until: now + 260 };
       mobAnim = { kind: "hit", startedAt: now, until: now + 220 };
+      const seq = ++popSeq;
+      const baseDir = seq % 2 === 0 ? 1 : -1;
+      const style = ev.crit ? "crit" : "damage";
+      const sparkKind = ev.crit ? "crit" : "normal";
+      const sid = !ev.isNormal ? (meta.skillNameToId?.get?.(ev.skillName) || "") : "";
+      const sLv = sid ? (meta.skillLevels?.[sid] || 5) : 5;
+      const parts = expandSkillParts(ev, sid, sLv);
 
-      if (ev.parts && ev.parts.length >= 2) {
-        ev.parts.forEach((part, idx) => {
-          spawnPop({
+      if (parts && parts.length >= 2) {
+        const hits = parts.length;
+        const stepMs = hits >= 6 ? 95 : 135;
+        let running = 0;
+        parts.forEach((part, idx) => {
+          const hitAt = now + idx * stepMs;
+          const isFinal = idx === hits - 1;
+          running += part;
+          const dir = idx % 2 === 0 ? baseDir : -baseDir;
+          pushPop({
             x: MOB_X,
-            y: MOB_Y - 62 - idx * 14,
-            text: formatNum(part),
-            tone: ev.crit ? "crit" : (ev.isDouble ? "double" : "skill"),
-            delayMs: idx * 55,
-            big: ev.crit,
+            y: MOB_Y - 18,
+            style,
+            value: part,
+            at: hitAt,
+            life: RO_POP_LIFE_MS[style],
+            dir,
+            hitIndex: idx,
           });
+          // Classic RO iconic yellow running & final combo total floating above monster
+          pushPop({
+            x: MOB_X,
+            y: MOB_Y - 18,
+            style: "combo",
+            value: isFinal ? ev.damage : running,
+            at: hitAt,
+            life: isFinal ? RO_POP_LIFE_MS.combo : stepMs + 45,
+            final: isFinal,
+            dir: 0,
+          });
+          pushSpark(MOB_X - 6, MOB_Y - 46, isFinal && hits >= 3 ? "comboFinal" : sparkKind, hitAt, seq + idx * 17);
         });
-        if (ev.parts.length >= 3) {
-          spawnPop({
-            x: MOB_X,
-            y: MOB_Y - 102,
-            text: `${ev.skillName} ${formatNum(ev.damage)}`,
-            tone: "total",
-            delayMs: ev.parts.length * 45,
-            big: true,
-            riseOnly: true,
-          });
-        }
       } else {
-        spawnPop({
+        pushPop({
           x: MOB_X,
-          y: MOB_Y - 66,
-          text: formatNum(ev.damage),
-          tone: ev.crit ? "crit" : (ev.isNormal ? "normal" : "skill"),
-          big: ev.crit,
+          y: MOB_Y - 18,
+          style,
+          value: ev.damage,
+          at: now,
+          life: RO_POP_LIFE_MS[style],
+          dir: baseDir,
         });
+        pushSpark(MOB_X - 6, MOB_Y - 46, sparkKind, now, seq);
       }
-      spawnSpark(MOB_X - 8, MOB_Y - 46, {
-        color: ev.crit ? "#fde047" : (ev.isNormal ? "#ffffff" : "#38bdf8"),
-        count: ev.crit ? 11 : 7,
-        slash: ev.isNormal || ev.crit,
-        ring: !ev.isNormal,
-      });
+
       if (!ev.isNormal) {
-        const sid = meta.skillNameToId?.get?.(ev.skillName) || "";
-        const sLv = sid ? (meta.skillLevels?.[sid] || 5) : 5;
         const sum = getPackSummary();
         fxEngine.playSkill(sid, {
           skillName: ev.skillName,
@@ -641,32 +1013,37 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
           hasPackEffects: sum.hasSkillEffects,
         });
       }
-      if (ev.crit) {
-        shakeUntil = now + 150;
-        shakeAmp = 3.5;
+      if (ev.crit || (parts && parts.length >= 4)) {
+        shakeUntil = now + 170;
+        shakeAmp = ev.crit ? 3.5 : 2.2;
       }
       return;
     }
     if (ev.type === "playerMiss") {
       playerAnim = { kind: "attack", startedAt: now, until: now + 220 };
-      spawnPop({ x: MOB_X, y: MOB_Y - 66, text: ev.label, tone: "miss", riseOnly: true });
+      const style = ev.label === "BLOCK" ? "guard" : "miss";
+      pushPop({ x: MOB_X, y: MOB_Y - 18, style, value: 0, at: now, life: RO_POP_LIFE_MS[style], dir: (++popSeq % 2 === 0 ? 1 : -1) });
       return;
     }
     if (ev.type === "taken") {
       mobCast = null;
       mobAnim = { kind: "attack", startedAt: now, until: now + 280 };
       playerAnim = { kind: "hit", startedAt: now, until: now + 200 };
-      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 64, text: formatNum(ev.damage), tone: "taken" });
-      spawnSpark(PLAYER_X + 8, PLAYER_Y - 44, { color: "#f87171", count: 6, slash: true });
+      const seq = ++popSeq;
+      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style: "taken", value: ev.damage, at: now, life: RO_POP_LIFE_MS.taken, dir: -1 });
+      pushSpark(PLAYER_X + 6, PLAYER_Y - 44, "taken", now, seq);
       return;
     }
     if (ev.type === "mobMiss") {
       mobAnim = { kind: "attack", startedAt: now, until: now + 240 };
-      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 66, text: ev.label, tone: "miss", riseOnly: true });
+      const style = ev.label === "BLOCK" ? "guard" : "miss";
+      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style, value: 0, at: now, life: RO_POP_LIFE_MS[style], dir: -1 });
       return;
     }
     if (ev.type === "heal") {
-      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 72, text: `+${formatNum(ev.amount)}`, tone: "heal", riseOnly: true });
+      const seq = ++popSeq;
+      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style: "heal", value: ev.amount, at: now, life: RO_POP_LIFE_MS.heal, dir: 0 });
+      pushSpark(PLAYER_X, PLAYER_Y - 42, "heal", now, seq);
       fxEngine.playSkill("AL_HEAL", {
         skillName: "治癒術",
         caster: { x: PLAYER_X, y: PLAYER_Y },
@@ -678,7 +1055,9 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       return;
     }
     if (ev.type === "mobHeal") {
-      spawnPop({ x: MOB_X, y: MOB_Y - 72, text: `+${formatNum(ev.amount)}`, tone: "heal", riseOnly: true });
+      const seq = ++popSeq;
+      pushPop({ x: MOB_X, y: MOB_Y - 18, style: "heal", value: ev.amount, at: now, life: RO_POP_LIFE_MS.heal, dir: 0 });
+      pushSpark(MOB_X, MOB_Y - 42, "heal", now, seq);
       return;
     }
     if (ev.type === "kill") {
@@ -686,7 +1065,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       mobAnim = { kind: "dead", startedAt: now, until: now + 450 };
       shakeUntil = now + 180;
       shakeAmp = 4;
-      spawnPop({ x: MOB_X, y: MOB_Y - 92, text: "擊倒！", tone: "crit", big: true, riseOnly: true });
+      pushPop({ x: MOB_X, y: MOB_Y - 18, style: "banner", label: "擊倒！", color: "#ffd54f", at: now, life: RO_POP_LIFE_MS.banner });
       return;
     }
     if (ev.type === "respawn") {
@@ -696,7 +1075,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     if (ev.type === "death") {
       playerDead = true;
       playerAnim = { kind: "dead", startedAt: now, until: now + 99999 };
-      spawnPop({ x: PLAYER_X, y: PLAYER_Y - 82, text: "倒下", tone: "taken", big: true, riseOnly: true });
+      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style: "banner", label: "倒下", color: "#ff5252", at: now, life: RO_POP_LIFE_MS.banner });
     }
   }
 
@@ -1253,98 +1632,27 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       ctx.fillText(`HP ${formatNum(curMobHp)} / ${formatNum(parsed.maxMobHp)}`, MOB_X, MOB_Y + 51);
     }
 
-    // 6. Hit sparks / slash arcs
+    // 6. Authentic RO Hit Sparks (diagonal slash + 4-point flash + crit/combo ring)
     for (let i = sparks.length - 1; i >= 0; i -= 1) {
       const sp = sparks[i];
-      const age = now - sp.bornAt;
-      if (age >= sp.lifeMs) { sparks.splice(i, 1); continue; }
-      const t = age / sp.lifeMs;
-      ctx.save();
-      ctx.globalAlpha = 1 - t;
-      ctx.translate(sp.x, sp.y);
-      if (sp.slash) {
-        ctx.rotate(sp.angle);
-        ctx.strokeStyle = sp.color;
-        ctx.lineWidth = 4 * (1 - t);
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(-26, 0);
-        ctx.lineTo(26, 0);
-        ctx.stroke();
+      if (now < sp.at) continue;
+      if (!drawRoHitSpark(ctx, sp.x, sp.y, sp, now)) {
+        sparks.splice(i, 1);
       }
-      if (sp.ring) {
-        ctx.strokeStyle = sp.color;
-        ctx.lineWidth = 2.5 * (1 - t);
-        ctx.beginPath();
-        ctx.arc(0, 0, 12 + t * 32, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = sp.color;
-      for (const pt of sp.particles) {
-        ctx.beginPath();
-        ctx.arc(pt.vx * t * 0.45, pt.vy * t * 0.45, Math.max(1, 2.8 * (1 - t)), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
     }
 
-    // 7. RO Parabolic Jumping Damage Numbers
+    // 7. Authentic RO Parabolic Damage Numbers (pack bitmap digits or RO bold typography)
     for (let i = pops.length - 1; i >= 0; i -= 1) {
       const p = pops[i];
-      const age = now - p.bornAt;
-      if (age < 0) continue;
-      if (age >= p.lifeMs) { pops.splice(i, 1); continue; }
-      const t = age / 1000;
-      const norm = age / p.lifeMs;
-      const px = p.x + p.vx * t;
-      const py = p.riseOnly ? (p.y + p.vy * t) : (p.y + p.vy * t + 0.5 * 360 * t * t);
-      const alpha = norm > 0.72 ? Math.max(0, (1 - norm) / 0.28) : 1;
-      const popScale = norm < 0.14 ? (0.85 + (norm / 0.14) * (p.big ? 0.42 : 0.2)) : 1;
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(px, py);
-      ctx.scale(popScale, popScale);
-
-      // RO Crit starburst backdrop
-      if (p.tone === "crit" && p.big) {
-        ctx.fillStyle = "rgba(234, 88, 12, 0.85)";
-        ctx.beginPath();
-        for (let k = 0; k < 12; k += 1) {
-          const rad = k % 2 === 0 ? 28 : 16;
-          const a = (Math.PI * 2 * k) / 12;
-          if (k === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad - 4);
-          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad - 4);
-        }
-        ctx.closePath();
-        ctx.fill();
+      if (now < p.at) continue;
+      const frame = evalRoPopFrame(p, now);
+      if (!frame) {
+        if (now - p.at >= p.life) pops.splice(i, 1);
+        continue;
       }
-
-      const fontSize = p.big ? 21 : (p.tone === "miss" ? 13 : 16);
-      ctx.font = `900 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = p.big ? 4.5 : 3.5;
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.94)";
-      ctx.fillStyle = p.tone === "crit"
-        ? "#fef08a"
-        : p.tone === "double"
-          ? "#fde68a"
-          : p.tone === "skill"
-            ? "#7dd3fc"
-            : p.tone === "total"
-              ? "#fbbf24"
-              : p.tone === "taken"
-                ? "#f87171"
-                : p.tone === "heal"
-                  ? "#4ade80"
-                  : p.tone === "miss"
-                    ? "#cbd5e1"
-                    : "#ffffff";
-      ctx.strokeText(p.text, 0, 0);
-      ctx.fillText(p.text, 0, 0);
-      ctx.restore();
+      const px = p.x + frame.dx * RO_CELL_PX;
+      const py = p.y - frame.dy * RO_CELL_PX;
+      drawRoPop(ctx, px, py, p, frame, assets.numberSprites);
     }
 
     ctx.restore();

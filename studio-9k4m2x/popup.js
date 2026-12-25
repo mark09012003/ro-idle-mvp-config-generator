@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-76a5343c9-3";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-10";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-76a5343c9-10";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-10";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-76a5343c9-11";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-76a5343c9-11";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-76a5343c9-11";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;

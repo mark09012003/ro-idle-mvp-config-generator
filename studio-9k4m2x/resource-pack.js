@@ -555,6 +555,35 @@ export async function loadMobSpriteBundle(mobId) {
   return null;
 }
 
+export async function loadDamageNumberSprites() {
+  const base = "client/arena/numbers";
+  const hasAny = hasAsset(`${base}/classic-0.png`)
+    || hasAsset(`${base}/critical-0.png`)
+    || hasAsset(`${base}/red-0.png`)
+    || hasAsset(`${base}/miss.png`)
+    || hasAsset(`${base}/critbg.png`);
+  if (!hasAny) return null;
+
+  const loadSet = async (prefix) => {
+    const urls = await Promise.all(
+      Array.from({ length: 10 }, (_, d) => getAssetUrl(`${base}/${prefix}-${d}.png`))
+    );
+    return urls.every(Boolean) ? urls : null;
+  };
+
+  const [classic, critical, red, miss, guard, critbg] = await Promise.all([
+    loadSet("classic"),
+    loadSet("critical"),
+    loadSet("red"),
+    getAssetUrl(`${base}/miss.png`),
+    getAssetUrl(`${base}/guard.png`),
+    getAssetUrl(`${base}/critbg.png`),
+  ]);
+
+  if (!classic && !critical && !red && !miss && !guard && !critbg) return null;
+  return { classic, critical, red, miss, guard, critbg };
+}
+
 export async function loadEffectBundle(effectName) {
   const name = String(effectName || "").trim();
   if (!/^[a-z0-9_-]+$/i.test(name)) return null;
