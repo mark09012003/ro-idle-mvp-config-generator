@@ -939,6 +939,34 @@
       };
     }
 
+    // 7c. itemSupplyMeta (per-item potion uses & shop buyability for backpack quick config)
+    const itemSupplyMeta = {};
+    for (const it of items) {
+      if (!it || !Number.isInteger(Number(it.id)) || Number(it.id) <= 0) continue;
+      const iid = Number(it.id);
+      const cat = String(it.category || "etc");
+      if (cat === "equipment") continue;
+      const uses = [];
+      if (cat === "consumable" && it.effect && typeof it.effect === "object") {
+        if (it.effect.healHp || it.effect.healHpPercent || it.effect.castSkill?.skill === "AL_HEAL") uses.push("hp");
+        if (it.effect.healSp || it.effect.healSpPercent) uses.push("sp");
+        if (it.effect.buff) uses.push("buff");
+      }
+      const inShop = shopMinPriceByItem.has(iid);
+      const inUniversal = universalShopSet.has(iid);
+      const shopBuyable = inShop || inUniversal;
+      const shopPrice = inShop
+        ? shopMinPriceByItem.get(iid)
+        : (inUniversal && Number.isFinite(Number(it.buy)) ? Number(it.buy) : null);
+      itemSupplyMeta[String(iid)] = {
+        n: resolver.itemName(it),
+        c: cat,
+        ...(uses.length ? { u: uses } : {}),
+        ...(shopBuyable ? { s: 1 } : {}),
+        ...(shopPrice != null ? { p: shopPrice } : {}),
+      };
+    }
+
     const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
       stage: s.stage,
       ep: s.ep || "",
@@ -977,6 +1005,7 @@
       jobLabels,
       homunLabels,
       petCatalog,
+      itemSupplyMeta,
       worldMeta,
       itemLabels,
       logEventLabels: {
