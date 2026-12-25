@@ -188,9 +188,30 @@
 .pq-sk-card-name {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
+}
+
+.pq-sk-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.pq-sk-tooltip-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pq-sk-tooltip-title-wrap .pq-sk-icon {
+  width: 22px;
+  height: 22px;
 }
 
 .pq-sk-name-txt {

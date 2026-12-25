@@ -474,6 +474,7 @@
   let skillDetailsCache = null;
   let catalogLoading = null;
   let liveSnapshot = null;
+  let lastSnapSig = "";
   let snapshotFetchInflight = null;
   let currentGraph = null;
   let localPreviewList = [];
@@ -485,6 +486,10 @@
   let scheduleTimer = 0;
   let tooltipEl = null;
   let hoveredSkillId = null;
+  const skillIconUrls = new Map();
+  const skillIconChecked = new Set();
+  let skillIconLoading = false;
+  let skillIconEpoch = 0;
 
   try {
     const savedMode = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
@@ -577,12 +582,99 @@
     });
   }
 
+  async function loadSkillIconsForGraph(graph) {
+    if (!graph || skillIconLoading || typeof indexedDB === "undefined") return;
+    const missingIds = [...graph.nodes.keys()].filter((id) => !skillIconChecked.has(id));
+    if (!missingIds.length) return;
+    skillIconLoading = true;
+    try {
+      if (typeof indexedDB.databases === "function") {
+        const dbs = await indexedDB.databases().catch(() => null);
+        if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) {
+          for (const id of missingIds) skillIconChecked.add(id);
+          return;
+        }
+      }
+      const cur = await new Promise((resolve) => {
+        let aborted = false;
+        const req = indexedDB.open("norn-resource-pack", 1);
+        req.onupgradeneeded = () => {
+          aborted = true;
+          try { req.transaction?.abort(); } catch {}
+        };
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+        req.onsuccess = () => {
+          const db = req.result;
+          if (aborted || !db.objectStoreNames.contains("packs")) {
+            db.close();
+            resolve(null);
+            return;
+          }
+          try {
+            const tx = db.transaction("packs", "readonly");
+            const getReq = tx.objectStore("packs").get("current");
+            tx.oncomplete = () => { db.close(); resolve(getReq.result || null); };
+            tx.onerror = () => { db.close(); resolve(null); };
+            tx.onabort = () => { db.close(); resolve(null); };
+          } catch {
+            db.close();
+            resolve(null);
+          }
+        };
+      });
+      for (const id of missingIds) skillIconChecked.add(id);
+      if (!cur || cur.enabled === false) return;
+      const fileMap = cur.files instanceof Map ? cur.files : (cur.data instanceof Map ? cur.data : null);
+      if (!fileMap) return;
+      let loadedAny = false;
+      for (const id of missingIds) {
+        const raw = fileMap.get(`client/skill/${id}.png`)
+          || fileMap.get(`client/skill/${id.toLowerCase()}.png`);
+        if (!raw) continue;
+        let blob = null;
+        if (raw instanceof Blob) {
+          blob = raw;
+        } else if (raw instanceof Uint8Array || raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+          blob = new Blob([raw], { type: "image/png" });
+        }
+        if (!blob || !blob.size) continue;
+        const url = URL.createObjectURL(blob);
+        skillIconUrls.set(id, url);
+        loadedAny = true;
+      }
+      if (loadedAny) {
+        skillIconEpoch += 1;
+        scheduleEnhance();
+      }
+    } catch {
+      for (const id of missingIds) skillIconChecked.add(id);
+    } finally {
+      skillIconLoading = false;
+    }
+  }
+
+  function harvestIconsFromNativeRows(rowInfos) {
+    let added = false;
+    for (const info of rowInfos) {
+      if (!info.skillId || skillIconUrls.has(info.skillId)) continue;
+      const img = info.headerRow?.querySelector("img[src]");
+      const src = img?.getAttribute("src") || img?.src || "";
+      if (src) {
+        skillIconUrls.set(info.skillId, src);
+        added = true;
+      }
+    }
+    if (added) skillIconEpoch += 1;
+  }
+
   if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === "local" && changes.pq_cat_meta_v1) {
         skillTreesCache = null;
         skillLabelsCache = null;
         skillDetailsCache = null;
+        skillIconChecked.clear();
         scheduleEnhance();
       }
     });
@@ -593,11 +685,15 @@
     const msg = event.data;
     if (!msg || msg.source !== "ro-vault-log-stream") return;
     if (msg.type === "snapshot" && msg.snapshot && msg.snapshot.character) {
+      const ch = msg.snapshot.character;
+      const nextSig = JSON.stringify([ch.id, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+      if (nextSig === lastSnapSig) return;
       const prevId = liveSnapshot?.character?.id;
-      const nextId = msg.snapshot.character.id;
+      const nextId = ch.id;
       const prevSkillsJson = liveSnapshot ? JSON.stringify(liveSnapshot.character.skills || {}) : "";
-      const nextSkillsJson = JSON.stringify(msg.snapshot.character.skills || {});
+      const nextSkillsJson = JSON.stringify(ch.skills || {});
       liveSnapshot = msg.snapshot;
+      lastSnapSig = nextSig;
       if (prevId != null && nextId != null && String(prevId) !== String(nextId)) {
         observedLevelsByChar.clear();
         localPreviewList = [];
@@ -605,7 +701,7 @@
       } else if (prevSkillsJson && prevSkillsJson !== nextSkillsJson) {
         localPreviewList = [];
       }
-      scheduleEnhance();
+      if (findSkillPanel()) scheduleEnhance();
     }
   });
 
@@ -1063,12 +1159,25 @@
 
     const head = document.createElement("div");
     head.className = "pq-sk-tooltip-head";
+    const headLeft = document.createElement("span");
+    headLeft.className = "pq-sk-tooltip-title-wrap";
+    const iconSrc = skillIconUrls.get(node.id);
+    if (iconSrc) {
+      const img = document.createElement("img");
+      img.className = "pq-sk-icon";
+      img.src = iconSrc;
+      img.alt = "";
+      img.width = 22;
+      img.height = 22;
+      headLeft.append(img);
+    }
     const title = document.createElement("strong");
     title.textContent = node.name;
+    headLeft.append(title);
     const lvTag = document.createElement("span");
     lvTag.className = "pq-sk-tooltip-lv";
     lvTag.textContent = `Lv ${curLv} / ${node.maxLv}`;
-    head.append(title, lvTag);
+    head.append(headLeft, lvTag);
     tip.append(head);
 
     const body = document.createElement("div");
@@ -1159,6 +1268,22 @@
     }
     wrap.hidden = false;
 
+    const boardSig = JSON.stringify([
+      graph.jobId,
+      eff.remainingPoints,
+      eff.spentPoints,
+      eff.jobLv,
+      eff.hasPreviewBar,
+      allocating,
+      skillIconEpoch,
+      [...pinnedSkillIds].sort(),
+      graph.tiers.map((t) => t.entries.map((e) => [e.id, eff.levels[e.id] || 0, eff.addedBySkill[e.id] || 0])),
+    ]);
+    if (wrap.dataset.pqSkSig === boardSig && wrap.firstElementChild) {
+      return;
+    }
+    wrap.dataset.pqSkSig = boardSig;
+
     const board = document.createElement("div");
     board.className = `pq-sk-board pq-sk-cols-${Math.min(Math.max(graph.tiers.length, 1), 4)}`;
 
@@ -1208,6 +1333,17 @@
 
         const nameWrap = document.createElement("div");
         nameWrap.className = "pq-sk-card-name";
+        const iconUrl = skillIconUrls.get(node.id);
+        if (iconUrl) {
+          const iconImg = document.createElement("img");
+          iconImg.className = "pq-sk-icon";
+          iconImg.src = iconUrl;
+          iconImg.alt = "";
+          iconImg.width = 24;
+          iconImg.height = 24;
+          iconImg.decoding = "async";
+          nameWrap.append(iconImg);
+        }
         const nameText = document.createElement("span");
         nameText.className = "pq-sk-name-txt";
         nameText.textContent = node.name;
@@ -1422,6 +1558,8 @@
     enhancing = true;
     try {
       const rowInfos = collectMappedRows(freshPanel, graph);
+      harvestIconsFromNativeRows(rowInfos);
+      void loadSkillIconsForGraph(graph);
       const eff = computeEffectiveState(graph, rowInfos);
 
       freshPanel.section.classList.add("pq-sk-panel");
@@ -1468,10 +1606,19 @@
 
   const observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
+    const panel = findSkillPanel();
+    if (!panel) return;
+    const mountedBoard = panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
+    if (!mountedBoard) {
+      scheduleEnhance();
+      return;
+    }
     for (const m of mutations) {
       const t = m.target;
-      if (t && t.nodeType === 1 && t.closest?.('[data-pq-sk], #pq-sk-tooltip, #pq-ctx-menu, #pq-ctx-toast')) continue;
-      if (findSkillPanel()) {
+      if (!t || t.nodeType !== 1) continue;
+      if (t.closest?.('[data-pq-sk], #pq-sk-tooltip, #pq-ctx-menu, #pq-ctx-toast')) continue;
+      // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
+      if (panel.container && panel.container.contains(t)) {
         scheduleEnhance();
         return;
       }
