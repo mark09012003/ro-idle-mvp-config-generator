@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-2ac9b5484-1";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-2ac9b5484-1";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-2ac9b5484-1";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-2ac9b5484-1";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-2ac9b5484-2";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-2ac9b5484-2";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-2ac9b5484-2";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-2ac9b5484-2";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -3157,7 +3157,198 @@ const GEAR_DISPLAY_ORDER = [
   "garment", "shoes",
   "accessory1", "accessory2",
 ];
+const GEAR_VIEW_MODE_KEY = "ro-idle-studio-gear-view-v1";
+let gearViewMode = (() => {
+  try {
+    const saved = localStorage.getItem(GEAR_VIEW_MODE_KEY);
+    return saved === "compact" ? "compact" : "detail";
+  } catch {
+    return "detail";
+  }
+})();
+let slotItemQuickFilter = "all";
+let cardBrowserCategory = "all";
 let lastGearStats = null;
+
+// ── Shared RO Equipment & Card Floating Hover Tooltip ───────────────────────
+let roItemTooltipEl = null;
+function ensureRoItemTooltip() {
+  if (roItemTooltipEl && roItemTooltipEl.isConnected) return roItemTooltipEl;
+  roItemTooltipEl = document.createElement("div");
+  roItemTooltipEl.className = "ro-item-tooltip";
+  roItemTooltipEl.hidden = true;
+  document.body.append(roItemTooltipEl);
+  return roItemTooltipEl;
+}
+
+function hideItemHoverTooltip() {
+  if (roItemTooltipEl) roItemTooltipEl.hidden = true;
+}
+
+function positionRoItemTooltip(tip, clientX, clientY) {
+  const pad = 12;
+  tip.style.left = "0px";
+  tip.style.top = "0px";
+  tip.hidden = false;
+  const rect = tip.getBoundingClientRect();
+  let x = clientX + 16;
+  let y = clientY + 14;
+  if (x + rect.width > window.innerWidth - pad) x = Math.max(pad, clientX - rect.width - 14);
+  if (y + rect.height > window.innerHeight - pad) y = Math.max(pad, window.innerHeight - rect.height - pad);
+  tip.style.left = `${Math.round(x)}px`;
+  tip.style.top = `${Math.round(y)}px`;
+}
+
+function showItemHoverTooltip(payload, clientX, clientY) {
+  if (!payload || (!payload.def && !payload.card)) return;
+  const tip = ensureRoItemTooltip();
+  const frag = document.createDocumentFragment();
+
+  if (payload.card) {
+    const c = payload.card;
+    const head = document.createElement("div");
+    head.className = "ro-tt-head";
+    const title = document.createElement("strong");
+    title.textContent = c.name;
+    const tag = document.createElement("span");
+    tag.className = "ro-tt-id";
+    tag.textContent = `${CARD_SLOT_TYPE_LABEL[c.slotType] ?? c.slotType}卡片 #${c.id}`;
+    head.append(title, tag);
+    frag.append(head);
+
+    const desc = document.createElement("div");
+    desc.className = "ro-tt-desc";
+    desc.textContent = c.desc?.trim() || "無額外效果說明";
+    frag.append(desc);
+
+    const combos = (COMBOS_BY_ITEM_ID.get(c.id) ?? []).filter(isComboOpenInPq);
+    if (combos.length) {
+      const cbox = document.createElement("div");
+      cbox.className = "ro-tt-combos";
+      for (const cb of combos.slice(0, 3)) {
+        const line = document.createElement("div");
+        line.className = "ro-tt-combo-line";
+        const st = document.createElement("strong");
+        st.textContent = `套卡【${getComboTitle(cb)}】：`;
+        line.append(st, cb.desc);
+        cbox.append(line);
+      }
+      frag.append(cbox);
+    }
+    tip.replaceChildren(frag);
+    positionRoItemTooltip(tip, clientX, clientY);
+    return;
+  }
+
+  const def = payload.def;
+  const entry = payload.entry || null;
+  const slotId = payload.slotId || def.slots?.[0] || "weapon";
+  const slotName = payload.slotName || "";
+
+  const head = document.createElement("div");
+  head.className = "ro-tt-head";
+  const headLeft = document.createElement("div");
+  headLeft.className = "ro-tt-head-left";
+  headLeft.append(createGearSlotIcon(slotId, def, slotName || def.name));
+  const titleWrap = document.createElement("div");
+  const title = document.createElement("strong");
+  const refStr = entry?.refine > 0 ? `+${entry.refine} ` : "";
+  const sockStr = def.cardSlots > 0 ? ` [${def.cardSlots}]` : "";
+  title.textContent = `${refStr}${def.name}${sockStr}${entry?.broken ? "（損壞）" : ""}`;
+  const sub = document.createElement("div");
+  sub.className = "ro-tt-id";
+  sub.textContent = [slotName, `#${def.id}`].filter(Boolean).join(" · ");
+  titleWrap.append(title, sub);
+  headLeft.append(titleWrap);
+  head.append(headLeft);
+  frag.append(head);
+
+  const pills = document.createElement("div");
+  pills.className = "ro-tt-pills";
+  const addPill = (text, tone = "") => {
+    const sp = document.createElement("span");
+    sp.className = `ro-tt-pill${tone ? ` is-${tone}` : ""}`;
+    sp.textContent = text;
+    pills.append(sp);
+  };
+  if (def.weaponType) addPill(weaponTypeLabel[def.weaponType] ?? def.weaponType, "accent");
+  if (def.weaponLevel) addPill(`Lv.${def.weaponLevel} 武器`);
+  if (def.atk) addPill(`ATK ${def.atk}`, "atk");
+  if (def.def) addPill(`DEF ${def.def}`, "def");
+  if (def.cardSlots > 0) addPill(`${def.cardSlots} 洞`);
+  if (def.equipLevel > 1) addPill(`需求 Lv.${def.equipLevel}`);
+  if (entry?.refine > 0) addPill(`精煉 +${entry.refine}`, "gold");
+  if (!def.refineable) addPill("不可精煉");
+  if (pills.childNodes.length) frag.append(pills);
+
+  if (def.desc) {
+    const desc = document.createElement("div");
+    desc.className = "ro-tt-desc";
+    desc.textContent = def.desc.trim();
+    frag.append(desc);
+  }
+
+  const maxSlots = def.cardSlots ?? 0;
+  const socketed = (entry?.cards ?? []).filter(Boolean);
+  if (entry && maxSlots > 0) {
+    const cardSec = document.createElement("div");
+    cardSec.className = "ro-tt-cards";
+    const cHead = document.createElement("div");
+    cHead.className = "ro-tt-sec-title";
+    cHead.textContent = `插卡狀態（${socketed.length}/${maxSlots}）`;
+    cardSec.append(cHead);
+    for (let i = 0; i < maxSlots; i++) {
+      const cid = entry.cards?.[i] ?? 0;
+      const cDef = cid ? cardMap.get(cid) : null;
+      const row = document.createElement("div");
+      row.className = `ro-tt-card-row${cDef ? "" : " is-empty"}`;
+      if (cDef) {
+        const cn = document.createElement("strong");
+        cn.textContent = `◆ ${cDef.name}`;
+        const cd = document.createElement("span");
+        cd.textContent = cDef.desc?.replace(/\s+/g, " ").trim() || "";
+        row.append(cn, cd);
+      } else {
+        row.textContent = `○ 插槽 ${i + 1}：空插槽`;
+      }
+      cardSec.append(row);
+    }
+    frag.append(cardSec);
+  }
+
+  const combos = (COMBOS_BY_ITEM_ID.get(def.id) ?? []).filter(isComboOpenInPq);
+  if (combos.length) {
+    const cbox = document.createElement("div");
+    cbox.className = "ro-tt-combos";
+    for (const cb of combos.slice(0, 2)) {
+      const line = document.createElement("div");
+      line.className = "ro-tt-combo-line";
+      const st = document.createElement("strong");
+      st.textContent = `套裝【${getComboTitle(cb)}】：`;
+      line.append(st, cb.desc);
+      cbox.append(line);
+    }
+    frag.append(cbox);
+  }
+
+  tip.replaceChildren(frag);
+  positionRoItemTooltip(tip, clientX, clientY);
+}
+
+function attachItemHoverTooltip(el, getPayload) {
+  if (!el) return;
+  el.addEventListener("pointerenter", e => {
+    if (e.pointerType === "touch") return;
+    const p = typeof getPayload === "function" ? getPayload() : getPayload;
+    if (p) showItemHoverTooltip(p, e.clientX, e.clientY);
+  });
+  el.addEventListener("pointermove", e => {
+    if (e.pointerType === "touch" || !roItemTooltipEl || roItemTooltipEl.hidden) return;
+    positionRoItemTooltip(roItemTooltipEl, e.clientX, e.clientY);
+  });
+  el.addEventListener("pointerleave", hideItemHoverTooltip);
+  el.addEventListener("blur", hideItemHoverTooltip);
+}
 
 function buildGearSlotCard(id, name, blocked) {
   const entry = effectiveSlotEntry(id);
@@ -3165,8 +3356,9 @@ function buildGearSlotCard(id, name, blocked) {
   const isModified = Object.hasOwn(equipOverrides, id);
   const isPinned = pinnedSlots.has(id);
   const blockedBy = blocked.get(id);
+  const isDetail = gearViewMode === "detail";
   const card = document.createElement("div");
-  card.className = "gear-slot-card";
+  card.className = `gear-slot-card${isDetail ? " is-detail" : ""}`;
   card.setAttribute("role", "listitem");
   card.tabIndex = 0;
   if (selectedSlot === id) card.classList.add("is-selected");
@@ -3197,7 +3389,7 @@ function buildGearSlotCard(id, name, blocked) {
     pinBtn.type = "button";
     pinBtn.className = `gear-pin-btn${isPinned ? " is-pinned" : ""}`;
     pinBtn.textContent = isPinned ? "已釘選" : "釘選";
-    pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 試算頁直接修改";
+    pinBtn.title = isPinned ? "取消釘選此部位（從 DPS 頁移除）" : "釘選此部位到 DPS 頁直接修改";
     pinBtn.setAttribute("aria-pressed", String(isPinned));
     pinBtn.onclick = e => {
       e.stopPropagation();
@@ -3219,31 +3411,75 @@ function buildGearSlotCard(id, name, blocked) {
     title.textContent = "（無裝備）";
   }
 
-  const sub = document.createElement("div");
-  sub.className = "gear-slot-cards";
-  if (def) {
-    const cardNames = (entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`);
-    const statsBrief = formatItemStatsBrief(def);
-    if (cardNames.length) sub.textContent = cardNames.join("、");
-    else if (def.cardSlots > 0) sub.textContent = `${def.cardSlots} 空插槽`;
-    else sub.textContent = statsBrief || "可更換";
-    if (cardNames.length && statsBrief) sub.title = statsBrief;
-  } else {
-    sub.textContent = blockedBy ? "此部位目前無法使用" : "點擊選擇裝備";
-  }
-  title.title = title.textContent;
-  if (!sub.title) sub.title = sub.textContent;
-
   const body = document.createElement("div");
   body.className = "gear-slot-body";
   const info = document.createElement("div");
   info.className = "gear-slot-info";
-  info.append(title, sub);
+  info.append(title);
+
+  if (isDetail && def) {
+    // Inline stat chips + readable equipment effect + socketed card effects
+    const statChips = document.createElement("div");
+    statChips.className = "gear-slot-stat-chips";
+    const addChip = (txt, cls = "") => {
+      const s = document.createElement("span");
+      s.className = `gear-mini-chip${cls ? ` is-${cls}` : ""}`;
+      s.textContent = txt;
+      statChips.append(s);
+    };
+    if (def.weaponType) addChip(weaponTypeLabel[def.weaponType] ?? def.weaponType);
+    if (def.weaponLevel) addChip(`Lv.${def.weaponLevel}武`);
+    if (def.atk) addChip(`ATK ${def.atk}`, "atk");
+    if (def.def) addChip(`DEF ${def.def}`, "def");
+    if (def.equipLevel > 1) addChip(`Lv.${def.equipLevel}`);
+    if (statChips.childNodes.length) info.append(statChips);
+
+    if (def.desc) {
+      const eff = document.createElement("div");
+      eff.className = "gear-slot-effect-desc";
+      eff.textContent = def.desc.replace(/\s+/g, " ").trim();
+      info.append(eff);
+    }
+
+    const maxS = def.cardSlots ?? 0;
+    if (maxS > 0) {
+      const cardPills = document.createElement("div");
+      cardPills.className = "gear-slot-card-pills";
+      for (let i = 0; i < maxS; i++) {
+        const cid = entry.cards?.[i] ?? 0;
+        const cDef = cid ? cardMap.get(cid) : null;
+        const pill = document.createElement("span");
+        pill.className = `gear-card-pill${cDef ? " is-filled" : " is-empty"}`;
+        if (cDef) {
+          const shortDesc = cDef.desc?.replace(/\s+/g, " ").trim() || "";
+          pill.textContent = shortDesc ? `◆ ${cDef.name.replace(/卡片$/, "")}：${shortDesc}` : `◆ ${cDef.name}`;
+          attachItemHoverTooltip(pill, () => ({card: cDef}));
+        } else {
+          pill.textContent = "○ 空插槽";
+        }
+        cardPills.append(pill);
+      }
+      info.append(cardPills);
+    }
+  } else {
+    const sub = document.createElement("div");
+    sub.className = "gear-slot-cards";
+    if (def) {
+      const cardNames = (entry.cards ?? []).filter(Boolean).map(cid => cardMap.get(cid)?.name ?? `#${cid}`);
+      const statsBrief = formatItemStatsBrief(def);
+      if (cardNames.length) sub.textContent = cardNames.join("、");
+      else if (def.cardSlots > 0) sub.textContent = `${def.cardSlots} 空插槽`;
+      else sub.textContent = statsBrief || "可更換";
+    } else {
+      sub.textContent = blockedBy ? "此部位目前無法使用" : "點擊選擇裝備";
+    }
+    info.append(sub);
+  }
   body.append(createGearSlotIcon(id, def, name), info);
 
   const cta = document.createElement("span");
   cta.className = "gear-slot-cta";
-  cta.textContent = def ? "更換 →" : "選擇裝備 →";
+  cta.textContent = def ? "更換／插卡 →" : "選擇裝備 →";
   const foot = document.createElement("div");
   foot.className = "gear-slot-foot";
   if (def) {
@@ -3255,15 +3491,40 @@ function buildGearSlotCard(id, name, blocked) {
     remove.setAttribute("aria-label", `卸下 ${name}`);
     remove.onclick = e => {
       e.stopPropagation();
+      hideItemHoverTooltip();
       setSlotOverride(id, {itemId: null}, {immediateMemory: true});
     };
     foot.append(remove);
+    if ((def.cardSlots ?? 0) > 0) {
+      const cardQuickBtn = document.createElement("button");
+      cardQuickBtn.type = "button";
+      cardQuickBtn.className = "gear-slot-card-jump";
+      cardQuickBtn.textContent = "插卡";
+      cardQuickBtn.title = `直接開啟 ${name} 的卡片插槽`;
+      cardQuickBtn.onclick = e => {
+        e.stopPropagation();
+        hideItemHoverTooltip();
+        selectedSlot = id;
+        renderGearGrid();
+        renderSlotEditor(id, {preserveSearch: false});
+        setSlotView("cards");
+        if (!slotEditorOverlayQuery.matches) {
+          $("slot-editor").scrollIntoView({behavior: "smooth", block: "nearest"});
+        }
+      };
+      foot.append(cardQuickBtn);
+    }
   }
   foot.append(cta);
   card.dataset.slot = id;
   card.setAttribute("aria-label", `${name}：${def ? "已裝備" : blockedBy || "未裝備"}，點擊更換`);
 
+  if (def) {
+    attachItemHoverTooltip(card, () => ({def, entry, slotId: id, slotName: name}));
+  }
+
   const openSlot = () => {
+    hideItemHoverTooltip();
     selectedSlot = selectedSlot === id ? null : id;
     renderGearGrid();
     if (selectedSlot) {
@@ -3369,7 +3630,14 @@ function renderGearGrid() {
   for (const slot of equipCatalog.slots) {
     if (!used.has(slot.id)) ordered.push(slot);
   }
-  $("gear-grid").replaceChildren(...ordered.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
+  const gearGridEl = $("gear-grid");
+  gearGridEl.classList.toggle("is-detail-mode", gearViewMode === "detail");
+  gearGridEl.replaceChildren(...ordered.map(slot => buildGearSlotCard(slot.id, slot.name, blocked)));
+  for (const modeBtn of document.querySelectorAll(".gear-mode-btn")) {
+    const active = modeBtn.dataset.gearMode === gearViewMode;
+    modeBtn.classList.toggle("is-active", active);
+    modeBtn.setAttribute("aria-pressed", String(active));
+  }
   const filled = equipCatalog.slots.filter(({id}) => effectiveSlotEntry(id)).length;
   const sub = $("gear-window-sub");
   if (sub) {
@@ -4072,7 +4340,9 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
 
   const category = $("slot-item-category").value;
   const sockets = $("slot-item-sockets").value;
-  const setMatches = source === "sets" ? getSlotSetMatches(slot, items) : null;
+  const sortMode = $("slot-item-sort")?.value || "default";
+  const needSetMatches = source === "sets" || slotItemQuickFilter === "set";
+  const setMatches = needSetMatches ? getSlotSetMatches(slot, items) : null;
   const owned = equipCatalog.owned ?? [];
   const ownedIds = new Set(owned.map(stack => stack.itemId));
   const candidates = items.filter(item => {
@@ -4080,13 +4350,35 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
     if (category && categoryOf(item) !== category) return false;
     if (sockets !== "" && (item.cardSlots ?? 0) !== Number(sockets)) return false;
     if (source === "sets" && !setMatches.has(item.id)) return false;
+    if (slotItemQuickFilter === "slotted" && !(item.cardSlots > 0)) return false;
+    if (slotItemQuickFilter === "effect" && !(item.desc && item.desc.trim().length > 0)) return false;
+    if (slotItemQuickFilter === "set" && !setMatches?.has(item.id)) return false;
     if (!search) return true;
-    const comboText = (COMBOS_BY_ITEM_ID.get(item.id) ?? []).map(combo => combo.desc).join(" ");
+    const comboText = (COMBOS_BY_ITEM_ID.get(item.id) ?? []).filter(isComboOpenInPq).map(combo => combo.desc).join(" ");
     return `${item.name} ${item.id} ${item.desc ?? ""} ${comboText}`.normalize("NFKC").toLowerCase().includes(search);
   });
-  if (setMatches) {
-    candidates.sort((a, b) => setMatches.get(b.id).rank - setMatches.get(a.id).rank ||
+  if (sortMode === "atk") {
+    candidates.sort((a, b) => (b.atk ?? 0) - (a.atk ?? 0) || (b.cardSlots ?? 0) - (a.cardSlots ?? 0) || a.id - b.id);
+  } else if (sortMode === "def") {
+    candidates.sort((a, b) => (b.def ?? 0) - (a.def ?? 0) || (b.cardSlots ?? 0) - (a.cardSlots ?? 0) || a.id - b.id);
+  } else if (sortMode === "sockets") {
+    candidates.sort((a, b) => (b.cardSlots ?? 0) - (a.cardSlots ?? 0) || (b.atk ?? 0) - (a.atk ?? 0) || (b.def ?? 0) - (a.def ?? 0));
+  } else if (sortMode === "level") {
+    candidates.sort((a, b) => (b.equipLevel ?? 0) - (a.equipLevel ?? 0) || (b.atk ?? 0) - (a.atk ?? 0));
+  } else if (sortMode === "name") {
+    candidates.sort((a, b) => a.name.localeCompare(b.name, "zh-TW") || (b.cardSlots ?? 0) - (a.cardSlots ?? 0));
+  } else if (setMatches) {
+    candidates.sort((a, b) => (setMatches.get(b.id)?.rank ?? 0) - (setMatches.get(a.id)?.rank ?? 0) ||
       Number(ownedIds.has(b.id)) - Number(ownedIds.has(a.id)) || a.name.localeCompare(b.name, "zh-TW"));
+  } else {
+    // Smart default: equipped first, then owned, then higher ATK/DEF + sockets
+    candidates.sort((a, b) =>
+      Number(b.id === entry?.itemId) - Number(a.id === entry?.itemId) ||
+      Number(ownedIds.has(b.id)) - Number(ownedIds.has(a.id)) ||
+      Number(b.equippable) - Number(a.equippable) ||
+      ((b.atk ?? 0) + (b.def ?? 0) * 6 + (b.cardSlots ?? 0) * 18) - ((a.atk ?? 0) + (a.def ?? 0) * 6 + (a.cardSlots ?? 0) * 18) ||
+      a.id - b.id
+    );
   }
   const candidateIds = new Set(candidates.map(item => item.id));
   const results = source === "owned"
@@ -4096,7 +4388,7 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
   const pageCount = Math.max(1, Math.ceil(results.length / SLOT_ITEM_PAGE_SIZE));
   slotItemPage = Math.min(slotItemPage, pageCount - 1);
   const start = slotItemPage * SLOT_ITEM_PAGE_SIZE;
-  $("slot-item-count").textContent = `符合 ${results.length} 件裝備`;
+  $("slot-item-count").textContent = `符合 ${results.length} 件裝備（滑鼠移上檢視完整數值與套裝）`;
   $("slot-item-pages").hidden = pageCount <= 1;
   $("slot-item-prev").disabled = slotItemPage === 0;
   $("slot-item-next").disabled = slotItemPage === pageCount - 1;
@@ -4120,27 +4412,62 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
     button.setAttribute("aria-pressed", String(isCurrent));
     button.disabled = !check.ok;
 
+    const iconEl = createGearSlotIcon(slot, item, slotName);
+    const main = document.createElement("div");
+    main.className = "slot-item-card-main";
+
+    const headRow = document.createElement("div");
+    headRow.className = "slot-item-card-head";
     const name = document.createElement("span");
     name.className = "slot-item-card-name";
-    name.textContent = `${stack?.refine ? `+${stack.refine} ` : ""}${item.name} #${item.id}`;
-    const stats = document.createElement("span");
-    stats.className = "slot-item-card-stats";
-    const match = setMatches?.get(item.id);
-    const setLabel = match?.completes ? "可湊齊套裝" : match?.otherMatched ? `套裝連動 ${match.afterCount}/${match.total}` : "";
-    stats.textContent = [
-      formatItemStatsBrief(item), !item.cardSlots && "0洞", setLabel,
-      ownedIds.has(item.id) && "背包", stack?.broken && "損壞", check.reason,
-    ].filter(Boolean).join(" · ");
-    button.append(name, stats);
+    name.textContent = `${stack?.refine ? `+${stack.refine} ` : ""}${item.name}${item.cardSlots ? ` [${item.cardSlots}]` : ""}`;
+    headRow.append(name);
+    if (isCurrent) {
+      const curTag = document.createElement("span");
+      curTag.className = "slot-item-cur-pill";
+      curTag.textContent = "✓ 裝備中";
+      headRow.append(curTag);
+    }
 
-    const detail = stack?.cards?.length ? formatCardNamesCompact(stack.cards) : item.desc;
+    const stats = document.createElement("div");
+    stats.className = "slot-item-card-chips";
+    const addChip = (txt, cls = "") => {
+      const sp = document.createElement("span");
+      sp.className = `gear-mini-chip${cls ? ` is-${cls}` : ""}`;
+      sp.textContent = txt;
+      stats.append(sp);
+    };
+    if (item.weaponType) addChip(weaponTypeLabel[item.weaponType] ?? item.weaponType);
+    if (item.weaponLevel) addChip(`Lv.${item.weaponLevel}武`);
+    if (item.atk) addChip(`ATK ${item.atk}`, "atk");
+    if (item.def) addChip(`DEF ${item.def}`, "def");
+    if (item.cardSlots > 0) addChip(`${item.cardSlots}洞`);
+    if (item.equipLevel > 1) addChip(`Lv.${item.equipLevel}`);
+    const match = setMatches?.get(item.id);
+    if (match?.completes) addChip("可湊齊套裝", "ok");
+    else if (match?.otherMatched) addChip(`套裝 ${match.afterCount}/${match.total}`, "ok");
+    if (ownedIds.has(item.id)) addChip("背包", "accent");
+    if (stack?.broken) addChip("損壞", "warn");
+    if (check.reason) addChip(check.reason, "warn");
+
+    main.append(headRow, stats);
+
+    const detail = stack?.cards?.length ? `已插卡：${formatCardNamesCompact(stack.cards)}${item.desc ? ` · ${item.desc}` : ""}` : item.desc;
     if (detail) {
       const description = document.createElement("span");
       description.className = "slot-item-card-desc";
       description.textContent = detail.replace(/\s+/g, " ").trim();
-      button.append(description);
+      main.append(description);
     }
+    button.append(iconEl, main);
+    attachItemHoverTooltip(button, () => ({
+      def: item,
+      entry: stack || (isCurrent ? entry : null),
+      slotId: slot,
+      slotName,
+    }));
     button.onclick = () => {
+      hideItemHoverTooltip();
       if (stack) {
         setSlotOverride(slot, {itemId: stack.itemId, refine: stack.refine ?? 0, cards: [...(stack.cards ?? [])]}, {immediateMemory: true});
       } else if (!isCurrent) {
@@ -4321,62 +4648,121 @@ function cardComboNotes(cardId, counts) {
   return notes;
 }
 
-function compatibleCardsFor(slot, def, term = "") {
+function cardMatchesCategory(card, cat) {
+  if (!cat || cat === "all") return true;
+  if (cat === "combo") return (COMBOS_BY_ITEM_ID.get(card.id) ?? []).some(isComboOpenInPq);
+  const d = card.desc || "";
+  if (cat === "race_ele") return /種族|屬性|體型|Boss|一般怪物|人形|不死|惡魔|動物|昆蟲|植物|魚貝|天使|龍族|無形|小型|中型|大型/.test(d) && /傷害|物理/.test(d);
+  if (cat === "atk_crit") return /\bATK\b|暴擊|爆擊|CRIT|必中|無視|遠距離物理/.test(d);
+  if (cat === "matk") return /MATK|魔攻|詠唱|延遲|SP|INT|魔法傷害/.test(d);
+  if (cat === "stat_aspd") return /ASPD|攻速|STR|AGI|VIT|INT|DEX|LUK|移動速度/.test(d);
+  if (cat === "def_hp") return /HP|DEF|MDEF|減傷|抗性|迴避|完全迴避|不死|石化|冰凍|暈眩/.test(d);
+  return true;
+}
+
+function compatibleCardsFor(slot, def, term = "", cat = "all") {
   const slotType = cardSlotTypeFor(slot, def);
   const needle = term.trim().normalize("NFKC").toLowerCase();
   return equipCatalog.cards.filter(card => {
     if (card.slotType !== slotType) return false;
     if (!cardMatchesSetFilter(card, slotCardSetFilter)) return false;
+    if (!cardMatchesCategory(card, cat)) return false;
     if (!needle) return true;
-    const combos = COMBOS_BY_ITEM_ID.get(card.id);
-    const comboText = combos ? ` 套卡 ${combos.map(c => `${c.jobSetName ?? ""} ${c.desc}`).join(" ")}` : "";
+    const combos = (COMBOS_BY_ITEM_ID.get(card.id) ?? []).filter(isComboOpenInPq);
+    const comboText = combos.length ? ` 套卡 ${combos.map(c => `${c.jobSetName ?? ""} ${c.desc}`).join(" ")}` : "";
     return `${card.name} ${card.id} ${card.desc}${comboText}`.normalize("NFKC").toLowerCase().includes(needle);
   });
 }
 
-function applyCardToSocket(slot, index, cardId) {
+function applyCardToSocket(slot, index, cardId, {fillAll = false} = {}) {
   const latest = effectiveSlotEntry(slot);
   const maxSlots = itemMap.get(latest?.itemId)?.cardSlots ?? 0;
   if (!latest || index < 0 || index >= maxSlots) return;
-  const nextCards = Array.from({length: maxSlots}, (_, idx) => latest.cards?.[idx] ?? 0);
-  nextCards[index] = cardId;
-  cardPickerUi = {slot: null, index: null, term: ""};
+  const nextCards = fillAll && cardId
+    ? Array(maxSlots).fill(cardId)
+    : Array.from({length: maxSlots}, (_, idx) => (idx === index ? cardId : (latest.cards?.[idx] ?? 0)));
+  // Keep browser open and advance active socket to next empty socket when inserting
+  let nextIdx = index;
+  if (cardId && !fillAll) {
+    const emptyIdx = nextCards.findIndex((c, i) => i > index && !c);
+    const anyEmpty = emptyIdx >= 0 ? emptyIdx : nextCards.findIndex(c => !c);
+    if (anyEmpty >= 0) nextIdx = anyEmpty;
+  }
+  cardPickerUi = {slot, index: nextIdx, term: cardPickerUi.slot === slot ? cardPickerUi.term : ""};
   setSlotOverride(slot, {
     itemId: latest.itemId,
     refine: latest.refine,
     cards: normalizedSocketCards(nextCards),
   }, {immediateMemory: true});
-  $("slot-cards-list").querySelector(`[data-card-index="${index}"] .card-slot-actions button`)?.focus({preventScroll: true});
 }
 
-function renderCardPickerOptions(host, slot, def, index) {
-  const term = cardPickerUi.slot === slot && cardPickerUi.index === index ? cardPickerUi.term : "";
-  const matching = compatibleCardsFor(slot, def, term);
+function renderCardPickerOptions(host, slot, def, activeIndex, maxSlots) {
+  const term = cardPickerUi.slot === slot ? cardPickerUi.term : "";
+  const matching = compatibleCardsFor(slot, def, term, cardBrowserCategory);
+  const curCards = effectiveSlotEntry(slot)?.cards ?? [];
   const list = document.createElement("div");
   list.className = "card-picker-options";
   list.setAttribute("role", "group");
-  list.setAttribute("aria-label", `插槽 ${index + 1} 相容卡片`);
+  list.setAttribute("aria-label", `插槽 ${activeIndex + 1} 相容卡片`);
   if (!matching.length) {
     const empty = document.createElement("p");
     empty.className = "card-picker-empty";
-    empty.textContent = "沒有符合的相容卡片，請換個關鍵字。";
+    empty.textContent = "沒有符合條件的相容卡片，請調整搜尋關鍵字或分類。";
     list.append(empty);
   } else {
     for (const card of matching) {
-      const option = document.createElement("button");
-      option.type = "button";
-      option.className = "card-option";
-      option.setAttribute("aria-pressed", String(effectiveSlotEntry(slot)?.cards?.[index] === card.id));
-      option.dataset.cardId = String(card.id);
-      const name = document.createElement("span");
+      const isSelectedHere = curCards[activeIndex] === card.id;
+      const row = document.createElement("div");
+      row.className = `card-browser-row${isSelectedHere ? " is-active" : ""}`;
+      row.dataset.cardId = String(card.id);
+
+      const info = document.createElement("div");
+      info.className = "card-browser-info";
+      const headLine = document.createElement("div");
+      headLine.className = "card-browser-name-line";
+      const name = document.createElement("strong");
       name.className = "card-option-name";
       name.textContent = card.name;
+      headLine.append(name);
+      const openCombos = (COMBOS_BY_ITEM_ID.get(card.id) ?? []).filter(isComboOpenInPq);
+      if (openCombos.length) {
+        const tag = document.createElement("span");
+        tag.className = "gear-mini-chip is-ok";
+        tag.textContent = openCombos[0].jobSetName || "套卡";
+        headLine.append(tag);
+      }
       const desc = document.createElement("span");
       desc.className = "card-option-desc";
       desc.textContent = card.desc?.replace(/\s+/g, " ").trim() || "無額外效果說明";
-      option.append(name, desc);
-      option.onclick = () => applyCardToSocket(slot, index, card.id);
-      list.append(option);
+      info.append(headLine, desc);
+
+      const btns = document.createElement("div");
+      btns.className = "card-browser-btns";
+      const insertBtn = document.createElement("button");
+      insertBtn.type = "button";
+      insertBtn.className = `btn btn-sm ${isSelectedHere ? "btn-primary" : "btn-outline"}`;
+      insertBtn.textContent = isSelectedHere ? `✓ 槽${activeIndex + 1}` : `插槽${activeIndex + 1}`;
+      insertBtn.title = `將 ${card.name} 插入插槽 ${activeIndex + 1}`;
+      insertBtn.onclick = () => {
+        hideItemHoverTooltip();
+        applyCardToSocket(slot, activeIndex, card.id);
+      };
+      btns.append(insertBtn);
+      if (maxSlots >= 2) {
+        const allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = "btn btn-ghost btn-sm";
+        allBtn.textContent = "全插";
+        allBtn.title = `將全部 ${maxSlots} 個插槽都插入 ${card.name}`;
+        allBtn.onclick = () => {
+          hideItemHoverTooltip();
+          applyCardToSocket(slot, activeIndex, card.id, {fillAll: true});
+        };
+        btns.append(allBtn);
+      }
+      row.append(info, btns);
+      attachItemHoverTooltip(row, () => ({card}));
+      list.append(row);
     }
   }
   host.replaceChildren(list);
@@ -4391,120 +4777,147 @@ function renderSlotCardPickers(slot, entry, def) {
   const countEl = $("slot-card-count");
   if (countEl) countEl.textContent = `${maxSlots} 個插槽 · ${filledCount} 已插卡`;
 
-  $("slot-cards-list").replaceChildren(...currentCards.map((selectedCardId, idx) => {
-    const row = document.createElement("div");
-    row.className = "card-slot-card";
-    row.dataset.cardIndex = String(idx);
-    if (selectedCardId) row.classList.add("is-filled");
+  // Auto-select first empty socket when switching slots
+  if (cardPickerUi.slot !== slot || cardPickerUi.index == null || cardPickerUi.index >= maxSlots) {
+    const firstEmpty = currentCards.findIndex(c => !c);
+    cardPickerUi = {slot, index: firstEmpty >= 0 ? firstEmpty : 0, term: ""};
+  }
+  const activeIdx = cardPickerUi.index;
 
-    const head = document.createElement("div");
-    head.className = "card-slot-head";
-    const label = document.createElement("span");
-    label.className = "card-slot-label";
-    label.textContent = `插槽 ${idx + 1}`;
-    const state = document.createElement("span");
-    state.className = "card-slot-state";
-    state.textContent = selectedCardId ? "已插卡" : "空插槽";
-    head.append(label, state);
+  const frag = document.createDocumentFragment();
 
+  // 1. Horizontal interactive socket strip (click socket to target, click × to clear)
+  const strip = document.createElement("div");
+  strip.className = "card-socket-strip";
+  currentCards.forEach((selectedCardId, idx) => {
     const chosenCard = selectedCardId ? cardMap.get(selectedCardId) : null;
-    const current = document.createElement("div");
-    current.className = "card-slot-current";
-    if (chosenCard) {
-      const name = document.createElement("strong");
-      name.className = "card-slot-name";
-      name.textContent = chosenCard.name;
-      const desc = document.createElement("span");
-      desc.className = "card-slot-desc";
-      desc.textContent = chosenCard.desc?.replace(/\s+/g, " ").trim() || "無額外效果說明";
-      current.append(name, desc);
-    } else {
-      const empty = document.createElement("span");
-      empty.className = "card-slot-empty";
-      empty.textContent = "尚未插卡；點下方按鈕從相容卡片中選擇。";
-      current.append(empty);
-    }
+    const isActive = idx === activeIdx;
+    const pill = document.createElement("div");
+    pill.className = `card-socket-pill${isActive ? " is-active" : ""}${chosenCard ? " is-filled" : ""}`;
+    pill.dataset.cardIndex = String(idx);
 
-    const actions = document.createElement("div");
-    actions.className = "card-slot-actions";
-    const openPicker = () => {
-      cardPickerUi = {slot, index: idx, term: ""};
+    const pickArea = document.createElement("button");
+    pickArea.type = "button";
+    pickArea.className = "card-socket-pick";
+    pickArea.setAttribute("aria-pressed", String(isActive));
+    const idxTag = document.createElement("span");
+    idxTag.className = "card-socket-idx";
+    idxTag.textContent = `槽${idx + 1}`;
+    const nameTxt = document.createElement("span");
+    nameTxt.className = "card-socket-name";
+    nameTxt.textContent = chosenCard ? chosenCard.name.replace(/卡片$/, "") : "＋ 空插槽";
+    pickArea.append(idxTag, nameTxt);
+    pickArea.onclick = () => {
+      cardPickerUi = {slot, index: idx, term: cardPickerUi.term || ""};
       renderSlotCardPickers(slot, entry, def);
-      const input = $("slot-cards-list").querySelector(`[data-card-index="${idx}"] .card-picker-search`);
-      input?.focus();
     };
-    const pickBtn = document.createElement("button");
-    pickBtn.type = "button";
-    pickBtn.className = "btn btn-outline btn-sm";
-    pickBtn.textContent = selectedCardId ? "更換卡片" : "插入卡片";
-    pickBtn.onclick = openPicker;
-    actions.append(pickBtn);
-    if (selectedCardId) {
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "btn btn-ghost btn-sm";
-      removeBtn.textContent = "移除";
-      removeBtn.setAttribute("aria-label", `移除插槽 ${idx + 1} 的 ${chosenCard?.name ?? "卡片"}`);
-      removeBtn.onclick = () => applyCardToSocket(slot, idx, 0);
-      actions.append(removeBtn);
-    }
-    row.append(head, current, actions);
+    pill.append(pickArea);
 
-    if (cardPickerUi.slot === slot && cardPickerUi.index === idx) {
-      const picker = document.createElement("div");
-      picker.className = "card-picker";
-      const search = document.createElement("input");
-      search.type = "search";
-      search.className = "card-picker-search";
-      search.placeholder = "搜尋相容卡片名稱、效果或 ID";
-      search.value = cardPickerUi.term;
-      search.setAttribute("aria-label", `搜尋插槽 ${idx + 1} 的相容卡片`);
-      const optionsHost = document.createElement("div");
-      optionsHost.className = "card-picker-options-host";
-      const updateOptions = () => {
-        const count = renderCardPickerOptions(optionsHost, slot, def, idx);
-        const summary = picker.querySelector(".card-picker-count");
-        if (summary) summary.textContent = `${count} 張相容卡片`;
+    if (chosenCard) {
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "card-socket-rm";
+      rm.textContent = "×";
+      rm.title = `移除插槽 ${idx + 1} 的 ${chosenCard.name}`;
+      rm.setAttribute("aria-label", `移除插槽 ${idx + 1} 的 ${chosenCard.name}`);
+      rm.onclick = e => {
+        e.stopPropagation();
+        hideItemHoverTooltip();
+        applyCardToSocket(slot, idx, 0);
       };
-      search.oninput = () => {
-        if (cardPickerUi.slot !== slot || cardPickerUi.index !== idx) return;
-        cardPickerUi.term = search.value;
-        updateOptions();
-      };
-      search.onkeydown = event => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          cardPickerUi = {slot: null, index: null, term: ""};
-          renderSlotCardPickers(slot, entry, def);
-          $("slot-cards-list").querySelector(`[data-card-index="${idx}"] .card-slot-actions button`)?.focus();
-        }
-      };
-      const pickerHead = document.createElement("div");
-      pickerHead.className = "card-picker-head";
-      const pickerTitle = document.createElement("span");
-      pickerTitle.textContent = `插槽 ${idx + 1}：選擇相容卡片`;
-      const pickerCount = document.createElement("span");
-      pickerCount.className = "card-picker-count";
-      pickerHead.append(pickerTitle, pickerCount);
-      const closePicker = document.createElement("button");
-      closePicker.type = "button";
-      closePicker.className = "btn btn-ghost btn-sm card-picker-close";
-      closePicker.textContent = "取消";
-      closePicker.onclick = () => {
-        cardPickerUi = {slot: null, index: null, term: ""};
-        renderSlotCardPickers(slot, entry, def);
-        $("slot-cards-list").querySelector(`[data-card-index="${idx}"] .card-slot-actions button`)?.focus();
-      };
-      pickerHead.append(closePicker);
-      picker.append(pickerHead, search, optionsHost);
+      pill.append(rm);
+      attachItemHoverTooltip(pill, () => ({card: chosenCard}));
+    }
+    strip.append(pill);
+  });
+
+  if (filledCount > 0) {
+    const clearAll = document.createElement("button");
+    clearAll.type = "button";
+    clearAll.className = "btn btn-ghost btn-sm card-socket-clear-all";
+    clearAll.textContent = "清空插槽";
+    clearAll.onclick = () => {
+      setSlotOverride(slot, {itemId: entry.itemId, refine: entry.refine, cards: []}, {immediateMemory: true});
+    };
+    strip.append(clearAll);
+  }
+  frag.append(strip);
+
+  // Active socket detail preview & combo notes
+  const activeCardId = currentCards[activeIdx];
+  const activeCard = activeCardId ? cardMap.get(activeCardId) : null;
+  if (activeCard) {
+    const curDetail = document.createElement("div");
+    curDetail.className = "card-active-detail";
+    const strong = document.createElement("strong");
+    strong.textContent = `插槽 ${activeIdx + 1} 目前：${activeCard.name} — `;
+    curDetail.append(strong, activeCard.desc?.replace(/\s+/g, " ").trim() || "無額外效果");
+    frag.append(curDetail);
+    const notes = cardComboNotes(activeCardId, counts);
+    if (notes.length) frag.append(...notes);
+  }
+
+  // 2. Always-open unified Card Browser directly below sockets
+  const browser = document.createElement("div");
+  browser.className = "card-picker card-browser";
+
+  const head = document.createElement("div");
+  head.className = "card-picker-head";
+  const title = document.createElement("span");
+  title.innerHTML = `選擇卡片插入 <strong>插槽 ${activeIdx + 1}</strong>`;
+  const countBadge = document.createElement("span");
+  countBadge.className = "card-picker-count";
+  head.append(title, countBadge);
+
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "card-picker-search";
+  search.placeholder = "搜尋卡片名稱或效果（例如：人型、暴擊、ATK、MATK、攻速、減傷）";
+  search.value = cardPickerUi.term || "";
+  search.setAttribute("aria-label", `搜尋插槽 ${activeIdx + 1} 的相容卡片`);
+
+  const catPills = document.createElement("div");
+  catPills.className = "slot-quick-pills card-cat-pills";
+  const CARD_CATS = [
+    ["all", "全部"],
+    ["race_ele", "增傷・種族屬性"],
+    ["atk_crit", "ATK・暴擊"],
+    ["matk", "MATK・詠唱"],
+    ["stat_aspd", "攻速・素質"],
+    ["def_hp", "減傷・HP"],
+    ["combo", "套卡"],
+  ];
+
+  const optionsHost = document.createElement("div");
+  optionsHost.className = "card-picker-options-host";
+  const updateOptions = () => {
+    const count = renderCardPickerOptions(optionsHost, slot, def, activeIdx, maxSlots);
+    countBadge.textContent = `${count} 張相容卡片`;
+  };
+
+  for (const [catId, catLabel] of CARD_CATS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `pill${cardBrowserCategory === catId ? " is-active" : ""}`;
+    b.textContent = catLabel;
+    b.onclick = () => {
+      cardBrowserCategory = catId;
+      catPills.querySelectorAll(".pill").forEach((el, i) => el.classList.toggle("is-active", CARD_CATS[i][0] === catId));
       updateOptions();
-      row.append(picker);
-    }
+    };
+    catPills.append(b);
+  }
 
-    row.append(...cardComboNotes(selectedCardId, counts));
-    return row;
-  }));
+  search.oninput = () => {
+    cardPickerUi.term = search.value;
+    updateOptions();
+  };
+
+  browser.append(head, search, catPills, optionsHost);
+  updateOptions();
+  frag.append(browser);
+
+  $("slot-cards-list").replaceChildren(frag);
 }
 
 function initEquipmentEditor(catalog, keepOverrides = false) {
@@ -4540,7 +4953,90 @@ function getQuickGearSlotState(slot) {
   return state;
 }
 
+function renderDpsWeaponBar() {
+  const bar = $("dps-weapon-bar");
+  if (!bar || !equipCatalog) return;
+  const wEntry = effectiveSlotEntry("weapon");
+  const wDef = wEntry ? itemMap.get(wEntry.itemId) : null;
+  const sEntry = effectiveSlotEntry("shield");
+  const sDef = sEntry ? itemMap.get(sEntry.itemId) : null;
+
+  const makeEquipBadge = (slotId, label, entry, def) => {
+    const chip = document.createElement("div");
+    chip.className = `dps-weapon-chip${def ? "" : " is-empty"}`;
+    chip.tabIndex = 0;
+    chip.append(createGearSlotIcon(slotId, def, label));
+    const body = document.createElement("div");
+    body.className = "dps-weapon-chip-body";
+    const line1 = document.createElement("div");
+    line1.className = "dps-weapon-chip-title";
+    const slotTag = document.createElement("span");
+    slotTag.className = "dps-weapon-slot-tag";
+    slotTag.textContent = label;
+    const name = document.createElement("strong");
+    if (def) {
+      const refStr = entry.refine > 0 ? `+${entry.refine} ` : "";
+      const sockStr = def.cardSlots > 0 ? ` [${def.cardSlots}]` : "";
+      name.textContent = `${refStr}${def.name}${sockStr}`;
+    } else {
+      name.textContent = "未裝備（空手）";
+    }
+    line1.append(slotTag, name);
+
+    const line2 = document.createElement("div");
+    line2.className = "dps-weapon-chip-meta";
+    if (def) {
+      const parts = [];
+      if (def.weaponType) parts.push(weaponTypeLabel[def.weaponType] ?? def.weaponType);
+      if (def.weaponLevel) parts.push(`Lv.${def.weaponLevel}武`);
+      if (def.atk) parts.push(`ATK ${def.atk}`);
+      if (def.def) parts.push(`DEF ${def.def}`);
+      const cText = formatCardNamesCompact(entry.cards);
+      if (cText) parts.push(`卡：${cText}`);
+      else if (def.cardSlots > 0) parts.push(`${def.cardSlots} 空洞`);
+      line2.textContent = `${parts.join(" · ")}（移上檢視能力）`;
+      attachItemHoverTooltip(chip, () => ({def, entry, slotId, slotName: label}));
+    } else {
+      line2.textContent = "點擊右側按鈕前往裝備頁選擇武器";
+    }
+    body.append(line1, line2);
+    chip.append(body);
+    return chip;
+  };
+
+  const frag = document.createDocumentFragment();
+  frag.append(makeEquipBadge("weapon", "武器", wEntry, wDef));
+  if (sDef) {
+    const sLabel = sDef.weaponType ? "左手武器" : "盾牌";
+    frag.append(makeEquipBadge("shield", sLabel, sEntry, sDef));
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "dps-weapon-actions";
+  const editWBtn = document.createElement("button");
+  editWBtn.type = "button";
+  editWBtn.className = "btn btn-outline btn-sm";
+  editWBtn.textContent = "換武器／插卡";
+  editWBtn.onclick = () => {
+    hideItemHoverTooltip();
+    switchTab("gear");
+    selectedSlot = "weapon";
+    renderGearGrid();
+    renderSlotEditor("weapon", {preserveSearch: false});
+  };
+  const pinWBtn = document.createElement("button");
+  pinWBtn.type = "button";
+  pinWBtn.className = `btn btn-ghost btn-sm${pinnedSlots.has("weapon") ? " is-active" : ""}`;
+  pinWBtn.textContent = pinnedSlots.has("weapon") ? "✓ 已釘選武器" : "＋ 釘選武器";
+  pinWBtn.onclick = () => togglePinSlot("weapon");
+  actions.append(editWBtn, pinWBtn);
+  frag.append(actions);
+
+  bar.replaceChildren(frag);
+}
+
 function renderDpsQuickGear() {
+  renderDpsWeaponBar();
   const grid = $("quick-gear-grid");
   const addSelect = $("quick-gear-add-slot");
   const clearBtn = $("quick-gear-clear");
@@ -4640,11 +5136,12 @@ function renderDpsQuickGear() {
     actions.append(toggleEditBtn, unequipBtn, resetBtn, unpinBtn);
     cardHead.append(titleWrap, actions);
 
-    // Current summary
+    // Current summary (with RO hover tooltip showing full item stats & card effects)
     const curLine = document.createElement("div");
     curLine.className = `quick-gear-current${def ? "" : " is-empty"}`;
     if (def) {
       curLine.textContent = formatGearEntryShort(entry) + (entry.broken ? "（損壞）" : "");
+      attachItemHoverTooltip(curLine, () => ({def, entry, slotId: slot, slotName: name}));
     } else if (blockedBy) {
       curLine.textContent = `（${blockedBy}）`;
     } else {
@@ -8077,8 +8574,26 @@ function resetSlotItemPage() {
   refreshSlotItemResults();
 }
 $("slot-item-search").oninput = resetSlotItemPage;
-for (const id of ["slot-equippable-only", "slot-item-category", "slot-item-sockets", "slot-item-source"]) {
-  $(id).onchange = resetSlotItemPage;
+for (const id of ["slot-equippable-only", "slot-item-category", "slot-item-sockets", "slot-item-source", "slot-item-sort"]) {
+  if ($(id)) $(id).onchange = resetSlotItemPage;
+}
+if ($("slot-item-quick-filters")) {
+  $("slot-item-quick-filters").addEventListener("click", e => {
+    const btn = e.target.closest("button[data-slot-qf]");
+    if (!btn) return;
+    slotItemQuickFilter = btn.dataset.slotQf || "all";
+    $("slot-item-quick-filters").querySelectorAll(".pill").forEach(p => p.classList.toggle("is-active", p === btn));
+    resetSlotItemPage();
+  });
+}
+for (const modeBtn of document.querySelectorAll(".gear-mode-btn")) {
+  modeBtn.onclick = () => {
+    const next = modeBtn.dataset.gearMode === "compact" ? "compact" : "detail";
+    if (gearViewMode === next) return;
+    gearViewMode = next;
+    try { localStorage.setItem(GEAR_VIEW_MODE_KEY, gearViewMode); } catch {}
+    renderGearGrid();
+  };
 }
 $("slot-item-prev").onclick = () => {
   slotItemPage--;
@@ -8589,7 +9104,7 @@ function syncRecControls() {
   if ($("rec-include-mvp")) $("rec-include-mvp").disabled = scope === "gear" || scope === "ammo";
 }
 
-function applyOneStepRecommendation(rec, btn) {
+function applyOneStepRecommendation(rec, btn, {silent = false} = {}) {
   if (!rec?.applyPatch) return;
   if ("ammoItemId" in rec.applyPatch) {
     const ammoSel = $("ammo-choice");
@@ -8600,18 +9115,25 @@ function applyOneStepRecommendation(rec, btn) {
       }
       ammoSel.value = val;
       ammoSel.disabled = false;
-      renderGearSetsPanel();
-      renderDpsQuickGear();
-      scheduleStats();
-      scheduleSaveDpsSettings();
-      scheduleAutoSim(120);
+      if (!silent) {
+        renderGearSetsPanel();
+        renderDpsQuickGear();
+        scheduleStats();
+        scheduleSaveDpsSettings();
+        scheduleAutoSim(120);
+      }
     }
   } else if (rec.applyPatch.slot && rec.applyPatch.override) {
-    setSlotOverride(rec.applyPatch.slot, structuredClone(rec.applyPatch.override), {immediateMemory: true});
-    if (!pinnedSlots.has(rec.applyPatch.slot)) {
-      pinnedSlots.add(rec.applyPatch.slot);
-      savePinnedSlots();
-      renderDpsQuickGear();
+    if (silent) {
+      equipOverrides[rec.applyPatch.slot] = structuredClone(rec.applyPatch.override);
+      if (!pinnedSlots.has(rec.applyPatch.slot)) pinnedSlots.add(rec.applyPatch.slot);
+    } else {
+      setSlotOverride(rec.applyPatch.slot, structuredClone(rec.applyPatch.override), {immediateMemory: true});
+      if (!pinnedSlots.has(rec.applyPatch.slot)) {
+        pinnedSlots.add(rec.applyPatch.slot);
+        savePinnedSlots();
+        renderDpsQuickGear();
+      }
     }
   }
   if (btn) {
@@ -8619,9 +9141,117 @@ function applyOneStepRecommendation(rec, btn) {
     btn.classList.remove("btn-outline");
     btn.classList.add("btn-primary");
   }
-  if ($("rec-status")) {
-    $("rec-status").textContent = `已試穿「${rec.title}」（已更新配裝並自動重算 DPS），點「計算單步推薦」可再往後算一步。`;
+  if (!silent && $("rec-status")) {
+    $("rec-status").textContent = `已試穿「${rec.title}」（已更新配裝並自動重算 DPS），點「開始推薦計算」可續算下一步。`;
   }
+}
+
+function applyMultiStepPlan(stepsList, btn) {
+  if (!Array.isArray(stepsList) || !stepsList.length) return;
+  for (const st of stepsList) {
+    applyOneStepRecommendation(st, null, {silent: true});
+  }
+  savePinnedSlots();
+  renderGearGrid();
+  if (selectedSlot) renderSlotEditor(selectedSlot, {preserveSearch: true});
+  renderDpsQuickGear();
+  renderGearLoadoutsBars();
+  updateBuildValidationUi();
+  scheduleStats();
+  scheduleSaveDpsSettings();
+  scheduleAutoSim(120);
+  if (btn) {
+    btn.textContent = `已全部套用（${stepsList.length} 步）✓`;
+  }
+  if ($("rec-status")) {
+    $("rec-status").textContent = `已一鍵套用 ${stepsList.length} 步連裝方案並自動重算 DPS！`;
+  }
+}
+
+function attachRecRowTooltip(el, rec) {
+  if (!rec) return;
+  if (rec.kind === "card") {
+    const cDef = cardMap.get(rec.itemId);
+    if (cDef) attachItemHoverTooltip(el, () => ({card: cDef}));
+  } else if (rec.kind === "gear") {
+    const iDef = itemMap.get(rec.itemId);
+    if (iDef) {
+      const ov = rec.applyPatch && "override" in rec.applyPatch ? rec.applyPatch.override : null;
+      attachItemHoverTooltip(el, () => ({def: iDef, entry: ov, slotId: rec.slot, slotName: rec.slotName}));
+    }
+  }
+}
+
+function buildMultiStepPlanSection(plan, baselineDps) {
+  const wrap = document.createElement("div");
+  wrap.className = "rec-group rec-multistep-box";
+  const last = plan[plan.length - 1];
+  const head = document.createElement("div");
+  head.className = "rec-multistep-head";
+  const headInfo = document.createElement("div");
+  const hTitle = document.createElement("strong");
+  hTitle.textContent = `✨ 最佳 ${plan.length} 步連裝規劃（累積 +${last.deltaPct.toFixed(1)}% · +${format(Math.round(last.deltaDps))} DPS）`;
+  const hSub = document.createElement("div");
+  hSub.className = "hint";
+  hSub.textContent = `基準 ${format(Math.round(baselineDps))} → 完成後 ${format(Math.round(last.dps))} DPS`;
+  headInfo.append(hTitle, hSub);
+
+  const applyAllBtn = document.createElement("button");
+  applyAllBtn.type = "button";
+  applyAllBtn.className = "btn btn-primary btn-sm";
+  applyAllBtn.textContent = `✨ 一鍵套用全部 ${plan.length} 步`;
+  applyAllBtn.onclick = () => applyMultiStepPlan(plan, applyAllBtn);
+  head.append(headInfo, applyAllBtn);
+  wrap.append(head);
+
+  const list = document.createElement("div");
+  list.className = "rec-list";
+  plan.forEach((stepRec, idx) => {
+    const row = document.createElement("div");
+    row.className = "rec-row";
+    const info = document.createElement("div");
+    info.className = "rec-row-info";
+    const titleLine = document.createElement("div");
+    titleLine.className = "rec-row-title";
+    const badge = document.createElement("span");
+    badge.className = "pill pill-accent";
+    badge.textContent = `第 ${stepRec.step} 步`;
+    const name = document.createElement("strong");
+    name.textContent = stepRec.title;
+    titleLine.append(badge, name);
+    const sub = document.createElement("div");
+    sub.className = "rec-row-sub";
+    sub.textContent = stepRec.subtitle || "";
+    info.append(titleLine, sub);
+    if (stepRec.detail) {
+      const desc = document.createElement("div");
+      desc.className = "rec-row-desc";
+      desc.textContent = stepRec.detail.replace(/\n+/g, " · ");
+      info.append(desc);
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "rec-row-metrics";
+    const pct = document.createElement("span");
+    pct.className = "pill pill-ok rec-pct";
+    pct.textContent = `累積 +${stepRec.deltaPct.toFixed(1)}%`;
+    const delta = document.createElement("span");
+    delta.className = "rec-dps-sub";
+    delta.textContent = `本步 +${format(Math.round(stepRec.stepDeltaDps))} → ${format(Math.round(stepRec.dps))} DPS`;
+    metrics.append(pct, delta);
+
+    const uptoBtn = document.createElement("button");
+    uptoBtn.type = "button";
+    uptoBtn.className = "btn btn-outline btn-sm rec-apply-btn";
+    uptoBtn.textContent = `套用至第${stepRec.step}步`;
+    uptoBtn.onclick = () => applyMultiStepPlan(plan.slice(0, idx + 1), uptoBtn);
+
+    row.append(info, metrics, uptoBtn);
+    attachRecRowTooltip(row, stepRec);
+    list.append(row);
+  });
+  wrap.append(list);
+  return wrap;
 }
 
 function buildRecGroupSection(title, items) {
@@ -8665,7 +9295,6 @@ function buildRecGroupSection(title, items) {
       const desc = document.createElement("div");
       desc.className = "rec-row-desc";
       desc.textContent = rec.detail.replace(/\n+/g, " · ");
-      desc.title = rec.detail;
       info.append(desc);
     }
 
@@ -8686,6 +9315,7 @@ function buildRecGroupSection(title, items) {
     applyBtn.onclick = () => applyOneStepRecommendation(rec, applyBtn);
 
     row.append(info, metrics, applyBtn);
+    attachRecRowTooltip(row, rec);
     list.append(row);
   });
   wrap.append(list);
@@ -8696,14 +9326,17 @@ function renderOneStepRecommendations(result) {
   const box = $("rec-results");
   if (!box) return;
   const groups = [];
+  if (result.multiStepPlan?.length >= 2) {
+    groups.push(buildMultiStepPlanSection(result.multiStepPlan, result.baselineDps));
+  }
   if (result.ammoRecommendations?.length) {
-    groups.push(buildRecGroupSection("箭矢推薦", result.ammoRecommendations));
+    groups.push(buildRecGroupSection("第 1 步 · 箭矢推薦", result.ammoRecommendations));
   }
   if (result.cardRecommendations?.length) {
-    groups.push(buildRecGroupSection("單張換卡推薦", result.cardRecommendations));
+    groups.push(buildRecGroupSection("第 1 步 · 換卡推薦", result.cardRecommendations));
   }
   if (result.gearRecommendations?.length) {
-    groups.push(buildRecGroupSection("單件換裝推薦", result.gearRecommendations));
+    groups.push(buildRecGroupSection("第 1 步 · 換裝推薦", result.gearRecommendations));
   }
   const m = result.monster;
   const mTag = m
@@ -8711,12 +9344,12 @@ function renderOneStepRecommendations(result) {
     : "目前目標";
   const summary = document.createElement("div");
   summary.className = "rec-summary-bar";
-  summary.textContent = `目標：${mTag} · 基準實算 DPS ${format(Math.round(result.baselineDps))} · 篩選並精算 ${result.evaluatedCount} 種單步變動（${result.elapsedMs} ms）`;
+  summary.textContent = `目標：${mTag} · 基準 DPS ${format(Math.round(result.baselineDps))} · 步數 ${result.stepsRequested ?? 1} · 評估 ${result.evaluatedCount} 次（精度 ${result.trialsUsed ?? 10} 場，${result.elapsedMs} ms）`;
 
   if (!groups.length) {
     const empty = document.createElement("p");
     empty.className = "hint";
-    empty.textContent = "在目前篩選條件下，沒有找到單步就能提升對目標怪 DPS 的更換項目（可以試著切換「裝備來源：全遊戲」、開啟「含 MVP 卡片」或改看其他部位）。";
+    empty.textContent = "在目前篩選條件下，沒有找到能提升對目標怪 DPS 的更換項目（可調高「計算次數」、切換裝備來源、開啟「含 MVP 卡片」或改看其他部位）。";
     box.replaceChildren(summary, empty);
   } else {
     box.replaceChildren(summary, ...groups);
@@ -8735,8 +9368,13 @@ async function runOneStepRecommender() {
   const reqId = ++recRequestSeq;
   const btn = $("rec-run-btn");
   const statusEl = $("rec-status");
+  const steps = Math.max(1, Math.min(5, Math.trunc(Number($("rec-steps")?.value) || 1)));
+  const maxEvaluations = Math.max(20, Math.min(500, Math.trunc(Number($("rec-budget")?.value) || 80)));
+  const trials = Math.max(2, Math.min(30, Math.trunc(Number($("rec-trials")?.value) || 10)));
+  if ($("rec-steps")) $("rec-steps").value = String(steps);
+  if ($("rec-budget")) $("rec-budget").value = String(maxEvaluations);
   if (btn) btn.disabled = true;
-  if (statusEl) statusEl.textContent = "正在針對目標怪試算單步最佳換裝／換卡…";
+  if (statusEl) statusEl.textContent = `正在試算 ${steps} 步推薦（評估上限 ${maxEvaluations} 次 · 驗證 ${trials} 場）…`;
   try {
     const simBase = buildCurrentSimOptions({reroll: false});
     const options = {
@@ -8747,10 +9385,19 @@ async function runOneStepRecommender() {
       source: $("rec-source")?.value || "catalog",
       refineForNewGear: Number($("rec-refine")?.value ?? -1),
       includeMvpCards: Boolean($("rec-include-mvp")?.checked),
+      steps,
+      maxEvaluations,
+      trials,
       topN: 10,
       seed: simBase.seed ?? 91237,
     };
-    const result = await engine("recommendOneStep", options, {timeoutMs: 30000});
+    const result = await engine("recommendOneStep", options, {
+      timeoutMs: 90000,
+      onProgress: p => {
+        if (reqId !== recRequestSeq || !statusEl) return;
+        statusEl.textContent = `第 ${p.step}/${p.totalSteps} 步 · ${p.phase}（已算 ${p.evaluated}/${p.budget} 次）…`;
+      },
+    });
     if (reqId !== recRequestSeq) return;
     renderOneStepRecommendations(result);
     if (statusEl) statusEl.textContent = "";

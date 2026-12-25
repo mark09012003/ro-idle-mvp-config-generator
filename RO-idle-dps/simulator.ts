@@ -2822,6 +2822,12 @@ export interface RecommendOneStepOptions {
   refineForNewGear?: number;
   includeMvpCards?: boolean;
   topN?: number;
+  /** Number of sequential upgrade steps to search (1..5, default 1) */
+  steps?: number;
+  /** Max simulation evaluations budget across search (20..500, default 80) */
+  maxEvaluations?: number;
+  /** Monte-Carlo trials per finalist verification (2..30, default 10) */
+  trials?: number;
   seed?: number;
 }
 
@@ -2840,7 +2846,17 @@ export interface OneStepRecommendation {
   applyPatch: { slot: EditableSlot; override: EquipOverride } | { ammoItemId: number };
 }
 
-export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneStepOptions) {
+export interface MultiStepPlanStep extends OneStepRecommendation {
+  step: number;
+  stepDeltaDps: number;
+  stepDeltaPct: number;
+}
+
+export function recommendOneStep(
+  snapshot: GameSnapshot,
+  options: RecommendOneStepOptions,
+  onProgress?: (info: { step: number; totalSteps: number; evaluated: number; budget: number; phase: string }) => void,
+) {
   const t0 = Date.now();
   if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
   const monster = MONSTERS.get(options.monsterId);
@@ -2855,6 +2871,9 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
   const refineForNewGear = rawRefine < 0 ? -1 : Math.max(0, Math.min(10, Math.trunc(rawRefine)));
   const includeMvpCards = Boolean(options.includeMvpCards);
   const topN = Math.max(3, Math.min(30, Math.trunc(options.topN ?? 10)));
+  const totalSteps = Math.max(1, Math.min(5, Math.trunc(options.steps ?? 1)));
+  const verifyTrials = Math.max(2, Math.min(30, Math.trunc(options.trials ?? 10)));
+  const maxEvaluations = Math.max(20, Math.min(500, Math.trunc(options.maxEvaluations ?? (totalSteps > 1 ? 120 : 80))));
   const simSeconds = [30, 60, 120].includes(options.seconds ?? 60) ? (options.seconds ?? 60) : 60;
   const verifySeconds = simSeconds === 120 ? 60 : simSeconds;
 
@@ -2873,359 +2892,465 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
     scenario: baseScenario,
   };
 
-  // Determine build characteristics (magic vs physical, skill weapon constraint)
   const chosenSkillDef = options.mode === "skill" && options.skill ? SKILLS.get(options.skill) : undefined;
   const magicJobs = new Set(["mage", "mage_high", "wizard", "high_wizard", "sage", "professor", "priest", "high_priest"]);
   const isMagic = chosenSkillDef?.attackType === "magic"
     || (options.mode !== "normal" && !chosenSkillDef?.attackType && magicJobs.has(snapshot.character.job) && (snapshot.character.stats.int ?? 1) > (snapshot.character.stats.str ?? 1));
   const relCtx: RelevanceCtx = { isMagic, chosenSkill: options.mode === "skill" ? options.skill : undefined };
-
-  // Build baseline state to inspect currently equipped items, cards, weapon type, and active combo items
-  const baseState = setup(snapshot, baseSimOpts, seed);
-  prepareEncounter(baseState, baseSimOpts);
-  const baseDerived = derived(baseState);
-  const fastBaselineDps = evalFastDps(snapshot, baseSimOpts, seed);
-  // Accurate baseline with exact user simulation settings (matches main DPS bar!)
-  const baselineDps = simulate(snapshot, { ...baseSimOpts, seconds: simSeconds, trials: 16, seed }).dps;
-  let evaluatedCount = 1;
-
-  const currentBySlot = new Map<EditableSlot, { itemId: number; refine: number; cards: number[]; cardSlots: number; def: ReturnType<typeof getItem> }>();
-  const wornItemIds = new Set<number>();
-  for (const slot of EDITABLE_SLOTS) {
-    const uid = baseState.equipment[slot];
-    if (uid === undefined) continue;
-    const stack = baseState.inventory.items.find(i => i.uid === uid);
-    const def = stack ? ITEMS.get(stack.itemId) : undefined;
-    if (!stack || def?.category !== "equipment") continue;
-    const cards = (stack.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
-    currentBySlot.set(slot, { itemId: stack.itemId, refine: stack.refine ?? 0, cards, cardSlots: def.cardSlots ?? 0, def });
-    wornItemIds.add(stack.itemId);
-    for (const c of cards) wornItemIds.add(c);
-  }
-  const hasComboWithWorn = (id: number) => {
-    const partners = COMBO_PARTNERS_BY_ITEM.get(id);
-    if (!partners) return false;
-    for (const p of partners) if (wornItemIds.has(p)) return true;
-    return false;
-  };
-
-  // Skill weapon requirement filter: if user explicitly chose a weapon-restricted skill (e.g. Spiral Pierce / Sonic Blow / Double Strafe),
-  // keep weapon recommendations compatible with that skill!
   const skillReqWeapons = chosenSkillDef?.weapons?.length ? new Set<string>(chosenSkillDef.weapons) : null;
 
-  const evalFastWithOverride = (slot: EditableSlot, override: EquipOverride): number => {
-    evaluatedCount++;
-    const nextScenario: Scenario = {
-      ...baseScenario,
-      equipOverrides: { ...(baseScenario.equipOverrides ?? {}), [slot]: override },
-    };
-    return evalFastDps(snapshot, { ...baseSimOpts, scenario: nextScenario }, seed);
+  const baselineDps = simulate(snapshot, { ...baseSimOpts, seconds: simSeconds, trials: Math.max(12, Math.min(24, verifyTrials)), seed }).dps;
+  let evaluatedCount = 1;
+  let lastProgressAt = 0;
+  const reportProgress = (step: number, phase: string, force = false) => {
+    if (!onProgress) return;
+    const now = Date.now();
+    if (!force && now - lastProgressAt < 90) return;
+    lastProgressAt = now;
+    onProgress({ step, totalSteps, evaluated: evaluatedCount, budget: maxEvaluations, phase });
+  };
+  reportProgress(1, "建立基準 DPS", true);
+
+  const applyPatchToScenario = (sc: Scenario, patch: OneStepRecommendation["applyPatch"]): Scenario => {
+    if ("ammoItemId" in patch) return { ...sc, ammoItemId: patch.ammoItemId };
+    return { ...sc, equipOverrides: { ...(sc.equipOverrides ?? {}), [patch.slot]: structuredClone(patch.override) } };
   };
 
-  const evalAccuratePatch = (patch: OneStepRecommendation["applyPatch"]): number => {
-    evaluatedCount++;
-    const nextScenario: Scenario = "ammoItemId" in patch
-      ? { ...baseScenario, ammoItemId: patch.ammoItemId }
-      : { ...baseScenario, equipOverrides: { ...(baseScenario.equipOverrides ?? {}), [patch.slot]: patch.override } };
-    return simulate(snapshot, { ...baseSimOpts, trials: 10, seed, scenario: nextScenario }).dps;
-  };
+  const evaluateSingleStepFrom = (
+    stepScenario: Scenario,
+    stepBaselineDps: number,
+    stepNum: number,
+    stepBudget: number,
+    outLimit: number,
+  ) => {
+    const stepSimOpts: Options = { ...baseSimOpts, scenario: stepScenario };
+    const stepState = setup(snapshot, stepSimOpts, seed);
+    prepareEncounter(stepState, stepSimOpts);
+    const stepDerived = derived(stepState);
+    const fastBaselineDps = evalFastDps(snapshot, stepSimOpts, seed);
+    const startEval = evaluatedCount;
+    const withinBudget = () => (evaluatedCount - startEval) < stepBudget && evaluatedCount < maxEvaluations + 24;
 
-  const makeDelta = (dps: number) => ({
-    dps,
-    deltaDps: dps - baselineDps,
-    deltaPct: baselineDps > 0 ? ((dps - baselineDps) / baselineDps) * 100 : (dps > 0 ? 100 : 0),
-  });
-
-  type DraftCandidate = Omit<OneStepRecommendation, "dps" | "deltaDps" | "deltaPct"> & { fastDps: number };
-
-  // Deduplicate accessory1/accessory2 duplicates and select balanced finalists for Stage 2 accurate verification
-  const selectFinalists = (drafts: DraftCandidate[], maxTotal: number, perSlotGuarantee: number): DraftCandidate[] => {
-    // Dedup same itemId across accessory1 & accessory2 (keep higher fastDps)
-    const accBest = new Map<number, DraftCandidate>();
-    const nonAcc: DraftCandidate[] = [];
-    for (const d of drafts) {
-      if (d.slot === "accessory1" || d.slot === "accessory2") {
-        const prev = accBest.get(d.itemId);
-        if (!prev || d.fastDps > prev.fastDps) accBest.set(d.itemId, d);
-      } else {
-        nonAcc.push(d);
-      }
+    const currentBySlot = new Map<EditableSlot, { itemId: number; refine: number; cards: number[]; cardSlots: number; def: ReturnType<typeof getItem> }>();
+    const wornItemIds = new Set<number>();
+    for (const slot of EDITABLE_SLOTS) {
+      const uid = stepState.equipment[slot];
+      if (uid === undefined) continue;
+      const stack = stepState.inventory.items.find(i => i.uid === uid);
+      const def = stack ? ITEMS.get(stack.itemId) : undefined;
+      if (!stack || def?.category !== "equipment") continue;
+      const cards = (stack.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
+      currentBySlot.set(slot, { itemId: stack.itemId, refine: stack.refine ?? 0, cards, cardSlots: def.cardSlots ?? 0, def });
+      wornItemIds.add(stack.itemId);
+      for (const c of cards) wornItemIds.add(c);
     }
-    const deduped = [...nonAcc, ...accBest.values()].sort((a, b) => b.fastDps - a.fastDps);
-    if (slotFilter !== "all") return deduped.slice(0, maxTotal);
-
-    const chosen: DraftCandidate[] = [];
-    const chosenSet = new Set<DraftCandidate>();
-    const perSlotCount = new Map<string, number>();
-    // First pass: guarantee top candidates per slot so weapons don't hide armor/headgear/acc/garment/shoes
-    for (const d of deduped) {
-      const cnt = perSlotCount.get(d.slot) ?? 0;
-      if (cnt < perSlotGuarantee) {
-        chosen.push(d);
-        chosenSet.add(d);
-        perSlotCount.set(d.slot, cnt + 1);
-      }
-      if (chosen.length >= maxTotal) break;
-    }
-    // Second pass: fill remaining slots by raw fastDps
-    for (const d of deduped) {
-      if (chosen.length >= maxTotal) break;
-      if (!chosenSet.has(d)) {
-        chosen.push(d);
-        chosenSet.add(d);
-      }
-    }
-    return chosen;
-  };
-
-  const verifyFinalists = (finalists: DraftCandidate[], limit: number, maxPerSlotWhenAll: number): OneStepRecommendation[] => {
-    const verified: OneStepRecommendation[] = [];
-    for (const f of finalists) {
-      const dps = evalAccuratePatch(f.applyPatch);
-      const d = makeDelta(dps);
-      if (d.deltaDps > 0.5 && (baselineDps <= 0 || d.deltaPct >= 0.4)) {
-        const { fastDps: _ignored, ...rest } = f;
-        verified.push({ ...rest, ...d });
-      }
-    }
-    verified.sort((a, b) => b.deltaDps - a.deltaDps);
-    if (slotFilter !== "all") return verified.slice(0, limit);
-    // Cap per slot when viewing all slots so one slot doesn't crowd out every other slot
-    const out: OneStepRecommendation[] = [];
-    const slotCount = new Map<string, number>();
-    for (const item of verified) {
-      const c = slotCount.get(item.slot) ?? 0;
-      if (c >= maxPerSlotWhenAll) continue;
-      out.push(item);
-      slotCount.set(item.slot, c + 1);
-      if (out.length >= limit) break;
-    }
-    return out;
-  };
-
-  // 1. Ammo recommendations (bow / instrument / whip)
-  let ammoRecommendations: OneStepRecommendation[] = [];
-  if ((scope === "all" || scope === "ammo") && ["bow", "instrument", "whip"].includes(baseDerived.weaponType)) {
-    const currentAmmoId = getAmmo(baseState.inventory, baseState.equipment)?.def.id;
-    const ammoDrafts: DraftCandidate[] = [];
-    for (const def of ITEMS.values()) {
-      if (def.category !== "ammo" || def.id === currentAmmoId) continue;
-      evaluatedCount++;
-      const fastDps = evalFastDps(snapshot, { ...baseSimOpts, scenario: { ...baseScenario, ammoItemId: def.id } }, seed);
-      if (fastDps > fastBaselineDps * 0.99) {
-        ammoDrafts.push({
-          kind: "ammo",
-          slot: "ammo",
-          slotName: "箭矢",
-          itemId: def.id,
-          title: `換箭矢：${def.name}`,
-          subtitle: `ATK ${def.atk ?? 0} · ${REC_ELEMENT_NAMES[def.element ?? "neutral"] ?? (def.element ?? "無")}屬性`,
-          detail: def.desc ?? "",
-          applyPatch: { ammoItemId: def.id },
-          fastDps,
-        });
-      }
-    }
-    ammoDrafts.sort((a, b) => b.fastDps - a.fastDps);
-    ammoRecommendations = verifyFinalists(ammoDrafts.slice(0, 6), 5, 5);
-  }
-
-  // 2. Single-Card recommendations
-  let cardRecommendations: OneStepRecommendation[] = [];
-  if (scope === "all" || scope === "cards") {
-    const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
-    const cardsBySlotType = new Map<string, (typeof ITEMS extends Map<number, infer V> ? V : never)[]>();
-    for (const def of ITEMS.values()) {
-      if (def.category !== "card") continue;
-      if (!isPqOpenItem(def.id)) continue;
-      if (!includeMvpCards && MVP_CARD_IDS.has(def.id)) continue;
-      const list = cardsBySlotType.get(def.slotType) ?? [];
-      list.push(def);
-      cardsBySlotType.set(def.slotType, list);
-    }
-
-    const cardDrafts: DraftCandidate[] = [];
-    for (const slot of targetSlots) {
-      const cur = currentBySlot.get(slot);
-      if (!cur || cur.cardSlots <= 0) continue;
-      const stype = cardSlotTypeFor(slot, cur.def);
-      const pool = cardsBySlotType.get(stype) ?? [];
-      const rankedPool = pool
-        .map(card => ({
-          card,
-          score: offensiveRelevanceScore(card.bonuses as Record<string, unknown> | undefined, monster, relCtx) + (hasComboWithWorn(card.id) ? 14 : 0),
-        }))
-        .filter(x => x.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, slotFilter === "all" ? 20 : 40);
-
-      const hasEmptySlot = cur.cards.length < cur.cardSlots;
-      const distinctExistingIndices: number[] = [];
-      if (!hasEmptySlot) {
-        const seenCard = new Set<number>();
-        cur.cards.forEach((cid, idx) => {
-          if (!seenCard.has(cid)) { seenCard.add(cid); distinctExistingIndices.push(idx); }
-        });
-      }
-
-      for (const { card } of rankedPool) {
-        let bestFast = -1;
-        let bestCards: number[] | null = null;
-        let replacedId: number | null = null;
-
-        if (hasEmptySlot) {
-          const nextCards = [...cur.cards, card.id];
-          bestFast = evalFastWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
-          bestCards = nextCards;
-        } else {
-          for (const repIdx of distinctExistingIndices) {
-            if (cur.cards[repIdx] === card.id) continue;
-            const nextCards = [...cur.cards];
-            nextCards[repIdx] = card.id;
-            const dps = evalFastWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
-            if (dps > bestFast) {
-              bestFast = dps;
-              bestCards = nextCards;
-              replacedId = cur.cards[repIdx];
-            }
-          }
-        }
-
-        if (bestCards && bestFast > fastBaselineDps * 0.995) {
-          const replacedName = replacedId != null ? (ITEMS.get(replacedId)?.name ?? `#${replacedId}`) : null;
-          cardDrafts.push({
-            kind: "card",
-            slot,
-            slotName: SLOT_NAMES[slot],
-            itemId: card.id,
-            title: `${SLOT_NAMES[slot]}：${card.name}`,
-            subtitle: replacedName
-              ? `插入 ${cur.def.name}（取代 ${replacedName}）`
-              : `插入 ${cur.def.name} 空插槽`,
-            detail: card.desc ?? "",
-            mvp: MVP_CARD_IDS.has(card.id),
-            applyPatch: { slot, override: { itemId: cur.itemId, refine: cur.refine, cards: bestCards } },
-            fastDps: bestFast,
-          });
-        }
-      }
-    }
-    const cardFinalists = selectFinalists(cardDrafts, slotFilter === "all" ? 16 : Math.min(20, topN + 6), 3);
-    cardRecommendations = verifyFinalists(cardFinalists, topN, 3);
-  }
-
-  // 3. Single-Slot Gear recommendations
-  let gearRecommendations: OneStepRecommendation[] = [];
-  if (scope === "all" || scope === "gear") {
-    const job = snapshot.character.job;
-    const baseLv = snapshot.character.baseLv;
-    const canDualWield = job === "assassin" || job === "assassin_cross" || (snapshot.character.skills?.AS_LEFT ?? 0) > 0;
-    const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
-    const fitsSlot = (def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>, slot: EditableSlot) => {
-      if (def.slots.includes(slot)) return true;
-      if (slot === "shield" && canDualWield && def.slots.includes("weapon") && def.weaponType && !TWO_HANDED_WEAPON_TYPES.has(def.weaponType)) {
-        return true;
-      }
+    const hasComboWithWorn = (id: number) => {
+      const partners = COMBO_PARTNERS_BY_ITEM.get(id);
+      if (!partners) return false;
+      for (const p of partners) if (wornItemIds.has(p)) return true;
       return false;
     };
 
-    const curWeaponDef = currentBySlot.get("weapon")?.def;
-    const wearingTwoHanded = Boolean(curWeaponDef?.category === "equipment" && curWeaponDef.weaponType && TWO_HANDED_WEAPON_TYPES.has(curWeaponDef.weaponType));
-    const curWeaponMatchesSkill = !skillReqWeapons || !curWeaponDef || (curWeaponDef.category === "equipment" && Boolean(curWeaponDef.weaponType && skillReqWeapons.has(curWeaponDef.weaponType)));
-    const isSpiralPierce = options.mode === "skill" && options.skill === "LK_SPIRALPIERCE";
+    const evalFastWithOverride = (slot: EditableSlot, override: EquipOverride): number => {
+      evaluatedCount++;
+      reportProgress(stepNum, "快篩候選裝備／卡片");
+      const nextScenario: Scenario = {
+        ...stepScenario,
+        equipOverrides: { ...(stepScenario.equipOverrides ?? {}), [slot]: override },
+      };
+      return evalFastDps(snapshot, { ...stepSimOpts, scenario: nextScenario }, seed);
+    };
 
-    const gearDrafts: DraftCandidate[] = [];
-    for (const slot of targetSlots) {
-      if (slot === "shield" && slotFilter === "all" && wearingTwoHanded) continue;
-      const cur = currentBySlot.get(slot);
-      const curCardSlotType = cur ? cardSlotTypeFor(slot, cur.def) : null;
+    const evalAccuratePatch = (patch: OneStepRecommendation["applyPatch"]): number => {
+      evaluatedCount++;
+      reportProgress(stepNum, `精算驗證（${verifyTrials} 場）`);
+      const nextScenario = applyPatchToScenario(stepScenario, patch);
+      return simulate(snapshot, { ...stepSimOpts, trials: verifyTrials, seed, scenario: nextScenario }).dps;
+    };
 
-      if (source === "owned") {
-        const seen = new Set<string>();
-        for (const st of snapshot.inventory) {
-          const def = ITEMS.get(st.itemId);
-          if (!def || def.category !== "equipment") continue;
-          if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
-          if (!fitsSlot(def, slot)) continue;
-          if (slot === "weapon" && skillReqWeapons && curWeaponMatchesSkill && (!def.weaponType || !skillReqWeapons.has(def.weaponType))) continue;
-          const cards = (st.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
-          const refine = st.refine ?? 0;
-          if (cur && cur.itemId === st.itemId && cur.refine === refine && JSON.stringify(cur.cards) === JSON.stringify(cards)) continue;
-          const sig = `${st.itemId}:${refine}:${cards.join(",")}`;
-          if (seen.has(sig)) continue;
-          seen.add(sig);
-          const fastDps = evalFastWithOverride(slot, { itemId: st.itemId, refine, cards });
-          if (fastDps > fastBaselineDps * 0.99) {
-            gearDrafts.push({
-              kind: "gear",
-              slot,
-              slotName: SLOT_NAMES[slot],
-              itemId: st.itemId,
-              title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}`,
-              subtitle: cards.length ? `背包現有（含 ${cards.map(id => ITEMS.get(id)?.name ?? `#${id}`).join("、")}）` : "背包現有裝備",
-              detail: def.desc ?? "",
-              applyPatch: { slot, override: { itemId: st.itemId, refine, cards } },
-              fastDps,
-            });
-          }
+    const makeDelta = (dps: number) => ({
+      dps,
+      deltaDps: dps - stepBaselineDps,
+      deltaPct: stepBaselineDps > 0 ? ((dps - stepBaselineDps) / stepBaselineDps) * 100 : (dps > 0 ? 100 : 0),
+    });
+
+    type DraftCandidate = Omit<OneStepRecommendation, "dps" | "deltaDps" | "deltaPct"> & { fastDps: number; rankScore?: number };
+
+    const selectFinalists = (drafts: DraftCandidate[], maxTotal: number, perSlotGuarantee: number): DraftCandidate[] => {
+      const accBest = new Map<number, DraftCandidate>();
+      const nonAcc: DraftCandidate[] = [];
+      for (const d of drafts) {
+        if (d.slot === "accessory1" || d.slot === "accessory2") {
+          const prev = accBest.get(d.itemId);
+          if (!prev || (d.rankScore ?? d.fastDps) > (prev.rankScore ?? prev.fastDps)) accBest.set(d.itemId, d);
+        } else {
+          nonAcc.push(d);
         }
-      } else {
-        const candidates: { def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>; score: number }[] = [];
-        const seenNameSlots = new Set<string>();
-        for (const def of ITEMS.values()) {
-          if (def.category !== "equipment") continue;
-          if (!isPqOpenItem(def.id)) continue;
-          if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
-          if (!fitsSlot(def, slot)) continue;
-          if (cur && cur.itemId === def.id) continue;
-          if (slot === "weapon" && skillReqWeapons && curWeaponMatchesSkill && (!def.weaponType || !skillReqWeapons.has(def.weaponType))) continue;
-          const dupKey = `${def.name}|${def.cardSlots ?? 0}|${def.atk ?? 0}`;
-          if (seenNameSlots.has(dupKey)) continue;
-          seenNameSlots.add(dupKey);
+      }
+      const deduped = [...nonAcc, ...accBest.values()].sort((a, b) => (b.rankScore ?? b.fastDps) - (a.rankScore ?? a.fastDps));
+      if (slotFilter !== "all") return deduped.slice(0, maxTotal);
 
-          let sc = offensiveRelevanceScore(def.bonuses as Record<string, unknown> | undefined, monster, relCtx);
-          if (slot === "weapon" || (slot === "shield" && def.weaponType)) {
-            if (isMagic) {
-              sc += (def.weaponLevel ?? 1) * 8 + (def.cardSlots ?? 0) * 6;
-            } else {
-              sc += (def.atk ?? 0) * 0.5 + (def.weaponLevel ?? 1) * 6 + (def.cardSlots ?? 0) * 12;
-              if (isSpiralPierce) sc += (def.weight ?? 0) * 0.25;
-            }
+      const chosen: DraftCandidate[] = [];
+      const chosenSet = new Set<DraftCandidate>();
+      const perSlotCount = new Map<string, number>();
+      for (const d of deduped) {
+        const cnt = perSlotCount.get(d.slot) ?? 0;
+        if (cnt < perSlotGuarantee) {
+          chosen.push(d);
+          chosenSet.add(d);
+          perSlotCount.set(d.slot, cnt + 1);
+        }
+        if (chosen.length >= maxTotal) break;
+      }
+      for (const d of deduped) {
+        if (chosen.length >= maxTotal) break;
+        if (!chosenSet.has(d)) {
+          chosen.push(d);
+          chosenSet.add(d);
+        }
+      }
+      return chosen;
+    };
+
+    const verifyFinalists = (finalists: DraftCandidate[], limit: number, maxPerSlotWhenAll: number): OneStepRecommendation[] => {
+      const verified: OneStepRecommendation[] = [];
+      for (const f of finalists) {
+        const dps = evalAccuratePatch(f.applyPatch);
+        const d = makeDelta(dps);
+        if (d.deltaDps > 0.5 && (stepBaselineDps <= 0 || d.deltaPct >= 0.25)) {
+          const { fastDps: _ignored, rankScore: _ignoredRank, ...rest } = f;
+          verified.push({ ...rest, ...d });
+        }
+      }
+      verified.sort((a, b) => b.deltaDps - a.deltaDps);
+      if (slotFilter !== "all") return verified.slice(0, limit);
+      const out: OneStepRecommendation[] = [];
+      const slotCount = new Map<string, number>();
+      for (const item of verified) {
+        const c = slotCount.get(item.slot) ?? 0;
+        if (c >= maxPerSlotWhenAll) continue;
+        out.push(item);
+        slotCount.set(item.slot, c + 1);
+        if (out.length >= limit) break;
+      }
+      return out;
+    };
+
+    const breadthFactor = Math.max(0.45, Math.min(2.4, stepBudget / 80));
+
+    // 1. Ammo recommendations (bow / instrument / whip)
+    let ammoRecommendations: OneStepRecommendation[] = [];
+    if ((scope === "all" || scope === "ammo") && ["bow", "instrument", "whip"].includes(stepDerived.weaponType)) {
+      const currentAmmoId = getAmmo(stepState.inventory, stepState.equipment)?.def.id;
+      const ammoDrafts: DraftCandidate[] = [];
+      for (const def of ITEMS.values()) {
+        if (def.category !== "ammo" || def.id === currentAmmoId) continue;
+        if (!withinBudget()) break;
+        evaluatedCount++;
+        const fastDps = evalFastDps(snapshot, { ...stepSimOpts, scenario: { ...stepScenario, ammoItemId: def.id } }, seed);
+        if (fastDps > fastBaselineDps * 0.99) {
+          ammoDrafts.push({
+            kind: "ammo",
+            slot: "ammo",
+            slotName: "箭矢",
+            itemId: def.id,
+            title: `換箭矢：${def.name}`,
+            subtitle: `ATK ${def.atk ?? 0} · ${REC_ELEMENT_NAMES[def.element ?? "neutral"] ?? (def.element ?? "無")}屬性`,
+            detail: def.desc ?? "",
+            applyPatch: { ammoItemId: def.id },
+            fastDps,
+          });
+        }
+      }
+      ammoDrafts.sort((a, b) => b.fastDps - a.fastDps);
+      ammoRecommendations = verifyFinalists(ammoDrafts.slice(0, Math.max(4, Math.round(6 * breadthFactor))), Math.min(outLimit, 6), 6);
+    }
+
+    // 2. Single-Card recommendations
+    let cardRecommendations: OneStepRecommendation[] = [];
+    if (scope === "all" || scope === "cards") {
+      const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
+      const cardsBySlotType = new Map<string, (typeof ITEMS extends Map<number, infer V> ? V : never)[]>();
+      for (const def of ITEMS.values()) {
+        if (def.category !== "card") continue;
+        if (!isPqOpenItem(def.id)) continue;
+        if (!includeMvpCards && MVP_CARD_IDS.has(def.id)) continue;
+        const list = cardsBySlotType.get(def.slotType) ?? [];
+        list.push(def);
+        cardsBySlotType.set(def.slotType, list);
+      }
+
+      const poolCap = Math.max(8, Math.round((slotFilter === "all" ? 16 : 32) * breadthFactor));
+      const cardDrafts: DraftCandidate[] = [];
+      for (const slot of targetSlots) {
+        if (!withinBudget()) break;
+        const cur = currentBySlot.get(slot);
+        if (!cur || cur.cardSlots <= 0) continue;
+        const stype = cardSlotTypeFor(slot, cur.def);
+        const pool = cardsBySlotType.get(stype) ?? [];
+        const rankedPool = pool
+          .map(card => ({
+            card,
+            score: offensiveRelevanceScore(card.bonuses as Record<string, unknown> | undefined, monster, relCtx) + (hasComboWithWorn(card.id) ? 14 : 0),
+          }))
+          .filter(x => x.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, poolCap);
+
+        const hasEmptySlot = cur.cards.length < cur.cardSlots;
+        const distinctExistingIndices: number[] = [];
+        if (!hasEmptySlot) {
+          const seenCard = new Set<number>();
+          cur.cards.forEach((cid, idx) => {
+            if (!seenCard.has(cid)) { seenCard.add(cid); distinctExistingIndices.push(idx); }
+          });
+        }
+
+        for (const { card } of rankedPool) {
+          if (!withinBudget()) break;
+          let bestFast = -1;
+          let bestCards: number[] | null = null;
+          let replacedId: number | null = null;
+
+          if (hasEmptySlot) {
+            const nextCards = [...cur.cards, card.id];
+            bestFast = evalFastWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
+            bestCards = nextCards;
           } else {
-            sc += (def.cardSlots ?? 0) * 4;
+            for (const repIdx of distinctExistingIndices) {
+              if (cur.cards[repIdx] === card.id) continue;
+              const nextCards = [...cur.cards];
+              nextCards[repIdx] = card.id;
+              const dps = evalFastWithOverride(slot, { itemId: cur.itemId, refine: cur.refine, cards: nextCards });
+              if (dps > bestFast) {
+                bestFast = dps;
+                bestCards = nextCards;
+                replacedId = cur.cards[repIdx];
+              }
+            }
           }
-          if (hasComboWithWorn(def.id)) sc += 18;
-          if (sc > 0) candidates.push({ def, score: sc });
-        }
-        candidates.sort((a, b) => b.score - a.score);
-        const perSlotCap = slotFilter === "all" ? (slot === "weapon" ? 22 : 10) : 35;
-        for (const { def } of candidates.slice(0, perSlotCap)) {
-          const targetRefine = refineForNewGear >= 0 ? refineForNewGear : (cur ? cur.refine : 7);
-          const refine = def.refineable ? targetRefine : 0;
-          const sameCardSlot = cur && curCardSlotType === cardSlotTypeFor(slot, def);
-          const carriedCards = sameCardSlot ? cur.cards.slice(0, def.cardSlots ?? 0) : [];
-          const fastDps = evalFastWithOverride(slot, { itemId: def.id, refine, cards: carriedCards });
-          if (fastDps > fastBaselineDps * 0.99) {
-            const refNote = def.refineable && cur && refine !== cur.refine ? ` · 以 +${refine} 試算（原 +${cur.refine}）` : "";
-            gearDrafts.push({
-              kind: "gear",
+
+          if (bestCards && bestFast > fastBaselineDps * 0.995) {
+            const replacedName = replacedId != null ? (ITEMS.get(replacedId)?.name ?? `#${replacedId}`) : null;
+            cardDrafts.push({
+              kind: "card",
               slot,
               slotName: SLOT_NAMES[slot],
-              itemId: def.id,
-              title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}${def.cardSlots ? ` [${def.cardSlots}]` : ""}`,
-              subtitle: (carriedCards.length
-                ? `替換 ${cur!.def.name}（沿用 ${carriedCards.length} 張卡）`
-                : (cur ? `替換 ${cur.def.name}` : "空部位穿戴")) + refNote,
-              detail: def.desc ?? "",
-              applyPatch: { slot, override: { itemId: def.id, refine, cards: carriedCards } },
-              fastDps,
+              itemId: card.id,
+              title: `${SLOT_NAMES[slot]}：${card.name}`,
+              subtitle: replacedName
+                ? `插入 ${cur.def.name}（取代 ${replacedName}）`
+                : `插入 ${cur.def.name} 空插槽`,
+              detail: card.desc ?? "",
+              mvp: MVP_CARD_IDS.has(card.id),
+              applyPatch: { slot, override: { itemId: cur.itemId, refine: cur.refine, cards: bestCards } },
+              fastDps: bestFast,
             });
           }
         }
       }
+      const cardFinalistCap = Math.max(6, Math.round((slotFilter === "all" ? 14 : Math.min(20, outLimit + 6)) * breadthFactor));
+      const cardFinalists = selectFinalists(cardDrafts, cardFinalistCap, 3);
+      cardRecommendations = verifyFinalists(cardFinalists, outLimit, 3);
     }
-    const gearFinalists = selectFinalists(gearDrafts, slotFilter === "all" ? 18 : Math.min(20, topN + 6), 3);
-    gearRecommendations = verifyFinalists(gearFinalists, topN, 3);
+
+    // 3. Single-Slot Gear recommendations
+    let gearRecommendations: OneStepRecommendation[] = [];
+    if (scope === "all" || scope === "gear") {
+      const job = snapshot.character.job;
+      const baseLv = snapshot.character.baseLv;
+      const canDualWield = job === "assassin" || job === "assassin_cross" || (snapshot.character.skills?.AS_LEFT ?? 0) > 0;
+      const targetSlots = slotFilter === "all" ? [...EDITABLE_SLOTS] : [slotFilter];
+      const fitsSlot = (def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>, slot: EditableSlot) => {
+        if (def.slots.includes(slot)) return true;
+        if (slot === "shield" && canDualWield && def.slots.includes("weapon") && def.weaponType && !TWO_HANDED_WEAPON_TYPES.has(def.weaponType)) {
+          return true;
+        }
+        return false;
+      };
+
+      const curWeaponDef = currentBySlot.get("weapon")?.def;
+      const wearingTwoHanded = Boolean(curWeaponDef?.category === "equipment" && curWeaponDef.weaponType && TWO_HANDED_WEAPON_TYPES.has(curWeaponDef.weaponType));
+      const curWeaponMatchesSkill = !skillReqWeapons || !curWeaponDef || (curWeaponDef.category === "equipment" && Boolean(curWeaponDef.weaponType && skillReqWeapons.has(curWeaponDef.weaponType)));
+      const isSpiralPierce = options.mode === "skill" && options.skill === "LK_SPIRALPIERCE";
+
+      const gearDrafts: DraftCandidate[] = [];
+      for (const slot of targetSlots) {
+        if (!withinBudget()) break;
+        if (slot === "shield" && slotFilter === "all" && wearingTwoHanded) continue;
+        const cur = currentBySlot.get(slot);
+        const curCardSlotType = cur ? cardSlotTypeFor(slot, cur.def) : null;
+
+        if (source === "owned") {
+          const seen = new Set<string>();
+          for (const st of snapshot.inventory) {
+            if (!withinBudget()) break;
+            const def = ITEMS.get(st.itemId);
+            if (!def || def.category !== "equipment") continue;
+            if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
+            if (!fitsSlot(def, slot)) continue;
+            if (slot === "weapon" && skillReqWeapons && curWeaponMatchesSkill && (!def.weaponType || !skillReqWeapons.has(def.weaponType))) continue;
+            const cards = (st.cards ?? []).filter((id): id is number => typeof id === "number" && id > 0);
+            const refine = st.refine ?? 0;
+            if (cur && cur.itemId === st.itemId && cur.refine === refine && JSON.stringify(cur.cards) === JSON.stringify(cards)) continue;
+            const sig = `${st.itemId}:${refine}:${cards.join(",")}`;
+            if (seen.has(sig)) continue;
+            seen.add(sig);
+            const fastDps = evalFastWithOverride(slot, { itemId: st.itemId, refine, cards });
+            if (fastDps > fastBaselineDps * 0.99) {
+              gearDrafts.push({
+                kind: "gear",
+                slot,
+                slotName: SLOT_NAMES[slot],
+                itemId: st.itemId,
+                title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}`,
+                subtitle: cards.length ? `背包現有（含 ${cards.map(id => ITEMS.get(id)?.name ?? `#${id}`).join("、")}）` : "背包現有裝備",
+                detail: def.desc ?? "",
+                applyPatch: { slot, override: { itemId: st.itemId, refine, cards } },
+                fastDps,
+              });
+            }
+          }
+        } else {
+          const candidates: { def: Extract<ReturnType<typeof getItem>, { category: "equipment" }>; score: number }[] = [];
+          const seenNameSlots = new Set<string>();
+          for (const def of ITEMS.values()) {
+            if (def.category !== "equipment") continue;
+            if (!isPqOpenItem(def.id)) continue;
+            if (!(def.jobs === "all" || def.jobs.includes(job)) || baseLv < def.equipLevel) continue;
+            if (!fitsSlot(def, slot)) continue;
+            if (cur && cur.itemId === def.id) continue;
+            if (slot === "weapon" && skillReqWeapons && curWeaponMatchesSkill && (!def.weaponType || !skillReqWeapons.has(def.weaponType))) continue;
+            const dupKey = `${def.name}|${def.cardSlots ?? 0}|${def.atk ?? 0}`;
+            if (seenNameSlots.has(dupKey)) continue;
+            seenNameSlots.add(dupKey);
+
+            let sc = offensiveRelevanceScore(def.bonuses as Record<string, unknown> | undefined, monster, relCtx);
+            if (slot === "weapon" || (slot === "shield" && def.weaponType)) {
+              if (isMagic) {
+                sc += (def.weaponLevel ?? 1) * 8 + (def.cardSlots ?? 0) * 6;
+              } else {
+                sc += (def.atk ?? 0) * 0.5 + (def.weaponLevel ?? 1) * 6 + (def.cardSlots ?? 0) * 14;
+                if (isSpiralPierce) sc += (def.weight ?? 0) * 0.25;
+              }
+            } else {
+              sc += (def.cardSlots ?? 0) * 5;
+            }
+            if (hasComboWithWorn(def.id)) sc += 18;
+            if (sc > 0) candidates.push({ def, score: sc });
+          }
+          candidates.sort((a, b) => b.score - a.score);
+          const perSlotCap = Math.max(4, Math.round((slotFilter === "all" ? (slot === "weapon" ? 18 : 8) : 28) * breadthFactor));
+          for (const { def } of candidates.slice(0, perSlotCap)) {
+            if (!withinBudget()) break;
+            const targetRefine = refineForNewGear >= 0 ? refineForNewGear : (cur ? cur.refine : 7);
+            const refine = def.refineable ? targetRefine : 0;
+            const sameCardSlot = cur && curCardSlotType === cardSlotTypeFor(slot, def);
+            const carriedCards = sameCardSlot ? cur.cards.slice(0, def.cardSlots ?? 0) : [];
+            const fastDps = evalFastWithOverride(slot, { itemId: def.id, refine, cards: carriedCards });
+            const extraEmptySockets = Math.max(0, (def.cardSlots ?? 0) - carriedCards.length);
+            const socketGrace = totalSteps > 1 && extraEmptySockets > 0 ? 1 + Math.min(0.18, extraEmptySockets * 0.06) : 1;
+            if (fastDps * socketGrace > fastBaselineDps * 0.985) {
+              const refNote = def.refineable && cur && refine !== cur.refine ? ` · 以 +${refine} 試算（原 +${cur.refine}）` : "";
+              gearDrafts.push({
+                kind: "gear",
+                slot,
+                slotName: SLOT_NAMES[slot],
+                itemId: def.id,
+                title: `${SLOT_NAMES[slot]}：${refine > 0 ? `+${refine} ` : ""}${def.name}${def.cardSlots ? ` [${def.cardSlots}]` : ""}`,
+                subtitle: (carriedCards.length
+                  ? `替換 ${cur!.def.name}（沿用 ${carriedCards.length} 張卡）`
+                  : (cur ? `替換 ${cur.def.name}` : "空部位穿戴")) + refNote,
+                detail: def.desc ?? "",
+                applyPatch: { slot, override: { itemId: def.id, refine, cards: carriedCards } },
+                fastDps,
+                rankScore: fastDps * socketGrace,
+              });
+            }
+          }
+        }
+      }
+      const gearFinalistCap = Math.max(6, Math.round((slotFilter === "all" ? 16 : Math.min(20, outLimit + 6)) * breadthFactor));
+      const gearFinalists = selectFinalists(gearDrafts, gearFinalistCap, 3);
+      gearRecommendations = verifyFinalists(gearFinalists, outLimit, 3);
+    }
+
+    return { ammoRecommendations, cardRecommendations, gearRecommendations };
+  };
+
+  // Step 1 evaluation
+  const step1Budget = totalSteps === 1 ? maxEvaluations : Math.max(30, Math.round(maxEvaluations * (totalSteps === 2 ? 0.55 : 0.42)));
+  const step1 = evaluateSingleStepFrom(baseScenario, baselineDps, 1, step1Budget, topN);
+
+  // Optional Multi-Step Beam Search (steps 2..N)
+  let multiStepPlan: MultiStepPlanStep[] = [];
+  if (totalSteps > 1) {
+    const allStep1 = [...step1.ammoRecommendations, ...step1.cardRecommendations, ...step1.gearRecommendations]
+      .sort((a, b) => b.deltaDps - a.deltaDps);
+    if (allStep1.length > 0) {
+      type BeamNode = { scenario: Scenario; dps: number; plan: MultiStepPlanStep[] };
+      const beamWidth = totalSteps >= 4 ? 1 : 2;
+      let beam: BeamNode[] = allStep1.slice(0, beamWidth).map(rec => ({
+        scenario: applyPatchToScenario(baseScenario, rec.applyPatch),
+        dps: rec.dps,
+        plan: [{
+          ...rec,
+          step: 1,
+          stepDeltaDps: rec.deltaDps,
+          stepDeltaPct: rec.deltaPct,
+        }],
+      }));
+
+      for (let st = 2; st <= totalSteps; st++) {
+        const remSteps = totalSteps - st + 1;
+        const remBudget = Math.max(12, maxEvaluations - evaluatedCount);
+        const perBranchBudget = Math.max(12, Math.floor(remBudget / (remSteps * beam.length)));
+        reportProgress(st, `規劃第 ${st}/${totalSteps} 步連裝`, true);
+        const nextBeam: BeamNode[] = [];
+        for (const node of beam) {
+          const sub = evaluateSingleStepFrom(node.scenario, node.dps, st, perBranchBudget, 4);
+          const merged = [...sub.ammoRecommendations, ...sub.cardRecommendations, ...sub.gearRecommendations]
+            .sort((a, b) => b.deltaDps - a.deltaDps);
+          if (!merged.length) {
+            nextBeam.push(node);
+            continue;
+          }
+          for (const pick of merged.slice(0, beamWidth)) {
+            const totalDelta = pick.dps - baselineDps;
+            const totalPct = baselineDps > 0 ? (totalDelta / baselineDps) * 100 : (pick.dps > 0 ? 100 : 0);
+            nextBeam.push({
+              scenario: applyPatchToScenario(node.scenario, pick.applyPatch),
+              dps: pick.dps,
+              plan: [
+                ...node.plan,
+                {
+                  ...pick,
+                  step: st,
+                  deltaDps: totalDelta,
+                  deltaPct: totalPct,
+                  stepDeltaDps: pick.deltaDps,
+                  stepDeltaPct: pick.deltaPct,
+                },
+              ],
+            });
+          }
+        }
+        nextBeam.sort((a, b) => b.dps - a.dps);
+        const seenSigs = new Set<string>();
+        beam = [];
+        for (const cand of nextBeam) {
+          const sig = JSON.stringify({ o: cand.scenario.equipOverrides ?? {}, a: cand.scenario.ammoItemId ?? null });
+          if (seenSigs.has(sig)) continue;
+          seenSigs.add(sig);
+          beam.push(cand);
+          if (beam.length >= beamWidth) break;
+        }
+        if (!beam.length || evaluatedCount >= maxEvaluations + 20) break;
+      }
+      if (beam.length && beam[0].plan.length >= 1) {
+        multiStepPlan = beam[0].plan;
+      }
+    }
   }
 
   return {
@@ -3242,8 +3367,12 @@ export function recommendOneStep(snapshot: GameSnapshot, options: RecommendOneSt
     baselineDps,
     evaluatedCount,
     elapsedMs: Date.now() - t0,
-    ammoRecommendations,
-    cardRecommendations,
-    gearRecommendations,
+    stepsRequested: totalSteps,
+    trialsUsed: verifyTrials,
+    budgetRequested: maxEvaluations,
+    multiStepPlan,
+    ammoRecommendations: step1.ammoRecommendations,
+    cardRecommendations: step1.cardRecommendations,
+    gearRecommendations: step1.gearRecommendations,
   };
 }

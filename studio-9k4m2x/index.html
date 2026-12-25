@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-1">
-  <script type="module" src="popup.js?v=pq-2ac9b5484-1"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-2">
+  <script type="module" src="popup.js?v=pq-2ac9b5484-2"></script>
 </head>
 <body>
   <div class="shell">
@@ -465,8 +465,14 @@
               <div id="slot-editor-backdrop" class="slot-editor-backdrop" hidden></div>
               <div class="gear-workspace-main">
                 <div class="gear-window-bar">
-                  <span class="gear-window-title">冒險者裝備欄</span>
-                  <span id="gear-window-sub" class="gear-window-sub">10 部位 · 換裝後即時試算</span>
+                  <div class="gear-window-bar-left">
+                    <span class="gear-window-title">冒險者裝備欄</span>
+                    <span id="gear-window-sub" class="gear-window-sub">10 部位 · 換裝後即時試算</span>
+                  </div>
+                  <div class="gear-view-toggle" role="group" aria-label="裝備顯示模式">
+                    <button id="gear-mode-detail" class="gear-mode-btn is-active" type="button" data-gear-mode="detail" aria-pressed="true">詳細效果</button>
+                    <button id="gear-mode-compact" class="gear-mode-btn" type="button" data-gear-mode="compact" aria-pressed="false">精簡圖格</button>
+                  </div>
                 </div>
                 <div id="gear-grid" class="gear-layout" role="list" aria-label="裝備部位">
                 </div>
@@ -517,6 +523,22 @@
                           <option value="sets">套裝裝備</option>
                         </select>
                       </label>
+                      <label>排序
+                        <select id="slot-item-sort">
+                          <option value="default">預設</option>
+                          <option value="atk">ATK 高→低</option>
+                          <option value="def">DEF 高→低</option>
+                          <option value="sockets">洞數多→少</option>
+                          <option value="level">等級高→低</option>
+                          <option value="name">名稱排序</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div id="slot-item-quick-filters" class="slot-quick-pills" role="group" aria-label="裝備快速篩選">
+                      <button type="button" class="pill is-active" data-slot-qf="all">全部</button>
+                      <button type="button" class="pill" data-slot-qf="slotted">有洞</button>
+                      <button type="button" class="pill" data-slot-qf="effect">有特效</button>
+                      <button type="button" class="pill" data-slot-qf="set">套裝件</button>
                     </div>
                     <div id="slot-item-count" class="muted" role="status"></div>
                     <div id="slot-item-panel" class="slot-item-panel" role="group" aria-label="裝備搜尋結果"></div>
@@ -706,6 +728,7 @@
                 <button id="quick-gear-clear" class="btn btn-outline btn-sm" type="button" hidden>取消全部釘選</button>
               </div>
             </div>
+            <div id="dps-weapon-bar" class="dps-weapon-bar" aria-label="目前裝備武器能力（滑鼠移上檢視詳情）"></div>
             <div class="loadouts-bar" id="dps-loadouts-bar" aria-label="整套配裝快切">
               <span class="loadouts-bar-label">整套配裝</span>
               <div id="dps-loadouts-list" class="loadouts-list"></div>
@@ -1018,23 +1041,23 @@
           </div>
 
           <div class="sim-col-right">
-          <section id="dps-recommender-panel" class="panel rec-panel" aria-label="單步裝備與卡片推薦">
+          <section id="dps-recommender-panel" class="panel rec-panel" aria-label="裝備與卡片推薦">
             <div class="panel-head rec-head">
               <div>
-                <h2>單步換裝／換卡推薦（針對目標怪）</h2>
-                <p class="hint">以目前配點、裝備、Buff 與目標怪物為基準，只往外算 1 步（換 1 張卡、換 1 件裝或換箭矢），點「試穿」直接套用並可續算下一步。</p>
+                <h2>換裝／換卡推薦（針對目標怪）</h2>
+                <p class="hint">依目前配點、裝備、Buff 與 PQ 開放清單試算；可自訂推薦步數（1～5 步連裝規劃）、計算次數上限與驗證場次。</p>
               </div>
               <div class="panel-head-actions">
                 <button id="rec-clear-btn" class="btn btn-ghost btn-sm" type="button" hidden>清除結果</button>
               </div>
             </div>
-            <div class="rec-controls">
+            <div class="rec-controls rec-controls-3">
               <label class="field">
                 <span>推薦類型</span>
                 <select id="rec-scope">
                   <option value="all" selected>全部（箭矢／換卡／換裝）</option>
-                  <option value="cards">只看單張換卡</option>
-                  <option value="gear">只看單件換裝</option>
+                  <option value="cards">只看換卡</option>
+                  <option value="gear">只看換裝</option>
                   <option value="ammo">只看箭矢</option>
                 </select>
               </label>
@@ -1057,7 +1080,7 @@
               <label class="field">
                 <span>裝備來源</span>
                 <select id="rec-source">
-                  <option value="catalog" selected>全遊戲可穿裝備</option>
+                  <option value="catalog" selected>PQ 開放可穿裝備</option>
                   <option value="owned">僅背包現有裝備</option>
                 </select>
               </label>
@@ -1072,12 +1095,30 @@
                   <option value="10">+10</option>
                 </select>
               </label>
+              <label class="field">
+                <span>推薦步數（1～5 步）</span>
+                <input id="rec-steps" type="number" min="1" max="5" step="1" value="1" title="1 步＝單件／單卡推薦；2～5 步＝自動規劃多步連裝方案（例如換武器＋插卡）">
+              </label>
+              <label class="field">
+                <span>計算次數（20～500）</span>
+                <input id="rec-budget" type="number" min="20" max="500" step="20" value="80" title="搜尋候選裝備與卡片的模擬評估次數上限，越高越全面">
+              </label>
+              <label class="field">
+                <span>驗證場次（精度）</span>
+                <select id="rec-trials" title="每個入選候選方案的蒙地卡羅模擬場次，越多越精準">
+                  <option value="4">4 場（極速）</option>
+                  <option value="8">8 場（快速）</option>
+                  <option value="10" selected>10 場（標準）</option>
+                  <option value="16">16 場（精準）</option>
+                  <option value="24">24 場（高精準）</option>
+                </select>
+              </label>
             </div>
             <div class="rec-actions-row">
               <label class="check inline-check">
                 <input id="rec-include-mvp" type="checkbox"> 含 MVP 卡片
               </label>
-              <button id="rec-run-btn" class="btn btn-primary btn-sm" type="button">✨ 計算單步推薦</button>
+              <button id="rec-run-btn" class="btn btn-primary btn-sm" type="button">✨ 開始推薦計算</button>
               <span id="rec-status" class="rec-status" aria-live="polite"></span>
             </div>
             <div id="rec-results" class="rec-results" hidden></div>

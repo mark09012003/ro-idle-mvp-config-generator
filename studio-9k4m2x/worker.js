@@ -1,4 +1,4 @@
-import {attackSkills, builderCatalog, copyTowerFromIdle, equipmentCatalog, monsterSkills, previewCharacter, recommendOneStep, scenarioCatalog, simulate, simulateTower, suggestTowerSettings, supportSkills, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=pq-2ac9b5484-1";
+import {attackSkills, builderCatalog, copyTowerFromIdle, equipmentCatalog, monsterSkills, previewCharacter, recommendOneStep, scenarioCatalog, simulate, simulateTower, suggestTowerSettings, supportSkills, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=pq-2ac9b5484-2";
 
 self.onmessage = ({data: {id, action, snapshot, options}}) => {
   try {
@@ -10,6 +10,13 @@ self.onmessage = ({data: {id, action, snapshot, options}}) => {
           lastReportAt = now;
           self.postMessage({id, progress});
         }
+      });
+      self.postMessage({id, result});
+      return;
+    }
+    if (action === "recommendOneStep") {
+      const result = recommendOneStep(snapshot, options, progress => {
+        self.postMessage({id, progress});
       });
       self.postMessage({id, result});
       return;
