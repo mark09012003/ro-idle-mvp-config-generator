@@ -4,29 +4,31 @@ const M = require("../quick-config-model.js");
 const PetSup = require("../pet-supply-enhancer.js");
 const CatalogCache = require("../catalog-cache.js");
 
-test("CatalogCache.buildAllCatalogs exposes runtime petCatalog with shopBuyable and shopPrice", () => {
-  const built = CatalogCache.buildAllCatalogs({
-    items: [
-      { id: 528, name: "魔物飼料", category: "etc" },
-      { id: 531, name: "蘋果汁", category: "consumable" },
-    ],
-    monsters: [
-      { id: 1002, name: "波利", lv: 1 },
-      { id: 1107, name: "沙漠幼狼", lv: 10 },
-    ],
-    maps: [],
-    shops: [
-      { id: "Butcher#prt", town: "prontera", name: "肉販", items: [{ itemId: 528, price: 60 }] },
-    ],
-    pets: [
-      { mob: 1002, name: "波利", egg: 9001, food: 531, fullness: 3, hungryDelayMs: 60000, hungerIncrease: 20 },
-      { mob: 1107, name: "沙漠幼狼", egg: 9006, food: 528, fullness: 4, hungryDelayMs: 60000, hungerIncrease: 20 },
-    ],
-  }, { statuses: {}, buffs: {} }, new Set(["item/528", "item/531", "mob/1002", "mob/1107"]));
+test("CatalogCache.parsePackAsset extracts pets and buildAllCatalogs exposes shopBuyable including universal shop items", () => {
+  const packSrc = `var e={items:[{id:528,name:"魔物飼料",category:"etc"},{id:531,name:"蘋果汁",category:"consumable"},{id:716,name:"紅色魔力礦石",category:"etc",buy:600}],monsters:[{id:1002,name:"波利",lv:1},{id:1035,name:"赤蒼蠅",lv:25},{id:1107,name:"沙漠幼狼",lv:10}],maps:[],jobs:[],skills:[],shops:[{id:"Butcher#prt",town:"prontera",name:"肉販",items:[{itemId:528,price:60}]}],homunculi:[],pets:[{mob:1002,name:"波利",egg:9001,food:531,fullness:3,hungryDelayMs:60000,hungerIncrease:20},{mob:1035,name:"赤蒼蠅",egg:9019,food:716,fullness:4,hungryDelayMs:60000,hungerIncrease:20},{mob:1107,name:"沙漠幼狼",egg:9006,food:528,fullness:4,hungryDelayMs:60000,hungerIncrease:20}],refine:{},refineServices:{}};`;
+  const parsed = CatalogCache.parsePackAsset(packSrc);
+  assert.equal(parsed.pets.length, 3);
+
+  const universalIds = CatalogCache.parseUniversalShopItemIdsFromGameplay(`var w=[1750,1751,501,716],T=9e5;`);
+  assert.deepEqual(universalIds, [1750, 1751, 501, 716]);
+
+  const built = CatalogCache.buildAllCatalogs(
+    parsed,
+    { statuses: {}, buffs: {} },
+    new Set(["client/item/528.png", "client/item/531.png", "client/item/716.png", "client/monster/1002.png", "client/monster/1035.png", "client/monster/1107.png"]),
+    [],
+    [],
+    null,
+    universalIds
+  );
 
   assert.equal(built.petCatalog["1002"].foodId, 531);
   assert.equal(built.petCatalog["1002"].shopBuyable, false);
   assert.equal(built.petCatalog["1002"].shopPrice, null);
+
+  assert.equal(built.petCatalog["1035"].foodId, 716);
+  assert.equal(built.petCatalog["1035"].shopBuyable, true);
+  assert.equal(built.petCatalog["1035"].shopPrice, 600);
 
   assert.equal(built.petCatalog["1107"].foodId, 528);
   assert.equal(built.petCatalog["1107"].shopBuyable, true);

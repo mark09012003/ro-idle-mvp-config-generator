@@ -66,6 +66,17 @@
     };
   }
 
+  function parseUniversalShopItemIdsFromGameplay(gameplaySrc) {
+    const src = String(gameplaySrc || "");
+    if (!src) return [];
+    const m = src.match(/=\s*\[(1750\s*,\s*1751\s*,[\d,\s]+)\]/);
+    if (!m) return [];
+    return m[1]
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+  }
+
   function regionOfMap(mapId, regionRules = []) {
     const id = String(mapId || "");
     for (const [name, re] of regionRules) {
@@ -370,9 +381,10 @@
     const skills = readKey("skills", []);
     const shops = readKey("shops", []);
     const homunculi = readKey("homunculi", []);
+    const pets = readKey("pets", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, refine, refineServices };
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, refine, refineServices };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -567,7 +579,7 @@
     return String(it.category || "etc");
   }
 
-  function buildAllCatalogs(pack, petLabels = { statuses: {}, buffs: {} }, unlockedPaths = null, regionRules = [], stageDefs = [], defaultSwitches = null) {
+  function buildAllCatalogs(pack, petLabels = { statuses: {}, buffs: {} }, unlockedPaths = null, regionRules = [], stageDefs = [], defaultSwitches = null, universalShopItemIds = []) {
     const resolver = createNameResolver(pack, unlockedPaths);
     const items = Array.isArray(pack.items) ? pack.items : [];
     const monsters = Array.isArray(pack.monsters) ? pack.monsters : [];
@@ -892,6 +904,11 @@
         if (prev == null || price < prev) shopMinPriceByItem.set(iid, price);
       }
     }
+    const universalShopSet = new Set(
+      (Array.isArray(universalShopItemIds) ? universalShopItemIds : [])
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0)
+    );
     const petCatalog = {};
     for (const pt of pets) {
       if (!pt || pt.mob == null || !pt.food) continue;
@@ -900,14 +917,19 @@
       if (!Number.isInteger(mobId) || !Number.isInteger(foodId) || foodId <= 0) continue;
       const mobRec = mobById.get(mobId);
       const foodItem = itemById.get(foodId);
-      const shopPrice = shopMinPriceByItem.has(foodId) ? shopMinPriceByItem.get(foodId) : null;
+      const inShop = shopMinPriceByItem.has(foodId);
+      const inUniversal = universalShopSet.has(foodId);
+      const shopBuyable = inShop || inUniversal;
+      const shopPrice = inShop
+        ? shopMinPriceByItem.get(foodId)
+        : (inUniversal && Number.isFinite(Number(foodItem?.buy)) ? Number(foodItem.buy) : null);
       petCatalog[String(mobId)] = {
         mob: mobId,
         name: mobRec ? resolver.monsterName(mobRec) : String(pt.name || `#${mobId}`),
         egg: Number(pt.egg) || 0,
         foodId,
         foodName: foodItem ? resolver.itemName(foodItem) : `#${foodId}`,
-        shopBuyable: shopPrice != null,
+        shopBuyable,
         shopPrice,
         fullness: Number(pt.fullness) || 0,
         hungryDelayMs: Number(pt.hungryDelayMs) || 60000,
@@ -1008,6 +1030,7 @@
     parseRegionRulesFromGameplay,
     parseContentStagesFromGameplay,
     parseWorldSwitchesFromGameplay,
+    parseUniversalShopItemIdsFromGameplay,
     regionOfMap,
     parseJsLiteral,
     parsePackAsset,

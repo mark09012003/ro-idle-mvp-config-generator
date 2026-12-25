@@ -1,7 +1,7 @@
 importScripts("logs-model.js", "logs-db.js", "catalog-cache.js", "lib.js");
 
 const CATALOG_META_KEY = "pq_cat_meta_v1";
-const CATALOG_SCHEMA_VERSION = 6;
+const CATALOG_SCHEMA_VERSION = 7;
 const CATALOG_PACK_STATE_KEY = "pq_resource_pack_state_v1";
 const CATALOG_SLICE_PREFIX = "pq_cat_slice_";
 const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
@@ -126,8 +126,9 @@ async function syncRuntimeCatalogs(forceRefresh = false) {
       const regionRules = CatalogCache.parseRegionRulesFromGameplay(gameplayText);
       const stageDefs = CatalogCache.parseContentStagesFromGameplay(gameplayText);
       const defaultSwitches = CatalogCache.parseWorldSwitchesFromGameplay(gameplayText);
+      const universalShopItemIds = CatalogCache.parseUniversalShopItemIdsFromGameplay(gameplayText);
       const unlockedPaths = new Set(packState.paths || []);
-      const built = CatalogCache.buildAllCatalogs(parsedPack, petLabels, unlockedPaths, regionRules, stageDefs, defaultSwitches);
+      const built = CatalogCache.buildAllCatalogs(parsedPack, petLabels, unlockedPaths, regionRules, stageDefs, defaultSwitches, universalShopItemIds);
       if (built.jobLabels && typeof AccountVault?.setJobLabels === "function") {
         AccountVault.setJobLabels(built.jobLabels);
       }

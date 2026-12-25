@@ -173,6 +173,7 @@
 
   let petCatalogCache = null;
   let catalogLoading = null;
+  let catalogForceTried = false;
   let liveSnapshot = null;
   let liveCharId = null;
   const charIdByName = new Map();
@@ -189,19 +190,33 @@
   let itemIconEpoch = 0;
 
   async function ensureCatalog() {
-    if (petCatalogCache) return true;
+    if (petCatalogCache && Object.keys(petCatalogCache).length > 0) return true;
     if (catalogLoading) return catalogLoading;
     catalogLoading = (async () => {
       try {
-        const res = await chrome.runtime.sendMessage({
+        let res = await chrome.runtime.sendMessage({
           type: "ro-vault:get-catalogs",
           keys: ["petCatalog"],
         });
-        if (res?.ok && res.catalogs?.petCatalog && typeof res.catalogs.petCatalog === "object") {
-          petCatalogCache = res.catalogs.petCatalog;
+        let cat = res?.ok && res.catalogs?.petCatalog && typeof res.catalogs.petCatalog === "object"
+          ? res.catalogs.petCatalog
+          : null;
+        if ((!cat || Object.keys(cat).length === 0) && !catalogForceTried) {
+          catalogForceTried = true;
+          res = await chrome.runtime.sendMessage({
+            type: "ro-vault:get-catalogs",
+            keys: ["petCatalog"],
+            forceRefresh: true,
+          });
+          cat = res?.ok && res.catalogs?.petCatalog && typeof res.catalogs.petCatalog === "object"
+            ? res.catalogs.petCatalog
+            : cat;
+        }
+        if (cat && Object.keys(cat).length > 0) {
+          petCatalogCache = cat;
         }
       } catch {}
-      return Boolean(petCatalogCache);
+      return Boolean(petCatalogCache && Object.keys(petCatalogCache).length > 0);
     })().finally(() => {
       catalogLoading = null;
     });
@@ -537,7 +552,8 @@
       || null;
 
     if (!activeTarget) {
-      const emptySig = JSON.stringify(["empty", Boolean(liveSnapshot?.config)]);
+      const hasUnknownActivePet = Boolean(liveSnapshot?.pet && liveSnapshot.pet.mob != null);
+      const emptySig = JSON.stringify(["empty", Boolean(liveSnapshot?.config), hasUnknownActivePet]);
       if (card.dataset.pqPetSig === emptySig) return;
       card.dataset.pqPetSig = emptySig;
       card.replaceChildren();
@@ -549,9 +565,11 @@
       body.className = "pq-pet-body";
       const p = document.createElement("p");
       p.className = "pq-pet-muted";
-      p.textContent = liveSnapshot?.config
-        ? "目前沒有攜帶中的寵物或背包內的寵物蛋；孵化寵物後即可在此一鍵設定飼料補給。"
-        : "讀取角色寵物資料中…";
+      p.textContent = !liveSnapshot?.config
+        ? "讀取角色寵物資料中…"
+        : hasUnknownActivePet
+          ? "正在同步最新寵物目錄資料，請稍候或重新整理頁面…"
+          : "目前沒有攜帶中的寵物或背包內的寵物蛋；孵化寵物後即可在此一鍵設定飼料補給。";
       body.append(p);
       card.append(legend, body);
       return;
