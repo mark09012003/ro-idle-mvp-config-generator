@@ -75,35 +75,55 @@
     return null;
   }
 
-  function noteDeliveredEventsForCleanup(rawEvents) {
-    const extractor = globalThis.WatchSmoothPacer?.extractCleanupSignals;
-    if (typeof extractor !== "function") return;
-    const sig = extractor(rawEvents);
-    if (!sig) return;
-    if (sig.clearAll) pendingMobCleanup.clearAll = true;
-    if (sig.targetCount !== null) {
-      pendingMobCleanup.targetCount = pendingMobCleanup.targetCount === null
-        ? sig.targetCount
-        : Math.min(pendingMobCleanup.targetCount, sig.targetCount);
-    }
-    if (sig.partyKills.length > 0) {
-      pendingMobCleanup.partyKills.push(...sig.partyKills);
-      if (pendingMobCleanup.partyKills.length > 24) {
-        pendingMobCleanup.partyKills.splice(0, pendingMobCleanup.partyKills.length - 24);
-      }
-    }
-    // If 2D watch stage is mounted (no 3D stage), reconcile immediately on 2D state
-    if (!document.querySelector('[data-watch-stage="3d"]')) {
-      const state2d = findWatch2DState();
-      const reconciler = globalThis.WatchSmoothPacer?.reconcileWatchMobs;
-      if (state2d && typeof reconciler === "function") {
-        reconciler(state2d.mobs, consumePendingMobCleanup(), {
-          now: performance.now(),
+  function syncWatch2DStage(frameNow = performance.now()) {
+    if (document.querySelector('[data-watch-stage="3d"]')) return;
+    const state2d = findWatch2DState();
+    if (!state2d || !Array.isArray(state2d.mobs)) return;
+    const reconciler = globalThis.WatchSmoothPacer?.reconcileWatchMobs;
+    if (typeof reconciler === "function") {
+      const signals = consumePendingMobCleanup();
+      if (signals || state2d.mobs.length > 0) {
+        reconciler(state2d.mobs, signals, {
+          now: frameNow,
           futureAliveUids: collectFutureAliveUids(),
           staleMs: WATCH_STALE_MOB_MS,
         });
       }
     }
+    const walkIn2d = globalThis.WatchSmoothPacer?.applyWatch2DWalkIns;
+    if (typeof walkIn2d === "function") {
+      const upcoming = watchSmoothEnabled ? collectLookaheadMobSpawns() : [];
+      walkIn2d(state2d.mobs, upcoming, {
+        now: frameNow,
+        enabled: watchSmoothEnabled,
+        minApproachMs: WATCH_3D_MIN_APPROACH_MS,
+        maxApproachMs: WATCH_3D_MAX_APPROACH_MS,
+        fallbackApproachMs: WATCH_3D_FALLBACK_APPROACH_MS,
+      });
+    }
+  }
+
+  function noteDeliveredEventsForCleanup(rawEvents) {
+    const extractor = globalThis.WatchSmoothPacer?.extractCleanupSignals;
+    if (typeof extractor === "function") {
+      const sig = extractor(rawEvents);
+      if (sig) {
+        if (sig.clearAll) pendingMobCleanup.clearAll = true;
+        if (sig.targetCount !== null) {
+          pendingMobCleanup.targetCount = pendingMobCleanup.targetCount === null
+            ? sig.targetCount
+            : Math.min(pendingMobCleanup.targetCount, sig.targetCount);
+        }
+        if (sig.partyKills.length > 0) {
+          pendingMobCleanup.partyKills.push(...sig.partyKills);
+          if (pendingMobCleanup.partyKills.length > 24) {
+            pendingMobCleanup.partyKills.splice(0, pendingMobCleanup.partyKills.length - 24);
+          }
+        }
+      }
+    }
+    // If 2D watch stage is mounted (no 3D stage), reconcile & apply 2D walk-ins immediately
+    syncWatch2DStage(performance.now());
   }
 
   function readLocalSmoothFlag() {
@@ -389,10 +409,12 @@
     }
     if (!normalized) {
       flushAllStreamControllers();
+      syncWatch2DStage(performance.now());
       syncGameTextSpeed(false, false);
     } else {
       syncGameTextSpeed(true, false);
       ensureWatchStage3DPatched(true);
+      syncWatch2DStage(performance.now());
     }
   }
 
@@ -437,8 +459,11 @@
           return;
         }
         ensureWatchStage3DPatched(false);
-        const due = ctrl.pacer.step(performance.now());
+        const now = performance.now();
+        syncWatch2DStage(now);
+        const due = ctrl.pacer.step(now);
         for (const batch of due) ctrl.deliver(batch);
+        syncWatch2DStage(performance.now());
         if (ctrl.pacer.hasPending() && !ctrl.closed) {
           ctrl.schedule();
         } else {
@@ -496,6 +521,7 @@
         }
         const immediate = ctrl.pacer.enqueue(parsed, performance.now());
         for (const batch of immediate) ctrl.deliver(batch);
+        syncWatch2DStage(performance.now());
         if (ctrl.pacer.hasPending()) {
           ctrl.schedule();
         } else {

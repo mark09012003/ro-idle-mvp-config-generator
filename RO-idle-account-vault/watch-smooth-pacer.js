@@ -500,12 +500,113 @@
     return killed;
   }
 
+  /**
+   * Applies multi-monster lookahead walk-in animations directly to 2D Watch Mode (`PO.s.mobs`).
+   * - Pre-spawns upcoming monsters into free slots (0..11) with `anim: "move"` & `arriveMs`
+   *   so 2D `Hk` smoothly slides multiple monsters in from the right (+180px -> slot.x)
+   *   before their first attack/skill/targetSwitch arrives.
+   * - Upgrades newly-created zero-walk `stand` spawns (`arriveMs === 0`) to a short walk-in.
+   * - Cleans up expired unconfirmed pre-spawns or removes them when smooth mode is disabled.
+   */
+  function applyWatch2DWalkIns(mobs, upcoming = [], options = {}) {
+    if (!Array.isArray(mobs)) return { added: [], upgraded: [], pruned: [] };
+    const now = Number.isFinite(options.now) ? options.now : 0;
+    const enabled = options.enabled !== false;
+    const minApproachMs = Number.isFinite(options.minApproachMs) ? options.minApproachMs : 380;
+    const maxApproachMs = Number.isFinite(options.maxApproachMs) ? options.maxApproachMs : 850;
+    const fallbackApproachMs = Number.isFinite(options.fallbackApproachMs) ? options.fallbackApproachMs : 420;
+    const maxSlots = Number.isInteger(options.maxSlots) && options.maxSlots > 0 ? options.maxSlots : 12;
+
+    const added = [];
+    const upgraded = [];
+    const pruned = [];
+
+    // 1. Prune expired unconfirmed pre-spawns (or all unconfirmed pre-spawns if disabled)
+    for (let i = mobs.length - 1; i >= 0; i--) {
+      const m = mobs[i];
+      if (!m || !m.__roVaultPreSpawn) continue;
+      const confirmed = (Number(m.seen) || 0) > (Number(m.since) || 0) || m.anim !== "move" || m.dying;
+      if (confirmed) {
+        delete m.__roVaultPreSpawn;
+        continue;
+      }
+      const arriveAt = (Number(m.since) || 0) + (Number(m.arriveMs) || 0);
+      if (!enabled || now > arriveAt + 1200) {
+        mobs.splice(i, 1);
+        pruned.push(m.uid);
+      }
+    }
+
+    if (!enabled) return { added, upgraded, pruned };
+
+    // 2. Collect alive UIDs & occupied slots, and upgrade just-spawned instant stand mobs
+    const aliveUids = new Set();
+    const usedSlots = new Set();
+    for (const m of mobs) {
+      if (!m || m.dying) continue;
+      aliveUids.add(m.uid);
+      if (typeof m.slot === "number") usedSlots.add(m.slot);
+      if (
+        !m.__roVaultPreSpawn &&
+        !m.__roVaultWalkUpgraded &&
+        m.anim === "stand" &&
+        !(Number(m.arriveMs) > 0) &&
+        now - (Number(m.since) || 0) <= 100
+      ) {
+        m.anim = "move";
+        m.since = now;
+        m.arriveMs = fallbackApproachMs;
+        m.approachMs = fallbackApproachMs;
+        m.__roVaultWalkUpgraded = true;
+        upgraded.push(m.uid);
+      }
+    }
+
+    const pickFreeSlot = () => {
+      for (let s = 0; s < maxSlots; s++) {
+        if (!usedSlots.has(s)) {
+          usedSlots.add(s);
+          return s;
+        }
+      }
+      return maxSlots - 1;
+    };
+
+    // 3. Pre-spawn all upcoming lookahead monsters into distinct free slots
+    for (const item of (Array.isArray(upcoming) ? upcoming : [])) {
+      if (!item || typeof item.uid !== "number" || typeof item.monsterId !== "number") continue;
+      if (aliveUids.has(item.uid)) continue;
+      const leadMs = Math.max(0, Number(item.leadMs) || 0);
+      const arriveMs = Math.round(Math.min(maxApproachMs, Math.max(minApproachMs, leadMs)));
+      const slot = pickFreeSlot();
+      mobs.push({
+        uid: item.uid,
+        monsterId: item.monsterId,
+        slot,
+        hp: null,
+        anim: "move",
+        since: now,
+        arriveMs,
+        seen: now,
+        approachMs: arriveMs,
+        distance: Math.max(3, Math.min(6, Math.round(arriveMs / 170) + 1)),
+        ambush: true,
+        __roVaultPreSpawn: true,
+      });
+      aliveUids.add(item.uid);
+      added.push(item.uid);
+    }
+
+    return { added, upgraded, pruned };
+  }
+
   const api = {
     extractEventTime,
     isSilentCandidate,
     groupIntoAtomicTicks,
     extractCleanupSignals,
     reconcileWatchMobs,
+    applyWatch2DWalkIns,
     TimelinePacer,
   };
 

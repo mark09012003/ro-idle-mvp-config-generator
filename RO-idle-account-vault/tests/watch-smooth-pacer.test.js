@@ -5,6 +5,7 @@ const {
   groupIntoAtomicTicks,
   extractCleanupSignals,
   reconcileWatchMobs,
+  applyWatch2DWalkIns,
   TimelinePacer,
 } = require("../watch-smooth-pacer.js");
 
@@ -233,4 +234,51 @@ test("reconcileWatchMobs clears teammate-killed lured mobs while protecting futu
   assert.deepEqual(killedStale, [10]);
   assert.equal(staleMobs[0].dying, true);
   assert.equal(staleMobs[1].dying, undefined);
+});
+
+test("applyWatch2DWalkIns pre-spawns multiple upcoming monsters into free slots and upgrades instant spawns", () => {
+  const mobs = [
+    { uid: 1, monsterId: 1002, slot: 0, anim: "attack", since: 1000, arriveMs: 0, seen: 2000 },
+    { uid: 2, monsterId: 1002, slot: 1, anim: "stand", since: 2000, arriveMs: 0, seen: 2000 }, // instant stand just spawned
+    { uid: 3, monsterId: 1002, slot: 2, anim: "die", dying: true, since: 1500, arriveMs: 0, seen: 1500 }, // dying slot 2 is reusable
+  ];
+
+  const r1 = applyWatch2DWalkIns(mobs, [
+    { uid: 1, monsterId: 1002, leadMs: 500 }, // already alive -> skip
+    { uid: 10, monsterId: 1117, leadMs: 600 },
+    { uid: 11, monsterId: 1163, leadMs: 750 },
+    { uid: 12, monsterId: 1219, leadMs: 200 }, // clamped to min 380
+  ], { now: 2040 });
+
+  assert.deepEqual(r1.upgraded, [2]);
+  assert.equal(mobs[1].anim, "move");
+  assert.equal(mobs[1].arriveMs, 420);
+
+  assert.deepEqual(r1.added, [10, 11, 12]);
+  const m10 = mobs.find(m => m.uid === 10);
+  const m11 = mobs.find(m => m.uid === 11);
+  const m12 = mobs.find(m => m.uid === 12);
+  assert.equal(m10.slot, 2); // reused dying slot 2
+  assert.equal(m11.slot, 3);
+  assert.equal(m12.slot, 4);
+  assert.equal(m10.anim, "move");
+  assert.equal(m10.arriveMs, 600);
+  assert.equal(m11.arriveMs, 750);
+  assert.equal(m12.arriveMs, 380);
+
+  // Confirm m10 by advancing its seen timestamp; let m11/m12 expire unconfirmed
+  m10.seen = 2600;
+  const r2 = applyWatch2DWalkIns(mobs, [], { now: 4500 });
+  assert.deepEqual(r2.pruned.sort((a, b) => a - b), [11, 12]);
+  assert.equal(mobs.some(m => m.uid === 10), true);
+  assert.equal(mobs.find(m => m.uid === 10).__roVaultPreSpawn, undefined);
+  assert.equal(mobs.some(m => m.uid === 11), false);
+  assert.equal(mobs.some(m => m.uid === 12), false);
+
+  // Disabling smooth mode removes unconfirmed pre-spawns immediately
+  applyWatch2DWalkIns(mobs, [{ uid: 20, monsterId: 1002, leadMs: 500 }], { now: 5000 });
+  assert.equal(mobs.some(m => m.uid === 20), true);
+  const rOff = applyWatch2DWalkIns(mobs, [], { now: 5050, enabled: false });
+  assert.deepEqual(rOff.pruned, [20]);
+  assert.equal(mobs.some(m => m.uid === 20), false);
 });
