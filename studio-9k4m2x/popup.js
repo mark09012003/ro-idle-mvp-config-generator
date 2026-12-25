@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-2ac9b5484-2";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-2ac9b5484-2";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-2ac9b5484-2";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-2ac9b5484-2";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-2ac9b5484-4";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-2ac9b5484-4";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-2ac9b5484-4";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-2ac9b5484-4";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -7391,6 +7391,69 @@ function show(result, {scroll = false} = {}) {
   $("combined-dps").textContent = format(result.summons.totalDps);
   $("summon-summary").hidden = result.summons.count === 0;
   $("summon-summary").textContent = `${result.trials} 次合計召喚 ${format(result.summons.count)} 隻、擊倒 ${format(result.summons.kills)} 隻`;
+
+  // Zeny consumption summary (Cart Termination / Mammonite / Maximize Overthrust)
+  const zenyInfo = result.zeny;
+  const zenyGrid = $("zeny-cost-grid");
+  const zenySummaryEl = $("zeny-cost-summary");
+  if (zenyGrid && zenySummaryEl) {
+    if (zenyInfo && zenyInfo.total > 0) {
+      zenyGrid.hidden = false;
+      const fmtZ = v => `${Math.round(v).toLocaleString("zh-TW")} Z`;
+      const cart = zenyInfo.cartTermination;
+      const focus = cart || zenyInfo;
+      $("zeny-kill-label").textContent = cart ? "單次擊殺手推車消耗" : "單次擊殺技能消耗";
+      if (focus.perKill != null) {
+        $("zeny-per-kill").textContent = `${focus.perKillEstimated ? "約 " : ""}${fmtZ(focus.perKill)}`;
+        const parts = [];
+        if (cart?.castsPerKill != null) {
+          parts.push(`平均 ${format(cart.castsPerKill)} 次 × ${fmtZ(cart.unitZeny)}`);
+        } else if (zenyInfo.bySkill?.length === 1 && zenyInfo.bySkill[0].castsPerKill != null) {
+          parts.push(`平均 ${format(zenyInfo.bySkill[0].castsPerKill)} 次 × ${fmtZ(zenyInfo.bySkill[0].unitZeny)}`);
+        }
+        if (focus.perKillMin != null && focus.perKillMax != null) {
+          parts.push(focus.perKillMin === focus.perKillMax
+            ? `每次固定 ${fmtZ(focus.perKillMin)}`
+            : `區間 ${fmtZ(focus.perKillMin)}～${fmtZ(focus.perKillMax)}`);
+        } else if (focus.perKillEstimated) {
+          parts.push(`${result.seconds} 秒未擊殺，依王血量與 DPS 推估`);
+        }
+        $("zeny-kill-sub").textContent = parts.join(" · ");
+      } else {
+        $("zeny-per-kill").textContent = "—（測試木樁）";
+        $("zeny-kill-sub").textContent = zenyInfo.perMillionDamage != null
+          ? `每 100 萬傷害消耗 ${fmtZ(zenyInfo.perMillionDamage)}`
+          : "請切換至一般魔物或 MVP 以試算單殺消耗";
+      }
+
+      $("zeny-rate-label").textContent = cart && zenyInfo.bySkill.length === 1
+        ? "手推車每秒消耗"
+        : "技能總 Zeny／秒";
+      $("zeny-per-sec").textContent = `${fmtZ(zenyInfo.perSecond)}/秒`;
+      const rateParts = [`${result.seconds} 秒平均 ${fmtZ(zenyInfo.total)}`];
+      if (zenyInfo.kills > 0) rateParts.push(`平均擊殺 ${format(zenyInfo.kills / result.trials)} 隻`);
+      else if (zenyInfo.perMillionDamage != null) rateParts.push(`每百萬傷 ${fmtZ(zenyInfo.perMillionDamage)}`);
+      $("zeny-rate-sub").textContent = rateParts.join(" · ");
+
+      if (zenyInfo.bySkill.length > 1) {
+        zenySummaryEl.hidden = false;
+        const skillBreakdown = zenyInfo.bySkill.map(s => {
+          const pk = s.perKill != null ? `（單殺 ${zenyInfo.perKillEstimated ? "約 " : ""}${fmtZ(s.perKill)}）` : "";
+          return `${s.name} ${fmtZ(s.unitZeny)}/次 × ${format(s.castsPerTrial)} 次${pk}`;
+        }).join("；");
+        const totalPerKillNote = zenyInfo.perKill != null
+          ? `全部技能合計單殺 ${zenyInfo.perKillEstimated ? "約 " : ""}${fmtZ(zenyInfo.perKill)} · `
+          : "";
+        zenySummaryEl.textContent = `Zeny 消耗明細：${totalPerKillNote}${skillBreakdown}`;
+      } else {
+        zenySummaryEl.hidden = true;
+      }
+    } else {
+      zenyGrid.hidden = true;
+      zenySummaryEl.hidden = true;
+    }
+  }
+
   $("summary").textContent = `${result.trials} 次 × ${result.seconds} 秒 · ${result.killedTrials} 次完成首殺 · 期末平均 SP ${format(result.endingSp)}${result.mobDefense ? " · 含怪物防禦技" : " · 關閉怪物防禦技"}${result.noSummons ? " · 不含召喚小怪" : ""}${result.invincible ? " · 角色不死" : ""}${result.infiniteSp ? " · 永遠滿 SP" : ""}${result.keepAllBuffs ? " · Buff 不掉" : ""}`;
   const diag = buildDpsDiagnostics(result, {elementMap: element, raceMap: race, sizeMap: size, fmt: format});
   const combatEl = $("combat-stats");
@@ -7414,6 +7477,7 @@ function show(result, {scroll = false} = {}) {
       `雙持單次傷害（防禦技能結算前）：右手 ${handRange(normalAttacks.right)} ／ 左手 ${handRange(normalAttacks.left)}`);
   }
 
+  const zenyByName = new Map((result.zeny?.bySkill ?? []).map(s => [s.name, s]));
   const share = lines.reduce((sum, entry) => sum + entry.share, 0);
   const displayed = result.dps > 0 && share < 0.999 ? [...lines, {name: "其他傷害", share: 1 - share, casts: 0}] : lines;
   $("damage").replaceChildren(...displayed.map(entry => {
@@ -7426,6 +7490,13 @@ function show(result, {scroll = false} = {}) {
 
     const c1 = document.createElement("td");
     c1.textContent = entry.name;
+    const zSkill = zenyByName.get(entry.name);
+    if (zSkill?.unitZeny > 0) {
+      const zTag = document.createElement("span");
+      zTag.className = "damage-zeny-tag";
+      zTag.textContent = `${Math.round(zSkill.unitZeny).toLocaleString("zh-TW")} Z/次`;
+      c1.append(zTag);
+    }
 
     const c2 = document.createElement("td");
     const wrap = document.createElement("div");
@@ -7601,6 +7672,10 @@ function captureSimContext(result, options) {
     averageKill: result.averageKill,
     killedTrials: result.killedTrials,
     trials: result.trials,
+    zenyPerKill: result.zeny?.cartTermination?.perKill ?? result.zeny?.perKill ?? null,
+    zenyPerKillEstimated: Boolean(result.zeny?.perKillEstimated),
+    zenyPerSecond: result.zeny?.perSecond ?? null,
+    zenyIsCart: Boolean(result.zeny?.cartTermination),
     cardRate: result.panel.cardRate,
     hit: result.panel.hit,
     crit: result.panel.crit,
@@ -8077,6 +8152,22 @@ function renderComparePanel() {
       tSpan.style.marginLeft = "0";
       tSpan.textContent = `${tDiff > 0 ? "+" : ""}${format(tDiff / 1000)} 秒`;
       tdTtk.append(tSpan);
+    }
+    if (rec.zenyPerKill != null) {
+      const zLine = document.createElement("div");
+      zLine.className = "compare-sub-metric";
+      const zPrefix = rec.zenyIsCart ? "推車單殺 " : "單殺 ";
+      zLine.textContent = `${zPrefix}${rec.zenyPerKillEstimated ? "約 " : ""}${Math.round(rec.zenyPerKill).toLocaleString("zh-TW")} Z`;
+      tdTtk.append(zLine);
+      if (!isBase && baseline.zenyPerKill != null) {
+        const zDiff = rec.zenyPerKill - baseline.zenyPerKill;
+        const zSpan = document.createElement("div");
+        const zDir = Math.abs(zDiff) < 1 ? "is-flat" : (zDiff < 0 ? "is-up" : "is-down");
+        zSpan.className = `compare-delta ${zDir}`;
+        zSpan.style.marginLeft = "0";
+        zSpan.textContent = `${zDiff > 0 ? "+" : ""}${Math.round(zDiff).toLocaleString("zh-TW")} Z`;
+        tdTtk.append(zSpan);
+      }
     }
 
     // Col 4: Key panel stats

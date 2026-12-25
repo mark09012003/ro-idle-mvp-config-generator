@@ -768,11 +768,26 @@ function applyEquipOverrides(state: GameState, snapshot: GameSnapshot, overrides
   return lockedSlots;
 }
 
+function skillZenyCost(state: GameState, skillId: string, lv: number): number {
+  const raw = atLv(SKILLS.get(skillId)?.zeny ?? [], lv) ?? 0;
+  if (raw <= 0) return 0;
+  if (skillId === "MC_MAMMONITE" && (state.character.skills?.BS_UNFAIRLYTRICK ?? 0) > 0) {
+    return raw - Math.floor((raw * 10) / 100);
+  }
+  return raw;
+}
+
 function setup(snapshot: GameSnapshot, options: Options, seed: number) {
   const state = createGameState(snapshot.character.name, seed, {exp:0, drop:0});
   const simOverrides = normalizeSimOverrides(options.scenario?.simOverrides);
   if (simOverrides) (state as Record<string, unknown>).__simOverrides = simOverrides;
   state.character = structuredClone(snapshot.character);
+  if (((state.character.skills?.WS_CARTTERMINATION ?? 0) > 0
+      || (state.character.skills?.MC_MAMMONITE ?? 0) > 0
+      || (state.character.skills?.WS_OVERTHRUSTMAX ?? 0) > 0)
+      && (state.character.zeny ?? 0) < 5_000_000) {
+    state.character.zeny = 50_000_000;
+  }
   state.inventory = {items: structuredClone(snapshot.inventory),
     nextUid: Math.max(0, ...snapshot.inventory.map(item => item.uid)) + 1};
   state.equipment = {...snapshot.equipment};
@@ -2160,6 +2175,13 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
   };
   let total = 0, kills = 0, casts = 0, endingSp = 0;
   let summonCount = 0, summonKills = 0, summonDamage = 0;
+  let totalZenySpent = 0;
+  const zenyBySkill = new Map<string, {id: string; name: string; unitZeny: number; casts: number; totalZeny: number}>();
+  const completedKillZenies: number[] = [];
+  const completedKillCartZenies: number[] = [];
+  const completedKillCartCasts: number[] = [];
+  const completedSkillCasts = new Map<string, number>();
+  const completedSkillZeny = new Map<string, number>();
   const isDummy = monster.id === DUMMY_MONSTER_ID;
   const counterattack = !isDummy && !!(options.counterattack || options.invincible);
   const mobDefense = !isDummy && options.mobDefense !== false;
@@ -2232,6 +2254,27 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
     });
     let firstKill = false;
     let credited = 0;
+    let killZeny = 0;
+    let killCartZeny = 0;
+    let killCartCasts = 0;
+    const killSkillCasts = new Map<string, number>();
+    const killSkillZeny = new Map<string, number>();
+    const commitCompletedKillZeny = () => {
+      completedKillZenies.push(killZeny);
+      completedKillCartZenies.push(killCartZeny);
+      completedKillCartCasts.push(killCartCasts);
+      for (const [sid, cnt] of killSkillCasts) {
+        completedSkillCasts.set(sid, (completedSkillCasts.get(sid) ?? 0) + cnt);
+      }
+      for (const [sid, amt] of killSkillZeny) {
+        completedSkillZeny.set(sid, (completedSkillZeny.get(sid) ?? 0) + amt);
+      }
+      killZeny = 0;
+      killCartZeny = 0;
+      killCartCasts = 0;
+      killSkillCasts.clear();
+      killSkillZeny.clear();
+    };
     const defenseTickMs = Math.max(500, monster.attackDelay);
     let nextDefenseCheckAt = !counterattack && mobDefense ? state.time + defenseTickMs : NEVER;
     const bragi = state.buffs.find(buff => buff.id === "BA_POEMBRAGI");
@@ -2446,6 +2489,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         if (current.hp <= 0 && !state.monsters.includes(current)) {
           total += monster.hp;
           kills++;
+          commitCompletedKillZeny();
           if (!firstKill) {
             killTimes.push(state.time);
             firstKill = true;
@@ -2475,7 +2519,23 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
           const def = SKILLS.get(event.skill);
           entry.cooldownMs += atLv(def?.cooldownMs ?? [], event.lv) ?? 0;
           casts++;
-          record(`角色開始施放 ${entry.name}（詠唱 ${event.castMs / 1000} 秒）`, "player");
+          const zc = skillZenyCost(state, event.skill, event.lv);
+          if (zc > 0) {
+            totalZenySpent += zc;
+            killZeny += zc;
+            killSkillCasts.set(event.skill, (killSkillCasts.get(event.skill) ?? 0) + 1);
+            killSkillZeny.set(event.skill, (killSkillZeny.get(event.skill) ?? 0) + zc);
+            const zEntry = zenyBySkill.get(event.skill) ?? {id: event.skill, name: entry.name, unitZeny: zc, casts: 0, totalZeny: 0};
+            zEntry.unitZeny = zc;
+            zEntry.casts++;
+            zEntry.totalZeny += zc;
+            zenyBySkill.set(event.skill, zEntry);
+            if (event.skill === "WS_CARTTERMINATION") {
+              killCartZeny += zc;
+              killCartCasts++;
+            }
+          }
+          record(`角色開始施放 ${entry.name}（詠唱 ${event.castMs / 1000} 秒${zc > 0 ? `，消耗 ${zc.toLocaleString()} Z` : ""}）`, "player");
         }
         if (event.type === "mobSkillCast") {
           record(`${MONSTERS.get(event.monsterId)?.name ?? "怪物"} 開始詠唱 ${skillDisplayName(event.skill, event.monsterId)}（${event.castMs / 1000} 秒）`, "monster");
@@ -2575,6 +2635,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
       if (current.hp <= 0 && !state.monsters.includes(current)) {
         total += monster.hp;
         kills++;
+        commitCompletedKillZeny();
         if (!firstKill) {
           killTimes.push(state.time);
           firstKill = true;
@@ -2606,11 +2667,64 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
     received: [...received].map(([name, amount]) => ({name, average: amount / trials}))
       .sort((a, b) => b.average - a.average),
   } : null;
+  const zeny = totalZenySpent > 0 ? (() => {
+    const avgPerTrial = totalZenySpent / trials;
+    const avgDmgPerTrial = total / trials;
+    const estScale = !isDummy && kills === 0 && avgDmgPerTrial > 0 ? monster.hp / avgDmgPerTrial : null;
+    const perKill = kills > 0
+      ? completedKillZenies.reduce((sum, v) => sum + v, 0) / completedKillZenies.length
+      : estScale != null ? avgPerTrial * estScale : null;
+    const perKillMin = kills > 0 ? Math.min(...completedKillZenies) : null;
+    const perKillMax = kills > 0 ? Math.max(...completedKillZenies) : null;
+    const perKillEstimated = kills === 0 && perKill != null;
+    const cartEntry = zenyBySkill.get("WS_CARTTERMINATION");
+    const cartTermination = cartEntry ? {
+      unitZeny: cartEntry.unitZeny,
+      total: cartEntry.totalZeny / trials,
+      perSecond: cartEntry.totalZeny / trials / options.seconds,
+      castsPerTrial: cartEntry.casts / trials,
+      castsPerKill: kills > 0
+        ? completedKillCartCasts.reduce((sum, v) => sum + v, 0) / completedKillCartCasts.length
+        : estScale != null ? (cartEntry.casts / trials) * estScale : null,
+      perKill: kills > 0
+        ? completedKillCartZenies.reduce((sum, v) => sum + v, 0) / completedKillCartZenies.length
+        : estScale != null ? (cartEntry.totalZeny / trials) * estScale : null,
+      perKillMin: kills > 0 ? Math.min(...completedKillCartZenies) : null,
+      perKillMax: kills > 0 ? Math.max(...completedKillCartZenies) : null,
+      perKillEstimated,
+    } : null;
+    return {
+      total: avgPerTrial,
+      perSecond: avgPerTrial / options.seconds,
+      perKill,
+      perKillMin,
+      perKillMax,
+      perKillEstimated,
+      perMillionDamage: total > 0 ? (totalZenySpent / total) * 1_000_000 : null,
+      kills,
+      cartTermination,
+      bySkill: [...zenyBySkill.values()].map(s => ({
+        id: s.id,
+        name: s.name,
+        unitZeny: s.unitZeny,
+        castsPerTrial: s.casts / trials,
+        total: s.totalZeny / trials,
+        perSecond: s.totalZeny / trials / options.seconds,
+        castsPerKill: kills > 0
+          ? (completedSkillCasts.get(s.id) ?? 0) / kills
+          : estScale != null ? (s.casts / trials) * estScale : null,
+        perKill: kills > 0
+          ? (completedSkillZeny.get(s.id) ?? 0) / kills
+          : estScale != null ? (s.totalZeny / trials) * estScale : null,
+      })).sort((a, b) => b.total - a.total),
+    };
+  })() : null;
   return {monster: {name:monster.name, lv:monster.lv, hp:monster.hp, element:monster.element,
     elementLv:monster.elementLv, race:monster.race, size:monster.size}, panel,
     defense, songs, timeline, timelineCount, normalAttacks, invincible:!!options.invincible, mobDefense, noSummons:!!options.noSummons, infiniteSp:Boolean(options.scenario?.infiniteSp), keepAllBuffs:Boolean(options.scenario?.keepAllBuffs), dps: total / trials / options.seconds,
     summons: {count:summonCount, kills:summonKills, dps:summonDamage / trials / options.seconds,
       totalDps:(total + summonDamage) / trials / options.seconds},
+    zeny,
     seed, averageKill: killTimes.length ? killTimes.reduce((sum, t) => sum + t, 0) / killTimes.length : null,
     killedTrials: killTimes.length, kills, casts, endingSp:endingSp / trials, trials, seconds:options.seconds,
     lines: [...lines.values()].sort((a,b) => b.damage - a.damage)

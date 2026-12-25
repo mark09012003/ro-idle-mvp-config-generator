@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-3">
-  <script type="module" src="popup.js?v=pq-2ac9b5484-3"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-2ac9b5484-4">
+  <script type="module" src="popup.js?v=pq-2ac9b5484-4"></script>
 </head>
 <body>
   <div class="shell">
@@ -1210,6 +1210,19 @@
               </div>
             </div>
             <p id="summon-summary" class="result-meta" hidden></p>
+            <div id="zeny-cost-grid" class="kpi-grid kpi-grid-2" hidden>
+              <div class="kpi-card kpi-zeny">
+                <span id="zeny-kill-label" class="kpi-label">單次擊殺手推車消耗</span>
+                <strong id="zeny-per-kill" class="kpi-val">—</strong>
+                <span id="zeny-kill-sub" class="kpi-sub-note"></span>
+              </div>
+              <div class="kpi-card kpi-zeny">
+                <span id="zeny-rate-label" class="kpi-label">每秒 Zeny 消耗</span>
+                <strong id="zeny-per-sec" class="kpi-val">—</strong>
+                <span id="zeny-rate-sub" class="kpi-sub-note"></span>
+              </div>
+            </div>
+            <p id="zeny-cost-summary" class="result-meta" hidden></p>
             <p id="combat-stats" class="result-meta"></p>
 
             <!-- 2D Simulated Combat Playback Stage -->

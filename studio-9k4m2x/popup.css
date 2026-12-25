@@ -5794,3 +5794,42 @@ html[data-theme="dark"] .slot-item-cur-pill { color: #86efac; }
   gap: 8px;
   margin-bottom: 6px;
 }
+
+/* ── Zeny Cost KPI Cards & Damage Row Badge ─────────────────────────────── */
+.kpi-card.kpi-zeny {
+  background: var(--gold-soft, rgba(245, 158, 11, 0.1));
+  border-color: var(--gold-border, rgba(245, 158, 11, 0.35));
+}
+
+.kpi-card.kpi-zeny .kpi-val {
+  color: var(--gold, #b45309);
+}
+
+html[data-theme="dark"] .kpi-card.kpi-zeny .kpi-val {
+  color: #fcd34d;
+}
+
+.kpi-sub-note {
+  font-size: 11px;
+  color: var(--muted, #64748b);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+.damage-zeny-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--gold-soft, rgba(245, 158, 11, 0.14));
+  border: 1px solid var(--gold-border, rgba(245, 158, 11, 0.35));
+  color: var(--gold, #b45309);
+  vertical-align: middle;
+}
+
+html[data-theme="dark"] .damage-zeny-tag {
+  color: #fcd34d;
+}
