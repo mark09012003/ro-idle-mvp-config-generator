@@ -359,15 +359,9 @@
   color: var(--select, #2563eb);
 }
 
-/* Hover prerequisite / downstream highlight (ro.ntome.com border + inline req badge) */
+/* Hover prerequisite / downstream badges without recoloring skill rows */
 .pq-sk-card.pq-sk-hl-self {
   border-color: var(--select, #3b82f6);
-  transition: none;
-}
-
-.pq-sk-card.pq-sk-hl-prereq {
-  border-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.16);
   transition: none;
 }
 
@@ -381,12 +375,6 @@
   font-size: 10px;
   font-weight: 700;
   line-height: 1.45;
-}
-
-.pq-sk-card.pq-sk-hl-unlock {
-  border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.14);
-  transition: none;
 }
 
 .pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {
