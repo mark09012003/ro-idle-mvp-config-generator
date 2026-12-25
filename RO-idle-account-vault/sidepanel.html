@@ -12,7 +12,7 @@
       <h1 title="PQ小助手 · playpq.com">PQ小助手</h1>
       <div class="caption-tools">
         <button class="btn tiny primary" id="open-quick-config" type="button" title="快速調整目前登入帳號下任一角色的掛機設定">⚙ 設定</button>
-        <button class="btn tiny" id="open-tools" type="button" title="批次裝備精練・攤位購買・快速寄信">🛠 工具</button>
+        <button class="btn tiny" id="open-tools" type="button" title="批次裝備精練・快速寄信">🛠 工具</button>
         <button class="btn tiny" id="open-team-ops" type="button" title="全隊開始／停止掛機、存檔／切換／刪除配置">⚡ 全隊</button>
         <button class="btn tiny" id="top-route-zip" type="button" title="匯入或切換巡迴配置 ZIP">ZIP</button>
         <button class="icon-btn live-refresh" id="refresh-live" type="button" title="重新同步遊戲狀態" aria-label="重新同步遊戲狀態">↻</button>
@@ -105,13 +105,13 @@
 
     <section id="quick-config-view" class="qc-view" aria-label="角色快速掛機設定" hidden></section>
 
-    <section id="tools-view" class="tools-view" aria-label="精練・攤位・寄信工具" hidden>
+    <section id="tools-view" class="tools-view" aria-label="精練・寄信工具" hidden>
       <header class="tools-topbar">
         <button class="btn tiny" id="tools-back" type="button">← 返回</button>
-        <strong class="tools-title">實用工具（精練・攤位・寄信）</strong>
+        <strong class="tools-title">實用工具（精練・寄信）</strong>
         <button class="btn tiny" id="tools-popout" type="button" title="以獨立浮動視窗開啟">↗ 視窗</button>
       </header>
-      <iframe id="tools-frame" class="tools-frame" title="精練・攤位・寄信工具"></iframe>
+      <iframe id="tools-frame" class="tools-frame" title="精練・寄信工具"></iframe>
     </section>
 
     <script src="extension-gate.js" data-tool-name="PQ小助手" data-scripts="lib.js,route-apply.js,quick-config-model.js,quick-config-smart.js,quick-config-panels.js,quick-config-ui.js,sidepanel.js"></script>

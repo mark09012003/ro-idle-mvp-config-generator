@@ -102,12 +102,101 @@
     }
   }
 
+  async function rawEntryToDataUrl(raw) {
+    try {
+      let bytes = null;
+      if (raw instanceof Blob) {
+        bytes = new Uint8Array(await raw.arrayBuffer());
+      } else if (raw instanceof Uint8Array) {
+        bytes = raw;
+      } else if (raw instanceof ArrayBuffer) {
+        bytes = new Uint8Array(raw);
+      } else if (ArrayBuffer.isView(raw)) {
+        bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      }
+      if (!bytes || !bytes.length) return "";
+      let binary = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return "data:image/png;base64," + btoa(binary);
+    } catch {
+      return "";
+    }
+  }
+
+  async function readLocalItemIcons(itemIds = []) {
+    const cleanIds = [...new Set(
+      (Array.isArray(itemIds) ? itemIds : [])
+        .map(v => Number(v))
+        .filter(n => Number.isInteger(n) && n > 0),
+    )].slice(0, 200);
+    if (!cleanIds.length || typeof indexedDB === "undefined") return {};
+    try {
+      if (typeof indexedDB.databases === "function") {
+        const dbs = await indexedDB.databases().catch(() => null);
+        if (Array.isArray(dbs) && !dbs.some(d => d && d.name === "norn-resource-pack")) {
+          return {};
+        }
+      }
+      const cur = await new Promise((resolve) => {
+        let aborted = false;
+        const req = indexedDB.open("norn-resource-pack", 1);
+        req.onupgradeneeded = () => {
+          aborted = true;
+          try { req.transaction?.abort(); } catch {}
+        };
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+        req.onsuccess = () => {
+          const db = req.result;
+          if (aborted || !db.objectStoreNames.contains("packs")) {
+            db.close();
+            resolve(null);
+            return;
+          }
+          try {
+            const tx = db.transaction("packs", "readonly");
+            const getReq = tx.objectStore("packs").get("current");
+            tx.oncomplete = () => { db.close(); resolve(getReq.result || null); };
+            tx.onerror = () => { db.close(); resolve(null); };
+            tx.onabort = () => { db.close(); resolve(null); };
+          } catch {
+            db.close();
+            resolve(null);
+          }
+        };
+      });
+      if (!cur || cur.enabled === false) return {};
+      const fileMap = cur.files instanceof Map ? cur.files : (cur.data instanceof Map ? cur.data : null);
+      if (!fileMap) return {};
+      const icons = {};
+      for (const id of cleanIds) {
+        const raw = fileMap.get(`client/item/${id}.png`);
+        if (!raw) continue;
+        const url = await rawEntryToDataUrl(raw);
+        if (url) icons[String(id)] = url;
+      }
+      return icons;
+    } catch {
+      return {};
+    }
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message?.type !== "ro-vault:read-resource-pack") return;
-    readLocalResourcePackIndex(message.watchManifest)
-      .then(result => reply({ ok: true, ...result }))
-      .catch(() => reply({ ok: false, packSig: "none", paths: [] }));
-    return true;
+    if (message?.type === "ro-vault:read-resource-pack") {
+      readLocalResourcePackIndex(message.watchManifest)
+        .then(result => reply({ ok: true, ...result }))
+        .catch(() => reply({ ok: false, packSig: "none", paths: [] }));
+      return true;
+    }
+    if (message?.type === "ro-vault:read-item-icons") {
+      readLocalItemIcons(message.itemIds)
+        .then(icons => reply({ ok: true, icons }))
+        .catch(() => reply({ ok: false, icons: {} }));
+      return true;
+    }
   });
 
   // Notify background after page boot so any newly imported/removed resource pack syncs immediately

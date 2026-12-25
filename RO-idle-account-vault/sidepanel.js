@@ -3626,6 +3626,26 @@ if (!preview && quickConfigController) bindItemShortcuts().catch(error => setToa
 
 const openToolsBtn = document.querySelector("#open-tools");
 if (openToolsBtn) openToolsBtn.addEventListener("click", () => openToolsView());
+(() => {
+  if (preview || !globalThis.chrome?.identity?.getProfileUserInfo || !globalThis.crypto?.subtle?.digest) return;
+  const OWNER_HASH = "155b9869bead2344e0d3ab1784613934748b675bf3ed4815747911b008d89b56";
+  const getProfile = () => new Promise((resolve) => {
+    try {
+      const maybePromise = chrome.identity.getProfileUserInfo({ accountStatus: "ANY" }, (info) => resolve(info || null));
+      if (maybePromise && typeof maybePromise.then === "function") maybePromise.then(resolve, () => resolve(null));
+    } catch { resolve(null); }
+  });
+  getProfile().then(async (info) => {
+    const email = String(info?.email || "").trim().toLowerCase();
+    if (!email) return;
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email));
+    const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (hex !== OWNER_HASH) return;
+    if (openToolsBtn) openToolsBtn.title = "批次裝備精練・攤位購買・快速寄信・娛樂場";
+    const titleEl = document.querySelector("#tools-view .tools-title");
+    if (titleEl) titleEl.textContent = "實用工具（精練・攤位・寄信・娛樂場）";
+  }).catch(() => {});
+})();
 const toolsBackBtn = document.querySelector("#tools-back");
 if (toolsBackBtn) toolsBackBtn.addEventListener("click", closeToolsView);
 const toolsPopoutBtn = document.querySelector("#tools-popout");

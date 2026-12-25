@@ -34,6 +34,13 @@ import {
   summarizeSlotResult,
 } from "./casino.mjs";
 import {
+  groupItemsByName,
+  hasSocketedCards,
+  isOwnerEmail,
+  isRefinedEquip,
+  resolveCardLabels,
+} from "./item-grouping.mjs";
+import {
   DEFAULT_MAX_MAIL_ITEMS,
   formatMailItemName,
   isStackableMailItem,
@@ -184,12 +191,149 @@ let plans = [];
 let busy = false;
 let cancelled = false;
 let needsRefresh = false;
+let ownerUnlocked = false;
 let casinoReady = false;
 let loadingGear = false;
 let checkingTools = false;
 let syncTimer;
 let deferredSync = false;
 let lastChecked = 0;
+
+const itemIconCache = new Map();
+const itemIconInFlight = new Set();
+
+function makePreviewItemSvg(itemId) {
+  const hue = (Number(itemId) * 53) % 360;
+  const label = String(itemId).slice(-2);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="hsl(${hue} 55% 92%)" stroke="hsl(${hue} 45% 62%)" stroke-width="1.5"/><text x="12" y="15.5" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="700" fill="hsl(${hue} 50% 30%)">${label}</text></svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+function makeItemIconEl(itemId) {
+  const id = Number(itemId);
+  const img = document.createElement("img");
+  img.className = "item-icon";
+  img.alt = "";
+  img.decoding = "async";
+  if (Number.isInteger(id) && id > 0) {
+    img.dataset.itemIcon = String(id);
+    const cached = itemIconCache.get(id);
+    if (cached) {
+      img.src = cached;
+      img.hidden = false;
+    } else {
+      img.hidden = true;
+    }
+  } else {
+    img.hidden = true;
+  }
+  return img;
+}
+
+function applyIconToDom(id, url) {
+  if (!url) return;
+  for (const img of document.querySelectorAll(`img.item-icon[data-item-icon="${id}"]`)) {
+    if (img.src !== url) img.src = url;
+    img.hidden = false;
+  }
+}
+
+async function hydrateItemIcons(itemIds = []) {
+  const missing = [...new Set(
+    (Array.isArray(itemIds) ? itemIds : [])
+      .map(v => Number(v))
+      .filter(id => Number.isInteger(id) && id > 0 && !itemIconCache.has(id) && !itemIconInFlight.has(id)),
+  )];
+  if (!missing.length) return;
+  if (isPreview) {
+    for (const id of missing) {
+      const url = makePreviewItemSvg(id);
+      itemIconCache.set(id, url);
+      applyIconToDom(id, url);
+    }
+    return;
+  }
+  if (!tabId || !chrome.tabs?.sendMessage) return;
+  for (const id of missing) itemIconInFlight.add(id);
+  try {
+    for (let i = 0; i < missing.length; i += 120) {
+      const batch = missing.slice(i, i + 120);
+      const res = await chrome.tabs.sendMessage(tabId, {
+        type: "ro-vault:read-item-icons",
+        itemIds: batch,
+      }).catch(() => null);
+      const icons = res?.ok && res.icons && typeof res.icons === "object" ? res.icons : {};
+      for (const id of batch) {
+        const url = typeof icons[String(id)] === "string" ? icons[String(id)] : "";
+        itemIconCache.set(id, url);
+        if (url) applyIconToDom(id, url);
+      }
+    }
+  } finally {
+    for (const id of missing) itemIconInFlight.delete(id);
+  }
+}
+
+async function getChromeProfileEmail() {
+  if (!globalThis.chrome?.identity?.getProfileUserInfo) return "";
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (info) => {
+      if (settled) return;
+      settled = true;
+      resolve(typeof info?.email === "string" ? info.email : "");
+    };
+    try {
+      const maybePromise = chrome.identity.getProfileUserInfo({ accountStatus: "ANY" }, finish);
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(finish, () => finish(null));
+      }
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+function applyOwnerVisibility() {
+  const nav = $("tool-tabs");
+  const tabMarket = $("tab-market");
+  const tabCasino = $("tab-blackjack");
+  const buyMatRow = $("refine-buy-materials-row");
+  if (tabMarket) tabMarket.hidden = !ownerUnlocked;
+  if (tabCasino) tabCasino.hidden = !ownerUnlocked;
+  if (nav) {
+    nav.classList.toggle("tool-tabs-4", ownerUnlocked);
+    nav.classList.toggle("tool-tabs-2", !ownerUnlocked);
+  }
+  if (buyMatRow) buyMatRow.hidden = !ownerUnlocked;
+  if (!ownerUnlocked) {
+    if (refineBuyMaterials) refineBuyMaterials.checked = false;
+    if (refineBuyOptions) refineBuyOptions.hidden = true;
+    document.title = "PQ小助手 · 實用工具（精練・寄信）";
+    const curSelected = tabs.find(t => t.getAttribute("aria-selected") === "true");
+    if (!curSelected || curSelected.hidden) {
+      activateToolTab($("tab-refine"));
+    }
+  } else {
+    document.title = "PQ小助手 · 實用工具（精練・攤位・寄信・娛樂場）";
+  }
+  updateRefineSupplyVisibility();
+}
+
+async function detectOwnerAccess() {
+  if (isPreview) {
+    ownerUnlocked = urlParams.get("owner") === "1";
+  } else {
+    try {
+      const email = await getChromeProfileEmail();
+      ownerUnlocked = await isOwnerEmail(email);
+    } catch {
+      ownerUnlocked = false;
+    }
+  }
+  applyOwnerVisibility();
+  return ownerUnlocked;
+}
 
 function isDarkThemeActive(theme) {
   return theme === "dark" || (!theme && Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
@@ -393,9 +537,11 @@ const previewToolsState = {
     character: { id: 1, name: "範例角色", job: "whitesmith", baseLv: 88, jobLv: 60, zeny: 2450000, sp: 450, skills: { WS_WEAPONREFINE: 10 } },
     equipment: { weapon: 5001 },
     inventory: [
-      { uid: 5001, itemId: 1301, refine: 4, cards: [], qty: 1 },
-      { uid: 5002, itemId: 1301, refine: 5, cards: [], qty: 1 },
-      { uid: 5003, itemId: 2301, refine: 4, cards: [], qty: 1 },
+      { uid: 5001, itemId: 1301, refine: 0, cards: [], qty: 1 },
+      { uid: 5002, itemId: 1301, refine: 0, cards: [], qty: 1 },
+      { uid: 5008, itemId: 1301, refine: 4, cards: [], qty: 1 },
+      { uid: 5009, itemId: 1301, refine: 4, cards: [4069], qty: 1 },
+      { uid: 5003, itemId: 2301, refine: 4, cards: [4001], qty: 1 },
       { uid: 5004, itemId: 984, refine: 0, cards: [], qty: 30 },
       { uid: 5005, itemId: 985, refine: 0, cards: [], qty: 25 },
       { uid: 5006, itemId: 909, refine: 0, cards: [], qty: 120 },
@@ -544,20 +690,33 @@ async function gameRequest(path, payload) {
   }
 }
 
+function equipmentItemRows() {
+  return [...selection.querySelectorAll(".gear-item-row")];
+}
+
+function equipmentRowCheckbox(row) {
+  return row.querySelector("input.gear-item-cb");
+}
+
 function selectedPlans() {
-  return plans.filter((_, index) => selection.children[index]?.firstElementChild.checked);
+  return equipmentItemRows()
+    .filter(row => equipmentRowCheckbox(row)?.checked)
+    .map(row => plans[Number(row.dataset.planIdx)])
+    .filter(Boolean);
 }
 
 function refineSupplyOptions() {
   const vendingCaps = {};
-  for (const [id, input] of refineMaxInputs) {
-    const val = Number(input.value);
-    if (Number.isSafeInteger(val) && val > 0) vendingCaps[id] = val;
+  if (ownerUnlocked) {
+    for (const [id, input] of refineMaxInputs) {
+      const val = Number(input.value);
+      if (Number.isSafeInteger(val) && val > 0) vendingCaps[id] = val;
+    }
   }
   return {
     useStorageMaterials: storageMaterials.checked,
     buyShopMetals: refineShopMetals.checked,
-    buyVendingMaterials: refineBuyMaterials.checked,
+    buyVendingMaterials: ownerUnlocked && refineBuyMaterials.checked,
     vendingCaps,
   };
 }
@@ -639,7 +798,8 @@ function updateRefineOptionsSummary() {
 }
 
 function updateRefineSupplyVisibility() {
-  refineBuyOptions.hidden = !refineBuyMaterials.checked;
+  const buyAllowed = ownerUnlocked && refineBuyMaterials.checked;
+  refineBuyOptions.hidden = !buyAllowed;
   const armor = mode.value === "armor";
   for (const [id, input] of refineMaxInputs) {
     const relevant = armor ? id === 985 : id !== 985;
@@ -691,17 +851,48 @@ function planSummary(chosen, batch) {
   ].join("\n");
 }
 
+function syncEquipmentGroupHeaders() {
+  for (const groupEl of selection.querySelectorAll(".gear-group")) {
+    const rows = [...groupEl.querySelectorAll(".gear-item-row")];
+    const visible = rows.filter(r => !r.hidden);
+    groupEl.hidden = visible.length === 0;
+    const headCb = groupEl.querySelector(".gear-group-cb");
+    const countEl = groupEl.querySelector(".gear-group-count");
+    const metaEl = groupEl.querySelector(".gear-group-meta");
+    if (!headCb) continue;
+    const selectable = visible.filter(r => r.dataset.hasCards !== "1");
+    const cardedCount = visible.length - selectable.length;
+    const selSelected = selectable.filter(r => equipmentRowCheckbox(r)?.checked).length;
+    const totalSelected = visible.filter(r => equipmentRowCheckbox(r)?.checked).length;
+    headCb.disabled = selectable.length === 0 || gear.disabled;
+    headCb.checked = selectable.length > 0 && selSelected === selectable.length;
+    headCb.indeterminate = totalSelected > 0 && !headCb.checked;
+    if (countEl) countEl.textContent = `${visible.length} 件`;
+    if (metaEl) {
+      const parts = [];
+      if (totalSelected > 0) parts.push(`已選 ${totalSelected}/${visible.length}`);
+      if (cardedCount > 0) parts.push(`全選略過 ${cardedCount} 插卡`);
+      metaEl.textContent = parts.join(" · ");
+    }
+  }
+}
+
 function updatePlan() {
+  syncEquipmentGroupHeaders();
   const chosen = selectedPlans();
-  const visible = [...selection.children].filter(row => !row.hidden);
-  const visibleSelected = visible.filter(row => row.firstElementChild.checked).length;
+  const visible = equipmentItemRows().filter(row => !row.hidden);
+  const selectableVisible = visible.filter(row => row.dataset.hasCards !== "1");
+  const visibleSelected = visible.filter(row => equipmentRowCheckbox(row)?.checked).length;
+  const selectableSelected = selectableVisible.filter(row => equipmentRowCheckbox(row)?.checked).length;
   const hiddenSelected = chosen.length - visibleSelected;
+  const cardedVisible = visible.length - selectableVisible.length;
   $("equipment-empty").hidden = !view || visible.length > 0;
   $("equipment-empty").textContent = plans.length ? "篩選後沒有裝備，請調整名稱或來源。" : "沒有符合目標的裝備，請檢查精練方式與等級。";
-  all.disabled = visible.length === 0;
-  all.checked = visible.length > 0 && visibleSelected === visible.length;
+  all.disabled = selectableVisible.length === 0;
+  all.checked = selectableVisible.length > 0 && selectableSelected === selectableVisible.length;
   all.indeterminate = visibleSelected > 0 && !all.checked;
   $("equipment-count").textContent = `顯示 ${visible.length} ／ ${plans.length} 件 · 已選 ${chosen.length} 件` +
+    (cardedVisible ? `（含插卡 ${cardedVisible} 件）` : "") +
     (hiddenSelected ? `（含篩選隱藏的 ${hiddenSelected} 件）` : "");
   start.disabled = true;
   const summary = $("plan");
@@ -728,28 +919,152 @@ function renderEquipment(preserve = false) {
   renderRoleMeta(view);
   const checked = new Set(preserve ? selectedPlans().map(planKey) : []);
   const level = Number(target.value);
-  plans = [
+  const rawPlans = [
     ...(view?.snapshot?.inventory ?? []).map(item => equipmentPlan(view, catalog, item, level, "bag", mode.value, autoEquip.checked)),
     ...(storageWeapons.checked ? storage?.items ?? [] : []).map(item => equipmentPlan(view, catalog, item, level, "storage", mode.value, autoEquip.checked)),
   ].filter(Boolean);
-  selection.replaceChildren(...plans.map(plan => {
-    const label = document.createElement("label");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = checked.has(planKey(plan));
-    const source = {storage: "倉庫", worn: "已穿戴", bag: "背包"}[equipmentLocation(plan)];
-    const lowest = Math.min(...plan.rates);
-    const auto = plan.needsEquip ? "，自動穿戴" : "";
-    label.append(input, `[${source}] ${plan.name}${slotLabel(plan.item)} +${plan.from} → +${plan.target}（#${plan.item.uid ?? plan.item.sid}${lowest < 100 ? `，最低單步 ${lowest}%` : ""}${auto}）`);
-    return label;
-  }));
+
+  const locRank = { bag: 0, worn: 1, storage: 2 };
+  const groups = groupItemsByName(rawPlans, {
+    getName: p => p.name,
+    getItemId: p => p.item.itemId,
+    getRefine: p => p.from,
+    getHasCards: p => hasSocketedCards(p.item),
+    getSourceRank: p => locRank[equipmentLocation(p)] ?? 3,
+    getSecondaryId: p => p.item.uid ?? p.item.sid ?? 0,
+  });
+
+  plans = [];
+  const iconIds = [];
+  const names = mailItems?.names ?? {};
+  const frag = document.createDocumentFragment();
+
+  for (const group of groups) {
+    iconIds.push(group.itemId);
+    const groupEl = document.createElement("div");
+    groupEl.className = group.items.length >= 2 ? "gear-group is-multi" : "gear-group is-single";
+
+    if (group.items.length >= 2) {
+      const head = document.createElement("div");
+      head.className = "gear-group-head";
+      const headLabel = document.createElement("label");
+      headLabel.className = "gear-group-toggle";
+      headLabel.title = "一次勾選／取消此名稱所有裝備（預設略過已插卡裝備，避免精練誤爆）";
+      const headCb = document.createElement("input");
+      headCb.type = "checkbox";
+      headCb.className = "gear-group-cb";
+      headCb.onchange = (event) => {
+        event.stopPropagation();
+        for (const row of groupEl.querySelectorAll(".gear-item-row")) {
+          if (row.hidden) continue;
+          if (headCb.checked && row.dataset.hasCards === "1") continue;
+          const cb = equipmentRowCheckbox(row);
+          if (cb) cb.checked = headCb.checked;
+        }
+        updatePlan();
+      };
+      const nameEl = document.createElement("span");
+      nameEl.className = "gear-group-name";
+      nameEl.textContent = group.name;
+      const countEl = document.createElement("span");
+      countEl.className = "gear-group-count";
+      countEl.textContent = `${group.items.length} 件`;
+      headLabel.append(headCb, makeItemIconEl(group.itemId), nameEl, countEl);
+      const metaEl = document.createElement("span");
+      metaEl.className = "gear-group-meta";
+      head.append(headLabel, metaEl);
+      groupEl.append(head);
+    }
+
+    for (const plan of group.items) {
+      const planIdx = plans.length;
+      plans.push(plan);
+      iconIds.push(plan.item.itemId);
+
+      const loc = equipmentLocation(plan);
+      const sourceText = {storage: "倉庫", worn: "已穿戴", bag: "背包"}[loc];
+      const lowest = Math.min(...plan.rates);
+      const cardLabels = resolveCardLabels(plan.item, names);
+      const carded = cardLabels.length > 0;
+      const refined = isRefinedEquip(plan.item);
+
+      const label = document.createElement("label");
+      label.className = `gear-item-row${carded ? " is-carded" : ""}${refined ? " is-refined" : ""}`;
+      label.dataset.planIdx = String(planIdx);
+      label.dataset.hasCards = carded ? "1" : "0";
+
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "gear-item-cb";
+      input.checked = checked.has(planKey(plan));
+
+      const body = document.createElement("span");
+      body.className = "gear-item-body";
+
+      const srcBadge = document.createElement("span");
+      srcBadge.className = "item-tag tag-src";
+      srcBadge.dataset.src = loc;
+      srcBadge.textContent = sourceText;
+      body.append(srcBadge);
+
+      if (group.items.length === 1) {
+        const titleSpan = document.createElement("span");
+        titleSpan.className = "gear-item-title";
+        titleSpan.textContent = `${plan.name}${slotLabel(plan.item)}`;
+        body.append(titleSpan);
+      } else {
+        const slots = slotLabel(plan.item);
+        if (slots) {
+          const slotSpan = document.createElement("span");
+          slotSpan.className = "item-tag tag-slot";
+          slotSpan.textContent = slots;
+          body.append(slotSpan);
+        }
+      }
+
+      if (refined) {
+        const refBadge = document.createElement("span");
+        refBadge.className = "item-tag tag-refine";
+        refBadge.textContent = `已精練 +${plan.from}`;
+        body.append(refBadge);
+      }
+
+      const stepSpan = document.createElement("span");
+      stepSpan.className = "gear-item-step";
+      const idStr = plan.source === "storage" ? `倉#${plan.item.sid}` : `#${plan.item.uid}`;
+      const riskStr = lowest < 100 ? ` · 最低 ${lowest}%` : "";
+      const autoStr = plan.needsEquip ? " · 自動穿戴" : "";
+      stepSpan.textContent = `+${plan.from} → +${plan.target}（${idStr}${riskStr}${autoStr}）`;
+      body.append(stepSpan);
+
+      if (carded) {
+        const cardBadge = document.createElement("span");
+        cardBadge.className = "item-tag tag-card";
+        cardBadge.title = `已插卡：${cardLabels.join("、")}`;
+        cardBadge.textContent = `🃏 ${cardLabels.join("、")}`;
+        body.append(cardBadge);
+      }
+
+      if (group.items.length === 1) {
+        label.append(input, makeItemIconEl(plan.item.itemId), body);
+      } else {
+        label.append(input, body);
+      }
+      groupEl.append(label);
+    }
+    frag.append(groupEl);
+  }
+
+  selection.replaceChildren(frag);
   gear.disabled = busy || needsRefresh || !plans.length;
   applyEquipmentFilters();
+  void hydrateItemIcons(iconIds);
 }
 
 function applyEquipmentFilters() {
-  for (const [index, row] of [...selection.children].entries()) {
-    row.hidden = !matchesEquipment(plans[index], query.value, locationFilter.value);
+  for (const row of equipmentItemRows()) {
+    const plan = plans[Number(row.dataset.planIdx)];
+    row.hidden = !plan || !matchesEquipment(plan, query.value, locationFilter.value);
   }
   updatePlan();
 }
@@ -794,11 +1109,16 @@ async function loadGear(preserve = false, quiet = false) {
         mode.disabled = target.disabled = gear.disabled = start.disabled = mailGear.disabled = mailStart.disabled = $("market-fields").disabled = true;
         if (bjFields) bjFields.disabled = false;
         if (bjStart) bjStart.disabled = false;
-        character.textContent = `目前角色（娛樂場）：${fallbackRole.name}`;
+        character.textContent = ownerUnlocked ? `目前角色（娛樂場）：${fallbackRole.name}` : `目前角色：${fallbackRole.name}`;
         renderEquipment();
         renderMailItems(false);
-        status("目前在選角／娛樂城畫面：娛樂場工具可直接使用；精練／攤位／寄信請先進入角色。", "global");
-        if ($("panel-blackjack") && !$("panel-blackjack").hidden) void ensureActiveCasinoState();
+        status(
+          ownerUnlocked
+            ? "目前在選角／娛樂城畫面：娛樂場工具可直接使用；精練／攤位／寄信請先進入角色。"
+            : "目前在選角畫面：請先進入角色後再使用精練或寄信工具。",
+          "global",
+        );
+        if (ownerUnlocked && $("panel-blackjack") && !$("panel-blackjack").hidden) void ensureActiveCasinoState();
         return;
       }
       throw new Error("請先在遊戲分頁進入角色。");
@@ -1386,12 +1706,21 @@ function lockMarket(locked) {
 
 function marketRow({seller, item, isEquipment, cardSlots}, qty, town) {
   const row = document.createElement("li");
+  row.className = "market-item-row";
   const refine = item.refine ? `+${item.refine} ` : "";
   const slotsText = isEquipment && Number.isInteger(cardSlots) ? `［${cardSlots} 洞］` : "";
-  const flags = [item.unidentified && "未鑑定", item.broken && "損壞", item.cards?.some(Boolean) && "已插卡"].filter(Boolean);
+  const cardLabels = resolveCardLabels(item, mailItems?.names ?? {});
+  const flags = [
+    item.unidentified && "未鑑定",
+    item.broken && "損壞",
+    cardLabels.length && `已插卡：${cardLabels.join("、")}`,
+  ].filter(Boolean);
   const state = flags.length ? `（${flags.join("、")}）` : "";
-  row.textContent = `${refine}${item.name}${slotsText}${state} · ${item.price.toLocaleString()} Zeny ×${qty} · ${seller}` +
+  const textSpan = document.createElement("span");
+  textSpan.textContent = `${refine}${item.name}${slotsText}${state} · ${item.price.toLocaleString()} Zeny ×${qty} · ${seller}` +
     (town ? ` · ${town}` : "");
+  row.append(makeItemIconEl(item.itemId), textSpan);
+  void hydrateItemIcons([item.itemId]);
   return row;
 }
 
@@ -1722,8 +2051,12 @@ function saveMailPrefs() {
   } catch {}
 }
 
+function mailItemRows() {
+  return [...mailItemsEl.querySelectorAll(".mail-row")];
+}
+
 function rowCheckbox(row) {
-  return row.querySelector('input[type="checkbox"]');
+  return row.querySelector('input.mail-item-cb, input[type="checkbox"]');
 }
 
 function rowQtyInput(row) {
@@ -1738,7 +2071,7 @@ function rowSendQty(row, entry) {
 }
 
 function selectedMailItems() {
-  return [...mailItemsEl.children]
+  return mailItemRows()
     .filter(row => rowCheckbox(row)?.checked)
     .map(row => {
       const entry = mailList[Number(row.dataset.idx)];
@@ -1746,6 +2079,24 @@ function selectedMailItems() {
       return {...entry, qty: rowSendQty(row, entry)};
     })
     .filter(Boolean);
+}
+
+function syncMailGroupHeaders() {
+  for (const groupEl of mailItemsEl.querySelectorAll(".gear-group")) {
+    const rows = [...groupEl.querySelectorAll(".mail-row")];
+    const visible = rows.filter(r => !r.hidden);
+    groupEl.hidden = visible.length === 0;
+    const headCb = groupEl.querySelector(".gear-group-cb");
+    const countEl = groupEl.querySelector(".gear-group-count");
+    const metaEl = groupEl.querySelector(".gear-group-meta");
+    if (!headCb) continue;
+    const selCount = visible.filter(r => rowCheckbox(r)?.checked).length;
+    headCb.disabled = visible.length === 0 || mailGear.disabled;
+    headCb.checked = visible.length > 0 && selCount === visible.length;
+    headCb.indeterminate = selCount > 0 && !headCb.checked;
+    if (countEl) countEl.textContent = `${visible.length} 項`;
+    if (metaEl) metaEl.textContent = selCount > 0 ? `已選 ${selCount}/${visible.length}` : "";
+  }
 }
 
 async function ensureMailMeta(force = false) {
@@ -1789,8 +2140,9 @@ function formatMailSkippedSummary(skipped) {
 }
 
 function updateMailPlan() {
+  syncMailGroupHeaders();
   const chosen = selectedMailItems();
-  const visible = [...mailItemsEl.children].filter(row => !row.hidden);
+  const visible = mailItemRows().filter(row => !row.hidden);
   const visibleSelected = visible.filter(row => rowCheckbox(row)?.checked).length;
   const hiddenSelected = chosen.length - visibleSelected;
   const maxItems = mailMeta?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS;
@@ -1906,10 +2258,11 @@ function applyMailFilter() {
   const loc = mailIncludeStorage.checked ? mailLocation.value : "";
   const cat = mailCategory.value;
   const names = mailItems?.names ?? {};
-  for (const row of mailItemsEl.children) {
+  for (const row of mailItemRows()) {
     const entry = mailList[Number(row.dataset.idx)];
     const label = formatMailItemName(entry.item, names).normalize("NFKC").toLowerCase();
-    const matchTerm = !term || label.includes(term) || String(entry.item.itemId) === term;
+    const cardText = resolveCardLabels(entry.item, names).join(" ").normalize("NFKC").toLowerCase();
+    const matchTerm = !term || label.includes(term) || cardText.includes(term) || String(entry.item.itemId) === term;
     const matchLoc = !loc || entry.source === loc;
     const matchCat = !cat || entry.category === cat;
     row.hidden = !(matchTerm && matchLoc && matchCat);
@@ -1921,7 +2274,7 @@ function renderMailItems(preserve = false) {
   const prevChecked = new Map();
   const prevQty = new Map();
   if (preserve) {
-    for (const row of mailItemsEl.children) {
+    for (const row of mailItemRows()) {
       const entry = mailList[Number(row.dataset.idx)];
       if (!entry) continue;
       prevChecked.set(entry.key, Boolean(rowCheckbox(row)?.checked));
@@ -1940,6 +2293,7 @@ function renderMailItems(preserve = false) {
   const noTradeIds = mailItems?.noTradeIds ?? [];
   const nonStackableIds = new Set(mailItems?.nonStackableIds ?? []);
   const categories = mailItems?.categories ?? {};
+  const names = mailItems?.names ?? {};
   const bagRes = listMailableItems(view.snapshot, noTradeIds);
   const includeStorage = mailIncludeStorage.checked;
   const storageRes = includeStorage && storage
@@ -1950,10 +2304,11 @@ function renderMailItems(preserve = false) {
     source,
     key: [source, source === "storage" ? item.sid : item.uid, item.itemId, item.refine ?? 0].join(":"),
     item,
+    baseName: names[item.itemId] ?? names[String(item.itemId)] ?? `#${item.itemId}`,
     stackable: isStackableMailItem(item, nonStackableIds),
     category: categories[String(item.itemId)] ?? "etc",
   });
-  mailList = [
+  const rawEntries = [
     ...bagRes.items.map(item => makeEntry("bag", item)),
     ...storageRes.items.map(item => makeEntry("storage", item)),
   ];
@@ -1967,60 +2322,160 @@ function renderMailItems(preserve = false) {
   mailLocation.disabled = !includeStorage;
   if (!includeStorage) mailLocation.value = "";
 
-  const names = mailItems?.names ?? {};
-  mailItemsEl.replaceChildren(...mailList.map((entry, idx) => {
-    const row = document.createElement("div");
-    row.className = "mail-row";
-    row.dataset.idx = String(idx);
+  const groups = groupItemsByName(rawEntries, {
+    getName: e => e.baseName,
+    getItemId: e => e.item.itemId,
+    getRefine: e => e.item.refine ?? 0,
+    getHasCards: e => hasSocketedCards(e.item),
+    getSourceRank: e => (e.source === "bag" ? 0 : 1),
+    getSecondaryId: e => e.item.uid ?? e.item.sid ?? 0,
+  });
 
-    const label = document.createElement("label");
-    label.className = "mail-row-main";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = prevChecked.get(entry.key) === true;
+  mailList = [];
+  const iconIds = [];
+  const frag = document.createDocumentFragment();
 
-    const nameText = formatMailItemName(entry.item, names) + slotLabel(entry.item);
-    const idLabel = entry.source === "storage" ? `倉#${entry.item.sid}` : `#${entry.item.uid}`;
-    const showQtyInput = entry.stackable && entry.item.qty > 1;
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "mail-row-name";
-    nameSpan.textContent = showQtyInput
-      ? `${nameText}（${idLabel}）`
-      : `${nameText} ×${entry.item.qty.toLocaleString()}（${idLabel}）`;
-    nameSpan.title = `${nameText} ×${entry.item.qty.toLocaleString()}（${idLabel}）`;
+  for (const group of groups) {
+    iconIds.push(group.itemId);
+    const groupEl = document.createElement("div");
+    groupEl.className = group.items.length >= 2 ? "gear-group is-multi" : "gear-group is-single";
 
-    if (includeStorage) {
-      const badge = document.createElement("span");
-      badge.className = "mail-source-tag";
-      badge.dataset.src = entry.source;
-      badge.textContent = entry.source === "storage" ? "倉庫" : "背包";
-      label.append(input, badge, nameSpan);
-    } else {
-      label.append(input, nameSpan);
+    if (group.items.length >= 2) {
+      const head = document.createElement("div");
+      head.className = "gear-group-head";
+      const headLabel = document.createElement("label");
+      headLabel.className = "gear-group-toggle";
+      headLabel.title = "一次勾選／取消此名稱所有可寄物品";
+      const headCb = document.createElement("input");
+      headCb.type = "checkbox";
+      headCb.className = "gear-group-cb";
+      headCb.onchange = (event) => {
+        event.stopPropagation();
+        for (const row of groupEl.querySelectorAll(".mail-row")) {
+          if (row.hidden) continue;
+          const cb = rowCheckbox(row);
+          if (cb) cb.checked = headCb.checked;
+        }
+        updateMailPlan();
+      };
+      const nameEl = document.createElement("span");
+      nameEl.className = "gear-group-name";
+      nameEl.textContent = group.name;
+      const countEl = document.createElement("span");
+      countEl.className = "gear-group-count";
+      countEl.textContent = `${group.items.length} 項`;
+      headLabel.append(headCb, makeItemIconEl(group.itemId), nameEl, countEl);
+      const metaEl = document.createElement("span");
+      metaEl.className = "gear-group-meta";
+      head.append(headLabel, metaEl);
+      groupEl.append(head);
     }
-    row.append(label);
 
-    if (showQtyInput) {
-      const qtyWrap = document.createElement("span");
-      qtyWrap.className = "mail-qty-wrap";
-      const qtyInput = document.createElement("input");
-      qtyInput.type = "number";
-      qtyInput.className = "mail-qty-input";
-      qtyInput.min = "1";
-      qtyInput.max = String(entry.item.qty);
-      qtyInput.step = "1";
-      const initQty = preserve && prevQty.has(entry.key) ? Math.min(entry.item.qty, prevQty.get(entry.key)) : entry.item.qty;
-      qtyInput.value = String(initQty);
-      qtyInput.setAttribute("aria-label", `${nameText} 寄出數量`);
-      const maxSpan = document.createElement("span");
-      maxSpan.textContent = `/${entry.item.qty.toLocaleString()}`;
-      qtyWrap.append(qtyInput, maxSpan);
-      row.append(qtyWrap);
+    for (const entry of group.items) {
+      const idx = mailList.length;
+      mailList.push(entry);
+      iconIds.push(entry.item.itemId);
+
+      const cardLabels = resolveCardLabels(entry.item, names);
+      const carded = cardLabels.length > 0;
+      const refined = isRefinedEquip(entry.item);
+
+      const row = document.createElement("div");
+      row.className = `mail-row${carded ? " is-carded" : ""}${refined ? " is-refined" : ""}`;
+      row.dataset.idx = String(idx);
+
+      const label = document.createElement("label");
+      label.className = "mail-row-main";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "mail-item-cb";
+      input.checked = prevChecked.get(entry.key) === true;
+
+      const body = document.createElement("span");
+      body.className = "gear-item-body";
+
+      if (includeStorage) {
+        const badge = document.createElement("span");
+        badge.className = "mail-source-tag";
+        badge.dataset.src = entry.source;
+        badge.textContent = entry.source === "storage" ? "倉庫" : "背包";
+        body.append(badge);
+      }
+
+      if (refined) {
+        const refBadge = document.createElement("span");
+        refBadge.className = "item-tag tag-refine";
+        refBadge.textContent = `+${entry.item.refine}`;
+        body.append(refBadge);
+      }
+
+      const slotText = slotLabel(entry.item);
+      const idLabel = entry.source === "storage" ? `倉#${entry.item.sid}` : `#${entry.item.uid}`;
+      const showQtyInput = entry.stackable && entry.item.qty > 1;
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "mail-row-name";
+      const displayTitle = group.items.length === 1
+        ? `${entry.baseName}${slotText}`
+        : (slotText || entry.baseName);
+      nameSpan.textContent = showQtyInput
+        ? `${displayTitle}（${idLabel}）`
+        : `${displayTitle} ×${entry.item.qty.toLocaleString()}（${idLabel}）`;
+      nameSpan.title = `${formatMailItemName(entry.item, names)}${slotText} ×${entry.item.qty.toLocaleString()}（${idLabel}）`;
+      body.append(nameSpan);
+
+      if (carded) {
+        const cardBadge = document.createElement("span");
+        cardBadge.className = "item-tag tag-card";
+        cardBadge.title = `已插卡：${cardLabels.join("、")}`;
+        cardBadge.textContent = `🃏 ${cardLabels.join("、")}`;
+        body.append(cardBadge);
+      }
+      if (entry.item.unidentified) {
+        const uBadge = document.createElement("span");
+        uBadge.className = "item-tag tag-warn";
+        uBadge.textContent = "未鑑定";
+        body.append(uBadge);
+      }
+      if (entry.item.broken) {
+        const bBadge = document.createElement("span");
+        bBadge.className = "item-tag tag-warn";
+        bBadge.textContent = "損壞";
+        body.append(bBadge);
+      }
+
+      if (group.items.length === 1) {
+        label.append(input, makeItemIconEl(entry.item.itemId), body);
+      } else {
+        label.append(input, body);
+      }
+      row.append(label);
+
+      if (showQtyInput) {
+        const qtyWrap = document.createElement("span");
+        qtyWrap.className = "mail-qty-wrap";
+        const qtyInput = document.createElement("input");
+        qtyInput.type = "number";
+        qtyInput.className = "mail-qty-input";
+        qtyInput.min = "1";
+        qtyInput.max = String(entry.item.qty);
+        qtyInput.step = "1";
+        const initQty = preserve && prevQty.has(entry.key) ? Math.min(entry.item.qty, prevQty.get(entry.key)) : entry.item.qty;
+        qtyInput.value = String(initQty);
+        qtyInput.setAttribute("aria-label", `${entry.baseName} 寄出數量`);
+        const maxSpan = document.createElement("span");
+        maxSpan.textContent = `/${entry.item.qty.toLocaleString()}`;
+        qtyWrap.append(qtyInput, maxSpan);
+        row.append(qtyWrap);
+      }
+      groupEl.append(row);
     }
-    return row;
-  }));
+    frag.append(groupEl);
+  }
+
+  mailItemsEl.replaceChildren(frag);
   mailGear.disabled = busy || needsRefresh || !mailList.length;
   applyMailFilter();
+  void hydrateItemIcons(iconIds);
 }
 
 async function runMailBatch() {
@@ -2263,7 +2718,10 @@ async function runMailBatch() {
     refresh.disabled = mailTo.disabled = mailNote.disabled = mailIncludeStorage.disabled = false;
     mailStop.disabled = true;
     if (submitted) {
-      for (const row of mailItemsEl.children) rowCheckbox(row).checked = false;
+      for (const row of mailItemRows()) {
+        const cb = rowCheckbox(row);
+        if (cb) cb.checked = false;
+      }
       await loadGear(true);
     } else {
       renderMailItems(true);
@@ -2276,7 +2734,10 @@ loadMailPrefs();
 mailTo.oninput = () => { saveMailPrefs(); updateMailPlan(); };
 mailNote.oninput = () => { saveMailPrefs(); updateMailPlan(); };
 $("mail-clear").onclick = () => {
-  for (const row of mailItemsEl.children) rowCheckbox(row).checked = false;
+  for (const row of mailItemRows()) {
+    const cb = rowCheckbox(row);
+    if (cb) cb.checked = false;
+  }
   updateMailPlan();
 };
 mailIncludeStorage.onchange = async () => {
@@ -2293,7 +2754,7 @@ mailQuery.oninput = applyMailFilter;
 mailLocation.onchange = applyMailFilter;
 mailCategory.onchange = applyMailFilter;
 mailSelectAll.onchange = () => {
-  for (const row of mailItemsEl.children) {
+  for (const row of mailItemRows()) {
     if (!row.hidden) {
       const cb = rowCheckbox(row);
       if (cb) cb.checked = mailSelectAll.checked;
@@ -2375,7 +2836,14 @@ $("market-buy").onclick = buyMarket;
 
 const tabs = [...$("tool-tabs").querySelectorAll('[role="tab"]')];
 
+function visibleTabs() {
+  return tabs.filter(tab => !tab.hidden);
+}
+
 function activateToolTab(active, focus = false) {
+  if (!active || active.hidden) {
+    active = visibleTabs()[0] || $("tab-refine");
+  }
   for (const tab of tabs) {
     const selected = tab === active;
     tab.setAttribute("aria-selected", String(selected));
@@ -2390,7 +2858,7 @@ function activateToolTab(active, focus = false) {
   if (active.id === "tab-mail" && !busy && !needsRefresh) {
     void ensureMailMeta();
   }
-  if (active.id === "tab-blackjack" && !busy && casinoReady) {
+  if (active.id === "tab-blackjack" && ownerUnlocked && !busy && casinoReady) {
     void ensureActiveCasinoState();
   }
 }
@@ -3345,31 +3813,32 @@ if (bjResetStats) {
 loadCasinoPrefs();
 renderBlackjackStats();
 
-try {
-  const savedTabId = localStorage.getItem(storageKeys.activeTab);
-  const savedTab = tabs.find(tab => tab.id === savedTabId);
-  if (savedTab) activateToolTab(savedTab);
-} catch {}
+// Initial saved tab is restored in initialize() after detectOwnerAccess() completes.
 
 for (const tab of tabs) {
   tab.onclick = () => activateToolTab(tab);
   tab.onkeydown = event => {
-    const index = tabs.indexOf(tab);
+    const vis = visibleTabs();
+    const index = vis.indexOf(tab);
+    if (index < 0) return;
     const next = {
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
-      ArrowRight: (index + 1) % tabs.length,
+      ArrowLeft: (index + vis.length - 1) % vis.length,
+      ArrowRight: (index + 1) % vis.length,
       Home: 0,
-      End: tabs.length - 1,
+      End: vis.length - 1,
     }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    activateToolTab(tabs[next], true);
+    activateToolTab(vis[next], true);
   };
 }
 
 all.onchange = () => {
-  for (const row of selection.children) {
-    if (!row.hidden) row.firstElementChild.checked = all.checked;
+  for (const row of equipmentItemRows()) {
+    if (row.hidden) continue;
+    if (all.checked && row.dataset.hasCards === "1") continue;
+    const cb = equipmentRowCheckbox(row);
+    if (cb) cb.checked = all.checked;
   }
   updatePlan();
 };
@@ -3422,7 +3891,7 @@ $("settings-import").onclick = async () => {
     loadMarketPrefs();
     loadMailPrefs();
     loadCasinoPrefs();
-    const savedTab = tabs.find(tab => tab.id === imported.activeTab);
+    const savedTab = visibleTabs().find(tab => tab.id === imported.activeTab);
     if (savedTab) activateToolTab(savedTab);
     $("settings-status").textContent = "已匯入並套用所有設定。";
     if (catalog) await loadGear(true);
@@ -3505,6 +3974,12 @@ async function initialize(preserve = false) {
   $("open-floating").hidden = floating || embedded;
   character.textContent = "讀取目前角色中…";
   try {
+    await detectOwnerAccess();
+    try {
+      const savedTabId = localStorage.getItem(storageKeys.activeTab);
+      const savedTab = visibleTabs().find(tab => tab.id === savedTabId);
+      if (savedTab) activateToolTab(savedTab);
+    } catch {}
     if (!isPreview) {
       if (!chrome.tabs?.query || !chrome.scripting?.executeScript) {
         throw new Error("擴充權限尚未載入，請在 chrome://extensions 重新載入。");
@@ -3548,7 +4023,7 @@ window.addEventListener("message", event => {
   const msg = event.data;
   if (event.source !== window.parent || event.origin !== location.origin || !msg || typeof msg !== "object") return;
   if (msg.type === "vault-tools:activate" && msg.tab) {
-    const targetTab = tabs.find(t => t.id === "tab-" + msg.tab);
+    const targetTab = visibleTabs().find(t => t.id === "tab-" + msg.tab);
     if (targetTab) activateToolTab(targetTab);
   } else if (msg.type === "vault-tools:refresh" && !busy) {
     scheduleSync(true);
