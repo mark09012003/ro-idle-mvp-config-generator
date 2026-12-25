@@ -354,3 +354,19 @@ test("listNextJobBranches and computeJobChangeAdvice recommend exact 2nd-job cha
   assert.equal(advLK.secondMaxPts, 69);
   assert.equal(advLK.totalMaxPts, 118);
 });
+
+test("getVisibleTiers hides Novice column by default for 2nd-job graphs and reveals it when checked", () => {
+  const gNov = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "novice");
+  const gSwd = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "swordman");
+  const gKnt = Sk.buildJobSkillGraph(SAMPLE_TREES, SAMPLE_LABELS, "knight");
+
+  // Novice and 1st-job always keep Novice visible
+  assert.equal(Sk.hasCollapsibleNoviceTier(gNov), false);
+  assert.equal(Sk.hasCollapsibleNoviceTier(gSwd), false);
+  assert.deepEqual(Sk.getVisibleTiers(gSwd, false).map((t) => t.jobId), ["novice", "swordman"]);
+
+  // 2nd-job hides Novice by default (shows 1st + 2nd), and reveals Novice when showNovice=true
+  assert.equal(Sk.hasCollapsibleNoviceTier(gKnt), true);
+  assert.deepEqual(Sk.getVisibleTiers(gKnt, false).map((t) => t.jobId), ["swordman", "knight"]);
+  assert.deepEqual(Sk.getVisibleTiers(gKnt, true).map((t) => t.jobId), ["novice", "swordman", "knight"]);
+});

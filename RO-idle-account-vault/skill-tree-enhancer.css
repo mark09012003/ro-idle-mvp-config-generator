@@ -40,6 +40,26 @@
   font-weight: 700;
 }
 
+.pq-sk-novice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-dim, #64748b);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.pq-sk-novice-toggle[hidden] {
+  display: none !important;
+}
+
+.pq-sk-novice-cb {
+  margin: 0;
+  cursor: pointer;
+}
+
 .pq-sk-preview-group {
   display: inline-flex;
   flex-wrap: wrap;
@@ -114,7 +134,7 @@
 }
 
 .pq-sk-board.pq-sk-cols-2 {
-  grid-template-columns: minmax(268px, 0.95fr) minmax(280px, 1.05fr);
+  grid-template-columns: repeat(2, minmax(272px, 1fr));
 }
 
 .pq-sk-board.pq-sk-cols-3 {

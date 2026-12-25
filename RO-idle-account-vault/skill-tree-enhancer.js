@@ -1,6 +1,23 @@
 (function (root) {
   const TIER_PREFIXES = ["初學", "一轉", "二轉", "三轉"];
   const VIEW_MODE_STORAGE_KEY = "pq_sk_view_mode_v2";
+  const SHOW_NOVICE_STORAGE_KEY = "pq_sk_show_novice_v1";
+
+  function isNoviceJobId(jobId) {
+    return jobId === "novice" || jobId === "novice_high";
+  }
+
+  function hasCollapsibleNoviceTier(graph) {
+    return Boolean(graph && Array.isArray(graph.tiers) && graph.tiers.length >= 3 && isNoviceJobId(graph.tiers[0]?.jobId));
+  }
+
+  function getVisibleTiers(graph, showNovice = false) {
+    if (!graph || !Array.isArray(graph.tiers)) return [];
+    if (!showNovice && hasCollapsibleNoviceTier(graph)) {
+      return graph.tiers.filter((t) => !isNoviceJobId(t.jobId));
+    }
+    return graph.tiers;
+  }
 
   function parseSkillLevelText(text) {
     const m = String(text || "").match(/Lv\s*(\d+)\s*\/\s*(\d+)/i);
@@ -676,6 +693,8 @@
     computeSkillMinTarget,
     listNextJobBranches,
     computeJobChangeAdvice,
+    hasCollapsibleNoviceTier,
+    getVisibleTiers,
   };
 
   root.PQSkillTreeEnhancer = exported;
@@ -706,7 +725,8 @@
   let simPreviewList = [];
   let observedLevelsByChar = new Map();
   let pinnedSkillIds = new Set();
-  let viewMode = "columns"; // "columns" (clean 3-col like ro.ntome.com) | "native"
+  let viewMode = "columns"; // "columns" (clean multi-col like ro.ntome.com) | "native"
+  let showNoviceCol = false; // Default hidden once 2nd job (3+ tiers); user can toggle via checkbox
   let enhancing = false;
   let allocating = false;
   let committing = false;
@@ -722,7 +742,17 @@
   try {
     const savedMode = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
     if (savedMode === "native") viewMode = "native";
+    const savedNovice = window.localStorage.getItem(SHOW_NOVICE_STORAGE_KEY);
+    if (savedNovice === "1") showNoviceCol = true;
   } catch {}
+
+  function setShowNoviceCol(next) {
+    showNoviceCol = Boolean(next);
+    try {
+      window.localStorage.setItem(SHOW_NOVICE_STORAGE_KEY, showNoviceCol ? "1" : "0");
+    } catch {}
+    hideTooltip();
+  }
 
   function setViewMode(next) {
     viewMode = next === "native" ? "native" : "columns";
@@ -1680,7 +1710,7 @@
     tip.style.top = `${Math.round(top)}px`;
   }
 
-  function ensureToolbar(panel, eff, nextBranches = []) {
+  function ensureToolbar(panel, eff, nextBranches = [], displayGraph = null) {
     const { remainingPoints, spentPoints, isPreviewSim, jobChangeAdvice } = eff;
     let bar = panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!bar) {
@@ -1696,6 +1726,18 @@
         void enhanceVisiblePanel();
       });
 
+      const noviceToggle = document.createElement("label");
+      noviceToggle.className = "pq-sk-novice-toggle";
+      noviceToggle.title = "二轉後預設隱藏初學者欄以騰出空間，勾選可重新顯示初學者技能";
+      const noviceCb = document.createElement("input");
+      noviceCb.type = "checkbox";
+      noviceCb.className = "pq-sk-novice-cb";
+      noviceCb.addEventListener("change", () => {
+        setShowNoviceCol(noviceCb.checked);
+        void enhanceVisiblePanel();
+      });
+      noviceToggle.append(noviceCb, document.createTextNode("顯示初學"));
+
       const previewGroup = document.createElement("div");
       previewGroup.className = "pq-sk-preview-group";
 
@@ -1705,17 +1747,25 @@
       const hint = document.createElement("span");
       hint.className = "pq-sk-hint";
 
-      bar.append(modeBtn, previewGroup, ptsBadge, hint);
+      bar.append(modeBtn, noviceToggle, previewGroup, ptsBadge, hint);
       panel.section.append(bar);
     }
 
     const modeBtn = bar.querySelector(".pq-sk-mode-btn");
-    const nextLabel = viewMode === "columns" ? "三欄模式" : "原版分頁";
+    const nextLabel = viewMode === "columns" ? "並排模式" : "原版分頁";
     if (modeBtn.textContent !== nextLabel) modeBtn.textContent = nextLabel;
     modeBtn.setAttribute("aria-pressed", String(viewMode === "columns"));
     modeBtn.title = viewMode === "columns"
       ? "切換回遊戲原版分頁清單"
-      : "切換為初學／一轉／二轉三欄配點";
+      : "切換為多欄並排技能配點";
+
+    const noviceToggle = bar.querySelector(".pq-sk-novice-toggle");
+    const noviceCb = bar.querySelector(".pq-sk-novice-cb");
+    const canToggleNovice = viewMode === "columns" && hasCollapsibleNoviceTier(displayGraph);
+    noviceToggle.hidden = !canToggleNovice;
+    if (noviceCb && noviceCb.checked !== showNoviceCol) {
+      noviceCb.checked = showNoviceCol;
+    }
 
     const previewGroup = bar.querySelector(".pq-sk-preview-group");
     const showPreviewControls = viewMode === "columns" && Array.isArray(nextBranches) && nextBranches.length > 0;
@@ -1802,9 +1852,12 @@
     }
     wrap.hidden = false;
 
+    const visibleTiers = getVisibleTiers(graph, showNoviceCol);
     const boardSig = JSON.stringify([
       graph.jobId,
       Boolean(eff.isPreviewSim),
+      showNoviceCol,
+      visibleTiers.map((t) => t.jobId),
       eff.remainingPoints,
       eff.spentPoints,
       eff.jobLv,
@@ -1817,7 +1870,7 @@
       commitError,
       skillIconEpoch,
       [...pinnedSkillIds].sort(),
-      graph.tiers.map((t) => t.entries.map((e) => [e.id, eff.levels[e.id] || 0, eff.addedBySkill[e.id] || 0])),
+      visibleTiers.map((t) => t.entries.map((e) => [e.id, eff.levels[e.id] || 0, eff.addedBySkill[e.id] || 0])),
     ]);
     if (wrap.dataset.pqSkSig === boardSig && wrap.firstElementChild) {
       return;
@@ -1825,10 +1878,10 @@
     wrap.dataset.pqSkSig = boardSig;
 
     const board = document.createElement("div");
-    board.className = `pq-sk-board pq-sk-cols-${Math.min(Math.max(graph.tiers.length, 1), 4)}`;
+    board.className = `pq-sk-board pq-sk-cols-${Math.min(Math.max(visibleTiers.length, 1), 4)}`;
 
     const totalTiers = graph.tiers.length;
-    for (const tier of graph.tiers) {
+    for (const tier of visibleTiers) {
       const col = document.createElement("div");
       col.className = "pq-sk-col";
       col.dataset.pqSkTier = String(tier.tierIndex);
@@ -2287,7 +2340,7 @@
         freshPanel.tablist.classList.toggle("pq-sk-hidden-tablist", isColMode);
       }
 
-      ensureToolbar(freshPanel, eff, nextBranches);
+      ensureToolbar(freshPanel, eff, nextBranches, displayGraph);
 
       if (isColMode) {
         renderColumnsBoard(freshPanel, displayGraph, eff);
