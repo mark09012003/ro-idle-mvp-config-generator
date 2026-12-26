@@ -6,6 +6,72 @@
   const WARP_FEE_FREE_MAP_LV = 30;
   const WARP_PORTAL_SKILL = "AL_WARP";
   const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
+  const MAP_THUMB_PATH_RE = /^client\/(?:map\/[^/]+\.png|backdrop\/map\/[^/]+\.jpg)$/;
+
+  function toAssetBlob(raw, mimeType = "image/png") {
+    if (!raw) return null;
+    if (typeof Blob !== "undefined" && raw instanceof Blob) {
+      return raw.type ? raw : raw.slice(0, raw.size, mimeType);
+    }
+    if (raw instanceof Uint8Array || raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+      return typeof Blob !== "undefined" ? new Blob([raw], { type: mimeType }) : null;
+    }
+    if (typeof raw === "object") {
+      if (typeof Blob !== "undefined" && raw.blob instanceof Blob) {
+        return raw.blob.type ? raw.blob : raw.blob.slice(0, raw.blob.size, mimeType);
+      }
+      if (raw.bytes) {
+        return typeof Blob !== "undefined" ? new Blob([raw.bytes], { type: raw.type || mimeType }) : null;
+      }
+    }
+    return null;
+  }
+
+  function collectMapThumbEntriesFromPack({ baseRecord = null, watchEntries = [] } = {}) {
+    const entries = new Map();
+    if (baseRecord && baseRecord.enabled !== false) {
+      const fileMap = baseRecord.files instanceof Map
+        ? baseRecord.files
+        : (baseRecord.data instanceof Map ? baseRecord.data : null);
+      if (fileMap) {
+        for (const [p, raw] of fileMap.entries()) {
+          if (typeof p !== "string" || !MAP_THUMB_PATH_RE.test(p)) continue;
+          const mime = p.endsWith(".jpg") ? "image/jpeg" : "image/png";
+          entries.set(p, () => toAssetBlob(raw, mime));
+        }
+      }
+    }
+    const sortedWatch = (Array.isArray(watchEntries) ? watchEntries : [])
+      .slice()
+      .sort((a, b) => String(a?.group || "").localeCompare(String(b?.group || "")));
+    for (const w of sortedWatch) {
+      const archive = w?.archive;
+      const table = w?.indexTable;
+      if (!archive || typeof archive.slice !== "function" || !table || typeof table !== "object") continue;
+      for (const [p, range] of Object.entries(table)) {
+        if (entries.has(p) || !MAP_THUMB_PATH_RE.test(p)) continue;
+        if (!Array.isArray(range) || range.length < 2) continue;
+        const start = Number(range[0]);
+        const size = Number(range[1]);
+        if (!Number.isFinite(start) || !Number.isFinite(size) || start < 0 || size <= 0) continue;
+        const mime = p.endsWith(".jpg") ? "image/jpeg" : "image/png";
+        entries.set(p, () => archive.slice(start, start + size, mime));
+      }
+    }
+    return entries;
+  }
+
+  function resolveMapThumbCandidate(mapId, lookupFn) {
+    const id = String(mapId || "").trim();
+    if (!id || typeof lookupFn !== "function") return null;
+    const miniPath = `client/map/${id}.png`;
+    const miniBlob = lookupFn(miniPath);
+    if (miniBlob) return { path: miniPath, isScene: false, blob: miniBlob };
+    const scenePath = `client/backdrop/map/${id}.jpg`;
+    const sceneBlob = lookupFn(scenePath);
+    if (sceneBlob) return { path: scenePath, isScene: true, blob: sceneBlob };
+    return null;
+  }
 
   function formatCompactMinutes(totalMins) {
     const m = Math.max(1, Math.round(Number(totalMins) || 0));
@@ -331,6 +397,9 @@
     filterMapPickerEntries,
     findLocationPanel,
     isNativeMapPickerDrawer,
+    toAssetBlob,
+    collectMapThumbEntriesFromPack,
+    resolveMapThumbCandidate,
   };
 
   root.PQConsoleLocationEnhancer = exported;
@@ -385,12 +454,17 @@
     popFetchedAt: 0,
     favMaps: new Set(readStrListPref(LS_MAP_FAVS_KEY)),
     recentMaps: readStrListPref(LS_MAP_RECENT_KEY).slice(0, 8),
+    watchManifest: {},
+    thumbPackPromise: null,
+    thumbPackManifestKey: "",
+    thumbUrlCache: new Map(),
     modal: {
       open: false,
       tab: "all",
       region: "",
       query: "",
       selectedId: "",
+      detailRenderSeq: 0,
       backdropEl: null,
       listEl: null,
       detailEl: null,
@@ -455,6 +529,17 @@
         keys: ["roCatalog", "marketTowns", "monsterMeta", "mapDrops", "itemLabels"],
       });
       const cats = res?.ok && res.catalogs ? res.catalogs : {};
+      const nextWatchManifest = res?.meta?.watchManifest && typeof res.meta.watchManifest === "object"
+        ? res.meta.watchManifest
+        : null;
+      if (nextWatchManifest) {
+        const nextKey = Object.keys(nextWatchManifest).sort().join(",");
+        if (nextKey !== state.thumbPackManifestKey) {
+          state.watchManifest = nextWatchManifest;
+          state.thumbPackPromise = null;
+          clearThumbUrlCache();
+        }
+      }
       const entries = buildMapPickerCatalog(cats);
       state.mapEntries = entries;
       state.mapEntryById.clear();
@@ -663,9 +748,130 @@
     return set;
   }
 
+  function clearThumbUrlCache() {
+    for (const item of state.thumbUrlCache.values()) {
+      if (item?.url) {
+        try { URL.revokeObjectURL(item.url); } catch {}
+      }
+    }
+    state.thumbUrlCache.clear();
+  }
+
+  async function loadLocalMapThumbPack() {
+    const manifestKey = Object.keys(state.watchManifest || {}).sort().join(",");
+    if (state.thumbPackPromise && state.thumbPackManifestKey === manifestKey) {
+      return state.thumbPackPromise;
+    }
+    state.thumbPackManifestKey = manifestKey;
+    const promise = (async () => {
+      if (typeof indexedDB === "undefined") return new Map();
+      try {
+        if (typeof indexedDB.databases === "function") {
+          const dbs = await indexedDB.databases().catch(() => null);
+          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) {
+            return new Map();
+          }
+        }
+        const records = await new Promise((resolve) => {
+          let aborted = false;
+          const req = indexedDB.open("norn-resource-pack", 1);
+          req.onupgradeneeded = () => {
+            aborted = true;
+            try { req.transaction?.abort(); } catch {}
+          };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (aborted || !db.objectStoreNames.contains("packs")) {
+              db.close();
+              resolve(null);
+              return;
+            }
+            try {
+              const tx = db.transaction("packs", "readonly");
+              const store = tx.objectStore("packs");
+              const keysReq = store.getAllKeys();
+              const valsReq = store.getAll();
+              tx.oncomplete = () => {
+                db.close();
+                const keys = keysReq.result || [];
+                const vals = valsReq.result || [];
+                const map = new Map();
+                for (let i = 0; i < keys.length; i += 1) map.set(String(keys[i]), vals[i]);
+                resolve(map);
+              };
+              tx.onerror = () => { db.close(); resolve(null); };
+              tx.onabort = () => { db.close(); resolve(null); };
+            } catch {
+              db.close();
+              resolve(null);
+            }
+          };
+        });
+        if (!records || records.size === 0) return new Map();
+
+        const baseRecord = records.get("current") || null;
+        const watchEntries = [];
+        const wm = state.watchManifest && typeof state.watchManifest === "object" ? state.watchManifest : {};
+        const watchKeys = [...records.keys()].filter((k) => k.startsWith("watch:")).sort();
+        for (const wk of watchKeys) {
+          const entry = records.get(wk);
+          if (!entry || typeof entry !== "object") continue;
+          const group = String(entry.group || wk.slice(6));
+          const meta = wm[group];
+          const archive = entry.archive instanceof Blob
+            ? entry.archive
+            : (entry.bytes ? new Blob([entry.bytes], { type: "application/zip" }) : null);
+          if (!archive || !meta || !Number.isFinite(meta.offset) || !Number.isFinite(meta.length)) continue;
+          if (archive.size < meta.offset + meta.length) continue;
+          try {
+            const indexTable = JSON.parse(await archive.slice(meta.offset, meta.offset + meta.length).text());
+            if (indexTable && typeof indexTable === "object") {
+              watchEntries.push({ group, archive, indexTable });
+            }
+          } catch {}
+        }
+        return collectMapThumbEntriesFromPack({ baseRecord, watchEntries });
+      } catch {
+        return new Map();
+      }
+    })();
+
+    state.thumbPackPromise = promise;
+    const result = await promise;
+    if (result.size === 0 && state.thumbPackPromise === promise) {
+      // Allow retrying on next modal open if user installs a resource pack later
+      state.thumbPackPromise = null;
+    }
+    return result;
+  }
+
+  async function resolveMapThumbUrl(mapId) {
+    const id = String(mapId || "").trim();
+    if (!id) return null;
+    if (state.thumbUrlCache.has(id)) return state.thumbUrlCache.get(id);
+    const packEntries = await loadLocalMapThumbPack();
+    if (!packEntries || packEntries.size === 0) return null;
+    const hit = resolveMapThumbCandidate(id, (p) => {
+      const getter = packEntries.get(p);
+      return typeof getter === "function" ? getter() : null;
+    });
+    if (!hit || !hit.blob) {
+      state.thumbUrlCache.set(id, null);
+      return null;
+    }
+    if (state.thumbUrlCache.size >= 100) clearThumbUrlCache();
+    const url = URL.createObjectURL(hit.blob);
+    const val = { url, isScene: hit.isScene };
+    state.thumbUrlCache.set(id, val);
+    return val;
+  }
+
   function renderMapModalDetail(entry) {
     const detail = state.modal.detailEl;
     if (!detail) return;
+    const renderSeq = ++state.modal.detailRenderSeq;
     detail.replaceChildren();
     const curMapId = String(state.snapshot?.mapId || "");
     const dead = state.snapshot?.activity === "dead";
@@ -703,6 +909,54 @@
     meta.textContent = metaParts.join(" · ");
     head.append(nm, meta);
     detail.append(head);
+
+    // Map preview image (directly above 傳送費用)
+    const thumbBox = document.createElement("figure");
+    thumbBox.className = "pq-map-thumb-box";
+    thumbBox.setAttribute("data-pq-map-thumb", "1");
+    thumbBox.hidden = true;
+    const thumbImg = document.createElement("img");
+    thumbImg.className = "pq-map-thumb-img";
+    thumbImg.alt = entry.name;
+    thumbImg.decoding = "async";
+    thumbImg.title = "點擊放大／還原地圖預覽";
+    thumbImg.addEventListener("click", () => {
+      thumbBox.classList.toggle("is-zoomed");
+    });
+    thumbImg.addEventListener("error", () => {
+      thumbBox.hidden = true;
+    });
+    const thumbCap = document.createElement("figcaption");
+    thumbCap.className = "pq-map-thumb-cap";
+    thumbCap.hidden = true;
+    thumbBox.append(thumbImg, thumbCap);
+    detail.append(thumbBox);
+
+    const applyThumb = (thumb) => {
+      if (!thumb || !thumb.url) {
+        thumbBox.hidden = true;
+        return;
+      }
+      thumbBox.classList.toggle("is-scene", Boolean(thumb.isScene));
+      thumbImg.src = thumb.url;
+      if (thumb.isScene) {
+        thumbCap.textContent = "場景預覽（無小地圖）";
+        thumbCap.hidden = false;
+      } else {
+        thumbCap.textContent = "";
+        thumbCap.hidden = true;
+      }
+      thumbBox.hidden = false;
+    };
+
+    if (state.thumbUrlCache.has(entry.id)) {
+      applyThumb(state.thumbUrlCache.get(entry.id));
+    } else {
+      void resolveMapThumbUrl(entry.id).then((thumb) => {
+        if (!state.modal.open || state.modal.detailRenderSeq !== renderSeq || !thumbBox.isConnected) return;
+        applyThumb(thumb);
+      });
+    }
 
     // Cost block
     const costSec = document.createElement("div");

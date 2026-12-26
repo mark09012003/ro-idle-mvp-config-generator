@@ -184,3 +184,64 @@ test("buildMapPickerCatalog, computeMapWarpFee, and filterMapPickerEntries handl
   assert.deepEqual(L.filterMapPickerEntries(catalog, { tab: "mvp" }).map((m) => m.id), ["prt_maze03"]);
   assert.deepEqual(L.filterMapPickerEntries(catalog, { tab: "town" }).map((m) => m.id).sort(), ["morocc", "prontera"]);
 });
+
+test("collectMapThumbEntriesFromPack and resolveMapThumbCandidate prioritize minimap over scene backdrop and combine base + watch packs", async () => {
+  const pngA = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+  const jpgB = new Uint8Array([255, 216, 255, 4, 5, 6]);
+  const watchPng = new Uint8Array([137, 80, 78, 71, 9, 8, 7]);
+  const watchArchive = new Blob([new Uint8Array([0, 0, 0, 0]), watchPng, jpgB]);
+
+  const entries = L.collectMapThumbEntriesFromPack({
+    baseRecord: {
+      enabled: true,
+      files: new Map([
+        ["client/map/gl_knt02.png", new Blob([pngA], { type: "image/png" })],
+        ["client/backdrop/map/gl_knt02.jpg", new Blob([jpgB], { type: "image/jpeg" })],
+        ["client/backdrop/map/prt_maze03.jpg", { type: "image/jpeg", bytes: jpgB.buffer }],
+        ["client/item/501.png", new Blob([pngA], { type: "image/png" })],
+      ]),
+    },
+    watchEntries: [
+      {
+        group: "atlas",
+        archive: watchArchive,
+        indexTable: {
+          "client/map/gl_knt02.png": [4, watchPng.length], // should NOT override base pack
+          "client/map/nif_fild02.png": [4, watchPng.length],
+          "client/backdrop/map/moc_pryd04.jpg": [4 + watchPng.length, jpgB.length],
+          "client/monster/1002.png": [0, 4], // ignored non-map path
+        },
+      },
+    ],
+  });
+
+  // Non-map entries are filtered out to keep lookup compact
+  assert.equal(entries.has("client/item/501.png"), false);
+  assert.equal(entries.has("client/monster/1002.png"), false);
+
+  const lookup = (p) => entries.get(p)?.() || null;
+
+  // 1. Both minimap and backdrop exist -> prefer minimap from base pack (not overridden by watch pack)
+  const gl = L.resolveMapThumbCandidate("gl_knt02", lookup);
+  assert.equal(gl.isScene, false);
+  assert.equal(gl.path, "client/map/gl_knt02.png");
+  assert.deepEqual(new Uint8Array(await gl.blob.arrayBuffer()), pngA);
+
+  // 2. Only scene backdrop exists -> fallback to backdrop with isScene = true
+  const maze = L.resolveMapThumbCandidate("prt_maze03", lookup);
+  assert.equal(maze.isScene, true);
+  assert.equal(maze.path, "client/backdrop/map/prt_maze03.jpg");
+  assert.deepEqual(new Uint8Array(await maze.blob.arrayBuffer()), jpgB);
+
+  // 3. Watch pack (atlas) minimap & backdrop slices resolve cleanly
+  const nif = L.resolveMapThumbCandidate("nif_fild02", lookup);
+  assert.equal(nif.isScene, false);
+  assert.deepEqual(new Uint8Array(await nif.blob.arrayBuffer()), watchPng);
+
+  const moc = L.resolveMapThumbCandidate("moc_pryd04", lookup);
+  assert.equal(moc.isScene, true);
+  assert.deepEqual(new Uint8Array(await moc.blob.arrayBuffer()), jpgB);
+
+  // 4. Missing map returns null
+  assert.equal(L.resolveMapThumbCandidate("prontera", lookup), null);
+});
