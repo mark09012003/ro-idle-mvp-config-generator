@@ -284,6 +284,13 @@ test("classifyRotationStatus keeps short timer in header pill and moves long tea
   const paused = L.classifyRotationStatus("已暫停（跟著隊長 P大神官Q 的地圖輪替）");
   assert.equal(paused.pillText, "");
   assert.equal(paused.isWarn, true);
+
+  // Alive-only filter button MUST stay visible while active even if aliveTotal drops to 0 or equals total
+  assert.equal(L.shouldShowAliveFilterButton({ mvpOpen: true, mvpAliveOnly: true, aliveTotal: 0, total: 12 }), true);
+  assert.equal(L.shouldShowAliveFilterButton({ mvpOpen: true, mvpAliveOnly: true, aliveTotal: 12, total: 12 }), true);
+  assert.equal(L.shouldShowAliveFilterButton({ mvpOpen: true, mvpAliveOnly: false, aliveTotal: 0, total: 12 }), false);
+  assert.equal(L.shouldShowAliveFilterButton({ mvpOpen: true, mvpAliveOnly: false, aliveTotal: 3, total: 12 }), true);
+  assert.equal(L.shouldShowAliveFilterButton({ mvpOpen: false, mvpAliveOnly: true, aliveTotal: 0, total: 12 }), false);
 });
 
 test("buildMonsterDetailModel and buildItemDetailModel assemble stats, element weaknesses, drops, and reverse sources", () => {

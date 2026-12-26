@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 地點與戰況增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.41.1
+// @version      1.41.2
 // @description  重製 playpq.com 主控台「地點與戰況／地點與目標」面板：零閃爍更新、傳送之陣一鍵前往、隊友輪替防擠壓、點擊目前地圖看詳情、彈出式選圖視窗（支援地圖／怪物／掉落物反查、小地圖預覽、怪物與道具詳情交叉跳轉）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -1800,6 +1800,12 @@
     ],
   ];
 
+  function shouldShowAliveFilterButton({ mvpOpen = false, mvpAliveOnly = false, aliveTotal = 0, total = 0 } = {}) {
+    if (!mvpOpen || total <= 0) return false;
+    if (mvpAliveOnly) return true;
+    return aliveTotal > 0 && aliveTotal < total;
+  }
+
   function classifyRotationStatus(rawStatus) {
     const raw = String(rawStatus || "").trim();
     if (!raw) return { pillText: "", bannerText: "", isWarn: false };
@@ -2486,6 +2492,7 @@
     collectMapThumbEntriesFromPack,
     resolveMapThumbCandidate,
     classifyRotationStatus,
+    shouldShowAliveFilterButton,
     formatDropRate,
     getElementModifiers,
     buildMonsterDetailModel,
@@ -4813,14 +4820,24 @@
       shell.aliveBadge.textContent = `活 ${aliveTotal}`;
       shell.respawnBadge.hidden = respawnTotal === 0;
       shell.respawnBadge.textContent = `重生 ${respawnTotal}`;
-      shell.aliveFilterBtn.hidden = !(state.mvpOpen && aliveTotal > 0 && aliveTotal < items.length);
+      shell.aliveFilterBtn.hidden = !shouldShowAliveFilterButton({
+        mvpOpen: state.mvpOpen,
+        mvpAliveOnly: state.mvpAliveOnly,
+        aliveTotal,
+        total: items.length,
+      });
       shell.aliveFilterBtn.classList.toggle("is-active", state.mvpAliveOnly);
+      shell.aliveFilterBtn.textContent = state.mvpAliveOnly ? "✓ 只看活著" : "只看活著";
+      shell.aliveFilterBtn.title = state.mvpAliveOnly
+        ? "目前只顯示活著的 MVP 與目前地圖（點擊取消篩選、顯示全部）"
+        : "只顯示目前活著的 MVP 地圖";
       shell.mvpListEl.hidden = !state.mvpOpen || items.length === 0;
 
       if (state.mvpOpen && items.length > 0) {
         const shown = state.mvpAliveOnly ? items.filter((it) => it.mvp.state === "alive" || it.isCurrent) : items;
+        const hiddenByFilter = items.length - shown.length;
         const listSig = JSON.stringify([
-          dead, state.busy,
+          dead, state.busy, state.mvpAliveOnly, hiddenByFilter, aliveTotal,
           shown.map((it) => [it.mapId, it.label, it.isCurrent, it.mvp.state, it.mvp.pillText]),
         ]);
         if (state.sigs.rotList !== listSig) {
@@ -4858,6 +4875,22 @@
 
             row.append(mapBtn, pill);
             frag.append(row);
+          }
+          if (state.mvpAliveOnly && hiddenByFilter > 0) {
+            const resetBtn = document.createElement("button");
+            resetBtn.type = "button";
+            resetBtn.className = "pq-loc-mini-btn";
+            resetBtn.style.width = "100%";
+            resetBtn.style.marginTop = "2px";
+            resetBtn.textContent = aliveTotal === 0
+              ? `目前沒有活著的 MVP，點此顯示全部 ${items.length} 站`
+              : `已隱藏其餘 ${hiddenByFilter} 站（點此顯示全部）`;
+            resetBtn.addEventListener("click", () => {
+              state.mvpAliveOnly = false;
+              try { localStorage.setItem(LS_MVP_ALIVE_ONLY_KEY, "0"); } catch {}
+              scheduleSync();
+            });
+            frag.append(resetBtn);
           }
           shell.mvpListEl.replaceChildren(frag);
           shell.mvpListEl.scrollTop = prevScrollTop;
