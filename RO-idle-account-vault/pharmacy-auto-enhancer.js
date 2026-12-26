@@ -3,15 +3,42 @@
   "use strict";
 
   const MEDICINE_BOWL_ID = 7134;
+  const STAR_CRUMB_ID = 1000;
+  const ELEMENT_STONES = [
+    { id: 994, key: "fire", fallback: "火靈原石" },
+    { id: 995, key: "water", fallback: "水靈原石" },
+    { id: 996, key: "wind", fallback: "風靈原石" },
+    { id: 997, key: "earth", fallback: "地靈原石" },
+  ];
+  const ANVIL_BONUS = [
+    [989, 1000],
+    [988, 500],
+    [987, 250],
+    [986, 0],
+  ];
+  const MAKE_ARROW_SP = 10;
   const SHOP_MAX_QTY = 30000;
   const CRAFT_BATCH_MAX = 1000;
   const CRAFT_LOOP_MAX = 10000;
+  const MAX_INVENTORY_SLOTS = 100;
   const RETRYABLE_CODES = new Set([
     "BUSY_CATCHING_UP",
     "SERVER_BUSY",
     "RATE_LIMITED",
     "REVISION_CONFLICT",
   ]);
+
+  const BS_CATEGORY_META = [
+    { id: "all", label: "全部", match: () => true },
+    { id: "ore", label: "礦石", match: (sk) => sk === "BS_IRON" || sk === "BS_STEEL" || sk === "BS_ENCHANTEDSTONE" },
+    { id: "BS_DAGGER", label: "短劍", match: (sk) => sk === "BS_DAGGER" },
+    { id: "BS_SWORD", label: "單手劍", match: (sk) => sk === "BS_SWORD" },
+    { id: "BS_TWOHANDSWORD", label: "雙手劍", match: (sk) => sk === "BS_TWOHANDSWORD" },
+    { id: "BS_AXE", label: "斧", match: (sk) => sk === "BS_AXE" },
+    { id: "BS_MACE", label: "鈍器", match: (sk) => sk === "BS_MACE" },
+    { id: "BS_KNUCKLE", label: "拳套", match: (sk) => sk === "BS_KNUCKLE" },
+    { id: "BS_SPEAR", label: "矛", match: (sk) => sk === "BS_SPEAR" },
+  ];
 
   // Exact Kafra storage fee table matching playpq.com gameplay.ts STORAGE_FEES
   const KAFRA_STORAGE_FEES = {
@@ -62,6 +89,72 @@
     return Math.max(1, Math.floor((base * (100 - rate)) / 100));
   }
 
+  function computeSellUnitPrice(character, baseSell) {
+    const base = Math.max(0, Number(baseSell) || 0);
+    if (base <= 0) return 0;
+    const rate = merchantRate(character?.skills?.MC_OVERCHARGE || 0);
+    return Math.floor((base * (100 + rate)) / 100);
+  }
+
+  function getRecipeSpCost(recipe, skillLv = 1) {
+    const spArr = recipe?.sp;
+    if (Array.isArray(spArr)) {
+      if (!spArr.length) return 0;
+      const idx = Math.max(0, Math.min(spArr.length - 1, Math.floor(Number(skillLv) || 1) - 1));
+      return Math.max(0, Math.floor(Number(spArr[idx]) || 0));
+    }
+    if (typeof spArr === "number" && Number.isFinite(spArr)) return Math.max(0, Math.floor(spArr));
+    if (recipe?.skill === "AM_PHARMACY") return 5;
+    if (recipe?.skill === "AL_HOLYWATER") return 10;
+    if (recipe?.skill === "ASC_CDP") return 50;
+    if (recipe?.skill === "SA_CREATECON") return 30;
+    return 0;
+  }
+
+  function getRequiredToolSpec(recipe, craftCatalog = null) {
+    const skill = String(recipe?.skill || "");
+    const items = craftCatalog?.items || {};
+    if (skill === "AM_PHARMACY") {
+      const tid = Number(craftCatalog?.toolId) || MEDICINE_BOWL_ID;
+      return {
+        buyItemId: tid,
+        qualifyingIds: [tid],
+        label: items[String(tid)]?.n || "藥缽",
+      };
+    }
+    const itemLv = Math.floor(Number(recipe?.itemLv) || 0);
+    const tools = Array.isArray(craftCatalog?.produceTools) ? craftCatalog.produceTools : [];
+    if (itemLv === 21) {
+      const hit = tools.find((t) => Number(t.lv) === 21);
+      const tid = hit ? Number(hit.id) : 612;
+      return {
+        buyItemId: tid,
+        qualifyingIds: [tid],
+        label: hit?.n || items[String(tid)]?.n || "攜帶用熔礦爐",
+      };
+    }
+    if (itemLv >= 1 && itemLv <= 3) {
+      const matches = tools
+        .filter((t) => Number(t.lv) >= itemLv && Number(t.lv) <= 3)
+        .sort((a, b) => Number(a.lv) - Number(b.lv));
+      if (matches.length) {
+        return {
+          buyItemId: Number(matches[0].id),
+          qualifyingIds: matches.map((t) => Number(t.id)),
+          label: `${itemLv} 級以上鐵鎚（買 ${matches[0].n}）`,
+        };
+      }
+      const fallbackMap = { 1: [613, 614, 615], 2: [614, 615], 3: [615] };
+      const qIds = fallbackMap[itemLv] || [613];
+      return {
+        buyItemId: qIds[0],
+        qualifyingIds: qIds,
+        label: items[String(qIds[0])]?.n || `${itemLv} 級鐵鎚`,
+      };
+    }
+    return null;
+  }
+
   function computePharmacyRateRaw(maker, itemId, roll) {
     const base = (maker.learningPotion || 0) * 50
       + (maker.skillLv || 0) * 300
@@ -98,6 +191,58 @@
     return { min: Math.min(a, b), max: Math.max(a, b) };
   }
 
+  function computeProduceRateRange(snapshot, recipe, extra = {}) {
+    if (!snapshot?.character || !recipe) return { min: 0, max: 0 };
+    const skill = String(recipe.skill || "AM_PHARMACY");
+    const itemId = Number(recipe.item);
+    if (skill === "AM_PHARMACY") return computePharmacyRateRange(snapshot, itemId);
+    if (skill === "AL_HOLYWATER" || skill === "SA_CREATECON" || itemId === STAR_CRUMB_ID) {
+      return { min: 100, max: 100 };
+    }
+    const c = snapshot.character;
+    const total = snapshot.derived?.total || c.stats || {};
+    const dex = Math.floor(Number(total.dex) || 1);
+    const luk = Math.floor(Number(total.luk) || 1);
+    const clampPct = (v) => Math.max(0, Math.min(100, Math.floor(v / 100)));
+    if (skill === "ASC_CDP") {
+      const p = clampPct(2000 + 40 * dex + 20 * luk);
+      return { min: p, max: p };
+    }
+    const jobLv = Math.floor(Number(c.jobLv) || 1);
+    const skillLv = Math.floor(Number(c.skills?.[skill]) || 0);
+    const weaponResearch = Math.floor(Number(c.skills?.BS_WEAPONRESEARCH) || 0);
+    const oridecon = Math.floor(Number(c.skills?.BS_ORIDEOCON) || 0);
+    let anvil = 0;
+    for (const [aid, bonus] of ANVIL_BONUS) {
+      if (countBagUsable(snapshot, aid) > 0) {
+        anvil = bonus;
+        break;
+      }
+    }
+    const itemLv = Math.floor(Number(recipe.itemLv) || 0);
+    const hasElement = extra?.element != null && Number(extra.element) > 0;
+    const stars = Math.max(0, Math.min(3, Math.floor(Number(extra?.stars) || 0)));
+
+    const calc = (roll) => {
+      const base = jobLv * 20 + dex * 10 + luk * 10 + roll * 10;
+      if (itemLv === 21) {
+        return base + (itemId === 998 ? 4000 : itemId === 999 ? 3000 : 1000) + skillLv * 500;
+      }
+      const wLv = Math.max(1, itemLv);
+      return base
+        + Math.floor(4 / wLv) * 1000
+        + skillLv * 500
+        + weaponResearch * 100
+        + (wLv >= 3 ? oridecon * 100 : 0)
+        - (hasElement ? 2500 : 0)
+        - stars * 1500
+        + anvil;
+    };
+    const a = clampPct(calc(1));
+    const b = clampPct(calc(100));
+    return { min: Math.min(a, b), max: Math.max(a, b) };
+  }
+
   function extractCommandView(body) {
     const view = body?.view && typeof body.view === "object" ? body.view : null;
     const snapshot = (view?.snapshot && typeof view.snapshot === "object")
@@ -118,6 +263,13 @@
     return set;
   }
 
+  function getEquippedAmmoItemId(snapshot) {
+    const ammoUid = snapshot?.equipment?.ammo;
+    if (ammoUid == null) return null;
+    const st = (Array.isArray(snapshot?.inventory) ? snapshot.inventory : []).find((x) => x && x.uid === ammoUid);
+    return st ? Number(st.itemId) : null;
+  }
+
   function countBagUsable(snapshot, itemId) {
     const id = Number(itemId);
     const worn = getEquippedUidSet(snapshot);
@@ -129,11 +281,32 @@
     return total;
   }
 
+  function countBagUsableAny(snapshot, itemIds) {
+    const set = new Set((Array.isArray(itemIds) ? itemIds : []).map(Number));
+    const worn = getEquippedUidSet(snapshot);
+    let total = 0;
+    for (const st of Array.isArray(snapshot?.inventory) ? snapshot.inventory : []) {
+      if (!st || !set.has(Number(st.itemId)) || st.locked || worn.has(st.uid)) continue;
+      total += Math.max(0, Math.floor(Number(st.qty) || 0));
+    }
+    return total;
+  }
+
   function countStorageUsable(storage, itemId) {
     const id = Number(itemId);
     let total = 0;
     for (const st of Array.isArray(storage?.items) ? storage.items : []) {
       if (!st || Number(st.itemId) !== id || st.locked) continue;
+      total += Math.max(0, Math.floor(Number(st.qty) || 0));
+    }
+    return total;
+  }
+
+  function countStorageUsableAny(storage, itemIds) {
+    const set = new Set((Array.isArray(itemIds) ? itemIds : []).map(Number));
+    let total = 0;
+    for (const st of Array.isArray(storage?.items) ? storage.items : []) {
+      if (!st || !set.has(Number(st.itemId)) || st.locked) continue;
       total += Math.max(0, Math.floor(Number(st.qty) || 0));
     }
     return total;
@@ -183,7 +356,7 @@
       const inPref = list.find((s) => preferredTowns.has(s.town));
       if (inPref) return { general: false, ...inPref, shopName: inPref.name };
     }
-    const priority = ["aldebaran", "geffen", "prontera", "alberta", "yuno"];
+    const priority = ["prontera", "aldebaran", "geffen", "alberta", "yuno"];
     for (const t of priority) {
       const hit = list.find((s) => s.town === t);
       if (hit) return { general: false, ...hit, shopName: hit.name };
@@ -193,29 +366,129 @@
     return { general: false, ...chosen, shopName: chosen.name };
   }
 
-  function analyzePharmacyRecipe(snapshot, storage, pharmacyCatalog, recipe, targetQty, options = {}) {
-    const qty = Math.max(1, Math.min(CRAFT_LOOP_MAX, Math.floor(Number(targetQty) || 1)));
+  function normalizeSearchTokens(query) {
+    return String(query || "")
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function filterProduceRecipes(recipes, query, craftCatalog, options = {}) {
+    const tokens = normalizeSearchTokens(query);
+    const items = craftCatalog?.items || {};
+    const skillCat = String(options.skillCat || "all");
+    const catDef = BS_CATEGORY_META.find((c) => c.id === skillCat) || BS_CATEGORY_META[0];
+    return (Array.isArray(recipes) ? recipes : []).filter((r) => {
+      if (skillCat !== "all" && !catDef.match(r.skill)) return false;
+      if (!tokens.length) return true;
+      const parts = [
+        r.name,
+        String(r.item),
+        r.skillName || "",
+        r.skill || "",
+        ...(Array.isArray(r.mats) ? r.mats.map((m) => items[String(m.item)]?.n || "") : []),
+      ];
+      const hay = parts.join(" ").toLowerCase();
+      return tokens.every((tk) => hay.includes(tk));
+    });
+  }
+
+  function filterArrowRecipes(arrowRecipes, query, snapshot, storage, craftCatalog, options = {}) {
+    const tokens = normalizeSearchTokens(query);
+    const shops = craftCatalog?.shops || {};
+    const useStorage = options.useStorage !== false;
+    const onlyAvailable = options.onlyAvailable !== false && tokens.length === 0;
+    const scored = [];
+    for (const r of Array.isArray(arrowRecipes) ? arrowRecipes : []) {
+      const bag = countBagUsable(snapshot, r.source);
+      const stored = useStorage && storage ? countStorageUsable(storage, r.source) : 0;
+      const have = bag + stored;
+      const shopBuyable = Boolean(shops[String(r.source)]);
+      if (onlyAvailable && have <= 0 && !shopBuyable) continue;
+      if (tokens.length) {
+        const hay = [
+          r.sourceName,
+          String(r.source),
+          ...(r.make || []).flatMap((m) => [m.name, String(m.itemId)]),
+        ].join(" ").toLowerCase();
+        if (!tokens.every((tk) => hay.includes(tk))) continue;
+      }
+      scored.push({ recipe: r, have, shopBuyable });
+    }
+    scored.sort((a, b) => {
+      if ((b.have > 0) !== (a.have > 0)) return b.have > 0 ? 1 : -1;
+      if (b.have !== a.have) return b.have - a.have;
+      if (b.shopBuyable !== a.shopBuyable) return b.shopBuyable ? 1 : -1;
+      return a.recipe.sourceName.localeCompare(b.recipe.sourceName, "zh-Hant");
+    });
+    return scored.map((x) => x.recipe);
+  }
+
+  function analyzeProduceRecipe(snapshot, storage, craftCatalog, recipe, targetQty, options = {}) {
+    const normalizedRecipe = recipe?.skill ? recipe : { ...recipe, skill: "AM_PHARMACY", itemLv: 0 };
+    const c = snapshot?.character || {};
+    const skillLv = Math.floor(Number(c.skills?.[normalizedRecipe.skill]) || 1);
+    const spCost = getRecipeSpCost(normalizedRecipe, skillLv);
+    const isInstant = spCost === 0;
+    const isWeapon = normalizedRecipe.itemLv >= 1 && normalizedRecipe.itemLv <= 3;
     const useStorage = options.useStorage !== false;
     const autoBuyShop = options.autoBuyShop !== false;
     const autoBuyManual = Boolean(options.autoBuyManual);
-    const toolId = Number(pharmacyCatalog?.toolId) || MEDICINE_BOWL_ID;
-    const itemMeta = pharmacyCatalog?.items || {};
-    const shopMeta = pharmacyCatalog?.shops || {};
-    const c = snapshot?.character || {};
+    const extraElement = isWeapon && options.element ? Number(options.element) : null;
+    const maxStars = extraElement ? 2 : 3;
+    const extraStars = isWeapon ? Math.max(0, Math.min(maxStars, Math.floor(Number(options.stars) || 0))) : 0;
+
+    const maxQtyCap = useStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
+    const qty = Math.max(1, Math.min(maxQtyCap, Math.floor(Number(targetQty) || 1)));
+    const itemMeta = craftCatalog?.items || {};
+    const shopMeta = craftCatalog?.shops || {};
     const granted = snapshot?.derived?.grantedSkills || null;
     const currentMapId = String(snapshot?.mapId || "");
 
-    // First pass: collect towns that are strictly required (single-town items like 藥缽 in aldebaran or 空試管 in geffen)
-    const preferredTowns = new Set();
+    const toolSpec = getRequiredToolSpec(normalizedRecipe, craftCatalog);
     const rawMats = [
-      ...(Array.isArray(recipe?.mats) ? recipe.mats : []).map((m) => ({
+      ...(Array.isArray(normalizedRecipe.mats) ? normalizedRecipe.mats : []).map((m) => ({
         itemId: Number(m.item),
+        qualifyingIds: [Number(m.item)],
         perUnit: Math.max(0, Math.floor(Number(m.qty) || 0)),
         isManual: Number(m.qty) === 0,
         isTool: false,
+        customLabel: null,
       })),
-      { itemId: toolId, perUnit: 1, isManual: false, isTool: true },
     ];
+    if (toolSpec) {
+      rawMats.push({
+        itemId: toolSpec.buyItemId,
+        qualifyingIds: toolSpec.qualifyingIds,
+        perUnit: 1,
+        isManual: false,
+        isTool: true,
+        customLabel: toolSpec.qualifyingIds.length > 1 ? toolSpec.label : null,
+      });
+    }
+    if (extraElement) {
+      rawMats.push({
+        itemId: extraElement,
+        qualifyingIds: [extraElement],
+        perUnit: 1,
+        isManual: false,
+        isTool: false,
+        customLabel: null,
+      });
+    }
+    if (extraStars > 0) {
+      rawMats.push({
+        itemId: STAR_CRUMB_ID,
+        qualifyingIds: [STAR_CRUMB_ID],
+        perUnit: extraStars,
+        isManual: false,
+        isTool: false,
+        customLabel: null,
+      });
+    }
+
+    const preferredTowns = new Set();
     for (const m of rawMats) {
       const sh = shopMeta[String(m.itemId)];
       if (sh && !sh.general && Array.isArray(sh.townShops) && sh.townShops.length === 1) {
@@ -229,7 +502,7 @@
     let totalBuyWeight = 0;
     let totalMaterialsWeight = 0;
     let missingManual = false;
-    let missingFarmMats = [];
+    const missingFarmMats = [];
     let anyFromStorage = false;
     let manualInStorageOnly = false;
     const requiredTowns = new Set();
@@ -237,8 +510,12 @@
     for (const m of rawMats) {
       const key = String(m.itemId);
       const info = itemMeta[key] || { n: `#${m.itemId}`, w: 0, buy: 0 };
-      const bag = countBagUsable(snapshot, m.itemId);
-      const stored = storage ? countStorageUsable(storage, m.itemId) : 0;
+      const bag = m.qualifyingIds.length > 1
+        ? countBagUsableAny(snapshot, m.qualifyingIds)
+        : countBagUsable(snapshot, m.itemId);
+      const stored = storage
+        ? (m.qualifyingIds.length > 1 ? countStorageUsableAny(storage, m.qualifyingIds) : countStorageUsable(storage, m.itemId))
+        : 0;
       const haveTotal = useStorage ? (bag + stored) : bag;
       const needed = m.isManual ? 1 : m.perUnit * qty;
       const shopChoice = pickBestShopForItem(shopMeta[key], currentMapId, preferredTowns);
@@ -252,12 +529,8 @@
         maxByFarmMats = maxByFarmMats === null ? cap : Math.min(maxByFarmMats, cap);
       }
 
-      if (m.isManual && bag < 1 && stored >= 1) {
-        manualInStorageOnly = true;
-      }
-      if (!m.isManual && useStorage && bag < needed && stored > 0) {
-        anyFromStorage = true;
-      }
+      if (m.isManual && bag < 1 && stored >= 1) manualInStorageOnly = true;
+      if (!m.isManual && useStorage && bag < needed && stored > 0) anyFromStorage = true;
 
       const shortfall = Math.max(0, needed - haveTotal);
       let willBuyQty = 0;
@@ -270,7 +543,7 @@
         }
       } else if (shortfall > 0 && !shopBuyable) {
         if (m.isManual) missingManual = true;
-        else missingFarmMats.push({ itemId: m.itemId, name: info.n, shortfall, haveTotal, perUnit: m.perUnit });
+        else missingFarmMats.push({ itemId: m.itemId, name: m.customLabel || info.n, shortfall, haveTotal, perUnit: m.perUnit });
       }
 
       const subtotal = willBuyQty * unitPrice;
@@ -284,7 +557,8 @@
 
       lines.push({
         itemId: m.itemId,
-        name: info.n,
+        qualifyingIds: m.qualifyingIds,
+        name: m.customLabel || info.n,
         weight,
         perUnit: m.perUnit,
         isManual: m.isManual,
@@ -303,19 +577,23 @@
     }
 
     const weightInfo = estimateBagWeight(snapshot, null);
-    const productWeight = Number(recipe?.weight) || 0;
+    const productWeight = Number(normalizedRecipe.weight) || 0;
     const peakAddedWeight = Math.max(totalMaterialsWeight, productWeight * qty);
     const heavyForSingleBag = (weightInfo.bagWeight + totalBuyWeight) >= weightInfo.weightMax * 0.48
       || peakAddedWeight >= weightInfo.weightMax * 0.45
       || qty > CRAFT_BATCH_MAX;
 
-    const rate = computePharmacyRateRange(snapshot, recipe?.item);
+    const rate = computeProduceRateRange(snapshot, normalizedRecipe, { element: extraElement, stars: extraStars });
     const currentZeny = Math.max(0, Math.floor(Number(c.zeny) || 0));
     const zenyShortfall = Math.max(0, totalBuyZeny - currentZeny);
 
     return {
-      recipe,
+      recipe: normalizedRecipe,
       qty,
+      spCost,
+      isInstant,
+      isWeapon,
+      extra: { element: extraElement, stars: extraStars },
       rate,
       lines,
       maxByFarmMats,
@@ -333,6 +611,97 @@
       hasAnyBuy: lines.some((l) => l.willBuyQty > 0),
       canCraftNow: !missingManual && missingFarmMats.length === 0 && zenyShortfall === 0
         && lines.every((l) => l.shortfall === 0 || l.willBuyQty >= l.shortfall),
+    };
+  }
+
+  function analyzePharmacyRecipe(snapshot, storage, pharmacyCatalog, recipe, targetQty, options = {}) {
+    return analyzeProduceRecipe(snapshot, storage, pharmacyCatalog, recipe, targetQty, options);
+  }
+
+  function analyzeArrowRecipe(snapshot, storage, craftCatalog, arrowRecipe, targetQty, options = {}) {
+    const useStorage = options.useStorage !== false;
+    const autoBuyShop = options.autoBuyShop !== false;
+    const maxQtyCap = useStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
+    const qty = Math.max(1, Math.min(maxQtyCap, Math.floor(Number(targetQty) || 1)));
+    const itemMeta = craftCatalog?.items || {};
+    const shopMeta = craftCatalog?.shops || {};
+    const c = snapshot?.character || {};
+    const granted = snapshot?.derived?.grantedSkills || null;
+    const currentMapId = String(snapshot?.mapId || "");
+
+    const srcId = Number(arrowRecipe.source);
+    const key = String(srcId);
+    const info = itemMeta[key] || { n: arrowRecipe.sourceName || `#${srcId}`, w: 0, buy: 0 };
+    const bag = countBagUsable(snapshot, srcId);
+    const stored = storage ? countStorageUsable(storage, srcId) : 0;
+    const haveTotal = useStorage ? (bag + stored) : bag;
+    const shortfall = Math.max(0, qty - haveTotal);
+    const shopChoice = pickBestShopForItem(shopMeta[key], currentMapId, null);
+    const shopBuyable = Boolean(shopChoice);
+    const unitPrice = shopChoice
+      ? computeBuyUnitPrice(c, shopChoice.price, shopChoice.noDiscount, granted)
+      : 0;
+    const willBuyQty = shortfall > 0 && shopBuyable && autoBuyShop ? shortfall : 0;
+    const subtotal = willBuyQty * unitPrice;
+    const weight = Number(info.w) || 0;
+    const totalBuyWeight = willBuyQty * weight;
+    const currentZeny = Math.max(0, Math.floor(Number(c.zeny) || 0));
+    const zenyShortfall = Math.max(0, subtotal - currentZeny);
+
+    const equippedAmmoId = getEquippedAmmoItemId(snapshot);
+    const outputs = (arrowRecipe.make || []).map((m) => ({
+      ...m,
+      totalQty: m.qty * qty,
+      sellPrice: computeSellUnitPrice(c, m.sell),
+      isEquippedAmmo: equippedAmmoId != null && Number(m.itemId) === equippedAmmoId,
+    }));
+    const quiverable = outputs.some((o) => o.quiverable && !o.isEquippedAmmo);
+    const anyEquippedConflict = outputs.some((o) => o.isEquippedAmmo);
+
+    const weightInfo = estimateBagWeight(snapshot, null);
+    const outputWeight = outputs.reduce((acc, o) => acc + (Number(itemMeta[String(o.itemId)]?.w) || 0.1) * o.totalQty, 0);
+    const heavyForSingleBag = (weightInfo.bagWeight + totalBuyWeight) >= weightInfo.weightMax * 0.48
+      || outputWeight >= weightInfo.weightMax * 0.45
+      || qty > CRAFT_BATCH_MAX;
+
+    const line = {
+      itemId: srcId,
+      name: info.n,
+      weight,
+      perUnit: 1,
+      isManual: false,
+      isTool: false,
+      bag,
+      stored,
+      haveTotal,
+      needed: qty,
+      shortfall,
+      shopBuyable,
+      shopChoice,
+      unitPrice,
+      willBuyQty,
+      subtotal,
+    };
+
+    return {
+      recipe: arrowRecipe,
+      qty,
+      spCost: MAKE_ARROW_SP,
+      line,
+      lines: [line],
+      outputs,
+      quiverable,
+      equippedAmmoId,
+      anyEquippedConflict,
+      maxByFarmMats: shopBuyable ? null : haveTotal,
+      totalBuyZeny: subtotal,
+      currentZeny,
+      zenyShortfall,
+      totalBuyWeight,
+      heavyForSingleBag,
+      anyFromStorage: useStorage && bag < qty && stored > 0,
+      hasAnyBuy: willBuyQty > 0,
+      canCraftNow: zenyShortfall === 0 && (shortfall === 0 || willBuyQty >= shortfall),
     };
   }
 
@@ -370,7 +739,7 @@
     const townOrder = [...townBuckets.keys()].sort((a, b) => {
       if (a === cur) return -1;
       if (b === cur) return 1;
-      const pref = ["aldebaran", "geffen", "prontera", "alberta"];
+      const pref = ["prontera", "aldebaran", "geffen", "alberta", "yuno"];
       const ia = pref.indexOf(a);
       const ib = pref.indexOf(b);
       if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
@@ -403,7 +772,6 @@
           items: [...generalItems, ...townBuckets.get(firstTown)],
         });
       } else {
-        // Character is on a field map and only needs universal-shop items: warp to Aldebaran (cheapest Kafra 20Z)
         const fallbackTown = townsMap.aldebaran ? "aldebaran" : "prontera";
         stops.push({
           town: fallbackTown,
@@ -436,25 +804,62 @@
     return Math.min(rem, SHOP_MAX_QTY, Math.max(0, maxByWeight));
   }
 
+  function computeBlacksmithCraftChunk(snapshot, analysis, remainingQty, allWeights = null) {
+    const rem = Math.max(0, Math.floor(Number(remainingQty) || 0));
+    if (rem <= 0) return 0;
+    const recipe = analysis.recipe;
+    const isEquip = recipe.category === "equipment" || (recipe.itemLv >= 1 && recipe.itemLv <= 3);
+    const invCount = Array.isArray(snapshot?.inventory) ? snapshot.inventory.length : 0;
+    const freeSlots = Math.max(0, MAX_INVENTORY_SLOTS - invCount - 3);
+    let maxBySlots = isEquip ? freeSlots : CRAFT_BATCH_MAX;
+    if (isEquip && maxBySlots <= 0) return 0;
+
+    const wInfo = estimateBagWeight(snapshot, allWeights);
+    const freeW = Math.max(0, wInfo.weightMax * 0.92 - wInfo.bagWeight);
+    const matsPerUnitW = analysis.lines
+      .filter((l) => !l.isManual)
+      .reduce((acc, l) => acc + l.weight * l.perUnit, 0);
+    const prodW = Number(recipe.weight) || 0;
+    const peakPerUnitW = Math.max(matsPerUnitW, prodW);
+    const maxByWeight = peakPerUnitW > 0 ? Math.floor(freeW / peakPerUnitW) : CRAFT_BATCH_MAX;
+    return Math.min(rem, CRAFT_BATCH_MAX, maxBySlots, Math.max(0, maxByWeight));
+  }
+
   const exported = {
     MEDICINE_BOWL_ID,
+    STAR_CRUMB_ID,
+    ELEMENT_STONES,
+    ANVIL_BONUS,
+    MAKE_ARROW_SP,
     SHOP_MAX_QTY,
     CRAFT_BATCH_MAX,
     CRAFT_LOOP_MAX,
     KAFRA_STORAGE_FEES,
     hasKafraStorage,
     computeBuyUnitPrice,
+    computeSellUnitPrice,
+    getRecipeSpCost,
+    getRequiredToolSpec,
     computePharmacyRateRange,
+    computeProduceRateRange,
     extractCommandView,
     countBagUsable,
+    countBagUsableAny,
     countStorageUsable,
+    countStorageUsableAny,
     pickBestShopForItem,
+    filterProduceRecipes,
+    filterArrowRecipes,
+    analyzeProduceRecipe,
     analyzePharmacyRecipe,
+    analyzeArrowRecipe,
     planPharmacyShoppingRoute,
     computeWeightSafeBuyChunk,
+    computeBlacksmithCraftChunk,
   };
 
   root.PQPharmacyAutoEnhancer = exported;
+  root.PQCraftAutoEnhancer = exported;
   if (typeof module === "object" && module.exports) {
     module.exports = exported;
   }
@@ -466,7 +871,7 @@
     return;
   }
 
-  let pharmacyCatalogCache = null;
+  let craftCatalogCache = null;
   let allWeightsCache = null;
   let catalogLoading = null;
   let catalogForceTried = false;
@@ -480,45 +885,78 @@
   let enhancing = false;
   let scheduleTimer = 0;
 
-  let selectedRecipeId = null;
-  let targetQty = 10;
-  let optAutoBuyShop = true;
-  let optAutoBuyManual = false;
-  let optUseStorage = true;
-  let optSelfBuffs = false;
-  let optReturnOrigin = false;
-  let showNativeList = false;
+  // Produce panel state
+  let prodSearch = "";
+  let prodSkillCat = "all";
+  let selectedProduceId = null;
+  let prodTargetQty = 10;
+  let prodExtraElement = null;
+  let prodExtraStars = 0;
+  let prodAutoBuyShop = true;
+  let prodAutoBuyManual = false;
+  let prodUseStorage = true;
+  let prodSelfBuffs = false;
+  let prodReturnOrigin = false;
+  let prodShowNative = false;
+  let prodStatusNotice = null;
+  let prodRunLog = [];
 
-  let running = false;
+  // Arrow panel state
+  let arrowSearch = "";
+  let arrowOnlyAvail = true;
+  let selectedArrowSource = null;
+  let arrowTargetQty = 50;
+  let arrowAutoBuyShop = true;
+  let arrowUseStorage = true;
+  let arrowQuiver = false;
+  let arrowSelfBuffs = false;
+  let arrowReturnOrigin = false;
+  let arrowSellIds = [];
+  let arrowShowNative = false;
+  let arrowStatusNotice = null;
+  let arrowRunLog = [];
+
+  let runningKind = null; // null | "produce" | "arrow"
   let abortRequested = false;
-  let statusNotice = null;
-  let runLog = [];
 
   async function ensureCatalog() {
-    if (pharmacyCatalogCache?.recipes?.length) return true;
+    if (craftCatalogCache?.produceRecipes && craftCatalogCache?.arrowRecipes) return true;
     if (catalogLoading) return catalogLoading;
     catalogLoading = (async () => {
       try {
         let res = await chrome.runtime.sendMessage({
           type: "ro-vault:get-catalogs",
-          keys: ["pharmacyCatalog", "toolsCatalog"],
+          keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog"],
         });
-        let pcat = res?.ok && res.catalogs?.pharmacyCatalog?.recipes ? res.catalogs.pharmacyCatalog : null;
+        let ccat = res?.ok && res.catalogs?.craftCatalog?.produceRecipes ? res.catalogs.craftCatalog : null;
         let weights = res?.ok && res.catalogs?.toolsCatalog?.weights ? res.catalogs.toolsCatalog.weights : null;
-        if ((!pcat || !pcat.recipes.length) && !catalogForceTried) {
+        if (!ccat && !catalogForceTried) {
           catalogForceTried = true;
           res = await chrome.runtime.sendMessage({
             type: "ro-vault:get-catalogs",
-            keys: ["pharmacyCatalog", "toolsCatalog"],
+            keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog"],
             forceRefresh: true,
           });
-          pcat = res?.ok && res.catalogs?.pharmacyCatalog?.recipes ? res.catalogs.pharmacyCatalog : pcat;
+          ccat = res?.ok && res.catalogs?.craftCatalog?.produceRecipes ? res.catalogs.craftCatalog : ccat;
           weights = res?.ok && res.catalogs?.toolsCatalog?.weights ? res.catalogs.toolsCatalog.weights : weights;
         }
-        if (pcat && pcat.recipes.length) pharmacyCatalogCache = pcat;
+        if (!ccat && res?.ok && res.catalogs?.pharmacyCatalog?.recipes) {
+          const pc = res.catalogs.pharmacyCatalog;
+          ccat = {
+            toolId: pc.toolId || MEDICINE_BOWL_ID,
+            produceTools: [],
+            quiverArrows: [],
+            produceRecipes: pc.recipes.map((r) => ({ ...r, skill: "AM_PHARMACY", skillName: "配藥", itemLv: 0, sp: [5], category: "consumable" })),
+            arrowRecipes: [],
+            items: pc.items || {},
+            shops: pc.shops || {},
+            towns: pc.towns || {},
+          };
+        }
+        if (ccat) craftCatalogCache = ccat;
         if (weights) allWeightsCache = weights;
       } catch {}
-      return Boolean(pharmacyCatalogCache?.recipes?.length);
+      return Boolean(craftCatalogCache);
     })().finally(() => {
       catalogLoading = null;
     });
@@ -620,7 +1058,7 @@
           const cid = await resolveActiveCharId();
           if (cid) await fetchFreshSnapshot(cid);
         }
-        if (!liveStorage && Number(liveSnapshot?.character?.skills?.AM_PHARMACY || 0) >= 1) {
+        if (!liveStorage && (getLearnedProduceRecipes().length > 0 || hasArrowSkill())) {
           await fetchFreshStorage(true);
         }
         scheduleEnhance();
@@ -687,9 +1125,10 @@
     return { ok: false, error: "伺服器忙碌，重試後仍未成功" };
   }
 
-  function pushRunLog(msg) {
-    runLog = [...runLog.slice(-5), msg];
-    void enhanceProducePanel(true);
+  function pushLog(kind, msg) {
+    if (kind === "arrow") arrowRunLog = [...arrowRunLog.slice(-5), msg];
+    else prodRunLog = [...prodRunLog.slice(-5), msg];
+    void enhanceCraftPanels(true);
   }
 
   async function depositBagItemToStorage(charId, itemId, maxQty = Infinity) {
@@ -709,66 +1148,147 @@
     const r = await sendCharacterCommand(charId, { type: "storageDeposit", items });
     if (!r.ok) return { ok: false, error: r.error };
     if (!r.snapshot?.character) await fetchFreshSnapshot(charId);
-    const deposited = items.reduce((a, x) => a + x.qty, 0);
-    return { ok: true, deposited };
+    return { ok: true, deposited: items.reduce((a, x) => a + x.qty, 0) };
   }
 
-  async function offloadHeavyRecipeMatsToStorage(charId, recipe, excludeManualIds, targetWeightPct = 48) {
+  async function offloadMatIdsToStorage(charId, matIdSet, targetWeightPct = 48, kind = "produce") {
     if (!hasKafraStorage(liveSnapshot?.mapId)) return true;
-    const matIds = new Set([
-      ...(recipe?.mats || []).filter((m) => m.qty > 0).map((m) => Number(m.item)),
-      Number(pharmacyCatalogCache?.toolId) || MEDICINE_BOWL_ID,
-    ]);
-    for (const id of excludeManualIds) matIds.delete(id);
-
     const worn = getEquippedUidSet(liveSnapshot);
-    const toDeposit = [];
-    let wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+    const wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
     if (wInfo.weightPct < targetWeightPct) return true;
 
     const candidates = (Array.isArray(liveSnapshot?.inventory) ? liveSnapshot.inventory : [])
-      .filter((st) => st && matIds.has(Number(st.itemId)) && !st.locked && !worn.has(st.uid) && st.qty > 0)
+      .filter((st) => st && matIdSet.has(Number(st.itemId)) && !st.locked && !worn.has(st.uid) && st.qty > 0)
       .map((st) => ({
         uid: st.uid,
         itemId: Number(st.itemId),
         qty: Math.floor(Number(st.qty)),
-        w: Number(allWeightsCache?.[String(st.itemId)] ?? pharmacyCatalogCache?.items?.[String(st.itemId)]?.w ?? 0),
+        w: Number(allWeightsCache?.[String(st.itemId)] ?? craftCatalogCache?.items?.[String(st.itemId)]?.w ?? 0),
       }))
       .sort((a, b) => (b.w * b.qty) - (a.w * a.qty));
 
     let curW = wInfo.bagWeight;
     const targetW = wInfo.weightMax * (targetWeightPct / 100);
+    const toDeposit = [];
     for (const c of candidates) {
       if (curW < targetW) break;
       if (c.w <= 0) continue;
-      const needFree = curW - targetW;
-      const depQty = Math.min(c.qty, Math.max(1, Math.ceil(needFree / c.w)));
+      const depQty = Math.min(c.qty, Math.max(1, Math.ceil((curW - targetW) / c.w)));
       toDeposit.push({ uid: c.uid, qty: depQty });
       curW -= depQty * c.w;
     }
     if (!toDeposit.length) return estimateBagWeight(liveSnapshot, allWeightsCache).weightPct < targetWeightPct;
 
-    pushRunLog("將超重材料先存入倉庫（維持負重 <50% 以回 SP）…");
+    pushLog(kind, `將超重材料先存入倉庫（維持負重 <${targetWeightPct}%）…`);
     const r = await sendCharacterCommand(charId, { type: "storageDeposit", items: toDeposit });
     if (!r.ok) throw new Error(`存入倉庫失敗：${r.error}`);
     if (!r.snapshot?.character) await fetchFreshSnapshot(charId);
     return estimateBagWeight(liveSnapshot, allWeightsCache).weightPct < targetWeightPct;
   }
 
-  async function runPharmacyAutomation(mode = "buy_and_brew") {
-    if (running || !pharmacyCatalogCache?.recipes?.length) return;
-    running = true;
+  async function executeShoppingRoute(charId, route, {
+    useStorage,
+    needStorageDuringShop,
+    offloadMatIds,
+    kind,
+  }) {
+    let totalBoughtItems = 0;
+    let totalSpentEstimate = 0;
+    for (const stop of route) {
+      if (abortRequested) throw new Error("已手動停止");
+      if (stop.town && liveSnapshot.mapId !== stop.town) {
+        pushLog(kind, `傳送至 ${stop.townName}…`);
+        const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: stop.town });
+        if (!mv.ok) throw new Error(`傳送至 ${stop.townName} 失敗：${mv.error}`);
+        if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
+      }
+
+      for (const item of stop.items) {
+        if (abortRequested) throw new Error("已手動停止");
+        let remaining = item.qty;
+        const canDepositHere = useStorage && hasKafraStorage(liveSnapshot.mapId);
+        while (remaining > 0) {
+          if (abortRequested) throw new Error("已手動停止");
+          let wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+          let chunk = computeWeightSafeBuyChunk(item.weight, remaining, wInfo.bagWeight, wInfo.weightMax, 0.85);
+          if (chunk <= 0 && canDepositHere && offloadMatIds.size > 0) {
+            const freed = await offloadMatIdsToStorage(charId, offloadMatIds, 45, kind);
+            if (freed) {
+              wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+              chunk = computeWeightSafeBuyChunk(item.weight, remaining, wInfo.bagWeight, wInfo.weightMax, 0.85);
+            }
+          }
+          if (chunk <= 0) {
+            throw new Error(
+              canDepositHere
+                ? `購買「${item.name}」時背包負重不足，請先整理背包非製作物品`
+                : `購買「${item.name}」時背包負重不足，請勾選「使用倉庫」或減少數量`
+            );
+          }
+
+          const cmd = { type: "buy", itemId: item.itemId, qty: chunk };
+          if (item.shop) cmd.shop = item.shop;
+          pushLog(kind, `購買 ${item.name} ×${chunk.toLocaleString()}（${item.shopName}）…`);
+          const buyRes = await sendCharacterCommand(charId, cmd);
+          if (!buyRes.ok) throw new Error(`購買 ${item.name} 失敗：${buyRes.error}`);
+          if (!buyRes.snapshot?.character) await fetchFreshSnapshot(charId);
+
+          remaining -= chunk;
+          totalBoughtItems += chunk;
+          totalSpentEstimate += chunk * item.unitPrice;
+
+          const postWeight = estimateBagWeight(liveSnapshot, allWeightsCache);
+          if (!item.isManual && canDepositHere && (remaining > 0 || (needStorageDuringShop && postWeight.weightPct >= 45))) {
+            pushLog(kind, `將 ${item.name} 存入倉庫（目前負重 ${Math.round(postWeight.weightPct)}%）…`);
+            const dep = await depositBagItemToStorage(charId, item.itemId, chunk);
+            if (!dep.ok) throw new Error(`存入倉庫失敗：${dep.error}`);
+          }
+          if (remaining > 0) await new Promise((r) => setTimeout(r, 90));
+        }
+      }
+    }
+    return { totalBoughtItems, totalSpentEstimate };
+  }
+
+  async function withdrawLineForChunk(charId, line, needQty) {
+    const qIds = Array.isArray(line.qualifyingIds) && line.qualifyingIds.length ? line.qualifyingIds : [line.itemId];
+    const haveBag = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, line.itemId);
+    let short = Math.max(0, needQty - haveBag);
+    if (short <= 0) return;
+    if (!liveStorage) await fetchFreshStorage(true);
+    const items = [];
+    for (const id of qIds) {
+      if (short <= 0) break;
+      for (const st of Array.isArray(liveStorage?.items) ? liveStorage.items : []) {
+        if (!st || Number(st.itemId) !== Number(id) || st.locked || !(st.qty > 0)) continue;
+        const take = Math.min(Math.floor(Number(st.qty)), short);
+        if (take > 0) {
+          items.push({ sid: st.sid, qty: take });
+          short -= take;
+          if (short <= 0) break;
+        }
+      }
+    }
+    if (!items.length) return;
+    const wd = await sendCharacterCommand(charId, { type: "storageWithdraw", items });
+    if (!wd.ok) throw new Error(`從倉庫取出 ${line.name} 失敗：${wd.error}`);
+    if (!wd.snapshot?.character) await fetchFreshSnapshot(charId);
+  }
+
+  async function runProduceAutomation(mode = "buy_and_brew") {
+    if (runningKind || !craftCatalogCache) return;
+    runningKind = "produce";
     abortRequested = false;
-    runLog = [];
-    statusNotice = { tone: "busy", text: mode === "buy_only" ? "準備自動採買商店材料…" : "準備自動採買並開始藥水製作…" };
-    await enhanceProducePanel(true);
+    prodRunLog = [];
+    prodStatusNotice = { tone: "busy", text: mode === "buy_only" ? "準備自動採買商店材料…" : "準備自動採買並開始製作…" };
+    await enhanceCraftPanels(true);
 
     try {
       const charId = await resolveActiveCharId();
       if (!charId) throw new Error("無法確認目前角色 ID，請稍後再試");
       await fetchFreshSnapshot(charId);
-      if (optUseStorage) {
-        pushRunLog("讀取最新倉庫庫存…");
+      if (prodUseStorage) {
+        pushLog("produce", "讀取最新倉庫庫存…");
         await fetchFreshStorage(true);
       }
 
@@ -779,15 +1299,18 @@
         throw new Error("目前已有進行中的批次製作，請先按「停止批次製作」");
       }
 
-      const recipe = getLearnedRecipes().find((r) => r.item === selectedRecipeId) || getLearnedRecipes()[0];
-      if (!recipe) throw new Error("尚未學會可用的藥水製作配方");
+      const learned = getLearnedProduceRecipes();
+      const recipe = learned.find((r) => r.item === selectedProduceId) || learned[0];
+      if (!recipe) throw new Error("尚未學會可用的製作配方");
 
-      const maxQty = optUseStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
-      const qty = Math.max(1, Math.min(maxQty, Math.floor(Number(targetQty) || 1)));
-      const analysis = analyzePharmacyRecipe(liveSnapshot, liveStorage, pharmacyCatalogCache, recipe, qty, {
-        useStorage: optUseStorage,
-        autoBuyShop: optAutoBuyShop,
-        autoBuyManual: optAutoBuyManual,
+      const maxQty = prodUseStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
+      const qty = Math.max(1, Math.min(maxQty, Math.floor(Number(prodTargetQty) || 1)));
+      const analysis = analyzeProduceRecipe(liveSnapshot, liveStorage, craftCatalogCache, recipe, qty, {
+        useStorage: prodUseStorage,
+        autoBuyShop: prodAutoBuyShop,
+        autoBuyManual: prodAutoBuyManual,
+        element: prodExtraElement,
+        stars: prodExtraStars,
       });
 
       if (analysis.zenyShortfall > 0) {
@@ -798,8 +1321,7 @@
           throw new Error("缺少製作說明書，請先購買或勾選「缺製作說明書時自動購買」");
         }
         if (analysis.missingFarmMats.length > 0) {
-          const missTxt = analysis.missingFarmMats.map((m) => `${m.name}缺${m.shortfall}`).join("、");
-          throw new Error(`非商店材料不足：${missTxt}`);
+          throw new Error(`非商店材料不足：${analysis.missingFarmMats.map((m) => `${m.name}缺${m.shortfall}`).join("、")}`);
         }
         if (!analysis.canCraftNow) {
           throw new Error("仍有缺少的材料未勾選自動採買");
@@ -807,135 +1329,156 @@
       }
 
       const originMap = String(liveSnapshot.mapId || "");
-      const townsMap = pharmacyCatalogCache.towns || {};
+      const townsMap = craftCatalogCache.towns || {};
       const route = planPharmacyShoppingRoute(analysis, originMap, townsMap);
 
-      // Stop hunting before warping / buying / brewing
       if (liveSnapshot.activity && liveSnapshot.activity !== "stopped") {
-        pushRunLog("停止目前掛機…");
+        pushLog("produce", "停止目前掛機…");
         const stopRes = await sendCharacterCommand(charId, { type: "stop" });
         if (!stopRes.ok) throw new Error(`停止掛機失敗：${stopRes.error}`);
         if (!stopRes.snapshot?.character) await fetchFreshSnapshot(charId);
       }
 
-      let totalBoughtItems = 0;
-      let totalSpentEstimate = 0;
-      const needStorageDuringShop = Boolean(optUseStorage && (analysis.heavyForSingleBag || analysis.anyFromStorage));
-
-      for (const stop of route) {
-        if (abortRequested) throw new Error("已手動停止");
-        if (stop.town && liveSnapshot.mapId !== stop.town) {
-          pushRunLog(`傳送至 ${stop.townName}…`);
-          const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: stop.town });
-          if (!mv.ok) throw new Error(`傳送至 ${stop.townName} 失敗：${mv.error}`);
-          if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
-        }
-
-        for (const item of stop.items) {
-          if (abortRequested) throw new Error("已手動停止");
-          let remaining = item.qty;
-          const canDepositHere = optUseStorage && hasKafraStorage(liveSnapshot.mapId);
-          while (remaining > 0) {
-            if (abortRequested) throw new Error("已手動停止");
-            let wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
-            let chunk = computeWeightSafeBuyChunk(item.weight, remaining, wInfo.bagWeight, wInfo.weightMax, 0.85);
-            if (chunk <= 0 && canDepositHere) {
-              const freed = await offloadHeavyRecipeMatsToStorage(
-                charId,
-                recipe,
-                new Set(recipe.mats.filter((m) => m.qty === 0).map((m) => m.item)),
-                45
-              );
-              if (freed) {
-                wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
-                chunk = computeWeightSafeBuyChunk(item.weight, remaining, wInfo.bagWeight, wInfo.weightMax, 0.85);
-              }
-            }
-            if (chunk <= 0) {
-              throw new Error(
-                canDepositHere
-                  ? `購買「${item.name}」時背包負重不足，請先整理背包非製作物品`
-                  : `購買「${item.name}」時背包負重不足，請勾選「使用倉庫」或減少製作數量`
-              );
-            }
-
-            const cmd = { type: "buy", itemId: item.itemId, qty: chunk };
-            if (item.shop) cmd.shop = item.shop;
-            pushRunLog(`購買 ${item.name} ×${chunk.toLocaleString()}（${item.shopName}）…`);
-            const buyRes = await sendCharacterCommand(charId, cmd);
-            if (!buyRes.ok) throw new Error(`購買 ${item.name} 失敗：${buyRes.error}`);
-            if (!buyRes.snapshot?.character) await fetchFreshSnapshot(charId);
-
-            remaining -= chunk;
-            totalBoughtItems += chunk;
-            totalSpentEstimate += chunk * item.unitPrice;
-
-            const postWeight = estimateBagWeight(liveSnapshot, allWeightsCache);
-            if (!item.isManual && canDepositHere && (remaining > 0 || (needStorageDuringShop && postWeight.weightPct >= 45))) {
-              pushRunLog(`將 ${item.name} 存入倉庫（目前負重 ${Math.round(postWeight.weightPct)}%）…`);
-              const dep = await depositBagItemToStorage(charId, item.itemId, chunk);
-              if (!dep.ok) throw new Error(`存入倉庫失敗：${dep.error}`);
-            }
-            if (remaining > 0) await new Promise((r) => setTimeout(r, 90));
-          }
-        }
-      }
+      const offloadMatIds = new Set(analysis.lines.filter((l) => !l.isManual).flatMap((l) => l.qualifyingIds || [l.itemId]));
+      const needStorageDuringShop = Boolean(prodUseStorage && (analysis.heavyForSingleBag || analysis.anyFromStorage || analysis.isInstant));
+      const { totalBoughtItems, totalSpentEstimate } = await executeShoppingRoute(charId, route, {
+        useStorage: prodUseStorage,
+        needStorageDuringShop,
+        offloadMatIds,
+        kind: "produce",
+      });
 
       if (abortRequested) throw new Error("已手動停止");
 
-      if (optReturnOrigin && hasKafraStorage(originMap) && liveSnapshot.mapId !== originMap) {
-        pushRunLog(`返回原城鎮 ${townsMap[originMap] || originMap}…`);
+      if (prodReturnOrigin && hasKafraStorage(originMap) && liveSnapshot.mapId !== originMap) {
+        pushLog("produce", `返回原城鎮 ${townsMap[originMap] || originMap}…`);
         const back = await sendCharacterCommand(charId, { type: "selectMap", mapId: originMap });
         if (!back.ok) throw new Error(`返回原城鎮失敗：${back.error}`);
         if (!back.snapshot?.character) await fetchFreshSnapshot(charId);
       }
 
       if (mode === "buy_only") {
-        if (optUseStorage) await fetchFreshStorage(true);
-        statusNotice = {
+        if (prodUseStorage) await fetchFreshStorage(true);
+        prodStatusNotice = {
           tone: "ok",
           text: totalBoughtItems > 0
             ? `✓ 採買完成：共購入 ${totalBoughtItems.toLocaleString()} 件道具（約 ${totalSpentEstimate.toLocaleString()} Z）`
-            : "✓ 商店材料皆已齊全，無需採買",
+            : "✓ 商店材料與工具皆已齊全，無需採買",
         };
         return;
       }
 
-      // Ensure character is in a town (and Kafra town if storage loop enabled)
+      // Ensure town / Kafra town when needed
       const curMap = String(liveSnapshot.mapId || "");
       const inTown = Boolean(townsMap[curMap]) || hasKafraStorage(curMap);
-      if (!inTown || (optUseStorage && !hasKafraStorage(curMap))) {
-        const dest = hasKafraStorage(originMap) ? originMap : "aldebaran";
-        pushRunLog(`前往有倉庫的城鎮 ${townsMap[dest] || dest} 準備製作…`);
+      const needsKafraTown = prodUseStorage && (analysis.anyFromStorage || analysis.heavyForSingleBag || totalBoughtItems > 0);
+      if ((!analysis.isInstant && !inTown) || (needsKafraTown && !hasKafraStorage(curMap))) {
+        const dest = hasKafraStorage(originMap) ? originMap : (analysis.isInstant ? "prontera" : "aldebaran");
+        pushLog("produce", `前往有倉庫的城鎮 ${townsMap[dest] || dest}…`);
         const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: dest });
         if (!mv.ok) throw new Error(`前往城鎮失敗：${mv.error}`);
         if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
       }
 
-      // Ensure recipe manual (qty === 0) is present in bag (withdraw from storage if stored there)
+      // Ensure recipe manual (qty === 0) is in bag
       const manualMats = recipe.mats.filter((m) => m.qty === 0);
       for (const mm of manualMats) {
         if (countBagUsable(liveSnapshot, mm.item) < 1) {
           await fetchFreshStorage(true);
           const stack = (liveStorage?.items || []).find((st) => st && Number(st.itemId) === mm.item && !st.locked && st.qty > 0);
-          if (!stack) throw new Error(`背包與倉庫都找不到「${pharmacyCatalogCache.items?.[String(mm.item)]?.n || `#${mm.item}`}」`);
-          pushRunLog(`從倉庫取出製作說明書…`);
+          if (!stack) throw new Error(`背包與倉庫都找不到「${craftCatalogCache.items?.[String(mm.item)]?.n || `#${mm.item}`}」`);
+          pushLog("produce", "從倉庫取出製作說明書…");
           const wd = await sendCharacterCommand(charId, { type: "storageWithdraw", items: [{ sid: stack.sid, qty: 1 }] });
           if (!wd.ok) throw new Error(`取出說明書失敗：${wd.error}`);
           if (!wd.snapshot?.character) await fetchFreshSnapshot(charId);
         }
       }
 
-      // Ensure bag weight < 50% before sitting batch craft so SP can regenerate!
+      const buySummary = totalBoughtItems > 0
+        ? `已採買 ${totalBoughtItems.toLocaleString()} 件（約 ${totalSpentEstimate.toLocaleString()} Z），`
+        : "";
+
+      // ── Branch 1: SP = 0 Instant Crafting (Blacksmith smelting & weapon forging) ──
+      if (analysis.isInstant) {
+        let remaining = qty;
+        let doneTotal = 0;
+        const canUseKafraHere = prodUseStorage && hasKafraStorage(liveSnapshot.mapId);
+        if (canUseKafraHere) await fetchFreshStorage(true);
+
+        while (remaining > 0) {
+          if (abortRequested) throw new Error(`已手動停止（已完成 ${doneTotal}/${qty}）`);
+          let chunk = computeBlacksmithCraftChunk(liveSnapshot, analysis, remaining, allWeightsCache);
+          if (chunk <= 0 && canUseKafraHere) {
+            await offloadMatIdsToStorage(charId, offloadMatIds, 40, "produce");
+            chunk = computeBlacksmithCraftChunk(liveSnapshot, analysis, remaining, allWeightsCache);
+          }
+          if (chunk <= 0) {
+            throw new Error(`背包格數或負重不足，無法繼續製作（已完成 ${doneTotal}/${qty}）`);
+          }
+
+          // Withdraw needed mats/tools/stones for this chunk if stored in Kafra
+          if (canUseKafraHere) {
+            for (const line of analysis.lines) {
+              if (line.isManual) continue;
+              await withdrawLineForChunk(charId, line, line.perUnit * chunk);
+            }
+          }
+
+          // Snapshot pre-craft inventory UIDs/qty of product so we only deposit newly created items!
+          const preProdQtyByUid = new Map();
+          for (const st of Array.isArray(liveSnapshot?.inventory) ? liveSnapshot.inventory : []) {
+            if (st && Number(st.itemId) === recipe.item) {
+              preProdQtyByUid.set(st.uid, Math.floor(Number(st.qty) || 0));
+            }
+          }
+
+          const craftCmd = {
+            type: "craftBatch",
+            itemId: recipe.item,
+            qty: chunk,
+            ...(analysis.extra.element ? { element: analysis.extra.element } : {}),
+            ...(analysis.extra.stars ? { stars: analysis.extra.stars } : {}),
+          };
+          pushLog("produce", `鍛造／冶煉「${recipe.name}」×${chunk}（進度 ${doneTotal}/${qty}）…`);
+          const cr = await sendCharacterCommand(charId, craftCmd);
+          if (!cr.ok) throw new Error(`製作失敗：${cr.error}`);
+          if (!cr.snapshot?.character) await fetchFreshSnapshot(charId);
+
+          doneTotal += chunk;
+          remaining -= chunk;
+
+          // Deposit newly crafted items when storage mode is active and more chunks remain (or bag is getting full)
+          if (canUseKafraHere && remaining > 0) {
+            const newlyMade = [];
+            for (const st of Array.isArray(liveSnapshot?.inventory) ? liveSnapshot.inventory : []) {
+              if (!st || Number(st.itemId) !== recipe.item || st.locked) continue;
+              const prev = preProdQtyByUid.get(st.uid) || 0;
+              const diff = Math.floor(Number(st.qty) || 0) - prev;
+              if (diff > 0) newlyMade.push({ uid: st.uid, qty: diff });
+            }
+            if (newlyMade.length > 0) {
+              pushLog("produce", `將剛做好的 ${recipe.name} 存入倉庫…`);
+              const dep = await sendCharacterCommand(charId, { type: "storageDeposit", items: newlyMade });
+              if (!dep.ok) throw new Error(`成品存倉失敗：${dep.error}`);
+              if (!dep.snapshot?.character) await fetchFreshSnapshot(charId);
+            }
+            await new Promise((r) => setTimeout(r, 90));
+          }
+        }
+
+        if (canUseKafraHere) await fetchFreshStorage(true);
+        prodStatusNotice = {
+          tone: "ok",
+          text: `✓ ${buySummary}已完成製作「${recipe.name} ×${doneTotal.toLocaleString()}」`,
+        };
+        return;
+      }
+
+      // ── Branch 2: SP > 0 Server-side Sitting Batch Crafting (Alchemist / Priest / Assassin / Sage) ──
       const wBeforeCraft = estimateBagWeight(liveSnapshot, allWeightsCache);
       if (wBeforeCraft.weightPct >= 50) {
-        if (optUseStorage && hasKafraStorage(liveSnapshot.mapId)) {
-          const okLight = await offloadHeavyRecipeMatsToStorage(
-            charId,
-            recipe,
-            new Set(manualMats.map((m) => m.item)),
-            48
-          );
+        if (prodUseStorage && hasKafraStorage(liveSnapshot.mapId)) {
+          const okLight = await offloadMatIdsToStorage(charId, offloadMatIds, 48, "produce");
           if (!okLight) {
             throw new Error(`目前負重 ${Math.round(estimateBagWeight(liveSnapshot, allWeightsCache).weightPct)}% ≥ 50%，無法自然回 SP；請先存倉其他物品`);
           }
@@ -944,108 +1487,337 @@
         }
       }
 
-      const useLoop = Boolean(optUseStorage && hasKafraStorage(liveSnapshot.mapId));
+      const useLoop = Boolean(prodUseStorage && hasKafraStorage(liveSnapshot.mapId));
       const craftCmd = {
         type: "craftBatch",
         itemId: recipe.item,
         qty,
         ...(useLoop ? { store: true, fetch: true } : {}),
-        ...(optSelfBuffs ? { buffs: true } : {}),
+        ...(prodSelfBuffs ? { buffs: true } : {}),
       };
-      pushRunLog(`啟動坐下批次製作「${recipe.name} ×${qty.toLocaleString()}」…`);
+      pushLog("produce", `啟動坐下批次製作「${recipe.name} ×${qty.toLocaleString()}」…`);
       const craftRes = await sendCharacterCommand(charId, craftCmd);
       if (!craftRes.ok) throw new Error(`啟動批次製作失敗：${craftRes.error}`);
       if (!craftRes.snapshot?.character) await fetchFreshSnapshot(charId);
-      if (optUseStorage) await fetchFreshStorage(true);
+      if (prodUseStorage) await fetchFreshStorage(true);
 
-      const buySummary = totalBoughtItems > 0
-        ? `已採買 ${totalBoughtItems.toLocaleString()} 件（約 ${totalSpentEstimate.toLocaleString()} Z），`
-        : "";
-      statusNotice = {
+      prodStatusNotice = {
         tone: "ok",
         text: `✓ ${buySummary}已啟動坐下批次製作「${recipe.name} ×${qty.toLocaleString()}」${useLoop ? "（含倉庫自動存／領）" : ""}`,
       };
     } catch (err) {
-      statusNotice = { tone: "error", text: err?.message || String(err) };
+      prodStatusNotice = { tone: "error", text: err?.message || String(err) };
     } finally {
-      running = false;
+      runningKind = null;
       abortRequested = false;
-      await enhanceProducePanel(true);
+      await enhanceCraftPanels(true);
     }
   }
 
-  function getLearnedRecipes() {
-    const lv = Math.floor(Number(liveSnapshot?.character?.skills?.AM_PHARMACY) || 0);
-    if (lv < 1 || !Array.isArray(pharmacyCatalogCache?.recipes)) return [];
-    return pharmacyCatalogCache.recipes.filter((r) => lv >= (r.skillLv || 1));
+  async function runArrowAutomation(mode = "buy_and_brew") {
+    if (runningKind || !craftCatalogCache) return;
+    runningKind = "arrow";
+    abortRequested = false;
+    arrowRunLog = [];
+    arrowStatusNotice = { tone: "busy", text: mode === "buy_only" ? "準備自動採買箭矢材料…" : "準備自動採買並開始製作箭矢…" };
+    await enhanceCraftPanels(true);
+
+    try {
+      const charId = await resolveActiveCharId();
+      if (!charId) throw new Error("無法確認目前角色 ID，請稍後再試");
+      await fetchFreshSnapshot(charId);
+      if (arrowUseStorage) {
+        pushLog("arrow", "讀取最新倉庫庫存…");
+        await fetchFreshStorage(true);
+      }
+
+      const c = liveSnapshot?.character;
+      if (!c) throw new Error("無法讀取角色資料");
+      if (liveSnapshot.activity === "dead") throw new Error("角色處於死亡狀態，無法執行");
+      if (mode === "buy_and_brew" && liveSnapshot.craftBatch) {
+        throw new Error("目前已有進行中的批次製作，請先按「停止批次製作」");
+      }
+
+      const allArrows = craftCatalogCache.arrowRecipes || [];
+      const recipe = allArrows.find((r) => r.source === selectedArrowSource) || allArrows[0];
+      if (!recipe) throw new Error("找不到可製作的箭矢配方");
+
+      const maxQty = arrowUseStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
+      const qty = Math.max(1, Math.min(maxQty, Math.floor(Number(arrowTargetQty) || 1)));
+      const analysis = analyzeArrowRecipe(liveSnapshot, liveStorage, craftCatalogCache, recipe, qty, {
+        useStorage: arrowUseStorage,
+        autoBuyShop: arrowAutoBuyShop,
+      });
+
+      if (analysis.zenyShortfall > 0) {
+        throw new Error(`Zeny 不足（採買需 ${analysis.totalBuyZeny.toLocaleString()} Z，尚差 ${analysis.zenyShortfall.toLocaleString()} Z）`);
+      }
+      if (mode === "buy_and_brew" && !analysis.canCraftNow) {
+        throw new Error(`材料「${analysis.line.name}」不足（缺 ${analysis.line.shortfall} 個）`);
+      }
+
+      const originMap = String(liveSnapshot.mapId || "");
+      const townsMap = craftCatalogCache.towns || {};
+      const route = planPharmacyShoppingRoute(analysis, originMap, townsMap);
+
+      if (liveSnapshot.activity && liveSnapshot.activity !== "stopped") {
+        pushLog("arrow", "停止目前掛機…");
+        const stopRes = await sendCharacterCommand(charId, { type: "stop" });
+        if (!stopRes.ok) throw new Error(`停止掛機失敗：${stopRes.error}`);
+        if (!stopRes.snapshot?.character) await fetchFreshSnapshot(charId);
+      }
+
+      const offloadMatIds = new Set([recipe.source]);
+      const needStorageDuringShop = Boolean(arrowUseStorage && (analysis.heavyForSingleBag || analysis.anyFromStorage));
+      const { totalBoughtItems, totalSpentEstimate } = await executeShoppingRoute(charId, route, {
+        useStorage: arrowUseStorage,
+        needStorageDuringShop,
+        offloadMatIds,
+        kind: "arrow",
+      });
+
+      if (abortRequested) throw new Error("已手動停止");
+
+      if (arrowReturnOrigin && hasKafraStorage(originMap) && liveSnapshot.mapId !== originMap) {
+        pushLog("arrow", `返回原城鎮 ${townsMap[originMap] || originMap}…`);
+        const back = await sendCharacterCommand(charId, { type: "selectMap", mapId: originMap });
+        if (!back.ok) throw new Error(`返回原城鎮失敗：${back.error}`);
+        if (!back.snapshot?.character) await fetchFreshSnapshot(charId);
+      }
+
+      if (mode === "buy_only") {
+        if (arrowUseStorage) await fetchFreshStorage(true);
+        arrowStatusNotice = {
+          tone: "ok",
+          text: totalBoughtItems > 0
+            ? `✓ 採買完成：購入 ${analysis.line.name} ×${totalBoughtItems.toLocaleString()}（約 ${totalSpentEstimate.toLocaleString()} Z）`
+            : "✓ 材料已齊全，無需採買",
+        };
+        return;
+      }
+
+      const curMap = String(liveSnapshot.mapId || "");
+      const inTown = Boolean(townsMap[curMap]) || hasKafraStorage(curMap);
+      if (!inTown || (arrowUseStorage && !hasKafraStorage(curMap))) {
+        const dest = hasKafraStorage(originMap) ? originMap : "aldebaran";
+        pushLog("arrow", `前往有倉庫的城鎮 ${townsMap[dest] || dest}…`);
+        const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: dest });
+        if (!mv.ok) throw new Error(`前往城鎮失敗：${mv.error}`);
+        if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
+      }
+
+      const wBeforeCraft = estimateBagWeight(liveSnapshot, allWeightsCache);
+      if (wBeforeCraft.weightPct >= 50) {
+        if (arrowUseStorage && hasKafraStorage(liveSnapshot.mapId)) {
+          const okLight = await offloadMatIdsToStorage(charId, offloadMatIds, 48, "arrow");
+          if (!okLight) {
+            throw new Error(`目前負重 ${Math.round(estimateBagWeight(liveSnapshot, allWeightsCache).weightPct)}% ≥ 50%，無法製作箭矢；請先存倉其他物品`);
+          }
+        } else {
+          throw new Error(`目前負重 ${Math.round(wBeforeCraft.weightPct)}% ≥ 50%，請先減輕負重或勾選「使用倉庫」`);
+        }
+      }
+
+      const useLoop = Boolean(arrowUseStorage && hasKafraStorage(liveSnapshot.mapId) && !analysis.anyEquippedConflict);
+      const validSell = arrowSellIds.filter((id) =>
+        analysis.outputs.some((o) => o.itemId === id && !o.isEquippedAmmo && !o.noSell)
+      );
+      const craftCmd = {
+        type: "craftBatch",
+        itemId: recipe.source,
+        qty,
+        arrow: true,
+        ...(useLoop ? { store: true, fetch: true } : {}),
+        ...(arrowQuiver && analysis.quiverable ? { quiver: true } : {}),
+        ...(arrowSelfBuffs ? { buffs: true } : {}),
+        ...(validSell.length ? { sell: validSell } : {}),
+      };
+      pushLog("arrow", `啟動坐下批次製作箭矢「${analysis.line.name} ×${qty.toLocaleString()} 次」…`);
+      const craftRes = await sendCharacterCommand(charId, craftCmd);
+      if (!craftRes.ok) throw new Error(`啟動製作箭矢失敗：${craftRes.error}`);
+      if (!craftRes.snapshot?.character) await fetchFreshSnapshot(charId);
+      if (arrowUseStorage) await fetchFreshStorage(true);
+
+      const buySummary = totalBoughtItems > 0
+        ? `已採買 ${totalBoughtItems.toLocaleString()} 個（約 ${totalSpentEstimate.toLocaleString()} Z），`
+        : "";
+      arrowStatusNotice = {
+        tone: "ok",
+        text: `✓ ${buySummary}已啟動坐下批次製作箭矢「${analysis.line.name} ×${qty.toLocaleString()} 次」`,
+      };
+    } catch (err) {
+      arrowStatusNotice = { tone: "error", text: err?.message || String(err) };
+    } finally {
+      runningKind = null;
+      abortRequested = false;
+      await enhanceCraftPanels(true);
+    }
   }
 
-  function findProduceGroup() {
+  function getLearnedProduceRecipes() {
+    const skills = liveSnapshot?.character?.skills || {};
+    if (!Array.isArray(craftCatalogCache?.produceRecipes)) return [];
+    return craftCatalogCache.produceRecipes.filter((r) => Number(skills[r.skill] || 0) >= (r.skillLv || 1));
+  }
+
+  function hasArrowSkill() {
+    return Number(liveSnapshot?.character?.skills?.AC_MAKINGARROW || 0) >= 1
+      && Array.isArray(craftCatalogCache?.arrowRecipes)
+      && craftCatalogCache.arrowRecipes.length > 0;
+  }
+
+  function findCraftGroups() {
+    let produce = null;
+    let arrow = null;
     for (const g of document.querySelectorAll(".xp-group")) {
       if (g.dataset.pqPharm) continue;
       const leg = g.querySelector(":scope > .legend");
-      if (leg && leg.textContent.trim() === "製作") {
-        return { group: g, legend: leg };
-      }
+      if (!leg) continue;
+      const t = leg.textContent.trim();
+      if (t === "製作" && !produce) produce = { group: g, legend: leg };
+      else if (t === "製作箭矢" && !arrow) arrow = { group: g, legend: leg };
     }
-    return null;
+    return { produce, arrow };
   }
 
-  function renderPharmacyAutoBox(panelInfo) {
-    const { group, legend } = panelInfo;
-    let box = group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="panel"]');
-
-    const learned = getLearnedRecipes();
-    if (!liveSnapshot?.character || learned.length === 0) {
-      group.classList.remove("pq-pharm-replace-native");
-      if (box) box.remove();
-      return;
-    }
-
-    const skills = liveSnapshot.character.skills || {};
-    const hasOtherProduceSkill = [
-      "ASC_CDP", "AL_HOLYWATER", "SA_CREATECON",
-      "BS_IRON", "BS_STEEL", "BS_ENCHANTEDSTONE",
-      "BS_DAGGER", "BS_SWORD", "BS_TWOHANDSWORD", "BS_AXE", "BS_MACE", "BS_KNUCKLE", "BS_SPEAR",
-    ].some((sk) => Number(skills[sk] || 0) > 0);
-    group.classList.toggle("pq-pharm-replace-native", !showNativeList && !hasOtherProduceSkill);
-
-    if (!selectedRecipeId || !learned.some((r) => r.item === selectedRecipeId)) {
-      selectedRecipeId = learned[0].item;
-    }
-    const recipe = learned.find((r) => r.item === selectedRecipeId) || learned[0];
-    const maxQtyCap = optUseStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
-    if (targetQty > maxQtyCap) targetQty = maxQtyCap;
-    if (targetQty < 1) targetQty = 1;
-
-    const analysis = analyzePharmacyRecipe(liveSnapshot, liveStorage, pharmacyCatalogCache, recipe, targetQty, {
-      useStorage: optUseStorage,
-      autoBuyShop: optAutoBuyShop,
-      autoBuyManual: optAutoBuyManual,
-    });
-    const route = planPharmacyShoppingRoute(analysis, liveSnapshot.mapId, pharmacyCatalogCache.towns || {});
-    const activeBatch = liveSnapshot.craftBatch || null;
-    const weightInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
-
+  function ensureShellWithPersistentSearch(group, legend, panelKey, placeholder, getValue, onValueChange) {
+    let box = group.querySelector(`:scope > .pq-pharm-box[data-pq-pharm="${panelKey}"]`);
     if (!box) {
       box = document.createElement("div");
       box.className = "xp-sunken pq-pharm-box";
-      box.dataset.pqPharm = "panel";
+      box.dataset.pqPharm = panelKey;
+
+      const head = document.createElement("div");
+      head.className = "pq-pharm-head";
+      const searchWrap = document.createElement("div");
+      searchWrap.className = "pq-pharm-search-wrap";
+      const searchIn = document.createElement("input");
+      searchIn.type = "search";
+      searchIn.className = "xp-input pq-pharm-search-in";
+      searchIn.placeholder = placeholder;
+      searchIn.setAttribute("aria-label", placeholder);
+      searchIn.value = getValue();
+      searchIn.addEventListener("input", () => {
+        onValueChange(searchIn.value);
+      });
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "xp-btn small pq-pharm-search-clear";
+      clearBtn.textContent = "×";
+      clearBtn.title = "清除搜尋";
+      clearBtn.hidden = !searchIn.value;
+      clearBtn.addEventListener("click", () => {
+        searchIn.value = "";
+        onValueChange("");
+        searchIn.focus();
+      });
+      searchWrap.append(searchIn, clearBtn);
+
+      const body = document.createElement("div");
+      body.className = "pq-pharm-body";
+      box.append(head, searchWrap, body);
       legend.insertAdjacentElement("afterend", box);
     }
+    const searchIn = box.querySelector(":scope > .pq-pharm-search-wrap > .pq-pharm-search-in");
+    const clearBtn = box.querySelector(":scope > .pq-pharm-search-wrap > .pq-pharm-search-clear");
+    if (searchIn) {
+      searchIn.disabled = Boolean(runningKind);
+      if (document.activeElement !== searchIn && searchIn.value !== getValue()) {
+        searchIn.value = getValue();
+      }
+    }
+    if (clearBtn) clearBtn.hidden = !getValue();
+    return {
+      box,
+      head: box.querySelector(":scope > .pq-pharm-head"),
+      body: box.querySelector(":scope > .pq-pharm-body"),
+    };
+  }
+
+  function renderProduceBox(panelInfo) {
+    const { group, legend } = panelInfo;
+    const learned = getLearnedProduceRecipes();
+    if (!liveSnapshot?.character || learned.length === 0) {
+      group.classList.remove("pq-pharm-replace-native");
+      const old = group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="produce"]');
+      if (old) old.remove();
+      return;
+    }
+
+    group.classList.toggle("pq-pharm-replace-native", !prodShowNative);
+
+    const hasBs = learned.some((r) => r.skill.startsWith("BS_"));
+    const hasPharm = learned.some((r) => r.skill === "AM_PHARMACY");
+    const panelTitle = hasPharm && !hasBs
+      ? "藥水製作自動化"
+      : hasBs && !hasPharm
+        ? "鍛造／冶煉自動化"
+        : "製作自動化";
+
+    const { box, head, body } = ensureShellWithPersistentSearch(
+      group,
+      legend,
+      "produce",
+      "快速搜尋要做的物品、材料或技能…",
+      () => prodSearch,
+      (val) => {
+        prodSearch = val;
+        prodStatusNotice = null;
+        void enhanceCraftPanels(true);
+      }
+    );
+
+    const filtered = filterProduceRecipes(learned, prodSearch, craftCatalogCache, {
+      skillCat: hasBs ? prodSkillCat : "all",
+    });
+
+    if (filtered.length > 0 && !filtered.some((r) => r.item === selectedProduceId)) {
+      selectedProduceId = filtered[0].item;
+    } else if (!selectedProduceId && learned.length > 0) {
+      selectedProduceId = learned[0].item;
+    }
+    const recipe = filtered.find((r) => r.item === selectedProduceId)
+      || learned.find((r) => r.item === selectedProduceId)
+      || learned[0];
+
+    const maxQtyCap = prodUseStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
+    if (prodTargetQty > maxQtyCap) prodTargetQty = maxQtyCap;
+    if (prodTargetQty < 1) prodTargetQty = 1;
+
+    const isWeapon = recipe.itemLv >= 1 && recipe.itemLv <= 3;
+    if (!isWeapon) {
+      prodExtraElement = null;
+      prodExtraStars = 0;
+    } else if (prodExtraElement && prodExtraStars > 2) {
+      prodExtraStars = 2;
+    }
+
+    const analysis = analyzeProduceRecipe(liveSnapshot, liveStorage, craftCatalogCache, recipe, prodTargetQty, {
+      useStorage: prodUseStorage,
+      autoBuyShop: prodAutoBuyShop,
+      autoBuyManual: prodAutoBuyManual,
+      element: prodExtraElement,
+      stars: prodExtraStars,
+    });
+    const route = planPharmacyShoppingRoute(analysis, liveSnapshot.mapId, craftCatalogCache.towns || {});
+    const activeBatch = liveSnapshot.craftBatch || null;
+    const weightInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
 
     const sig = JSON.stringify([
       liveCharId,
+      prodSearch,
+      prodSkillCat,
       recipe.item,
-      targetQty,
-      optAutoBuyShop,
-      optAutoBuyManual,
-      optUseStorage,
-      optSelfBuffs,
-      optReturnOrigin,
-      showNativeList,
-      hasOtherProduceSkill,
-      running,
+      prodTargetQty,
+      prodExtraElement,
+      prodExtraStars,
+      prodAutoBuyShop,
+      prodAutoBuyManual,
+      prodUseStorage,
+      prodSelfBuffs,
+      prodReturnOrigin,
+      prodShowNative,
+      runningKind,
       storageLoading,
       Boolean(liveStorage),
       liveSnapshot.mapId,
@@ -1054,27 +1826,26 @@
       Math.round(weightInfo.weightPct),
       activeBatch ? [activeBatch.itemId, activeBatch.remaining, activeBatch.made, activeBatch.failed] : null,
       analysis.lines.map((l) => [l.itemId, l.bag, l.stored, l.shortfall, l.willBuyQty, l.subtotal]),
-      statusNotice,
-      runLog,
+      prodStatusNotice,
+      prodRunLog,
+      filtered.length,
     ]);
-    if (box.dataset.pqPharmSig === sig && box.firstElementChild) return;
+    if (box.dataset.pqPharmSig === sig && body.firstElementChild) return;
     box.dataset.pqPharmSig = sig;
-    box.replaceChildren();
 
-    // Header
-    const head = document.createElement("div");
-    head.className = "pq-pharm-head";
+    // Update header
+    head.replaceChildren();
     const titleWrap = document.createElement("div");
     titleWrap.className = "pq-pharm-title-wrap";
     const title = document.createElement("strong");
-    title.textContent = "藥水製作自動化";
+    title.textContent = panelTitle;
     const badge = document.createElement("span");
-    badge.className = `pq-pharm-badge${running ? " is-run" : activeBatch ? " is-batch" : ""}`;
-    badge.textContent = running
-      ? "採買執行中…"
+    badge.className = `pq-pharm-badge${runningKind === "produce" ? " is-run" : activeBatch ? " is-batch" : ""}`;
+    badge.textContent = runningKind === "produce"
+      ? "執行中…"
       : activeBatch
         ? `批次製作中（剩 ${activeBatch.remaining}）`
-        : "自動採買商店材料";
+        : (analysis.isInstant ? "不耗 SP・自動買工具與存倉" : "自動採買商店材料");
     titleWrap.append(title, badge);
 
     const headRight = document.createElement("div");
@@ -1082,52 +1853,100 @@
     const reloadStorBtn = document.createElement("button");
     reloadStorBtn.type = "button";
     reloadStorBtn.className = "xp-btn small";
-    reloadStorBtn.disabled = running || storageLoading;
+    reloadStorBtn.disabled = Boolean(runningKind) || storageLoading;
     reloadStorBtn.textContent = storageLoading ? "讀取倉庫…" : (liveStorage ? "更新倉庫" : "讀取倉庫");
     reloadStorBtn.addEventListener("click", async () => {
       await fetchFreshStorage(true);
-      void enhanceProducePanel(true);
+      void enhanceCraftPanels(true);
     });
-
-    if (!hasOtherProduceSkill) {
-      const toggleBtn = document.createElement("button");
-      toggleBtn.type = "button";
-      toggleBtn.className = "xp-btn small";
-      toggleBtn.textContent = showNativeList ? "隱藏原生" : "原生清單";
-      toggleBtn.addEventListener("click", () => {
-        showNativeList = !showNativeList;
-        void enhanceProducePanel(true);
-      });
-      headRight.append(reloadStorBtn, toggleBtn);
-    } else {
-      headRight.append(reloadStorBtn);
-    }
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "xp-btn small";
+    toggleBtn.textContent = prodShowNative ? "隱藏原生" : "原生清單";
+    toggleBtn.addEventListener("click", () => {
+      prodShowNative = !prodShowNative;
+      void enhanceCraftPanels(true);
+    });
+    headRight.append(reloadStorBtn, toggleBtn);
     head.append(titleWrap, headRight);
-    box.append(head);
 
-    // Row 1: Recipe selector + Target qty + Quick presets
+    // Update body
+    body.replaceChildren();
+
+    // Blacksmith category pills when multiple categories exist
+    if (hasBs) {
+      const availCats = BS_CATEGORY_META.filter((c) => c.id === "all" || learned.some((r) => c.match(r.skill)));
+      if (availCats.length > 2) {
+        const catBar = document.createElement("div");
+        catBar.className = "pq-pharm-cats";
+        for (const c of availCats) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `xp-btn small pq-pharm-preset${prodSkillCat === c.id ? " is-active" : ""}`;
+          b.disabled = Boolean(runningKind);
+          b.textContent = c.label;
+          b.addEventListener("click", () => {
+            prodSkillCat = c.id;
+            prodStatusNotice = null;
+            void enhanceCraftPanels(true);
+          });
+          catBar.append(b);
+        }
+        body.append(catBar);
+      }
+    }
+
+    // Quick clickable matches when user typed a search term
+    if (prodSearch.trim()) {
+      if (filtered.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "pq-pharm-muted";
+        empty.textContent = `找不到符合「${prodSearch.trim()}」的已學配方。`;
+        body.append(empty);
+        return;
+      }
+      const chipWrap = document.createElement("div");
+      chipWrap.className = "pq-pharm-chips";
+      for (const r of filtered.slice(0, 10)) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `xp-btn small pq-pharm-chip${r.item === recipe.item ? " is-active" : ""}`;
+        chip.disabled = Boolean(runningKind);
+        chip.textContent = r.name;
+        chip.addEventListener("click", () => {
+          selectedProduceId = r.item;
+          prodStatusNotice = null;
+          void enhanceCraftPanels(true);
+        });
+        chipWrap.append(chip);
+      }
+      body.append(chipWrap);
+    }
+
+    // Recipe selector + qty + presets
     const ctrlRow = document.createElement("div");
     ctrlRow.className = "pq-pharm-ctrl-row";
 
     const sel = document.createElement("select");
     sel.className = "xp-input pq-pharm-select";
-    sel.disabled = running;
-    sel.setAttribute("aria-label", "選擇自動製作藥水配方");
-    for (const r of learned) {
+    sel.disabled = Boolean(runningKind);
+    sel.setAttribute("aria-label", "選擇自動製作配方");
+    const listForSelect = filtered.length ? filtered : learned;
+    for (const r of listForSelect) {
       const opt = document.createElement("option");
       opt.value = String(r.item);
-      const rateR = computePharmacyRateRange(liveSnapshot, r.item);
+      const rateR = computeProduceRateRange(liveSnapshot, r);
       const rateTxt = rateR.min === rateR.max ? `${rateR.min}%` : `${rateR.min}-${rateR.max}%`;
-      const probe = analyzePharmacyRecipe(liveSnapshot, liveStorage, pharmacyCatalogCache, r, 1, { useStorage: optUseStorage });
-      const capTxt = probe.maxByFarmMats != null ? ` · 掉落材可做 ${probe.maxByFarmMats}` : " · 全商店材";
+      const probe = analyzeProduceRecipe(liveSnapshot, liveStorage, craftCatalogCache, r, 1, { useStorage: prodUseStorage });
+      const capTxt = probe.maxByFarmMats != null ? ` · 材料可做 ${probe.maxByFarmMats}` : " · 全商店材";
       opt.textContent = `${r.name}（${rateTxt}${capTxt}）`;
       if (r.item === recipe.item) opt.selected = true;
       sel.append(opt);
     }
     sel.addEventListener("change", () => {
-      selectedRecipeId = Number(sel.value);
-      statusNotice = null;
-      void enhanceProducePanel(true);
+      selectedProduceId = Number(sel.value);
+      prodStatusNotice = null;
+      void enhanceCraftPanels(true);
     });
 
     const qtyWrap = document.createElement("div");
@@ -1139,50 +1958,109 @@
     qtyIn.min = "1";
     qtyIn.max = String(maxQtyCap);
     qtyIn.className = "xp-input pq-pharm-qty-in";
-    qtyIn.value = String(targetQty);
-    qtyIn.disabled = running;
+    qtyIn.value = String(prodTargetQty);
+    qtyIn.disabled = Boolean(runningKind);
     qtyIn.setAttribute("aria-label", "自動製作目標數量");
     qtyIn.addEventListener("change", () => {
-      targetQty = Math.max(1, Math.min(maxQtyCap, Math.floor(Number(qtyIn.value) || 1)));
-      statusNotice = null;
-      void enhanceProducePanel(true);
+      prodTargetQty = Math.max(1, Math.min(maxQtyCap, Math.floor(Number(qtyIn.value) || 1)));
+      prodStatusNotice = null;
+      void enhanceCraftPanels(true);
     });
     qtyWrap.append(qtyLbl, qtyIn);
 
     const presetsWrap = document.createElement("div");
     presetsWrap.className = "pq-pharm-presets";
-    const presetList = [10, 50, 100, 500];
-    for (const n of presetList) {
+    const presets = isWeapon ? [1, 5, 10, 20] : [10, 50, 100, 500];
+    for (const n of presets) {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = `xp-btn small pq-pharm-preset${targetQty === n ? " is-active" : ""}`;
-      b.disabled = running;
+      b.className = `xp-btn small pq-pharm-preset${prodTargetQty === n ? " is-active" : ""}`;
+      b.disabled = Boolean(runningKind);
       b.textContent = String(n);
       b.addEventListener("click", () => {
-        targetQty = Math.min(maxQtyCap, n);
-        statusNotice = null;
-        void enhanceProducePanel(true);
+        prodTargetQty = Math.min(maxQtyCap, n);
+        prodStatusNotice = null;
+        void enhanceCraftPanels(true);
       });
       presetsWrap.append(b);
     }
     if (analysis.maxByFarmMats != null && analysis.maxByFarmMats > 0) {
+      const capped = Math.min(maxQtyCap, analysis.maxByFarmMats);
       const maxBtn = document.createElement("button");
       maxBtn.type = "button";
-      maxBtn.className = `xp-btn small pq-pharm-preset${targetQty === Math.min(maxQtyCap, analysis.maxByFarmMats) ? " is-active" : ""}`;
-      maxBtn.disabled = running;
-      maxBtn.textContent = `全做(${Math.min(maxQtyCap, analysis.maxByFarmMats)})`;
+      maxBtn.className = `xp-btn small pq-pharm-preset${prodTargetQty === capped ? " is-active" : ""}`;
+      maxBtn.disabled = Boolean(runningKind);
+      maxBtn.textContent = `全做(${capped})`;
       maxBtn.addEventListener("click", () => {
-        targetQty = Math.min(maxQtyCap, analysis.maxByFarmMats);
-        statusNotice = null;
-        void enhanceProducePanel(true);
+        prodTargetQty = capped;
+        prodStatusNotice = null;
+        void enhanceCraftPanels(true);
       });
       presetsWrap.append(maxBtn);
     }
 
     ctrlRow.append(sel, qtyWrap, presetsWrap);
-    box.append(ctrlRow);
+    body.append(ctrlRow);
 
-    // Row 2: Material & shopping breakdown table
+    // Blacksmith weapon forging extras (element stone + star crumbs)
+    if (isWeapon) {
+      const extraRow = document.createElement("div");
+      extraRow.className = "pq-pharm-extras";
+
+      const elLbl = document.createElement("label");
+      elLbl.className = "pq-pharm-inline";
+      elLbl.textContent = "屬性石 ";
+      const elSel = document.createElement("select");
+      elSel.className = "xp-input";
+      elSel.disabled = Boolean(runningKind);
+      const noneOpt = document.createElement("option");
+      noneOpt.value = "";
+      noneOpt.textContent = "不加";
+      elSel.append(noneOpt);
+      for (const st of ELEMENT_STONES) {
+        const bag = countBagUsable(liveSnapshot, st.id);
+        const stor = prodUseStorage && liveStorage ? countStorageUsable(liveStorage, st.id) : 0;
+        const opt = document.createElement("option");
+        opt.value = String(st.id);
+        const name = craftCatalogCache.items?.[String(st.id)]?.n || st.fallback;
+        opt.textContent = `${name}（有 ${bag + stor} · -25%）`;
+        if (prodExtraElement === st.id) opt.selected = true;
+        elSel.append(opt);
+      }
+      elSel.addEventListener("change", () => {
+        prodExtraElement = elSel.value ? Number(elSel.value) : null;
+        if (prodExtraElement && prodExtraStars > 2) prodExtraStars = 2;
+        void enhanceCraftPanels(true);
+      });
+      elLbl.append(elSel);
+
+      const stLbl = document.createElement("label");
+      stLbl.className = "pq-pharm-inline";
+      const starName = craftCatalogCache.items?.[String(STAR_CRUMB_ID)]?.n || "星星的角";
+      const starHave = countBagUsable(liveSnapshot, STAR_CRUMB_ID) + (prodUseStorage && liveStorage ? countStorageUsable(liveStorage, STAR_CRUMB_ID) : 0);
+      stLbl.textContent = `${starName}（有 ${starHave}）`;
+      const stSel = document.createElement("select");
+      stSel.className = "xp-input";
+      stSel.disabled = Boolean(runningKind);
+      const maxS = prodExtraElement ? 2 : 3;
+      for (let k = 0; k <= maxS; k += 1) {
+        const opt = document.createElement("option");
+        opt.value = String(k);
+        opt.textContent = k === 0 ? "0 個" : `${k} 個（ATK +${k >= 3 ? 40 : 5 * k} · -${15 * k}%）`;
+        if (prodExtraStars === k) opt.selected = true;
+        stSel.append(opt);
+      }
+      stSel.addEventListener("change", () => {
+        prodExtraStars = Number(stSel.value) || 0;
+        void enhanceCraftPanels(true);
+      });
+      stLbl.append(stSel);
+
+      extraRow.append(elLbl, stLbl);
+      body.append(extraRow);
+    }
+
+    // Material breakdown table
     const table = document.createElement("div");
     table.className = "pq-pharm-mat-list";
     for (const l of analysis.lines) {
@@ -1195,7 +2073,7 @@
 
       const countEl = document.createElement("span");
       countEl.className = "pq-pharm-mat-cnt";
-      countEl.textContent = optUseStorage && liveStorage
+      countEl.textContent = prodUseStorage && liveStorage
         ? `有 ${l.bag}+倉${l.stored} / 需 ${l.needed}`
         : `有 ${l.bag} / 需 ${l.needed}`;
 
@@ -1222,19 +2100,18 @@
       row.append(nameEl, countEl, srcEl);
       table.append(row);
     }
-    box.append(table);
+    body.append(table);
 
-    // Summary line: total Zeny + towns route + rate
+    // Summary
     const sumRow = document.createElement("div");
     sumRow.className = "pq-pharm-summary";
     const rateTxt = analysis.rate.min === analysis.rate.max ? `${analysis.rate.min}%` : `${analysis.rate.min}–${analysis.rate.max}%`;
     const routeTxt = route.length
       ? `採買路線：${route.map((s) => `${s.townName}(${s.items.length}項)`).join(" → ")}`
-      : "商店材料皆齊全，免傳送採買";
-    sumRow.textContent = `預估成功率 ${rateTxt} · 採買費 ${analysis.totalBuyZeny.toLocaleString()} Z（持有 ${analysis.currentZeny.toLocaleString()} Z） · ${routeTxt}`;
-    box.append(sumRow);
+      : "商店材料與工具皆齊全，免傳送採買";
+    sumRow.textContent = `成功率 ${rateTxt} · SP ${analysis.spCost}${analysis.isInstant ? "（立即批次）" : ""} · 採買費 ${analysis.totalBuyZeny.toLocaleString()} Z（持有 ${analysis.currentZeny.toLocaleString()} Z） · ${routeTxt}`;
+    body.append(sumRow);
 
-    // Warnings (farm mat short / zeny short)
     if (analysis.missingFarmMats.length > 0) {
       const warn = document.createElement("div");
       warn.className = "pq-pharm-warn";
@@ -1245,24 +2122,24 @@
         const fixBtn = document.createElement("button");
         fixBtn.type = "button";
         fixBtn.className = "xp-btn small";
-        fixBtn.disabled = running;
+        fixBtn.disabled = Boolean(runningKind);
         fixBtn.textContent = `改為最多可做 ${analysis.maxByFarmMats} 個`;
         fixBtn.addEventListener("click", () => {
-          targetQty = Math.min(maxQtyCap, analysis.maxByFarmMats);
-          statusNotice = null;
-          void enhanceProducePanel(true);
+          prodTargetQty = Math.min(maxQtyCap, analysis.maxByFarmMats);
+          prodStatusNotice = null;
+          void enhanceCraftPanels(true);
         });
         warn.append(fixBtn);
       }
-      box.append(warn);
+      body.append(warn);
     } else if (analysis.zenyShortfall > 0) {
       const warn = document.createElement("div");
       warn.className = "pq-pharm-warn";
-      warn.textContent = `⚠ Zeny 不足：還差 ${analysis.zenyShortfall.toLocaleString()} Z（不含傳送與倉庫費）`;
-      box.append(warn);
+      warn.textContent = `⚠ Zeny 不足：還差 ${analysis.zenyShortfall.toLocaleString()} Z`;
+      body.append(warn);
     }
 
-    // Options checkboxes
+    // Options
     const optGrid = document.createElement("div");
     optGrid.className = "pq-pharm-opts";
     const mkOpt = (checked, text, onChange) => {
@@ -1271,86 +2148,509 @@
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = checked;
-      cb.disabled = running;
+      cb.disabled = Boolean(runningKind);
       cb.addEventListener("change", () => {
         onChange(cb.checked);
-        statusNotice = null;
-        void enhanceProducePanel(true);
+        prodStatusNotice = null;
+        void enhanceCraftPanels(true);
       });
       lbl.append(cb, document.createTextNode(text));
       return lbl;
     };
     optGrid.append(
-      mkOpt(optAutoBuyShop, "自動採買商店材料（藥缽／空瓶／空試管／藥水等）", (v) => { optAutoBuyShop = v; }),
-      mkOpt(optAutoBuyManual, "缺製作說明書時自動購買（10萬–24萬 Z）", (v) => { optAutoBuyManual = v; }),
-      mkOpt(optUseStorage, "優先使用倉庫並搭配倉庫來回（超重自動分批買＋存倉）", (v) => { optUseStorage = v; }),
-      mkOpt(optSelfBuffs, "坐下批次時自動補放對自己的輔助增益", (v) => { optSelfBuffs = v; }),
-      mkOpt(optReturnOrigin, "採買完自動傳回原本城鎮", (v) => { optReturnOrigin = v; })
+      mkOpt(prodAutoBuyShop, analysis.isInstant ? "自動採買商店工具與材料（熔礦爐／鐵鎚等）" : "自動採買商店材料與工具（藥缽／空瓶／空試管／藥水等）", (v) => { prodAutoBuyShop = v; })
     );
-    box.append(optGrid);
+    if (analysis.lines.some((l) => l.isManual)) {
+      optGrid.append(mkOpt(prodAutoBuyManual, "缺製作說明書時自動購買（10萬–24萬 Z）", (v) => { prodAutoBuyManual = v; }));
+    }
+    optGrid.append(
+      mkOpt(
+        prodUseStorage,
+        analysis.isInstant
+          ? "優先使用倉庫並自動分批領料／成品存倉"
+          : "優先使用倉庫並搭配倉庫來回（超重自動分批買＋存倉）",
+        (v) => { prodUseStorage = v; }
+      )
+    );
+    if (!analysis.isInstant) {
+      optGrid.append(mkOpt(prodSelfBuffs, "坐下批次時自動補放對自己的輔助增益", (v) => { prodSelfBuffs = v; }));
+    }
+    optGrid.append(mkOpt(prodReturnOrigin, "採買完自動傳回原本城鎮", (v) => { prodReturnOrigin = v; }));
+    body.append(optGrid);
 
-    // Action buttons
+    // Actions
     const actions = document.createElement("div");
     actions.className = "pq-pharm-actions";
-
     const goBtn = document.createElement("button");
     goBtn.type = "button";
     goBtn.className = "xp-btn small pq-pharm-go-btn";
-    goBtn.disabled = running || Boolean(activeBatch) || !analysis.canCraftNow;
-    goBtn.textContent = running ? "執行中…" : "一鍵自動採買並開始製作";
-    goBtn.addEventListener("click", () => { void runPharmacyAutomation("buy_and_brew"); });
+    goBtn.disabled = Boolean(runningKind) || Boolean(activeBatch) || !analysis.canCraftNow;
+    goBtn.textContent = runningKind === "produce" ? "執行中…" : "一鍵自動採買並開始製作";
+    goBtn.addEventListener("click", () => { void runProduceAutomation("buy_and_brew"); });
     actions.append(goBtn);
 
     const buyOnlyBtn = document.createElement("button");
     buyOnlyBtn.type = "button";
     buyOnlyBtn.className = "xp-btn small";
-    buyOnlyBtn.disabled = running || !analysis.hasAnyBuy || analysis.zenyShortfall > 0;
+    buyOnlyBtn.disabled = Boolean(runningKind) || !analysis.hasAnyBuy || analysis.zenyShortfall > 0;
     buyOnlyBtn.textContent = "僅自動採買缺料";
-    buyOnlyBtn.addEventListener("click", () => { void runPharmacyAutomation("buy_only"); });
+    buyOnlyBtn.addEventListener("click", () => { void runProduceAutomation("buy_only"); });
     actions.append(buyOnlyBtn);
 
-    if (running) {
+    if (runningKind === "produce") {
       const stopBtn = document.createElement("button");
       stopBtn.type = "button";
       stopBtn.className = "xp-btn small pq-pharm-stop-btn";
       stopBtn.textContent = "停止自動化";
       stopBtn.addEventListener("click", () => {
         abortRequested = true;
-        pushRunLog("正在中止…");
+        pushLog("produce", "正在中止…");
       });
       actions.append(stopBtn);
     }
-    box.append(actions);
+    body.append(actions);
 
-    if (runLog.length > 0 && running) {
+    if (prodRunLog.length > 0 && runningKind === "produce") {
       const logBox = document.createElement("div");
       logBox.className = "pq-pharm-log";
-      logBox.textContent = runLog[runLog.length - 1];
-      box.append(logBox);
+      logBox.textContent = prodRunLog[prodRunLog.length - 1];
+      body.append(logBox);
     }
-    if (statusNotice?.text) {
+    if (prodStatusNotice?.text) {
       const note = document.createElement("div");
-      note.className = `pq-pharm-notice is-${statusNotice.tone || "ok"}`;
-      note.textContent = statusNotice.text;
-      box.append(note);
+      note.className = `pq-pharm-notice is-${prodStatusNotice.tone || "ok"}`;
+      note.textContent = prodStatusNotice.text;
+      body.append(note);
     }
   }
 
-  async function enhanceProducePanel(force = false) {
+  function renderArrowBox(panelInfo) {
+    const { group, legend } = panelInfo;
+    if (!liveSnapshot?.character || !hasArrowSkill()) {
+      group.classList.remove("pq-pharm-replace-native");
+      const old = group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="arrow"]');
+      if (old) old.remove();
+      return;
+    }
+
+    group.classList.toggle("pq-pharm-replace-native", !arrowShowNative);
+
+    const { box, head, body } = ensureShellWithPersistentSearch(
+      group,
+      legend,
+      "arrow",
+      "快速搜尋想要的箭矢或來源材料（如：火箭、地靈、銀箭）…",
+      () => arrowSearch,
+      (val) => {
+        arrowSearch = val;
+        arrowStatusNotice = null;
+        void enhanceCraftPanels(true);
+      }
+    );
+
+    const allArrows = craftCatalogCache.arrowRecipes || [];
+    const filtered = filterArrowRecipes(allArrows, arrowSearch, liveSnapshot, liveStorage, craftCatalogCache, {
+      useStorage: arrowUseStorage,
+      onlyAvailable: arrowOnlyAvail,
+    });
+
+    if (filtered.length > 0 && !filtered.some((r) => r.source === selectedArrowSource)) {
+      selectedArrowSource = filtered[0].source;
+    } else if (!selectedArrowSource && allArrows.length > 0) {
+      selectedArrowSource = allArrows[0].source;
+    }
+    const recipe = filtered.find((r) => r.source === selectedArrowSource)
+      || allArrows.find((r) => r.source === selectedArrowSource)
+      || allArrows[0];
+
+    const maxQtyCap = arrowUseStorage ? CRAFT_LOOP_MAX : CRAFT_BATCH_MAX;
+    if (arrowTargetQty > maxQtyCap) arrowTargetQty = maxQtyCap;
+    if (arrowTargetQty < 1) arrowTargetQty = 1;
+
+    const analysis = analyzeArrowRecipe(liveSnapshot, liveStorage, craftCatalogCache, recipe, arrowTargetQty, {
+      useStorage: arrowUseStorage,
+      autoBuyShop: arrowAutoBuyShop,
+    });
+    const route = planPharmacyShoppingRoute(analysis, liveSnapshot.mapId, craftCatalogCache.towns || {});
+    const activeBatch = liveSnapshot.craftBatch || null;
+    const weightInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+
+    const sig = JSON.stringify([
+      liveCharId,
+      arrowSearch,
+      arrowOnlyAvail,
+      recipe.source,
+      arrowTargetQty,
+      arrowAutoBuyShop,
+      arrowUseStorage,
+      arrowQuiver,
+      arrowSelfBuffs,
+      arrowReturnOrigin,
+      arrowSellIds,
+      arrowShowNative,
+      runningKind,
+      storageLoading,
+      Boolean(liveStorage),
+      liveSnapshot.mapId,
+      liveSnapshot.activity,
+      liveSnapshot.character.zeny,
+      Math.round(weightInfo.weightPct),
+      activeBatch ? [activeBatch.itemId, activeBatch.remaining, activeBatch.made] : null,
+      analysis.line.bag,
+      analysis.line.stored,
+      analysis.line.willBuyQty,
+      analysis.line.subtotal,
+      arrowStatusNotice,
+      arrowRunLog,
+      filtered.length,
+    ]);
+    if (box.dataset.pqPharmSig === sig && body.firstElementChild) return;
+    box.dataset.pqPharmSig = sig;
+
+    // Header
+    head.replaceChildren();
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "pq-pharm-title-wrap";
+    const title = document.createElement("strong");
+    title.textContent = "製作箭矢自動化";
+    const badge = document.createElement("span");
+    badge.className = `pq-pharm-badge${runningKind === "arrow" ? " is-run" : activeBatch?.arrow ? " is-batch" : ""}`;
+    badge.textContent = runningKind === "arrow"
+      ? "執行中…"
+      : activeBatch?.arrow
+        ? `批次製箭中（剩 ${activeBatch.remaining}）`
+        : "快搜箭矢・自動採買";
+    titleWrap.append(title, badge);
+
+    const headRight = document.createElement("div");
+    headRight.className = "pq-pharm-head-btns";
+    const reloadStorBtn = document.createElement("button");
+    reloadStorBtn.type = "button";
+    reloadStorBtn.className = "xp-btn small";
+    reloadStorBtn.disabled = Boolean(runningKind) || storageLoading;
+    reloadStorBtn.textContent = storageLoading ? "讀取倉庫…" : (liveStorage ? "更新倉庫" : "讀取倉庫");
+    reloadStorBtn.addEventListener("click", async () => {
+      await fetchFreshStorage(true);
+      void enhanceCraftPanels(true);
+    });
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "xp-btn small";
+    toggleBtn.textContent = arrowShowNative ? "隱藏原生" : "原生清單";
+    toggleBtn.addEventListener("click", () => {
+      arrowShowNative = !arrowShowNative;
+      void enhanceCraftPanels(true);
+    });
+    headRight.append(reloadStorBtn, toggleBtn);
+    head.append(titleWrap, headRight);
+
+    // Body
+    body.replaceChildren();
+
+    const filterRow = document.createElement("div");
+    filterRow.className = "pq-pharm-filter-row";
+    const availLbl = document.createElement("label");
+    availLbl.className = "pq-pharm-check";
+    const availCb = document.createElement("input");
+    availCb.type = "checkbox";
+    availCb.checked = arrowOnlyAvail;
+    availCb.disabled = Boolean(runningKind);
+    availCb.addEventListener("change", () => {
+      arrowOnlyAvail = availCb.checked;
+      void enhanceCraftPanels(true);
+    });
+    availLbl.append(availCb, document.createTextNode(`只看持有／商店可買（符合 ${filtered.length} / ${allArrows.length} 項）`));
+    filterRow.append(availLbl);
+    body.append(filterRow);
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "pq-pharm-muted";
+      empty.textContent = arrowSearch.trim()
+        ? `找不到符合「${arrowSearch.trim()}」的箭矢配方。`
+        : "目前背包與倉庫沒有可製箭材料，可取消上方勾選或輸入箭矢名稱反查材料。";
+      body.append(empty);
+      return;
+    }
+
+    if (arrowSearch.trim()) {
+      const chipWrap = document.createElement("div");
+      chipWrap.className = "pq-pharm-chips";
+      for (const r of filtered.slice(0, 8)) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `xp-btn small pq-pharm-chip${r.source === recipe.source ? " is-active" : ""}`;
+        chip.disabled = Boolean(runningKind);
+        chip.textContent = `${r.sourceName} → ${r.make.map((m) => `${m.name}×${m.qty}`).join("+")}`;
+        chip.addEventListener("click", () => {
+          selectedArrowSource = r.source;
+          arrowStatusNotice = null;
+          void enhanceCraftPanels(true);
+        });
+        chipWrap.append(chip);
+      }
+      body.append(chipWrap);
+    }
+
+    // Selector + qty + presets
+    const ctrlRow = document.createElement("div");
+    ctrlRow.className = "pq-pharm-ctrl-row";
+
+    const sel = document.createElement("select");
+    sel.className = "xp-input pq-pharm-select";
+    sel.disabled = Boolean(runningKind);
+    sel.setAttribute("aria-label", "選擇製作箭矢材料");
+    for (const r of filtered) {
+      const bag = countBagUsable(liveSnapshot, r.source);
+      const stor = arrowUseStorage && liveStorage ? countStorageUsable(liveStorage, r.source) : 0;
+      const isShop = Boolean(craftCatalogCache.shops?.[String(r.source)]);
+      const opt = document.createElement("option");
+      opt.value = String(r.source);
+      const outTxt = r.make.map((m) => `${m.name}×${m.qty}`).join("、");
+      const tag = bag + stor > 0 ? `有 ${bag + stor}` : (isShop ? "商店可買" : "無庫存");
+      opt.textContent = `${r.sourceName}（${tag}）→ ${outTxt}`;
+      if (r.source === recipe.source) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.addEventListener("change", () => {
+      selectedArrowSource = Number(sel.value);
+      arrowStatusNotice = null;
+      void enhanceCraftPanels(true);
+    });
+
+    const qtyWrap = document.createElement("div");
+    qtyWrap.className = "pq-pharm-qty-wrap";
+    const qtyLbl = document.createElement("span");
+    qtyLbl.textContent = "次數";
+    const qtyIn = document.createElement("input");
+    qtyIn.type = "number";
+    qtyIn.min = "1";
+    qtyIn.max = String(maxQtyCap);
+    qtyIn.className = "xp-input pq-pharm-qty-in";
+    qtyIn.value = String(arrowTargetQty);
+    qtyIn.disabled = Boolean(runningKind);
+    qtyIn.setAttribute("aria-label", "製作箭矢批次次數");
+    qtyIn.addEventListener("change", () => {
+      arrowTargetQty = Math.max(1, Math.min(maxQtyCap, Math.floor(Number(qtyIn.value) || 1)));
+      arrowStatusNotice = null;
+      void enhanceCraftPanels(true);
+    });
+    qtyWrap.append(qtyLbl, qtyIn);
+
+    const presetsWrap = document.createElement("div");
+    presetsWrap.className = "pq-pharm-presets";
+    for (const n of [10, 50, 100, 500]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `xp-btn small pq-pharm-preset${arrowTargetQty === n ? " is-active" : ""}`;
+      b.disabled = Boolean(runningKind);
+      b.textContent = String(n);
+      b.addEventListener("click", () => {
+        arrowTargetQty = Math.min(maxQtyCap, n);
+        arrowStatusNotice = null;
+        void enhanceCraftPanels(true);
+      });
+      presetsWrap.append(b);
+    }
+    if (analysis.line.haveTotal > 0) {
+      const capped = Math.min(maxQtyCap, analysis.line.haveTotal);
+      const maxBtn = document.createElement("button");
+      maxBtn.type = "button";
+      maxBtn.className = `xp-btn small pq-pharm-preset${arrowTargetQty === capped ? " is-active" : ""}`;
+      maxBtn.disabled = Boolean(runningKind);
+      maxBtn.textContent = `全做(${capped})`;
+      maxBtn.addEventListener("click", () => {
+        arrowTargetQty = capped;
+        arrowStatusNotice = null;
+        void enhanceCraftPanels(true);
+      });
+      presetsWrap.append(maxBtn);
+    }
+    ctrlRow.append(sel, qtyWrap, presetsWrap);
+    body.append(ctrlRow);
+
+    // Source & output preview
+    const matBox = document.createElement("div");
+    matBox.className = "pq-pharm-mat-list";
+    const l = analysis.line;
+    const row1 = document.createElement("div");
+    row1.className = "pq-pharm-mat-row";
+    const nEl = document.createElement("span");
+    nEl.className = "pq-pharm-mat-name";
+    nEl.textContent = `材料：${l.name}`;
+    const cEl = document.createElement("span");
+    cEl.className = "pq-pharm-mat-cnt";
+    cEl.textContent = arrowUseStorage && liveStorage
+      ? `有 ${l.bag}+倉${l.stored} / 需 ${l.needed}`
+      : `有 ${l.bag} / 需 ${l.needed}`;
+    const sEl = document.createElement("span");
+    sEl.className = "pq-pharm-mat-src";
+    if (l.shortfall === 0) {
+      sEl.classList.add("is-ok");
+      sEl.textContent = "✓ 齊全";
+    } else if (l.willBuyQty > 0) {
+      const place = l.shopChoice.general ? "通用商店" : (l.shopChoice.townName || l.shopChoice.town);
+      sEl.classList.add("is-shop");
+      sEl.textContent = `買 ${l.willBuyQty.toLocaleString()}（${place} · ${l.subtotal.toLocaleString()} Z）`;
+    } else if (l.shopBuyable) {
+      sEl.classList.add("is-warn");
+      sEl.textContent = `缺 ${l.shortfall}（未勾自動採買）`;
+    } else {
+      sEl.classList.add("is-danger");
+      sEl.textContent = `缺 ${l.shortfall}（非商店掉落物）`;
+    }
+    row1.append(nEl, cEl, sEl);
+
+    const row2 = document.createElement("div");
+    row2.className = "pq-pharm-mat-row";
+    const outLbl = document.createElement("span");
+    outLbl.className = "pq-pharm-mat-name";
+    outLbl.textContent = "預計產出";
+    const outVal = document.createElement("span");
+    outVal.className = "pq-pharm-mat-src is-ok";
+    outVal.textContent = analysis.outputs.map((o) => `${o.name} ×${o.totalQty.toLocaleString()}`).join("、");
+    row2.append(outLbl, outVal);
+    matBox.append(row1, row2);
+    body.append(matBox);
+
+    // Summary
+    const sumRow = document.createElement("div");
+    sumRow.className = "pq-pharm-summary";
+    const routeTxt = route.length
+      ? `採買路線：${route.map((s) => `${s.townName}(${s.items.length}項)`).join(" → ")}`
+      : (l.shortfall === 0 ? "材料齊全，免傳送採買" : "此來源需透過打怪取得");
+    sumRow.textContent = `成功率 100% · 每次 SP 10 · 採買費 ${analysis.totalBuyZeny.toLocaleString()} Z（持有 ${analysis.currentZeny.toLocaleString()} Z） · ${routeTxt}`;
+    body.append(sumRow);
+
+    if (analysis.anyEquippedConflict) {
+      const warn = document.createElement("div");
+      warn.className = "pq-pharm-warn";
+      warn.textContent = "⚠ 箭矢欄正裝備同種箭矢，已自動停用存倉／打包箭矢筒／賣出以免併入裝備欄。";
+      body.append(warn);
+    } else if (analysis.zenyShortfall > 0) {
+      const warn = document.createElement("div");
+      warn.className = "pq-pharm-warn";
+      warn.textContent = `⚠ Zeny 不足：還差 ${analysis.zenyShortfall.toLocaleString()} Z`;
+      body.append(warn);
+    }
+
+    // Options
+    const optGrid = document.createElement("div");
+    optGrid.className = "pq-pharm-opts";
+    const mkOpt = (checked, disabled, text, onChange) => {
+      const lbl = document.createElement("label");
+      lbl.className = `pq-pharm-check${disabled ? " is-disabled" : ""}`;
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checked && !disabled;
+      cb.disabled = Boolean(runningKind) || disabled;
+      cb.addEventListener("change", () => {
+        onChange(cb.checked);
+        arrowStatusNotice = null;
+        void enhanceCraftPanels(true);
+      });
+      lbl.append(cb, document.createTextNode(text));
+      return lbl;
+    };
+    optGrid.append(
+      mkOpt(arrowAutoBuyShop, !l.shopBuyable, l.shopBuyable ? "自動採買商店材料（若庫存不足）" : "自動採買商店材料（此來源商店無售）", (v) => { arrowAutoBuyShop = v; }),
+      mkOpt(arrowUseStorage, analysis.anyEquippedConflict, "優先使用倉庫並搭配倉庫來回（負重 50% 自動存倉／缺料自動領倉）", (v) => { arrowUseStorage = v; }),
+      mkOpt(arrowQuiver, !analysis.quiverable, analysis.quiverable ? "每 500 支自動做成箭矢筒" : "做成箭矢筒（產出箭矢無箭矢筒或正裝備中）", (v) => { arrowQuiver = v; }),
+      mkOpt(arrowSelfBuffs, false, "坐下製作時自動補放對自己的輔助增益", (v) => { arrowSelfBuffs = v; }),
+      mkOpt(arrowReturnOrigin, false, "採買完自動傳回原本城鎮", (v) => { arrowReturnOrigin = v; })
+    );
+
+    // Per-arrow auto-sell checkboxes
+    const sellableOutputs = analysis.outputs.filter((o) => !o.noSell);
+    if (sellableOutputs.length > 0) {
+      const sellRow = document.createElement("div");
+      sellRow.className = "pq-pharm-sell-row";
+      const sellLbl = document.createElement("span");
+      sellLbl.className = "pq-pharm-mat-cnt";
+      sellLbl.textContent = "做完賣商店：";
+      sellRow.append(sellLbl);
+      for (const o of sellableOutputs) {
+        const isChecked = arrowSellIds.includes(o.itemId);
+        sellRow.append(
+          mkOpt(
+            isChecked,
+            o.isEquippedAmmo,
+            `${o.name}（${o.sellPrice} Z）`,
+            (checked) => {
+              arrowSellIds = checked
+                ? [...new Set([...arrowSellIds, o.itemId])]
+                : arrowSellIds.filter((x) => x !== o.itemId);
+            }
+          )
+        );
+      }
+      optGrid.append(sellRow);
+    }
+    body.append(optGrid);
+
+    // Actions
+    const actions = document.createElement("div");
+    actions.className = "pq-pharm-actions";
+    const goBtn = document.createElement("button");
+    goBtn.type = "button";
+    goBtn.className = "xp-btn small pq-pharm-go-btn";
+    goBtn.disabled = Boolean(runningKind) || Boolean(activeBatch) || !analysis.canCraftNow;
+    goBtn.textContent = runningKind === "arrow" ? "執行中…" : "一鍵自動採買並開始製作箭矢";
+    goBtn.addEventListener("click", () => { void runArrowAutomation("buy_and_brew"); });
+    actions.append(goBtn);
+
+    if (l.shopBuyable) {
+      const buyBtn = document.createElement("button");
+      buyBtn.type = "button";
+      buyBtn.className = "xp-btn small";
+      buyBtn.disabled = Boolean(runningKind) || !analysis.hasAnyBuy || analysis.zenyShortfall > 0;
+      buyBtn.textContent = "僅自動採買材料";
+      buyBtn.addEventListener("click", () => { void runArrowAutomation("buy_only"); });
+      actions.append(buyBtn);
+    }
+    if (runningKind === "arrow") {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "xp-btn small pq-pharm-stop-btn";
+      stopBtn.textContent = "停止自動化";
+      stopBtn.addEventListener("click", () => {
+        abortRequested = true;
+        pushLog("arrow", "正在中止…");
+      });
+      actions.append(stopBtn);
+    }
+    body.append(actions);
+
+    if (arrowRunLog.length > 0 && runningKind === "arrow") {
+      const logBox = document.createElement("div");
+      logBox.className = "pq-pharm-log";
+      logBox.textContent = arrowRunLog[arrowRunLog.length - 1];
+      body.append(logBox);
+    }
+    if (arrowStatusNotice?.text) {
+      const note = document.createElement("div");
+      note.className = `pq-pharm-notice is-${arrowStatusNotice.tone || "ok"}`;
+      note.textContent = arrowStatusNotice.text;
+      body.append(note);
+    }
+  }
+
+  async function enhanceCraftPanels(force = false) {
     if (enhancing) return;
-    const panelInfo = findProduceGroup();
-    if (!panelInfo) return;
+    const found = findCraftGroups();
+    if (!found.produce && !found.arrow) return;
 
     const ok = await ensureCatalog();
     if (!ok) return;
     if (!liveSnapshot?.character || !liveCharId || !liveStorage) void ensureFallbackData();
 
-    const freshInfo = findProduceGroup();
-    if (!freshInfo) return;
+    const fresh = findCraftGroups();
+    if (!fresh.produce && !fresh.arrow) return;
 
     enhancing = true;
     try {
-      renderPharmacyAutoBox(freshInfo);
+      if (fresh.produce) renderProduceBox(fresh.produce);
+      if (fresh.arrow) renderArrowBox(fresh.arrow);
     } finally {
       enhancing = false;
     }
@@ -1361,14 +2661,14 @@
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceProducePanel(false);
+      void enhanceCraftPanels(false);
     }, 45);
   }
 
   if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === "local" && changes.pq_cat_meta_v1) {
-        pharmacyCatalogCache = null;
+        craftCatalogCache = null;
         allWeightsCache = null;
         scheduleEnhance();
       }
@@ -1398,11 +2698,21 @@
       }
       if (nextId) liveCharId = nextId;
       if (charChanged) {
-        selectedRecipeId = null;
-        statusNotice = null;
-        runLog = [];
+        selectedProduceId = null;
+        selectedArrowSource = null;
+        prodSearch = "";
+        arrowSearch = "";
+        prodSkillCat = "all";
+        prodExtraElement = null;
+        prodExtraStars = 0;
+        arrowSellIds = [];
+        prodStatusNotice = null;
+        arrowStatusNotice = null;
+        prodRunLog = [];
+        arrowRunLog = [];
       }
-      if (findProduceGroup()) scheduleEnhance();
+      const found = findCraftGroups();
+      if (found.produce || found.arrow) scheduleEnhance();
     }
   });
 
@@ -1412,10 +2722,11 @@
 
   const observer = new MutationObserver((mutations) => {
     if (enhancing) return;
-    const info = findProduceGroup();
-    if (!info) return;
-    const existing = info.group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="panel"]');
-    if (!existing) {
+    const found = findCraftGroups();
+    if (!found.produce && !found.arrow) return;
+    const needProduce = found.produce && !found.produce.group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="produce"]');
+    const needArrow = found.arrow && !found.arrow.group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="arrow"]');
+    if (needProduce || needArrow) {
       scheduleEnhance();
       return;
     }
@@ -1423,7 +2734,7 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-pharm], [data-pq-sk], [data-pq-pet], [data-pq-bag-cfg], [data-pq-char], #pq-ctx-menu, #pq-ctx-toast')) continue;
-      if (info.group.contains(t)) {
+      if ((found.produce && found.produce.group.contains(t)) || (found.arrow && found.arrow.group.contains(t))) {
         scheduleEnhance();
         return;
       }
@@ -1436,5 +2747,6 @@
     characterData: false,
   });
 
-  if (findProduceGroup()) scheduleEnhance();
+  const initFound = findCraftGroups();
+  if (initFound.produce || initFound.arrow) scheduleEnhance();
 })(typeof globalThis !== "undefined" ? globalThis : this);

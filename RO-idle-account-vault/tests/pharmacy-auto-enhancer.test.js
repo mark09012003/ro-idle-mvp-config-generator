@@ -187,3 +187,116 @@ test("computeWeightSafeBuyChunk caps buys cleanly within bag weight limit", () =
   assert.equal(Pharm.computeWeightSafeBuyChunk(15, 40, 1695, 2000, 0.85), 0);
   assert.equal(Pharm.computeWeightSafeBuyChunk(0, 50000, 1900, 2000, 0.85), 30000);
 });
+
+test("CatalogCache builds unified craftCatalog with Blacksmith tools, produce recipes, arrows, and quivers", () => {
+  const pack = {
+    items: [
+      { id: 612, name: "攜帶用熔礦爐", category: "material", buy: 150, sell: 75, weight: 20, produceTool: 21 },
+      { id: 613, name: "鋼鐵錘子", category: "material", buy: 1000, sell: 500, weight: 20, produceTool: 1 },
+      { id: 614, name: "黃金錘子", category: "material", buy: 3000, sell: 1500, weight: 30, produceTool: 2 },
+      { id: 998, name: "鐵", category: "etc", buy: 0, sell: 50, weight: 5 },
+      { id: 999, name: "鋼鐵", category: "etc", buy: 0, sell: 500, weight: 10 },
+      { id: 1002, name: "鐵礦石", category: "etc", buy: 0, sell: 25, weight: 15 },
+      { id: 1003, name: "煤炭", category: "etc", buy: 0, sell: 250, weight: 5 },
+      { id: 1110, name: "擊刺長劍", category: "equipment", buy: 0, sell: 1000, weight: 120 },
+      { id: 994, name: "火靈原石", category: "etc", buy: 0, sell: 500, weight: 30 },
+      { id: 1000, name: "星星的角", category: "etc", buy: 0, sell: 1000, weight: 10 },
+      { id: 715, name: "黃色魔力礦石", category: "etc", buy: 600, sell: 300, weight: 3 },
+      { id: 1756, name: "地靈箭矢", category: "ammo", buy: 0, sell: 2, weight: 0.2 },
+      { id: 1768, name: "睡眠箭矢", category: "ammo", buy: 0, sell: 1, weight: 0.3 },
+      { id: 12012, name: "地靈箭矢筒", category: "consumable", buy: 0, sell: 0, weight: 25, effect: { bundle: { itemId: 1756, qty: 500 } } },
+    ],
+    shops: [
+      {
+        id: "Tool Dealer#prt_forge",
+        town: "prontera",
+        name: "鍛造工具商人",
+        items: [
+          { itemId: 612, price: 150 },
+          { itemId: 613, price: 1000 },
+          { itemId: 614, price: 3000 },
+        ],
+      },
+    ],
+    produce: [
+      { item: 999, skill: "BS_STEEL", skillLv: 1, itemLv: 21, mats: [{ item: 998, qty: 5 }, { item: 1003, qty: 1 }] },
+      { item: 1110, skill: "BS_SWORD", skillLv: 2, itemLv: 2, mats: [{ item: 999, qty: 20 }] },
+    ],
+    arrows: [
+      { source: 715, make: [{ itemId: 1768, qty: 1 }, { itemId: 1756, qty: 30 }] },
+    ],
+    maps: [{ id: "prontera", name: "普隆德拉", type: "town" }],
+    skills: [
+      { id: "BS_STEEL", name: "鋼鐵製造", sp: [] },
+      { id: "BS_SWORD", name: "單手劍製作", sp: [] },
+    ],
+    monsters: [],
+    jobs: [],
+    homunculi: [],
+    pets: [],
+    refine: {},
+    refineServices: {},
+  };
+  const unlocked = new Set(pack.items.map((i) => `client/item/${i.id}.png`).concat(["maps/prontera.png"]));
+  const universal = [715, 716, 717];
+  const craft = CatalogCache.buildAllCatalogs(pack, { statuses: {}, buffs: {} }, unlocked, [], [], null, universal).craftCatalog;
+
+  assert.equal(craft.produceRecipes.length, 2);
+  assert.equal(craft.arrowRecipes.length, 1);
+  assert.deepEqual(craft.quiverArrows, [1756]);
+  assert.equal(craft.arrowRecipes[0].make.find((m) => m.itemId === 1756).quiverable, true);
+  assert.equal(craft.arrowRecipes[0].make.find((m) => m.itemId === 1768).quiverable, false);
+
+  // Quick search for Blacksmith & Archer
+  assert.equal(Pharm.filterProduceRecipes(craft.produceRecipes, "鋼鐵", craft).length, 2); // matches both product 鋼鐵 and mat 鋼鐵!
+  assert.equal(Pharm.filterProduceRecipes(craft.produceRecipes, "擊刺", craft, { skillCat: "BS_SWORD" }).length, 1);
+  assert.equal(Pharm.filterProduceRecipes(craft.produceRecipes, "擊刺", craft, { skillCat: "ore" }).length, 0);
+
+  // Blacksmith analysis: smelting Steel (SP=0) auto-buys 612 攜帶用熔礦爐 in prontera
+  const bsSnap = {
+    mapId: "geffen",
+    weightPercent: 10,
+    character: {
+      jobLv: 50,
+      zeny: 200000,
+      skills: { BS_STEEL: 5, BS_SWORD: 3, BS_WEAPONRESEARCH: 10, MC_DISCOUNT: 10 },
+      stats: { dex: 90, luk: 90 },
+    },
+    derived: { weightMax: 4000, total: { dex: 90, luk: 90 } },
+    inventory: [{ uid: 1, itemId: 998, qty: 100 }, { uid: 2, itemId: 1003, qty: 20 }],
+    equipment: {},
+  };
+  const steelRecipe = craft.produceRecipes.find((r) => r.item === 999);
+  const bsAnalysis = Pharm.analyzeProduceRecipe(bsSnap, { items: [] }, craft, steelRecipe, 20, { useStorage: true, autoBuyShop: true });
+  assert.equal(bsAnalysis.isInstant, true);
+  assert.equal(bsAnalysis.spCost, 0);
+  assert.equal(bsAnalysis.canCraftNow, true);
+  const furnaceLine = bsAnalysis.lines.find((l) => l.itemId === 612);
+  assert.equal(furnaceLine.willBuyQty, 20);
+  assert.equal(furnaceLine.unitPrice, 114); // floor(150 * 0.76) = 114
+  assert.deepEqual(bsAnalysis.requiredTowns, ["prontera"]);
+
+  // Blacksmith weapon forging rate with element stone + star crumb
+  const swordRecipe = craft.produceRecipes.find((r) => r.item === 1110);
+  const ratePlain = Pharm.computeProduceRateRange(bsSnap, swordRecipe, {});
+  const rateElemStar = Pharm.computeProduceRateRange(bsSnap, swordRecipe, { element: 994, stars: 1 });
+  assert.equal(rateElemStar.max, Math.max(0, ratePlain.max - 40)); // -25% element -15% 1 star = -40%
+
+  // Archer arrow search by target arrow name ("地靈") & analysis
+  const archerSnap = {
+    mapId: "prontera",
+    weightPercent: 10,
+    character: { jobLv: 50, zeny: 100000, skills: { AC_MAKINGARROW: 1 }, stats: { dex: 80, luk: 10 } },
+    derived: { weightMax: 2500, total: { dex: 80, luk: 10 } },
+    inventory: [],
+    equipment: {},
+  };
+  const foundArrows = Pharm.filterArrowRecipes(craft.arrowRecipes, "地靈", archerSnap, { items: [] }, craft);
+  assert.equal(foundArrows.length, 1);
+  assert.equal(foundArrows[0].source, 715);
+  const arrowAnalysis = Pharm.analyzeArrowRecipe(archerSnap, { items: [] }, craft, foundArrows[0], 50, { useStorage: true, autoBuyShop: true });
+  assert.equal(arrowAnalysis.quiverable, true);
+  assert.equal(arrowAnalysis.line.willBuyQty, 50);
+  assert.equal(arrowAnalysis.totalBuyZeny, 30000);
+  assert.equal(arrowAnalysis.outputs.find((o) => o.itemId === 1756).totalQty, 1500);
+});

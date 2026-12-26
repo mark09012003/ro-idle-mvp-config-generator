@@ -1,6 +1,6 @@
-/* PQ小助手：職業／製作頁 藥水製作自動化（沿用 playpq.com 原生主題變數） */
+/* PQ小助手：職業／製作頁 全職業製作自動化（藥水／鍛造／冶煉／製作箭矢，沿用 playpq.com 原生主題變數） */
 
-.pq-pharm-replace-native > :not(.legend):not([data-pq-pharm="panel"]) {
+.pq-pharm-replace-native > :not(.legend):not([data-pq-pharm]) {
   display: none !important;
 }
 
@@ -64,6 +64,65 @@
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.pq-pharm-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pq-pharm-search-in {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  font-size: 11px;
+}
+
+.pq-pharm-search-clear {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+}
+
+.pq-pharm-body {
+  display: grid;
+  gap: 6px;
+}
+
+.pq-pharm-cats,
+.pq-pharm-chips,
+.pq-pharm-filter-row,
+.pq-pharm-extras,
+.pq-pharm-sell-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.pq-pharm-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pq-pharm-chip {
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-pharm-chip.is-active {
+  border-color: var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.2));
+  font-weight: 700;
+}
+
+.pq-pharm-muted {
+  color: var(--text-dim, #94a3b8);
+  padding: 4px 2px;
 }
 
 .pq-pharm-ctrl-row {
@@ -190,6 +249,11 @@
   gap: 5px;
   cursor: pointer;
   color: var(--text, inherit);
+}
+
+.pq-pharm-check.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .pq-pharm-actions {

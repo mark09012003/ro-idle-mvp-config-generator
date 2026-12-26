@@ -383,9 +383,10 @@
     const homunculi = readKey("homunculi", []);
     const pets = readKey("pets", []);
     const produce = readKey("produce", []);
+    const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, refine, refineServices };
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -591,6 +592,7 @@
     const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
     const pets = Array.isArray(pack.pets) ? pack.pets : [];
     const produce = Array.isArray(pack.produce) ? pack.produce : [];
+    const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
 
@@ -969,34 +971,119 @@
       };
     }
 
-    // 7d. pharmacyCatalog (AM_PHARMACY recipes + shop sources + item weights/prices for job page automation)
+    // 7d. craftCatalog (ALL produce recipes: Alchemist, Blacksmith, Priest, Assassin, Sage + Archer arrows + tools + shops)
+    //     plus pharmacyCatalog slice preserved for backwards compatibility.
     const MEDICINE_BOWL_ID = 7134;
+    const EXTRA_CRAFT_IDS = [MEDICINE_BOWL_ID, 986, 987, 988, 989, 994, 995, 996, 997, 1000];
+    const skillById = new Map(skills.map((s) => [s.id, s]));
+    const craftReferencedIds = new Set(EXTRA_CRAFT_IDS);
+    const produceTools = [];
+    for (const it of items) {
+      if (it && it.produceTool != null && Number.isFinite(Number(it.produceTool))) {
+        const tid = Number(it.id);
+        craftReferencedIds.add(tid);
+        produceTools.push({
+          id: tid,
+          lv: Number(it.produceTool),
+          n: resolver.itemName(it),
+          w: Number(it.weight) || 0,
+        });
+      }
+    }
+    produceTools.sort((a, b) => a.lv - b.lv || a.id - b.id);
+
+    const quiverArrowsSet = new Set();
+    for (const it of items) {
+      if (
+        it
+        && it.category === "consumable"
+        && it.effect?.bundle
+        && Number(it.effect.bundle.qty) === 500
+      ) {
+        const target = itemById.get(Number(it.effect.bundle.itemId));
+        if (target && target.category === "ammo") {
+          quiverArrowsSet.add(Number(target.id));
+        }
+      }
+    }
+
+    const produceRecipes = [];
     const pharmacyRecipes = [];
-    const pharmacyReferencedIds = new Set([MEDICINE_BOWL_ID]);
     for (const r of produce) {
-      if (!r || r.skill !== "AM_PHARMACY" || !Number.isInteger(Number(r.item)) || Number(r.item) <= 0) continue;
+      if (!r || !r.skill || !Number.isInteger(Number(r.item)) || Number(r.item) <= 0) continue;
       const prodId = Number(r.item);
       const prodItem = itemById.get(prodId);
+      const skId = String(r.skill);
+      const skRec = skillById.get(skId);
+      const spArr = Array.isArray(skRec?.sp) ? skRec.sp.map((x) => Math.max(0, Number(x) || 0)) : [];
       const mats = (Array.isArray(r.mats) ? r.mats : [])
         .map((m) => ({
           item: Number(m?.item),
           qty: Math.max(0, Math.floor(Number(m?.qty) || 0)),
         }))
         .filter((m) => Number.isInteger(m.item) && m.item > 0);
-      pharmacyReferencedIds.add(prodId);
-      for (const m of mats) pharmacyReferencedIds.add(m.item);
-      pharmacyRecipes.push({
+      craftReferencedIds.add(prodId);
+      for (const m of mats) craftReferencedIds.add(m.item);
+      const entry = {
         item: prodId,
         name: prodItem ? resolver.itemName(prodItem) : `#${prodId}`,
+        skill: skId,
+        skillName: skRec ? resolver.skillName(skRec) : (skillLabels[skId] || skId),
         skillLv: Math.max(1, Math.floor(Number(r.skillLv) || 1)),
+        itemLv: Math.max(0, Math.floor(Number(r.itemLv) || 0)),
+        sp: spArr,
         weight: Number(prodItem?.weight) || 0,
+        category: String(prodItem?.category || "etc"),
         mats,
-      });
+      };
+      produceRecipes.push(entry);
+      if (skId === "AM_PHARMACY") {
+        pharmacyRecipes.push({
+          item: entry.item,
+          name: entry.name,
+          skillLv: entry.skillLv,
+          weight: entry.weight,
+          mats: entry.mats,
+        });
+      }
     }
+    produceRecipes.sort((a, b) => a.skill.localeCompare(b.skill) || a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
     pharmacyRecipes.sort((a, b) => a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
 
-    const pharmacyItems = {};
-    const pharmacyShops = {};
+    const arrowRecipes = [];
+    for (const a of arrows) {
+      const srcId = Number(a?.source);
+      if (!Number.isInteger(srcId) || srcId <= 0 || !Array.isArray(a?.make) || !a.make.length) continue;
+      const srcItem = itemById.get(srcId);
+      craftReferencedIds.add(srcId);
+      const make = [];
+      for (const mk of a.make) {
+        const aid = Number(mk?.itemId);
+        const aq = Math.max(1, Math.floor(Number(mk?.qty) || 0));
+        if (!Number.isInteger(aid) || aid <= 0) continue;
+        craftReferencedIds.add(aid);
+        const ait = itemById.get(aid);
+        make.push({
+          itemId: aid,
+          name: ait ? resolver.itemName(ait) : `#${aid}`,
+          qty: aq,
+          sell: Number(ait?.sell) || 0,
+          noSell: Boolean(ait?.noSell),
+          quiverable: quiverArrowsSet.has(aid),
+        });
+      }
+      if (make.length) {
+        arrowRecipes.push({
+          source: srcId,
+          sourceName: srcItem ? resolver.itemName(srcItem) : `#${srcId}`,
+          make,
+        });
+      }
+    }
+    arrowRecipes.sort((a, b) => a.sourceName.localeCompare(b.sourceName, "zh-Hant") || a.source - b.source);
+
+    const craftItems = {};
+    const craftShops = {};
     const townShopsByItem = new Map();
     for (const sh of shops) {
       if (!sh || !sh.town || !Array.isArray(sh.items)) continue;
@@ -1005,7 +1092,7 @@
       for (const entry of sh.items) {
         const iid = Number(entry?.itemId);
         const price = Number(entry?.price);
-        if (!pharmacyReferencedIds.has(iid) || !Number.isFinite(price)) continue;
+        if (!craftReferencedIds.has(iid) || !Number.isFinite(price)) continue;
         if (!townShopsByItem.has(iid)) townShopsByItem.set(iid, []);
         const list = townShopsByItem.get(iid);
         if (!list.some((x) => x.town === townId && x.shop === sh.id)) {
@@ -1020,29 +1107,43 @@
         }
       }
     }
-    for (const iid of pharmacyReferencedIds) {
+    for (const iid of craftReferencedIds) {
       const it = itemById.get(iid);
       const key = String(iid);
-      pharmacyItems[key] = {
+      craftItems[key] = {
         n: it ? resolver.itemName(it) : `#${iid}`,
         w: Number(it?.weight) || 0,
         buy: Number.isFinite(Number(it?.buy)) ? Number(it.buy) : 0,
+        sell: Number.isFinite(Number(it?.sell)) ? Number(it.sell) : 0,
+        ...(it?.noSell ? { noSell: 1 } : {}),
+        ...(it?.category ? { c: String(it.category) } : {}),
       };
       const isGeneral = universalShopSet.has(iid);
       const tShops = townShopsByItem.get(iid) || [];
       if (isGeneral || tShops.length) {
-        pharmacyShops[key] = {
+        craftShops[key] = {
           general: isGeneral,
           generalPrice: isGeneral && Number.isFinite(Number(it?.buy)) ? Number(it.buy) : null,
           townShops: tShops,
         };
       }
     }
+
+    const craftCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      produceTools,
+      quiverArrows: [...quiverArrowsSet],
+      produceRecipes,
+      arrowRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
     const pharmacyCatalog = {
       toolId: MEDICINE_BOWL_ID,
       recipes: pharmacyRecipes,
-      items: pharmacyItems,
-      shops: pharmacyShops,
+      items: craftItems,
+      shops: craftShops,
       towns: marketTowns,
     };
 
@@ -1086,6 +1187,7 @@
       petCatalog,
       itemSupplyMeta,
       pharmacyCatalog,
+      craftCatalog,
       worldMeta,
       itemLabels,
       logEventLabels: {
