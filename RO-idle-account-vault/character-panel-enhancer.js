@@ -486,10 +486,11 @@
     });
     if (!res.ok) throw new Error(`無法讀取角色資料（HTTP ${res.status}）`);
     const data = await res.json();
-    if (!data?.snapshot?.character) throw new Error("伺服器未回傳角色快照");
-    liveSnapshot = data.snapshot;
+    const snap = data?.view?.snapshot || data?.snapshot || null;
+    if (!snap?.character) throw new Error("伺服器未回傳角色快照");
+    liveSnapshot = snap;
     liveCharId = String(charId);
-    return data.snapshot;
+    return snap;
   }
 
   async function ensureFallbackSnapshot() {
@@ -527,8 +528,24 @@
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
         if (res.ok) {
-          if (body?.snapshot?.character) liveSnapshot = body.snapshot;
-          return { ok: true, snapshot: body?.snapshot || null };
+          const view = body?.view && typeof body.view === "object" ? body.view : null;
+          const snapshot = (view?.snapshot && typeof view.snapshot === "object")
+            ? view.snapshot
+            : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+          if (snapshot?.character) {
+            liveSnapshot = snapshot;
+            liveCharId = String(charId);
+          }
+          if (view?.snapshot || snapshot) {
+            try {
+              window.postMessage({
+                source: "ro-vault-cmd-view",
+                characterId: String(charId),
+                view: view?.snapshot ? view : { snapshot },
+              }, window.location.origin);
+            } catch {}
+          }
+          return { ok: true, snapshot, view };
         }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;
@@ -710,6 +727,9 @@
       if (!res.ok) {
         statusNotice = { tone: "error", text: `${label}失敗：${res.error || "未知錯誤"}` };
       } else {
+        if (!res.snapshot?.character) {
+          try { await fetchFreshSnapshot(charId); } catch {}
+        }
         statusNotice = { tone: "ok", text: `✓ 已更新「${label}」` };
       }
       void enhanceCharacterPage(true);
@@ -927,6 +947,9 @@
 
       const res = await sendCharacterCommand(charId, { type: "allocateStats", stats: freshApplied.added });
       if (!res.ok) throw new Error(res.error || "分配失敗");
+      if (!res.snapshot?.character) {
+        try { await fetchFreshSnapshot(charId); } catch {}
+      }
 
       statDraftAdds = {};
       const parts = STAT_KEYS

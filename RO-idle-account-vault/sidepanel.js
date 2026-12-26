@@ -2608,7 +2608,22 @@ async function sendGameCharacterCommandInTab(charId, command) {
       const text = await response.text();
       let body = {};
       try { body = text ? JSON.parse(text) : {}; } catch { body = {}; }
-      if (response.ok) return { ok: true };
+      if (response.ok) {
+        const view = body?.view && typeof body.view === "object" ? body.view : null;
+        const snapshot = (view?.snapshot && typeof view.snapshot === "object")
+          ? view.snapshot
+          : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+        if (view?.snapshot || snapshot) {
+          try {
+            window.postMessage({
+              source: "ro-vault-cmd-view",
+              characterId: String(charId),
+              view: view?.snapshot ? view : { snapshot },
+            }, window.location.origin);
+          } catch {}
+        }
+        return { ok: true };
+      }
       const code = body?.error?.code || `HTTP_${response.status}`;
       const message = body?.error?.message || `伺服器拒絕請求（HTTP ${response.status}）`;
       if (attempt < 3 && (retryableCodes.has(code) || [429, 502, 503, 504].includes(response.status))) {

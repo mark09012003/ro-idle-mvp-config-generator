@@ -21,6 +21,8 @@
   const WATCH_ACTIVE_LOOKAHEAD_MS = 2500;
   const WATCH_STALE_MOB_MS = 6500;
   const activeStreamControllers = new Set();
+  const activeMapSyncsByChar = new Map();
+  const lastCmdRevByChar = new Map();
   let lastStage3DProbeAt = 0;
   let pendingMobCleanup = {clearAll: false, targetCount: null, partyKills: []};
 
@@ -554,6 +556,21 @@
         const releasePayload = gate.flush();
         if (releasePayload) dispatchToSnapshotListeners(releasePayload);
       },
+      pushAuthoritativeView(view) {
+        if (!view || typeof view !== "object" || !view.snapshot || typeof view.snapshot !== "object") return;
+        const payload = {
+          snapshot: view.snapshot,
+          commandRevision: Number(view.commandRevision),
+          backlogMs: Number.isFinite(Number(view.backlogMs)) ? Number(view.backlogMs) : 0,
+        };
+        if (view.settledAtMs !== undefined) payload.settledAtMs = view.settledAtMs;
+        if (view.running !== undefined) payload.running = view.running;
+        this.onRawSnapshot(new MessageEvent("snapshot", {
+          data: JSON.stringify(payload),
+          origin: lastSnapOrigin || location.origin,
+          lastEventId: lastSnapEventId || "",
+        }));
+      },
       close() {
         snapshotListeners.clear();
         eventControllers.clear();
@@ -725,6 +742,28 @@
       setRoDamageFxEnabled(event.data.enabled !== false);
       return;
     }
+    if (event.data?.source === "ro-vault-cmd-view" && event.data?.view && typeof event.data.view === "object") {
+      const cid = String(event.data.characterId || "");
+      const view = event.data.view;
+      const snap = view.snapshot && typeof view.snapshot === "object" ? view.snapshot : null;
+      if (snap) {
+        const rev = Number(view.commandRevision);
+        if (cid && Number.isFinite(rev)) {
+          const prevRev = lastCmdRevByChar.get(cid);
+          if (prevRev === undefined || rev > prevRev) lastCmdRevByChar.set(cid, rev);
+        }
+        forward({type: "snapshot", characterId: cid || characterId, snapshot: snap});
+        if (cid && Number.isFinite(rev)) {
+          const syncs = activeMapSyncsByChar.get(cid);
+          if (syncs) {
+            for (const ms of syncs) {
+              try { ms.pushAuthoritativeView(view); } catch {}
+            }
+          }
+        }
+      }
+      return;
+    }
     if (event.data?.source !== "ro-vault-ctx-req" || event.data?.type !== "sync") return;
     if (latestCharsMsg) window.postMessage({source: "ro-vault-log-stream", ...latestCharsMsg}, location.origin);
     if (latestGuardMsg) window.postMessage({source: "ro-vault-log-stream", ...latestGuardMsg}, location.origin);
@@ -760,7 +799,14 @@
                 const parsed = JSON.parse(event.data);
                 const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
                 if (snap && typeof snap === "object") {
-                  forward({type: "snapshot", characterId: match[1], snapshot: snap});
+                  const cid = match[1];
+                  const rev = Number(parsed?.commandRevision);
+                  if (Number.isFinite(rev)) {
+                    const knownRev = lastCmdRevByChar.get(cid);
+                    if (knownRev !== undefined && rev < knownRev) return;
+                    if (knownRev === undefined || rev > knownRev) lastCmdRevByChar.set(cid, rev);
+                  }
+                  forward({type: "snapshot", characterId: cid, snapshot: snap});
                 }
               }
             } catch (error) {}
@@ -769,6 +815,12 @@
           // Pace the game's own "events" listener smoothly along real simulation time
           // and hold Watch Mode's snapshot.mapId until buffered pre-switch combat finishes
           const mapSync = createStreamMapSync(stream);
+          let charSyncSet = activeMapSyncsByChar.get(match[1]);
+          if (!charSyncSet) {
+            charSyncSet = new Set();
+            activeMapSyncsByChar.set(match[1], charSyncSet);
+          }
+          charSyncSet.add(mapSync);
           const listenerControllers = new Map();
           let snapshotNativeBound = false;
           const nativeSnapshotProxy = event => mapSync.onRawSnapshot(event);
@@ -809,6 +861,11 @@
               entry.ctrl.close();
             }
             listenerControllers.clear();
+            const set = activeMapSyncsByChar.get(match[1]);
+            if (set) {
+              set.delete(mapSync);
+              if (!set.size) activeMapSyncsByChar.delete(match[1]);
+            }
             mapSync.close();
             return nativeClose.call(this);
           };
@@ -841,8 +898,17 @@
             result.then(response => {
               if (!response.ok) return;
               return response.clone().json().then(payload => {
-                if (payload?.snapshot && typeof payload.snapshot === "object") {
-                  forward({type: "snapshot", characterId: snapMatch[1], snapshot: payload.snapshot});
+                const view = payload?.view && typeof payload.view === "object" ? payload.view : null;
+                const snap = (view?.snapshot && typeof view.snapshot === "object")
+                  ? view.snapshot
+                  : (payload?.snapshot && typeof payload.snapshot === "object" ? payload.snapshot : null);
+                if (snap) {
+                  const rev = Number(view?.commandRevision ?? payload?.commandRevision);
+                  if (Number.isFinite(rev)) {
+                    const prevRev = lastCmdRevByChar.get(snapMatch[1]);
+                    if (prevRev === undefined || rev > prevRev) lastCmdRevByChar.set(snapMatch[1], rev);
+                  }
+                  forward({type: "snapshot", characterId: snapMatch[1], snapshot: snap});
                 }
               });
             }).catch(() => {});

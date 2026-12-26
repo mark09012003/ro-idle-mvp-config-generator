@@ -191,3 +191,20 @@ test("CatalogCache.buildAllCatalogs generates itemSupplyMeta including healHpPer
   assert.deepEqual(cats.itemSupplyMeta["1751"], { n: "銀箭矢", c: "ammo", s: 1, p: 3 });
   assert.equal(cats.itemSupplyMeta["1304"], undefined);
 });
+
+test("extractCommandView unwraps playpq.com { view: { snapshot } } and legacy { snapshot } responses", () => {
+  const snap = makeSnapshot();
+  const fromView = Bag.extractCommandView({
+    view: { characterId: 1, commandRevision: 12, backlogMs: 0, snapshot: snap },
+  });
+  assert.equal(fromView.snapshot, snap);
+  assert.equal(fromView.view.commandRevision, 12);
+
+  const fromLegacy = Bag.extractCommandView({ ok: true, snapshot: snap });
+  assert.equal(fromLegacy.snapshot, snap);
+  assert.equal(fromLegacy.view, null);
+
+  const empty = Bag.extractCommandView({});
+  assert.equal(empty.snapshot, null);
+  assert.equal(empty.view, null);
+});

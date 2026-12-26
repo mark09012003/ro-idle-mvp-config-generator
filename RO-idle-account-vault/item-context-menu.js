@@ -1273,12 +1273,25 @@
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
         if (res.ok) {
-          if (hasItemConfig(body?.snapshot, charId)) {
-            recordLiveSnapshot(charId, body.snapshot);
+          const view = body?.view && typeof body.view === "object" ? body.view : null;
+          const snapshot = (view?.snapshot && typeof view.snapshot === "object")
+            ? view.snapshot
+            : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+          if (hasItemConfig(snapshot, charId)) {
+            recordLiveSnapshot(charId, snapshot);
           } else {
             snapCacheById.delete(String(charId));
           }
-          return { ok: true, snapshot: body?.snapshot || null };
+          if (view?.snapshot || snapshot) {
+            try {
+              window.postMessage({
+                source: "ro-vault-cmd-view",
+                characterId: String(charId),
+                view: view?.snapshot ? view : { snapshot },
+              }, window.location.origin);
+            } catch {}
+          }
+          return { ok: true, snapshot, view };
         }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;

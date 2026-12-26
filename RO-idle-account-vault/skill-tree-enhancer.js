@@ -1513,11 +1513,24 @@
       if (!res.ok) {
         throw new Error(body?.error?.message || `套用技能失敗（HTTP ${res.status}）`);
       }
-      if (body?.snapshot?.character) {
-        liveSnapshot = body.snapshot;
+      const view = body?.view && typeof body.view === "object" ? body.view : null;
+      const snap = (view?.snapshot && typeof view.snapshot === "object")
+        ? view.snapshot
+        : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+      if (snap?.character) {
+        liveSnapshot = snap;
         liveCharId = String(charId);
-        const ch = body.snapshot.character;
+        const ch = snap.character;
         lastSnapSig = JSON.stringify([liveCharId, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+      }
+      if (view?.snapshot || snap) {
+        try {
+          window.postMessage({
+            source: "ro-vault-cmd-view",
+            characterId: String(charId),
+            view: view?.snapshot ? view : { snapshot: snap },
+          }, window.location.origin);
+        } catch {}
       }
       localPreviewList = [];
       commitError = "";

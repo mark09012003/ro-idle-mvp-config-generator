@@ -392,12 +392,21 @@
     };
   }
 
+  function extractCommandView(body) {
+    const view = body?.view && typeof body.view === "object" ? body.view : null;
+    const snapshot = (view?.snapshot && typeof view.snapshot === "object")
+      ? view.snapshot
+      : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+    return { view, snapshot };
+  }
+
   const exported = {
     USE_META,
     getSupplyPresets,
     resolveBagItemId,
     readItemBagConfigState,
     buildBagItemConfigPlan,
+    extractCommandView,
   };
 
   root.PQBagItemConfigEnhancer = exported;
@@ -531,10 +540,11 @@
     });
     if (!res.ok) throw new Error(`無法讀取角色設定（HTTP ${res.status}）`);
     const data = await res.json();
-    if (!data?.snapshot?.config) throw new Error("伺服器未回傳完整角色設定");
-    liveSnapshot = data.snapshot;
+    const { snapshot } = extractCommandView(data);
+    if (!snapshot?.config) throw new Error("伺服器未回傳完整角色設定");
+    liveSnapshot = snapshot;
     liveCharId = String(charId);
-    return data.snapshot;
+    return snapshot;
   }
 
   async function ensureFallbackSnapshot() {
@@ -572,8 +582,21 @@
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
         if (res.ok) {
-          if (body?.snapshot?.config) liveSnapshot = body.snapshot;
-          return { ok: true, snapshot: body?.snapshot || null };
+          const { view, snapshot } = extractCommandView(body);
+          if (snapshot?.config) {
+            liveSnapshot = snapshot;
+            liveCharId = String(charId);
+          }
+          if (view?.snapshot || snapshot) {
+            try {
+              window.postMessage({
+                source: "ro-vault-cmd-view",
+                characterId: String(charId),
+                view: view?.snapshot ? view : { snapshot },
+              }, window.location.origin);
+            } catch {}
+          }
+          return { ok: true, snapshot, view };
         }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;
@@ -735,10 +758,15 @@
         return;
       }
 
+      let lastSnap = null;
       for (let i = 0; i < plan.commands.length; i += 1) {
         const r = await sendCharacterCommand(charId, plan.commands[i]);
         if (!r.ok) throw new Error(r.error || "儲存失敗");
+        if (r.snapshot?.config) lastSnap = r.snapshot;
         if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 70));
+      }
+      if (!lastSnap?.config) {
+        try { await fetchFreshSnapshot(charId); } catch {}
       }
 
       formDraft = null;
