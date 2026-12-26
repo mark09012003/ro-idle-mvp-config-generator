@@ -382,7 +382,42 @@
     return { bagWeight: (weightMax * pct) / 100, weightMax, weightPct: pct };
   }
 
-  function pickBestShopForItem(shopInfo, currentMapId, preferredTowns = null) {
+  function selectCheapestReturnKafraTown(snapshot, fallbackTown = "aldebaran") {
+    const saveMap = String(snapshot?.saveMap || "");
+    if (saveMap && hasKafraStorage(saveMap)) return saveMap;
+    const curMap = String(snapshot?.mapId || "");
+    if (curMap && hasKafraStorage(curMap)) return curMap;
+    return hasKafraStorage(fallbackTown) ? fallbackTown : "aldebaran";
+  }
+
+  function findPreCraftSubRecipe(recipe, craftCatalog, skills = null) {
+    if (!recipe || recipe.skill !== "AM_PHARMACY") return null;
+    const allProduce = Array.isArray(craftCatalog?.produceRecipes)
+      ? craftCatalog.produceRecipes
+      : (Array.isArray(craftCatalog?.recipes) ? craftCatalog.recipes.map((r) => ({ ...r, skill: "AM_PHARMACY" })) : []);
+    const pharmLv = skills ? Math.floor(Number(skills.AM_PHARMACY) || 0) : 10;
+    if (pharmLv < 1) return null;
+    const byItem = new Map();
+    for (const r of allProduce) {
+      if (r && r.skill === "AM_PHARMACY" && Number(r.item) !== Number(recipe.item) && pharmLv >= (r.skillLv || 1)) {
+        byItem.set(Number(r.item), r);
+      }
+    }
+    for (const m of Array.isArray(recipe.mats) ? recipe.mats : []) {
+      if (!(Number(m?.qty) > 0)) continue;
+      const sub = byItem.get(Number(m.item));
+      if (sub) {
+        return {
+          baseItemId: Number(m.item),
+          basePerUnit: Math.max(1, Math.floor(Number(m.qty) || 1)),
+          subRecipe: sub,
+        };
+      }
+    }
+    return null;
+  }
+
+  function pickBestShopForItem(shopInfo, currentMapId, preferredTowns = null, saveMapId = null) {
     if (!shopInfo || typeof shopInfo !== "object") return null;
     if (shopInfo.general && shopInfo.generalPrice != null) {
       return {
@@ -400,6 +435,11 @@
     const cur = String(currentMapId || "");
     const inCurrent = list.find((s) => s.town === cur);
     if (inCurrent) return { general: false, ...inCurrent, shopName: inCurrent.name };
+    const save = String(saveMapId || "");
+    if (save) {
+      const inSave = list.find((s) => s.town === save);
+      if (inSave) return { general: false, ...inSave, shopName: inSave.name };
+    }
     if (preferredTowns && preferredTowns.size > 0) {
       const inPref = list.find((s) => preferredTowns.has(s.town));
       if (inPref) return { general: false, ...inPref, shopName: inPref.name };
@@ -483,6 +523,7 @@
     const useStorage = options.useStorage !== false;
     const autoBuyShop = options.autoBuyShop !== false;
     const autoBuyManual = Boolean(options.autoBuyManual);
+    const preCraftBase = Boolean(options.preCraftBase);
     const extraElement = isWeapon && options.element ? Number(options.element) : null;
     const maxStars = extraElement ? 2 : 3;
     const extraStars = isWeapon ? Math.max(0, Math.min(maxStars, Math.floor(Number(options.stars) || 0))) : 0;
@@ -493,22 +534,107 @@
     const shopMeta = craftCatalog?.shops || {};
     const granted = snapshot?.derived?.grantedSkills || null;
     const currentMapId = String(snapshot?.mapId || "");
+    const saveMapId = String(snapshot?.saveMap || "");
+
+    const subMatch = preCraftBase ? findPreCraftSubRecipe(normalizedRecipe, craftCatalog, c.skills) : null;
+    let preCraftInfo = null;
+
+    // Build exact per-item demand map so shared mats (e.g. 7134 藥缽 across Stage 1 & Stage 2) merge cleanly!
+    const demandList = [];
+    const demandByKey = new Map();
+    const addDemand = ({ itemId, qualifyingIds, needed, perUnit, isManual, isTool, customLabel, isPreCraftBase = false, preCraftQty = 0 }) => {
+      const key = `${itemId}:${isManual ? "M" : "Q"}:${isPreCraftBase ? "B" : "N"}`;
+      const existing = demandByKey.get(key);
+      if (existing) {
+        existing.needed += needed;
+        existing.perUnit += perUnit;
+        return;
+      }
+      const entry = {
+        itemId,
+        qualifyingIds: qualifyingIds || [itemId],
+        needed,
+        perUnit,
+        isManual: Boolean(isManual),
+        isTool: Boolean(isTool),
+        customLabel: customLabel || null,
+        isPreCraftBase: Boolean(isPreCraftBase),
+        preCraftQty: Math.max(0, Math.floor(Number(preCraftQty) || 0)),
+      };
+      demandByKey.set(key, entry);
+      demandList.push(entry);
+    };
 
     const toolSpec = getRequiredToolSpec(normalizedRecipe, craftCatalog);
-    const rawMats = [
-      ...(Array.isArray(normalizedRecipe.mats) ? normalizedRecipe.mats : []).map((m) => ({
-        itemId: Number(m.item),
-        qualifyingIds: [Number(m.item)],
-        perUnit: Math.max(0, Math.floor(Number(m.qty) || 0)),
-        isManual: Number(m.qty) === 0,
+    for (const m of Array.isArray(normalizedRecipe.mats) ? normalizedRecipe.mats : []) {
+      const mid = Number(m.item);
+      const mQty = Math.max(0, Math.floor(Number(m.qty) || 0));
+      if (subMatch && mid === subMatch.baseItemId && mQty > 0) {
+        const baseBag = countBagUsable(snapshot, mid);
+        const baseCart = snapshot?.cart && !snapshot?.vend ? countCartUsable(snapshot, mid) : 0;
+        const baseStor = storage ? countStorageUsable(storage, mid) : 0;
+        const haveBase = baseBag + baseCart + (useStorage ? baseStor : 0);
+        const needBase = mQty * qty;
+        const shortBase = Math.max(0, needBase - haveBase);
+        preCraftInfo = {
+          subRecipe: subMatch.subRecipe,
+          baseItemId: mid,
+          baseName: itemMeta[String(mid)]?.n || subMatch.subRecipe.name || `#${mid}`,
+          basePerUnit: mQty,
+          haveBase,
+          needBase,
+          preCraftQty: shortBase,
+        };
+        // Keep base potion as an informational row (never bought from shop when pre-crafting!)
+        addDemand({
+          itemId: mid,
+          needed: needBase,
+          perUnit: mQty,
+          isManual: false,
+          isTool: false,
+          isPreCraftBase: true,
+          preCraftQty: shortBase,
+        });
+        if (shortBase > 0) {
+          for (const sm of Array.isArray(subMatch.subRecipe.mats) ? subMatch.subRecipe.mats : []) {
+            const smId = Number(sm.item);
+            const smQty = Math.max(0, Math.floor(Number(sm.qty) || 0));
+            addDemand({
+              itemId: smId,
+              needed: smQty === 0 ? 1 : smQty * shortBase,
+              perUnit: smQty,
+              isManual: smQty === 0,
+              isTool: false,
+            });
+          }
+          const subTool = getRequiredToolSpec(subMatch.subRecipe, craftCatalog);
+          if (subTool) {
+            addDemand({
+              itemId: subTool.buyItemId,
+              qualifyingIds: subTool.qualifyingIds,
+              needed: shortBase,
+              perUnit: 1,
+              isManual: false,
+              isTool: true,
+              customLabel: subTool.qualifyingIds.length > 1 ? subTool.label : null,
+            });
+          }
+        }
+        continue;
+      }
+      addDemand({
+        itemId: mid,
+        needed: mQty === 0 ? 1 : mQty * qty,
+        perUnit: mQty,
+        isManual: mQty === 0,
         isTool: false,
-        customLabel: null,
-      })),
-    ];
+      });
+    }
     if (toolSpec) {
-      rawMats.push({
+      addDemand({
         itemId: toolSpec.buyItemId,
         qualifyingIds: toolSpec.qualifyingIds,
+        needed: qty,
         perUnit: 1,
         isManual: false,
         isTool: true,
@@ -516,28 +642,15 @@
       });
     }
     if (extraElement) {
-      rawMats.push({
-        itemId: extraElement,
-        qualifyingIds: [extraElement],
-        perUnit: 1,
-        isManual: false,
-        isTool: false,
-        customLabel: null,
-      });
+      addDemand({ itemId: extraElement, needed: qty, perUnit: 1, isManual: false, isTool: false });
     }
     if (extraStars > 0) {
-      rawMats.push({
-        itemId: STAR_CRUMB_ID,
-        qualifyingIds: [STAR_CRUMB_ID],
-        perUnit: extraStars,
-        isManual: false,
-        isTool: false,
-        customLabel: null,
-      });
+      addDemand({ itemId: STAR_CRUMB_ID, needed: extraStars * qty, perUnit: extraStars, isManual: false, isTool: false });
     }
 
     const preferredTowns = new Set();
-    for (const m of rawMats) {
+    for (const m of demandList) {
+      if (m.isPreCraftBase) continue;
       const sh = shopMeta[String(m.itemId)];
       if (sh && !sh.general && Array.isArray(sh.townShops) && sh.townShops.length === 1) {
         preferredTowns.add(sh.townShops[0].town);
@@ -555,7 +668,7 @@
     let manualInStorageOnly = false;
     const requiredTowns = new Set();
 
-    for (const m of rawMats) {
+    for (const m of demandList) {
       const key = String(m.itemId);
       const info = itemMeta[key] || { n: `#${m.itemId}`, w: 0, buy: 0 };
       const bag = m.qualifyingIds.length > 1
@@ -568,15 +681,55 @@
         ? (m.qualifyingIds.length > 1 ? countStorageUsableAny(storage, m.qualifyingIds) : countStorageUsable(storage, m.itemId))
         : 0;
       const haveTotal = bag + cart + (useStorage ? stored : 0);
-      const needed = m.isManual ? 1 : m.perUnit * qty;
-      const shopChoice = pickBestShopForItem(shopMeta[key], currentMapId, preferredTowns);
+      const needed = m.needed;
+      const weight = Number(info.w) || 0;
+
+      if (m.isPreCraftBase) {
+        // Carry only the already-existing base potions (up to needed); the rest will be brewed on-site from herbs!
+        const existingUsed = Math.min(haveTotal, needed);
+        totalMaterialsWeight += existingUsed * weight;
+        if (useStorage && (bag + cart) < existingUsed && stored > 0) anyFromStorage = true;
+        lines.push({
+          itemId: m.itemId,
+          qualifyingIds: m.qualifyingIds,
+          name: info.n,
+          weight,
+          perUnit: m.perUnit,
+          isManual: false,
+          isTool: false,
+          isPreCraftBase: true,
+          preCraftQty: m.preCraftQty,
+          bag,
+          cart,
+          stored,
+          haveTotal,
+          needed,
+          shortfall: 0,
+          shopBuyable: false,
+          shopChoice: null,
+          unitPrice: 0,
+          willBuyQty: 0,
+          subtotal: 0,
+        });
+        continue;
+      }
+
+      const shopChoice = pickBestShopForItem(shopMeta[key], currentMapId, preferredTowns, saveMapId);
       const shopBuyable = Boolean(shopChoice);
       const unitPrice = shopChoice
         ? computeBuyUnitPrice(c, shopChoice.price, shopChoice.noDiscount, granted)
         : 0;
 
       if (!m.isManual && !shopBuyable && m.perUnit > 0) {
-        const cap = Math.floor(haveTotal / m.perUnit);
+        // For pre-craft herb mats, max craftable = existing base potions + floor(haveHerb / subMatPerUnit)
+        const isSubOnlyMat = Boolean(
+          preCraftInfo
+          && subMatch.subRecipe.mats.some((sm) => Number(sm.item) === m.itemId && Number(sm.qty) > 0)
+          && !normalizedRecipe.mats.some((rm) => Number(rm.item) === m.itemId && Number(rm.qty) > 0)
+        );
+        const cap = isSubOnlyMat
+          ? Math.floor(preCraftInfo.haveBase / preCraftInfo.basePerUnit) + Math.floor(haveTotal / (m.perUnit * preCraftInfo.basePerUnit))
+          : Math.floor(haveTotal / m.perUnit);
         maxByFarmMats = maxByFarmMats === null ? cap : Math.min(maxByFarmMats, cap);
       }
 
@@ -598,7 +751,6 @@
       }
 
       const subtotal = willBuyQty * unitPrice;
-      const weight = Number(info.w) || 0;
       totalBuyZeny += subtotal;
       totalBuyWeight += willBuyQty * weight;
       if (!m.isManual) totalMaterialsWeight += needed * weight;
@@ -614,6 +766,8 @@
         perUnit: m.perUnit,
         isManual: m.isManual,
         isTool: m.isTool,
+        isPreCraftBase: false,
+        preCraftQty: 0,
         bag,
         cart,
         stored,
@@ -646,6 +800,7 @@
       isInstant,
       isWeapon,
       extra: { element: extraElement, stars: extraStars },
+      preCraft: preCraftInfo,
       rate,
       lines,
       maxByFarmMats,
@@ -757,12 +912,14 @@
     };
   }
 
-  function planPharmacyShoppingRoute(analysis, currentMapId, townsMap = {}) {
+  function planPharmacyShoppingRoute(analysis, currentMapId, townsMap = {}, saveMapId = "") {
     const buys = (analysis?.lines || []).filter((l) => l.willBuyQty > 0 && l.shopChoice);
     if (!buys.length) return [];
 
     const cur = String(currentMapId || "");
+    const save = String(saveMapId || "");
     const isCurTown = Boolean(townsMap[cur]) || hasKafraStorage(cur);
+    const isSaveTown = Boolean(save && (townsMap[save] || hasKafraStorage(save)));
     const townBuckets = new Map();
     const generalItems = [];
 
@@ -791,6 +948,8 @@
     const townOrder = [...townBuckets.keys()].sort((a, b) => {
       if (a === cur) return -1;
       if (b === cur) return 1;
+      if (a === save) return -1;
+      if (b === save) return 1;
       const pref = ["prontera", "aldebaran", "geffen", "alberta", "yuno"];
       const ia = pref.indexOf(a);
       const ib = pref.indexOf(b);
@@ -824,11 +983,12 @@
           items: [...generalItems, ...townBuckets.get(firstTown)],
         });
       } else {
-        const fallbackTown = townsMap.aldebaran ? "aldebaran" : "prontera";
+        // Free warp to saveMap if it's a town!
+        const fallbackTown = isSaveTown ? save : (townsMap.aldebaran ? "aldebaran" : "prontera");
         stops.push({
           town: fallbackTown,
           townName: townsMap[fallbackTown] || fallbackTown,
-          needWarp: true,
+          needWarp: fallbackTown !== cur,
           items: [...generalItems],
         });
       }
@@ -887,9 +1047,11 @@
         .filter((l) => !l.isManual)
         .flatMap((l) => l.qualifyingIds || [l.itemId])
     );
-    const perUnitMatWeight = (analysis?.lines || [])
-      .filter((l) => !l.isManual)
-      .reduce((acc, l) => acc + l.weight * l.perUnit, 0);
+    const qty = Math.max(1, Number(analysis?.qty) || 1);
+    const totalNeededWeight = Number.isFinite(Number(analysis?.totalMaterialsWeight))
+      ? Number(analysis.totalMaterialsWeight)
+      : (analysis?.lines || []).filter((l) => !l.isManual).reduce((acc, l) => acc + l.weight * l.needed, 0);
+    const perUnitMatWeight = totalNeededWeight / qty;
 
     // Weight already occupied by THIS recipe's materials in bag + cart (reclaimable for this trip)
     let matInBagW = 0;
@@ -911,7 +1073,6 @@
     const cartBudget = cInfo.hasCart ? Math.max(0, cInfo.cartMaxWeight - nonMatCartW) : 0;
     const totalCarryBudget = bagBudget + cartBudget;
     const maxUnits = perUnitMatWeight > 0 ? Math.floor(totalCarryBudget / perUnitMatWeight) : CRAFT_LOOP_MAX;
-    const totalNeededWeight = perUnitMatWeight * (analysis?.qty || 1);
     return {
       hasCart: cInfo.hasCart,
       cartWeight: cInfo.cartWeight,
@@ -990,6 +1151,8 @@
     CRAFT_LOOP_MAX,
     KAFRA_STORAGE_FEES,
     hasKafraStorage,
+    selectCheapestReturnKafraTown,
+    findPreCraftSubRecipe,
     computeBuyUnitPrice,
     computeSellUnitPrice,
     getRecipeSpCost,
@@ -1060,6 +1223,7 @@
   let prodExtraStars = 0;
   let prodAutoBuyShop = true;
   let prodAutoBuyManual = false;
+  let prodPreCraftBase = false;
   let prodUseStorage = true;
   let prodSelfBuffs = false;
   let prodReturnOrigin = false;
@@ -1417,27 +1581,149 @@
       const maxQty = CRAFT_LOOP_MAX;
       const qty = Math.max(1, Math.min(maxQty, Math.floor(Number(prodTargetQty) || 1)));
       const townsMap = craftCatalogCache.towns || {};
-      const originMap = String(liveSnapshot.mapId || "");
-      const homeKafraTown = hasKafraStorage(originMap) ? originMap : "aldebaran";
-      const manualIds = new Set(recipe.mats.filter((m) => m.qty === 0).map((m) => Number(m.item)));
+      const homeKafraTown = selectCheapestReturnKafraTown(liveSnapshot, "aldebaran");
+      const subMatch = prodPreCraftBase ? findPreCraftSubRecipe(recipe, craftCatalogCache, liveSnapshot.character.skills) : null;
+      const manualIds = new Set([
+        ...recipe.mats.filter((m) => m.qty === 0).map((m) => Number(m.item)),
+        ...(subMatch ? subMatch.subRecipe.mats.filter((m) => m.qty === 0).map((m) => Number(m.item)) : []),
+      ]);
 
       let totalBoughtItems = 0;
       let totalSpentEstimate = 0;
       let totalDepositedProducts = 0;
 
+      // Helper: pull mats for a single recipe step from Pushcart and call `produce`
+      const runSingleProduceStep = async (stepRecipe, stepAnalysis, wantQty, tripLabel, doneSoFar, totalGoal) => {
+        const spCost = stepAnalysis.spCost;
+        const bagCapPct = cartKeepBagUnder50 ? 0.48 : 0.92;
+        const perUnitMatW = stepAnalysis.lines.filter((l) => !l.isManual).reduce((a, l) => a + l.weight * l.perUnit, 0);
+        const prodW = Number(stepRecipe.weight) || 0;
+
+        let curSp = Math.floor(Number(liveSnapshot?.character?.sp) || 0);
+        if (spCost > 0 && curSp < spCost) {
+          let recovered = false;
+          if (cartAutoDrinkSp) {
+            const spPot = findBagSpPotionStack(liveSnapshot, itemSupplyMetaCache);
+            if (spPot) {
+              pushLog("produce", `${tripLabel}SP 不足，自動飲用 ${spPot.name}…`);
+              const uRes = await sendCharacterCommand(charId, { type: "useItem", uid: spPot.uid });
+              if (uRes.ok) {
+                if (!uRes.snapshot?.character) await fetchFreshSnapshot(charId);
+                curSp = Math.floor(Number(liveSnapshot?.character?.sp) || 0);
+                recovered = curSp >= spCost;
+              }
+            }
+          }
+          if (!recovered) {
+            const canRegenNow = liveSnapshot.activity !== "stopped" || Boolean(townsMap[liveSnapshot.mapId]);
+            if (canRegenNow) {
+              pushLog("produce", `${tripLabel}SP 不足（${curSp}/${spCost}），等待回復中…（${doneSoFar}/${totalGoal}）`);
+              for (let tick = 0; tick < 12; tick += 1) {
+                if (abortRequested) throw new Error(`已手動停止（本趟已完成 ${doneSoFar}/${totalGoal}）`);
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              await fetchFreshSnapshot(charId);
+              return { waited: true, made: 0 };
+            }
+            throw new Error(`SP 不足（目前 ${curSp}，每次需 ${spCost}；本趟已完成 ${doneSoFar}/${totalGoal}）。野外停止狀態不會自然回 SP，請開啟掛機接隊友回魔或勾選「自動喝 SP 藥」後繼續。`);
+          }
+        }
+
+        const maxBySp = spCost > 0 ? Math.max(1, Math.floor(curSp / spCost)) : 100;
+        let batchQty = Math.min(wantQty, 100, maxBySp);
+
+        let wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+        if (wInfo.weightPct >= (bagCapPct * 100 - 4) && prodW > 0) {
+          const stashed = await packBagItemIntoCart(charId, recipe.item, Infinity);
+          if (stashed.ok && stashed.packed > 0) {
+            pushLog("produce", `${tripLabel}已將 ${stashed.packed} 個成品放入手推車騰出負重…`);
+            wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+          }
+        }
+
+        const freeBagW = Math.max(0, wInfo.weightMax * bagCapPct - wInfo.bagWeight);
+        const pullNeededPerUnitW = stepAnalysis.lines
+          .filter((l) => !l.isManual)
+          .reduce((acc, l) => {
+            const qIds = l.qualifyingIds || [l.itemId];
+            const bagHave = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, l.itemId);
+            return bagHave >= l.perUnit * batchQty ? acc : acc + l.weight * l.perUnit;
+          }, 0);
+        if (pullNeededPerUnitW > 0) {
+          const fitByPull = Math.floor(freeBagW / pullNeededPerUnitW);
+          if (fitByPull >= 1) batchQty = Math.min(batchQty, fitByPull);
+          else {
+            const hardFreeW = Math.max(0, wInfo.weightMax * 0.92 - wInfo.bagWeight);
+            const hardFit = Math.floor(hardFreeW / Math.max(1, perUnitMatW));
+            if (hardFit < 1) throw new Error(`背包負重已滿（本趟已完成 ${doneSoFar}/${totalGoal}），請先清空部分物品`);
+            batchQty = Math.min(batchQty, hardFit);
+          }
+        }
+
+        const takes = planCartRefillTakes(liveSnapshot, stepAnalysis, batchQty);
+        for (const tk of takes) {
+          if (abortRequested) throw new Error(`已手動停止（本趟已完成 ${doneSoFar}/${totalGoal}）`);
+          pushLog("produce", `${tripLabel}從手推車取出 ${tk.name} ×${tk.qty}…`);
+          const tr = await sendCharacterCommand(charId, { type: "cartTake", uid: tk.uid, qty: tk.qty });
+          if (!tr.ok) throw new Error(`從手推車取出 ${tk.name} 失敗：${tr.error}`);
+          if (!tr.snapshot?.character) await fetchFreshSnapshot(charId);
+        }
+
+        let bagMakeable = batchQty;
+        for (const l of stepAnalysis.lines) {
+          const qIds = l.qualifyingIds || [l.itemId];
+          const bagHave = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, l.itemId);
+          if (l.isManual) { if (bagHave < 1) bagMakeable = 0; }
+          else if (l.perUnit > 0) bagMakeable = Math.min(bagMakeable, Math.floor(bagHave / l.perUnit));
+        }
+        if (bagMakeable < 1) return { waited: false, made: 0 };
+
+        const produceCmd = {
+          type: "produce",
+          itemId: stepRecipe.item,
+          qty: bagMakeable,
+          ...(stepRecipe.item === recipe.item && stepAnalysis.extra?.element ? { element: stepAnalysis.extra.element } : {}),
+          ...(stepRecipe.item === recipe.item && stepAnalysis.extra?.stars ? { stars: stepAnalysis.extra.stars } : {}),
+        };
+        pushLog("produce", `${tripLabel}製作「${stepRecipe.name}」×${bagMakeable}（總進度 ${doneSoFar}/${totalGoal}）…`);
+        const pr = await sendCharacterCommand(charId, produceCmd);
+        if (!pr.ok) throw new Error(`製作 ${stepRecipe.name} 失敗：${pr.error}（本趟已完成 ${doneSoFar}/${totalGoal}）`);
+        if (!pr.snapshot?.character) await fetchFreshSnapshot(charId);
+        return { waited: false, made: bagMakeable };
+      };
+
+      const countAvailForAnalysis = (an, limit) => {
+        let avail = limit;
+        for (const l of an.lines) {
+          const qIds = l.qualifyingIds || [l.itemId];
+          const inHand = qIds.length > 1
+            ? (countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds))
+            : (countBagUsable(liveSnapshot, l.itemId) + countCartUsable(liveSnapshot, l.itemId));
+          if (l.isManual) { if (inHand < 1) avail = 0; }
+          else if (l.perUnit > 0) avail = Math.min(avail, Math.floor(inHand / l.perUnit));
+        }
+        return Math.max(0, avail);
+      };
+
       // Helper: brew up to `tripGoal` right on the current map using Bag + Pushcart
+      // Supports interleaved 2-stage brewing (e.g. White Herb -> White Potion -> Slim White Potion) in chunks!
       const brewCurrentMapBatch = async (tripGoal, tripLabel = "") => {
-        const fieldAnalysis = analyzeProduceRecipe(liveSnapshot, null, craftCatalogCache, recipe, tripGoal, {
+        const stage2Analysis = analyzeProduceRecipe(liveSnapshot, null, craftCatalogCache, recipe, tripGoal, {
           useStorage: false,
           autoBuyShop: false,
           autoBuyManual: false,
+          preCraftBase: false,
           element: prodExtraElement,
           stars: prodExtraStars,
         });
-        const spCost = fieldAnalysis.spCost;
-        const bagCapPct = cartKeepBagUnder50 ? 0.48 : 0.92;
-        const perUnitMatW = fieldAnalysis.lines.filter((l) => !l.isManual).reduce((a, l) => a + l.weight * l.perUnit, 0);
-        const prodW = Number(recipe.weight) || 0;
+        const stage1Analysis = subMatch
+          ? analyzeProduceRecipe(liveSnapshot, null, craftCatalogCache, subMatch.subRecipe, tripGoal * subMatch.basePerUnit, {
+            useStorage: false,
+            autoBuyShop: false,
+            autoBuyManual: false,
+            preCraftBase: false,
+          })
+          : null;
 
         for (const mid of manualIds) {
           if (countBagUsable(liveSnapshot, mid) < 1 && countCartUsable(liveSnapshot, mid) >= 1) {
@@ -1457,113 +1743,38 @@
         while (remaining > 0) {
           if (abortRequested) throw new Error(`已手動停止（本趟已完成 ${doneThisTrip}/${tripGoal}）`);
 
-          let availInBagAndCart = remaining;
-          for (const l of fieldAnalysis.lines) {
-            const qIds = l.qualifyingIds || [l.itemId];
-            const inHand = qIds.length > 1
-              ? (countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds))
-              : (countBagUsable(liveSnapshot, l.itemId) + countCartUsable(liveSnapshot, l.itemId));
-            if (l.isManual) { if (inHand < 1) availInBagAndCart = 0; }
-            else if (l.perUnit > 0) availInBagAndCart = Math.min(availInBagAndCart, Math.floor(inHand / l.perUnit));
+          // If 2-stage pre-craft is enabled, brew Stage 1 base potion (e.g. White Potion) in interleaved chunks first!
+          if (subMatch && stage1Analysis) {
+            const baseHaveNow = countBagUsable(liveSnapshot, subMatch.baseItemId) + countCartUsable(liveSnapshot, subMatch.baseItemId);
+            const targetChunkBase = Math.min(remaining, 100) * subMatch.basePerUnit;
+            if (baseHaveNow < targetChunkBase) {
+              const stage1Avail = countAvailForAnalysis(stage1Analysis, targetChunkBase - baseHaveNow);
+              if (stage1Avail >= 1) {
+                const s1 = await runSingleProduceStep(subMatch.subRecipe, stage1Analysis, stage1Avail, `${tripLabel}[前置] `, doneThisTrip, tripGoal);
+                if (s1.waited) continue;
+                if (s1.made > 0) await new Promise((r) => setTimeout(r, 90));
+              }
+            }
           }
-          if (availInBagAndCart < 1) {
+
+          const availStage2 = countAvailForAnalysis(stage2Analysis, remaining);
+          if (availStage2 < 1) {
+            // Maybe Stage 1 can still brew more (e.g. Stage 1 failed a batch)?
+            if (subMatch && stage1Analysis && countAvailForAnalysis(stage1Analysis, remaining * subMatch.basePerUnit) >= 1) {
+              continue;
+            }
             if (doneThisTrip === 0) throw new Error("背包與手推車內的製作材料不足（請先執行「塞車」）");
             break;
           }
 
-          let curSp = Math.floor(Number(liveSnapshot?.character?.sp) || 0);
-          if (spCost > 0 && curSp < spCost) {
-            let recovered = false;
-            if (cartAutoDrinkSp) {
-              const spPot = findBagSpPotionStack(liveSnapshot, itemSupplyMetaCache);
-              if (spPot) {
-                pushLog("produce", `${tripLabel}SP 不足，自動飲用 ${spPot.name}…`);
-                const uRes = await sendCharacterCommand(charId, { type: "useItem", uid: spPot.uid });
-                if (uRes.ok) {
-                  if (!uRes.snapshot?.character) await fetchFreshSnapshot(charId);
-                  curSp = Math.floor(Number(liveSnapshot?.character?.sp) || 0);
-                  recovered = curSp >= spCost;
-                }
-              }
-            }
-            if (!recovered) {
-              const canRegenNow = liveSnapshot.activity !== "stopped" || Boolean(townsMap[liveSnapshot.mapId]);
-              if (canRegenNow) {
-                pushLog("produce", `${tripLabel}SP 不足（${curSp}/${spCost}），等待回復中…（${doneThisTrip}/${tripGoal}）`);
-                for (let tick = 0; tick < 12; tick += 1) {
-                  if (abortRequested) throw new Error(`已手動停止（本趟已完成 ${doneThisTrip}/${tripGoal}）`);
-                  await new Promise((r) => setTimeout(r, 250));
-                }
-                await fetchFreshSnapshot(charId);
-                continue;
-              }
-              throw new Error(`SP 不足（目前 ${curSp}，每次需 ${spCost}；本趟已完成 ${doneThisTrip}/${tripGoal}）。野外停止狀態不會自然回 SP，請開啟掛機接隊友回魔或勾選「自動喝 SP 藥」後繼續。`);
-            }
+          const s2 = await runSingleProduceStep(recipe, stage2Analysis, availStage2, tripLabel, doneThisTrip, tripGoal);
+          if (s2.waited) continue;
+          if (s2.made < 1) {
+            if (doneThisTrip === 0) throw new Error("背包材料不足");
+            break;
           }
-
-          const maxBySp = spCost > 0 ? Math.max(1, Math.floor(curSp / spCost)) : 100;
-          let batchQty = Math.min(availInBagAndCart, 100, maxBySp);
-
-          let wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
-          if (wInfo.weightPct >= (bagCapPct * 100 - 4) && prodW > 0) {
-            const stashed = await packBagItemIntoCart(charId, recipe.item, Infinity);
-            if (stashed.ok && stashed.packed > 0) {
-              pushLog("produce", `${tripLabel}已將 ${stashed.packed} 個成品放入手推車騰出負重…`);
-              wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
-            }
-          }
-
-          const freeBagW = Math.max(0, wInfo.weightMax * bagCapPct - wInfo.bagWeight);
-          const pullNeededPerUnitW = fieldAnalysis.lines
-            .filter((l) => !l.isManual)
-            .reduce((acc, l) => {
-              const qIds = l.qualifyingIds || [l.itemId];
-              const bagHave = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, l.itemId);
-              return bagHave >= l.perUnit * batchQty ? acc : acc + l.weight * l.perUnit;
-            }, 0);
-          if (pullNeededPerUnitW > 0) {
-            const fitByPull = Math.floor(freeBagW / pullNeededPerUnitW);
-            if (fitByPull >= 1) batchQty = Math.min(batchQty, fitByPull);
-            else {
-              const hardFreeW = Math.max(0, wInfo.weightMax * 0.92 - wInfo.bagWeight);
-              const hardFit = Math.floor(hardFreeW / Math.max(1, perUnitMatW));
-              if (hardFit < 1) throw new Error(`背包負重已滿（本趟已完成 ${doneThisTrip}/${tripGoal}），請先清空部分物品`);
-              batchQty = Math.min(batchQty, hardFit);
-            }
-          }
-
-          const takes = planCartRefillTakes(liveSnapshot, fieldAnalysis, batchQty);
-          for (const tk of takes) {
-            if (abortRequested) throw new Error(`已手動停止（本趟已完成 ${doneThisTrip}/${tripGoal}）`);
-            pushLog("produce", `${tripLabel}從手推車取出 ${tk.name} ×${tk.qty}…`);
-            const tr = await sendCharacterCommand(charId, { type: "cartTake", uid: tk.uid, qty: tk.qty });
-            if (!tr.ok) throw new Error(`從手推車取出 ${tk.name} 失敗：${tr.error}`);
-            if (!tr.snapshot?.character) await fetchFreshSnapshot(charId);
-          }
-
-          let bagMakeable = batchQty;
-          for (const l of fieldAnalysis.lines) {
-            const qIds = l.qualifyingIds || [l.itemId];
-            const bagHave = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, l.itemId);
-            if (l.isManual) { if (bagHave < 1) bagMakeable = 0; }
-            else if (l.perUnit > 0) bagMakeable = Math.min(bagMakeable, Math.floor(bagHave / l.perUnit));
-          }
-          if (bagMakeable < 1) throw new Error(`背包材料不足（本趟已完成 ${doneThisTrip}/${tripGoal}）`);
-
-          const produceCmd = {
-            type: "produce",
-            itemId: recipe.item,
-            qty: bagMakeable,
-            ...(fieldAnalysis.extra.element ? { element: fieldAnalysis.extra.element } : {}),
-            ...(fieldAnalysis.extra.stars ? { stars: fieldAnalysis.extra.stars } : {}),
-          };
-          pushLog("produce", `${tripLabel}製作「${recipe.name}」×${bagMakeable}（${doneThisTrip}/${tripGoal}）…`);
-          const pr = await sendCharacterCommand(charId, produceCmd);
-          if (!pr.ok) throw new Error(`製作失敗：${pr.error}（本趟已完成 ${doneThisTrip}/${tripGoal}）`);
-          if (!pr.snapshot?.character) await fetchFreshSnapshot(charId);
-
-          doneThisTrip += bagMakeable;
-          remaining -= bagMakeable;
+          doneThisTrip += s2.made;
+          remaining -= s2.made;
           if (remaining > 0) await new Promise((r) => setTimeout(r, 120));
         }
 
@@ -1597,6 +1808,7 @@
         useStorage: prodUseStorage,
         autoBuyShop: prodAutoBuyShop,
         autoBuyManual: prodAutoBuyManual,
+        preCraftBase: prodPreCraftBase,
         element: prodExtraElement,
         stars: prodExtraStars,
       });
@@ -1625,6 +1837,7 @@
           useStorage: prodUseStorage,
           autoBuyShop: prodAutoBuyShop,
           autoBuyManual: prodAutoBuyManual,
+          preCraftBase: prodPreCraftBase,
           element: prodExtraElement,
           stars: prodExtraStars,
         });
@@ -1641,7 +1854,7 @@
       if (prePacked > 0) pushLog("produce", `已先將背包內 ${prePacked} 件材料塞入手推車…`);
 
       // Buy all required shop materials ONCE upfront! Overflow beyond Pushcart goes into Kafra storage for later trips!
-      const route = planPharmacyShoppingRoute(buyAnalysis, String(liveSnapshot.mapId || ""), townsMap);
+      const route = planPharmacyShoppingRoute(buyAnalysis, String(liveSnapshot.mapId || ""), townsMap, liveSnapshot.saveMap);
       for (const stop of route) {
         if (abortRequested) throw new Error("已手動停止");
         if (stop.town && liveSnapshot.mapId !== stop.town) {
@@ -1700,15 +1913,17 @@
           useStorage: true,
           autoBuyShop: false,
           autoBuyManual: false,
+          preCraftBase: prodPreCraftBase,
           element: prodExtraElement,
           stars: prodExtraStars,
         });
         const needStorage = tripAnalysis.lines.some((l) => {
+          const wantAmt = l.isPreCraftBase ? Math.min(l.haveTotal, l.needed) : l.needed;
           const qIds = l.qualifyingIds || [l.itemId];
           const inHand = qIds.length > 1
             ? (countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds))
             : (countBagUsable(liveSnapshot, l.itemId) + countCartUsable(liveSnapshot, l.itemId));
-          return inHand < l.needed;
+          return inHand < wantAmt;
         });
         if (needStorage) {
           if (!hasKafraStorage(liveSnapshot.mapId)) {
@@ -1720,11 +1935,12 @@
           await fetchFreshStorage(true);
           for (const line of tripAnalysis.lines) {
             if (abortRequested) throw new Error("已手動停止");
+            const wantAmt = line.isPreCraftBase ? Math.min(line.haveTotal, line.needed) : line.needed;
             const qIds = line.qualifyingIds || [line.itemId];
             const getInHand = () => (qIds.length > 1
               ? countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds)
               : countBagUsable(liveSnapshot, line.itemId) + countCartUsable(liveSnapshot, line.itemId));
-            let short = Math.max(0, line.needed - getInHand());
+            let short = Math.max(0, wantAmt - getInHand());
             while (short > 0) {
               if (abortRequested) throw new Error("已手動停止");
               const wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
@@ -2131,6 +2347,7 @@
         useStorage: prodUseStorage,
         autoBuyShop: prodAutoBuyShop,
         autoBuyManual: prodAutoBuyManual,
+        preCraftBase: prodPreCraftBase,
         element: prodExtraElement,
         stars: prodExtraStars,
       });
@@ -2152,7 +2369,7 @@
 
       const originMap = String(liveSnapshot.mapId || "");
       const townsMap = craftCatalogCache.towns || {};
-      const route = planPharmacyShoppingRoute(analysis, originMap, townsMap);
+      const route = planPharmacyShoppingRoute(analysis, originMap, townsMap, liveSnapshot.saveMap);
 
       if (liveSnapshot.activity && liveSnapshot.activity !== "stopped") {
         pushLog("produce", "停止目前掛機…");
@@ -2195,15 +2412,24 @@
       const inTown = Boolean(townsMap[curMap]) || hasKafraStorage(curMap);
       const needsKafraTown = prodUseStorage && (analysis.anyFromStorage || analysis.heavyForSingleBag || totalBoughtItems > 0);
       if ((!analysis.isInstant && !inTown) || (needsKafraTown && !hasKafraStorage(curMap))) {
-        const dest = hasKafraStorage(originMap) ? originMap : (analysis.isInstant ? "prontera" : "aldebaran");
+        const dest = selectCheapestReturnKafraTown(liveSnapshot, analysis.isInstant ? "prontera" : "aldebaran");
         pushLog("produce", `前往有倉庫的城鎮 ${townsMap[dest] || dest}…`);
         const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: dest });
         if (!mv.ok) throw new Error(`前往城鎮失敗：${mv.error}`);
         if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
       }
 
+      // If 2-stage pre-craft is enabled and Stage 1 base potion still needs to be brewed, brew Stage 1 first!
+      const activeTargetRecipe = (analysis.preCraft && analysis.preCraft.preCraftQty > 0)
+        ? analysis.preCraft.subRecipe
+        : recipe;
+      const activeTargetQty = (analysis.preCraft && analysis.preCraft.preCraftQty > 0)
+        ? analysis.preCraft.preCraftQty
+        : qty;
+      const isStartingPreCraftStage = activeTargetRecipe.item !== recipe.item;
+
       // Ensure recipe manual (qty === 0) is in bag
-      const manualMats = recipe.mats.filter((m) => m.qty === 0);
+      const manualMats = activeTargetRecipe.mats.filter((m) => m.qty === 0);
       for (const mm of manualMats) {
         if (countBagUsable(liveSnapshot, mm.item) < 1) {
           await fetchFreshStorage(true);
@@ -2312,12 +2538,12 @@
       const useLoop = Boolean(prodUseStorage && hasKafraStorage(liveSnapshot.mapId));
       const craftCmd = {
         type: "craftBatch",
-        itemId: recipe.item,
-        qty,
+        itemId: activeTargetRecipe.item,
+        qty: activeTargetQty,
         ...(useLoop ? { store: true, fetch: true } : {}),
         ...(prodSelfBuffs ? { buffs: true } : {}),
       };
-      pushLog("produce", `啟動坐下批次製作「${recipe.name} ×${qty.toLocaleString()}」…`);
+      pushLog("produce", `啟動坐下批次製作「${activeTargetRecipe.name} ×${activeTargetQty.toLocaleString()}」…`);
       const craftRes = await sendCharacterCommand(charId, craftCmd);
       if (!craftRes.ok) throw new Error(`啟動批次製作失敗：${craftRes.error}`);
       if (!craftRes.snapshot?.character) await fetchFreshSnapshot(charId);
@@ -2325,7 +2551,9 @@
 
       prodStatusNotice = {
         tone: "ok",
-        text: `✓ ${buySummary}已啟動坐下批次製作「${recipe.name} ×${qty.toLocaleString()}」${useLoop ? "（含倉庫自動存／領）" : ""}`,
+        text: isStartingPreCraftStage
+          ? `✓ ${buySummary}已啟動第 1 階段「${activeTargetRecipe.name} ×${activeTargetQty.toLocaleString()}」（兩階段材料已備齊，完成後再按一次即可直接做「${recipe.name}」）`
+          : `✓ ${buySummary}已啟動坐下批次製作「${recipe.name} ×${qty.toLocaleString()}」${useLoop ? "（含倉庫自動存／領）" : ""}`,
       };
     } catch (err) {
       prodStatusNotice = { tone: "error", text: err?.message || String(err) };
@@ -2380,7 +2608,7 @@
 
       const originMap = String(liveSnapshot.mapId || "");
       const townsMap = craftCatalogCache.towns || {};
-      const route = planPharmacyShoppingRoute(analysis, originMap, townsMap);
+      const route = planPharmacyShoppingRoute(analysis, originMap, townsMap, liveSnapshot.saveMap);
 
       if (liveSnapshot.activity && liveSnapshot.activity !== "stopped") {
         pushLog("arrow", "停止目前掛機…");
@@ -2614,14 +2842,16 @@
       prodExtraStars = 2;
     }
 
+    const subMatch = findPreCraftSubRecipe(recipe, craftCatalogCache, liveSnapshot.character.skills);
     const analysis = analyzeProduceRecipe(liveSnapshot, liveStorage, craftCatalogCache, recipe, prodTargetQty, {
       useStorage: prodUseStorage,
       autoBuyShop: prodAutoBuyShop,
       autoBuyManual: prodAutoBuyManual,
+      preCraftBase: Boolean(subMatch && prodPreCraftBase),
       element: prodExtraElement,
       stars: prodExtraStars,
     });
-    const route = planPharmacyShoppingRoute(analysis, liveSnapshot.mapId, craftCatalogCache.towns || {});
+    const route = planPharmacyShoppingRoute(analysis, liveSnapshot.mapId, craftCatalogCache.towns || {}, liveSnapshot.saveMap);
     const activeBatch = liveSnapshot.craftBatch || null;
     const weightInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
     const hasCartFeature = Boolean(liveSnapshot.cart) || Number(liveSnapshot.character?.skills?.MC_PUSHCART || 0) > 0;
@@ -2643,6 +2873,7 @@
       prodExtraStars,
       prodAutoBuyShop,
       prodAutoBuyManual,
+      prodPreCraftBase,
       prodUseStorage,
       prodSelfBuffs,
       prodReturnOrigin,
@@ -2868,6 +3099,29 @@
     ctrlRow.append(sel, qtyWrap, presetsWrap);
     body.append(ctrlRow);
 
+    // 2-stage pre-craft toggle when recipe uses a craftable base potion (e.g. Slim White <- White Potion <- White Herb)
+    if (subMatch) {
+      const preRow = document.createElement("div");
+      preRow.className = "pq-pharm-filter-row";
+      const preLbl = document.createElement("label");
+      preLbl.className = "pq-pharm-check";
+      const preCb = document.createElement("input");
+      preCb.type = "checkbox";
+      preCb.checked = prodPreCraftBase;
+      preCb.disabled = Boolean(runningKind);
+      preCb.addEventListener("change", () => {
+        prodPreCraftBase = preCb.checked;
+        prodStatusNotice = null;
+        void enhanceCraftPanels(true);
+      });
+      preLbl.append(
+        preCb,
+        document.createTextNode(`先自製「${subMatch.subRecipe.name}」再做「${recipe.name}」（取代直接從商店買 ${subMatch.subRecipe.name}，且單趟更輕省傳送費）`)
+      );
+      preRow.append(preLbl);
+      body.append(preRow);
+    }
+
     // Blacksmith weapon forging extras (element stone + star crumbs)
     if (isWeapon) {
       const extraRow = document.createElement("div");
@@ -2945,7 +3199,12 @@
 
       const srcEl = document.createElement("span");
       srcEl.className = "pq-pharm-mat-src";
-      if (l.shortfall === 0) {
+      if (l.isPreCraftBase) {
+        srcEl.classList.add(l.preCraftQty > 0 ? "is-shop" : "is-ok");
+        srcEl.textContent = l.preCraftQty > 0
+          ? `先自製 ${l.preCraftQty.toLocaleString()} 個（不買商店）`
+          : "✓ 既有足夠";
+      } else if (l.shortfall === 0) {
         srcEl.classList.add("is-ok");
         srcEl.textContent = l.isManual && l.bag < 1 && l.stored >= 1 ? "✓ 倉庫取出" : "✓ 齊全";
       } else if (l.willBuyQty > 0) {

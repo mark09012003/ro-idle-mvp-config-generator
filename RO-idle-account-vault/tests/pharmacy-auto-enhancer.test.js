@@ -359,3 +359,95 @@ test("Pushcart carry capacity, cart-aware analysis, refill planning, and SP poti
   const spPot = Pharm.findBagSpPotionStack(snap, { "505": { n: "藍色藥水", u: ["sp"] } });
   assert.deepEqual(spPot, { uid: 2, itemId: 505, name: "藍色藥水" });
 });
+
+test("2-stage pre-craft (White Herb -> White Potion -> Slim White) avoids shop White Potions, merges Medicine Bowls, and minimizes warps via saveMap", () => {
+  const pack = {
+    items: [
+      { id: 504, name: "白色藥水", category: "consumable", buy: 1200, sell: 600, weight: 15 },
+      { id: 509, name: "白色藥草", category: "consumable", buy: 0, sell: 100, weight: 7 },
+      { id: 547, name: "白色纖細藥水", category: "consumable", buy: 0, sell: 1000, weight: 2 },
+      { id: 1061, name: "魔女之星沙", category: "etc", buy: 0, sell: 200, weight: 1 },
+      { id: 1092, name: "空試管", category: "etc", buy: 3, sell: 1, weight: 1 },
+      { id: 1093, name: "空藥瓶", category: "etc", buy: 10, sell: 5, weight: 1 },
+      { id: 7133, name: "纖細藥水製作說明書", category: "etc", buy: 240000, sell: 120000, weight: 1 },
+      { id: 7134, name: "藥缽", category: "etc", buy: 8, sell: 4, weight: 1 },
+      { id: 7144, name: "一般藥水製作說明書", category: "etc", buy: 100000, sell: 50000, weight: 1 },
+    ],
+    shops: [
+      { id: "Gever Al Sharp", town: "aldebaran", name: "鍊金術士協會", noDiscount: true, items: [{ itemId: 7134, price: 8 }, { itemId: 7133, price: 240000 }, { itemId: 7144, price: 100000 }] },
+      { id: "Tool Dealer#gef2", town: "geffen", name: "道具商人 2", items: [{ itemId: 1092, price: 3 }, { itemId: 1093, price: 10 }] },
+    ],
+    produce: [
+      { item: 504, skill: "AM_PHARMACY", skillLv: 1, itemLv: 0, mats: [{ item: 7144, qty: 0 }, { item: 509, qty: 1 }, { item: 1093, qty: 1 }] },
+      { item: 547, skill: "AM_PHARMACY", skillLv: 1, itemLv: 0, mats: [{ item: 7133, qty: 0 }, { item: 504, qty: 1 }, { item: 1092, qty: 1 }, { item: 1061, qty: 1 }] },
+    ],
+    arrows: [],
+    maps: [
+      { id: "aldebaran", name: "艾爾帕蘭", type: "town" },
+      { id: "geffen", name: "吉芬", type: "town" },
+    ],
+    skills: [{ id: "AM_PHARMACY", name: "配藥", sp: [5] }],
+    monsters: [], jobs: [], homunculi: [], pets: [], refine: {}, refineServices: {},
+  };
+  const unlocked = new Set(pack.items.map((i) => `client/item/${i.id}.png`).concat(["maps/aldebaran.png", "maps/geffen.png"]));
+  const craft = CatalogCache.buildAllCatalogs(pack, { statuses: {}, buffs: {} }, unlocked, [], [], null, [504]).craftCatalog;
+  const weights = Object.fromEntries(Object.entries(craft.items).map(([k, v]) => [k, v.w]));
+
+  const snap = {
+    mapId: "aldebaran",
+    saveMap: "aldebaran",
+    weightPercent: 5,
+    character: {
+      jobLv: 70,
+      zeny: 500000,
+      skills: { AM_PHARMACY: 10, AM_LEARNINGPOTION: 10, MC_DISCOUNT: 10, MC_PUSHCART: 10 },
+      stats: { int: 50, dex: 99, luk: 99 },
+    },
+    derived: { weightMax: 8170, total: { int: 50, dex: 99, luk: 99 } },
+    inventory: [
+      { uid: 1, itemId: 7133, qty: 1 },
+      { uid: 2, itemId: 7144, qty: 1 },
+    ],
+    cart: { weight: 0, maxWeight: 8000, maxSlots: 100, items: [] },
+    equipment: {},
+  };
+  const storage = {
+    items: [
+      { sid: 1, itemId: 509, qty: 800 }, // 白色藥草 x800
+      { sid: 2, itemId: 1061, qty: 800 }, // 魔女之星沙 x800
+    ],
+  };
+
+  assert.equal(Pharm.selectCheapestReturnKafraTown({ mapId: "gl_chyard", saveMap: "aldebaran" }), "aldebaran");
+  assert.equal(Pharm.selectCheapestReturnKafraTown({ mapId: "gl_chyard", saveMap: "geffen" }), "geffen");
+
+  const slimRecipe = craft.produceRecipes.find((r) => r.item === 547);
+  const sub = Pharm.findPreCraftSubRecipe(slimRecipe, craft, snap.character.skills);
+  assert.equal(sub.baseItemId, 504);
+
+  const analysis = Pharm.analyzeProduceRecipe(snap, storage, craft, slimRecipe, 800, {
+    useStorage: true,
+    autoBuyShop: true,
+    preCraftBase: true,
+  });
+  assert.equal(analysis.canCraftNow, true);
+  assert.equal(analysis.preCraft.preCraftQty, 800);
+  // ZERO White Potions bought from shop!
+  assert.equal(analysis.lines.find((l) => l.itemId === 504).willBuyQty, 0);
+  // Medicine Bowls merged across Stage 1 (800) + Stage 2 (800) = 1600!
+  assert.equal(analysis.lines.find((l) => l.itemId === 7134).needed, 1600);
+  assert.equal(analysis.lines.find((l) => l.itemId === 1093).willBuyQty, 800);
+  assert.equal(analysis.lines.find((l) => l.itemId === 1092).willBuyQty, 800);
+  // Total material weight = 800 * 12 = 9600 (vs 14400 when buying White Potions!) -> fits in ONE single trip!
+  const cap = Pharm.computeCartCarryCapacity(snap, analysis, weights, { keepBagUnder50: true });
+  assert.equal(cap.totalNeededWeight, 9600);
+  assert.equal(cap.fitsSingleTrip, true);
+
+  // Shopping route: starts in aldebaran (0 warp for 7134), warps ONCE to geffen for BOTH 1093 & 1092!
+  const route = Pharm.planPharmacyShoppingRoute(analysis, "aldebaran", craft.towns, "aldebaran");
+  assert.equal(route.length, 2);
+  assert.equal(route[0].town, "aldebaran");
+  assert.equal(route[0].needWarp, false);
+  assert.equal(route[1].town, "geffen");
+  assert.equal(route[1].items.length, 2);
+});
