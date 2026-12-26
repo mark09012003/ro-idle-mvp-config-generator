@@ -2976,7 +2976,7 @@ async function exportVaultBackupFile() {
       routeCharacterRoles: state.routeRoles,
     };
   } else {
-    dump = await chrome.storage.local.get(["profiles","teams","viewTeam","routeCharacterRoles"]);
+    dump = await chrome.storage.local.get(["profiles","teams","viewTeam","routeCharacterRoles","pq_map_override_stash_v1"]);
   }
   const backup = AccountVault.buildVaultBackup(dump);
   const stamp = new Date().toISOString().slice(0, 10);
@@ -2995,17 +2995,22 @@ async function importVaultBackupFile(file) {
   const text = await file.text();
   const parsed = AccountVault.parseVaultBackup(text);
   parsed.credentials = {};
+  const stashCur = (await chrome.storage.local.get(["pq_map_override_stash_v1"])).pq_map_override_stash_v1 || [];
   const merged = AccountVault.mergeVaultBackup(
-    { profiles: state.profiles, teams: state.teams, viewTeam: state.viewTeam, routeRoles: state.routeRoles },
+    { profiles: state.profiles, teams: state.teams, viewTeam: state.viewTeam, routeRoles: state.routeRoles, mapOverrideStash: stashCur },
     parsed
   );
+  if (Array.isArray(merged.mapOverrideStash) && merged.mapOverrideStash.length) {
+    await chrome.storage.local.set({ pq_map_override_stash_v1: merged.mapOverrideStash });
+  }
   state.routeRoles = merged.routeRoles;
   await api.saveRouteState({ routeRoles: merged.routeRoles });
-  const { added, updated, teamsAdded } = merged.stats;
+  const { added, updated, teamsAdded, stashAdded } = merged.stats;
   const parts = [];
   if (added) parts.push(`新增 ${added} 個帳號`);
   if (updated) parts.push(`更新 ${updated} 個帳號`);
   if (teamsAdded) parts.push(`${teamsAdded} 個隊伍`);
+  if (stashAdded) parts.push(`${stashAdded} 筆單圖暫存`);
   await persist(
     { profiles: merged.profiles, teams: merged.teams, viewTeam: merged.viewTeam },
     parts.length ? `備份匯入完成：${parts.join("、")}。` : "備份檔內容與目前相同，未變更。"

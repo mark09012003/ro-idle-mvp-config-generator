@@ -1965,6 +1965,318 @@
     return clearedMaps;
   }
 
+  // ============================================================================
+  // 15B. Local Extension Stash & Swap for Map Overrides (Bypass 12-slot cap)
+  // ============================================================================
+  const MAP_OVERRIDE_STASH_KEY = "pq_map_override_stash_v1";
+  const MAP_OVERRIDE_STASH_MAX = 200;
+  const MAP_OVERRIDES_MAX = 12;
+  const VALID_MONSTER_ACTIONS = new Set(["attack", "priority", "defend", "lure"]);
+  const VALID_MONSTER_ESCAPES = new Set(["sight", "attacked", "afterTarget"]);
+
+  function sanitizeMapOverrideEntry(entry, { allowEmpty = false } = {}) {
+    if (!entry || typeof entry !== "object") return null;
+    const rawMaps = Array.isArray(entry.maps) ? entry.maps : [];
+    const maps = [];
+    const seenMaps = new Set();
+    for (const m of rawMaps) {
+      const mid = String(m || "").trim();
+      if (!mid || !/^[a-z0-9_]{1,30}$/.test(mid) || seenMaps.has(mid)) continue;
+      seenMaps.add(mid);
+      maps.push(mid);
+      if (maps.length >= MAP_OVERRIDES_MAX) break;
+    }
+    if (!maps.length) return null;
+
+    const out = { maps };
+    const f = entry.lootFilter;
+    if (f && typeof f === "object" && (f.mode === "only" || f.mode === "except")) {
+      out.lootFilter = {
+        mode: f.mode,
+        items: uniqueIds(f.items || []).slice(0, OVERRIDE_LOOT_MAX),
+        ...(f.skipRare ? { skipRare: true } : {}),
+      };
+    }
+    const p = entry.lootPriority;
+    if (p && typeof p === "object") {
+      out.lootPriority = {
+        ...(p.rare ? { rare: true } : {}),
+        items: uniqueIds(p.items || []).slice(0, OVERRIDE_PICK_MAX),
+      };
+    }
+    if (Array.isArray(entry.rarePickup)) {
+      out.rarePickup = uniqueIds(entry.rarePickup).slice(0, OVERRIDE_PICK_MAX);
+    }
+    if (Array.isArray(entry.monsterRules)) {
+      const seenMon = new Set();
+      const rules = [];
+      for (const r of entry.monsterRules) {
+        const monId = Number(r?.monsterId);
+        if (!Number.isInteger(monId) || monId <= 0 || seenMon.has(monId)) continue;
+        if (!VALID_MONSTER_ACTIONS.has(r?.action)) continue;
+        seenMon.add(monId);
+        const rule = { monsterId: monId, action: r.action };
+        if (r.escape && VALID_MONSTER_ESCAPES.has(r.escape)) rule.escape = r.escape;
+        if (r.weight !== undefined && r.weight !== 1 && Number.isFinite(Number(r.weight))) {
+          rule.weight = Math.min(10, Math.max(0, Math.round(Number(r.weight) * 10) / 10));
+        }
+        if (r.minBaseLv) rule.minBaseLv = clampInt(r.minBaseLv, 1, 99, 1);
+        if (r.hpAbove) rule.hpAbove = clampInt(r.hpAbove, 1, 100, 1);
+        if (r.spAbove) rule.spAbove = clampInt(r.spAbove, 1, 100, 1);
+        rules.push(rule);
+        if (rules.length >= 40) break;
+      }
+      if (rules.length) out.monsterRules = rules;
+    }
+    if (!allowEmpty && !hasMapOverrideContent(out)) return null;
+    return out;
+  }
+
+  function summarizeMapOverrideEntry(entry, mapNameFn = (id) => id) {
+    const maps = Array.isArray(entry?.maps) ? entry.maps.filter(Boolean) : [];
+    const mapNames = maps.map((m) => String(mapNameFn(m) || m));
+    const monsterCount = Array.isArray(entry?.monsterRules) ? entry.monsterRules.length : 0;
+    const rareCount = Array.isArray(entry?.rarePickup) ? entry.rarePickup.length : 0;
+    const prioCount = Array.isArray(entry?.lootPriority?.items) ? entry.lootPriority.items.length : 0;
+    const prioRare = Boolean(entry?.lootPriority?.rare);
+    const filterCount = Array.isArray(entry?.lootFilter?.items) ? entry.lootFilter.items.length : 0;
+    const filterMode = entry?.lootFilter?.mode || "";
+    const lootCount = rareCount + prioCount + filterCount + (prioRare ? 1 : 0) + (entry?.lootFilter?.skipRare ? 1 : 0);
+    const hasLoot = Boolean(entry?.lootFilter || entry?.lootPriority || rareCount > 0);
+    const hasMonsters = monsterCount > 0;
+    const tags = [];
+    if (hasMonsters) tags.push(`怪${monsterCount}`);
+    if (rareCount) tags.push(`必撿${rareCount}`);
+    if (prioCount || prioRare) tags.push(`優先${prioCount}${prioRare ? "+稀" : ""}`);
+    if (filterMode === "only") tags.push(`只撿${filterCount}`);
+    else if (filterMode === "except") tags.push(filterCount ? `不撿${filterCount}` : "全撿");
+    return { maps, mapNames, monsterCount, lootCount, hasMonsters, hasLoot, tags };
+  }
+
+  function extractMapOverrideForStash(cfg, mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return null;
+    const hit = cfg.mapOverrides.find((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (!hit) return null;
+    return sanitizeMapOverrideEntry({ ...clone(hit), maps: [mid] });
+  }
+
+  function extractMapOverrideEntryAt(cfg, index) {
+    if (!Array.isArray(cfg?.mapOverrides) || index < 0 || index >= cfg.mapOverrides.length) return null;
+    return sanitizeMapOverrideEntry(clone(cfg.mapOverrides[index]));
+  }
+
+  function normalizeMapOverrideStash(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seenIds = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const entry = sanitizeMapOverrideEntry(item.entry || item);
+      if (!entry) continue;
+      let id = String(item.id || "").trim();
+      if (!id || seenIds.has(id)) {
+        id = `ov_${Number(item.savedAt) || Date.now()}_${out.length}`;
+      }
+      seenIds.add(id);
+      const customLabel = String(item.customLabel || "").trim().slice(0, 40);
+      const label = String(item.label || "").trim().slice(0, 60);
+      const charName = String(item.charName || "").trim().slice(0, 40);
+      const savedAt = Number.isFinite(Number(item.savedAt)) ? Number(item.savedAt) : Date.now();
+      out.push({
+        id,
+        label,
+        customLabel,
+        maps: entry.maps.slice(),
+        entry,
+        charName,
+        savedAt,
+      });
+      if (out.length >= MAP_OVERRIDE_STASH_MAX) break;
+    }
+    out.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    return out;
+  }
+
+  function mapsSignature(maps) {
+    return (Array.isArray(maps) ? maps : []).map((m) => String(m || "").trim()).filter(Boolean).sort().join(",");
+  }
+
+  function upsertMapOverrideStash(stashList, entry, opts = {}) {
+    const clean = sanitizeMapOverrideEntry(entry);
+    const base = normalizeMapOverrideStash(stashList);
+    if (!clean) return { ok: false, reason: "empty", list: base };
+    const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    const customLabel = String(opts.customLabel || "").trim().slice(0, 40);
+    const label = String(opts.label || "").trim().slice(0, 60);
+    const charName = String(opts.charName || "").trim().slice(0, 40);
+    const replaceSameMaps = opts.replaceSameMaps !== false;
+    const sig = mapsSignature(clean.maps);
+
+    let matchIdx = -1;
+    if (opts.id) {
+      matchIdx = base.findIndex((it) => it.id === opts.id);
+    } else if (replaceSameMaps && !customLabel) {
+      matchIdx = base.findIndex((it) => !it.customLabel && mapsSignature(it.maps) === sig);
+    } else if (replaceSameMaps && customLabel) {
+      matchIdx = base.findIndex((it) => it.customLabel === customLabel && mapsSignature(it.maps) === sig);
+    }
+
+    const next = base.slice();
+    let updated = false;
+    let savedItem;
+    if (matchIdx >= 0) {
+      const prev = next[matchIdx];
+      savedItem = {
+        ...prev,
+        label: label || prev.label || "",
+        customLabel: customLabel || prev.customLabel || "",
+        maps: clean.maps.slice(),
+        entry: clean,
+        charName: charName || prev.charName || "",
+        savedAt: now,
+      };
+      next.splice(matchIdx, 1);
+      next.unshift(savedItem);
+      updated = true;
+    } else {
+      const rand = Math.random().toString(36).slice(2, 7);
+      savedItem = {
+        id: `ov_${now}_${rand}`,
+        label,
+        customLabel,
+        maps: clean.maps.slice(),
+        entry: clean,
+        charName,
+        savedAt: now,
+      };
+      next.unshift(savedItem);
+    }
+    if (next.length > MAP_OVERRIDE_STASH_MAX) next.length = MAP_OVERRIDE_STASH_MAX;
+    return { ok: true, item: savedItem, updated, list: next };
+  }
+
+  function renameMapOverrideStash(stashList, id, nextCustomLabel) {
+    const base = normalizeMapOverrideStash(stashList);
+    const idx = base.findIndex((it) => it.id === id);
+    if (idx < 0) return { ok: false, list: base };
+    const next = base.slice();
+    next[idx] = {
+      ...next[idx],
+      customLabel: String(nextCustomLabel || "").trim().slice(0, 40),
+    };
+    return { ok: true, item: next[idx], list: next };
+  }
+
+  function removeFromMapOverrideStash(stashList, id) {
+    const base = normalizeMapOverrideStash(stashList);
+    const next = base.filter((it) => it.id !== id);
+    return { ok: next.length !== base.length, list: next };
+  }
+
+  function applyStashedMapOverride(cfg, stashRecordOrEntry, opts = {}) {
+    const incoming = sanitizeMapOverrideEntry(stashRecordOrEntry?.entry || stashRecordOrEntry);
+    if (!incoming) return { ok: false, reason: "invalid" };
+    const origList = Array.isArray(cfg?.mapOverrides) ? clone(cfg.mapOverrides) : [];
+    const incomingSet = new Set(incoming.maps);
+    let replacedSameMap = false;
+
+    const working = [];
+    for (const o of origList) {
+      if (!o || !Array.isArray(o.maps)) continue;
+      const overlap = o.maps.some((m) => incomingSet.has(m));
+      if (overlap) {
+        replacedSameMap = true;
+        const remain = o.maps.filter((m) => !incomingSet.has(m));
+        if (remain.length) working.push({ ...o, maps: remain });
+      } else {
+        working.push(o);
+      }
+    }
+
+    let displacedEntry = null;
+    if (working.length >= MAP_OVERRIDES_MAX) {
+      const swapOutMapId = String(opts.swapOutMapId || "").trim();
+      const swapOutIndex = Number.isInteger(opts.swapOutIndex) ? opts.swapOutIndex : -1;
+      let targetIdx = -1;
+      if (swapOutMapId) {
+        targetIdx = working.findIndex((o) => Array.isArray(o.maps) && o.maps.includes(swapOutMapId));
+      } else if (swapOutIndex >= 0 && swapOutIndex < working.length) {
+        targetIdx = swapOutIndex;
+      }
+      if (targetIdx < 0) {
+        return { ok: false, reason: "limit_reached", count: origList.length };
+      }
+      // Always remove the whole entry to guarantee a slot is freed, and return it so caller auto-stashes it
+      displacedEntry = sanitizeMapOverrideEntry(working[targetIdx]);
+      working.splice(targetIdx, 1);
+    }
+
+    if (working.length >= MAP_OVERRIDES_MAX) {
+      return { ok: false, reason: "limit_reached", count: origList.length };
+    }
+    working.push(incoming);
+    cfg.mapOverrides = working;
+    return {
+      ok: true,
+      displacedEntry,
+      replacedSameMap,
+      entry: incoming,
+      count: working.length,
+    };
+  }
+
+  function stashAndReleaseMapOverride(cfg, mapId, stashList, opts = {}) {
+    const mid = String(mapId || "").trim();
+    const base = normalizeMapOverrideStash(stashList);
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) {
+      return { ok: false, reason: "missing", list: base };
+    }
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (idx < 0) return { ok: false, reason: "missing", list: base };
+    const existing = cfg.mapOverrides[idx];
+    const releaseWhole = Boolean(opts.wholeGroup) || existing.maps.length <= 1;
+    const toStash = releaseWhole
+      ? sanitizeMapOverrideEntry(clone(existing))
+      : sanitizeMapOverrideEntry({ ...clone(existing), maps: [mid] });
+    if (!toStash) {
+      removeMapOverrideForMap(cfg, mid);
+      return { ok: false, reason: "empty", list: base };
+    }
+    const up = upsertMapOverrideStash(base, toStash, opts);
+    if (!up.ok) return { ok: false, reason: up.reason, list: base };
+    const releasedMaps = releaseWhole ? existing.maps.slice() : [mid];
+    if (releaseWhole) {
+      cfg.mapOverrides.splice(idx, 1);
+    } else {
+      removeMapOverrideForMap(cfg, mid);
+    }
+    return { ok: true, item: up.item, updated: up.updated, list: up.list, releasedMaps };
+  }
+
+  function stashAllMapOverrides(cfg, stashList, opts = {}) {
+    let list = normalizeMapOverrideStash(stashList);
+    const entries = Array.isArray(cfg?.mapOverrides) ? cfg.mapOverrides : [];
+    let count = 0;
+    const baseNow = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    entries.forEach((entry, i) => {
+      const clean = sanitizeMapOverrideEntry(entry);
+      if (!clean) return;
+      const label = typeof opts.labelFor === "function" ? opts.labelFor(clean) : "";
+      const res = upsertMapOverrideStash(list, clean, {
+        charName: opts.charName || "",
+        label,
+        now: baseNow + i,
+        replaceSameMaps: true,
+      });
+      if (res.ok) {
+        list = res.list;
+        count += 1;
+      }
+    });
+    return { ok: count > 0, count, list };
+  }
+
   function ensureMapRotation(cfg) {
     if (!isPlainObject(cfg.mapRotation)) {
       cfg.mapRotation = {
@@ -3063,6 +3375,20 @@
     listConfiguredMapOverrides,
     clearMapOverrideSection,
     clearAllMapOverrideSections,
+    MAP_OVERRIDE_STASH_KEY,
+    MAP_OVERRIDE_STASH_MAX,
+    MAP_OVERRIDES_MAX,
+    sanitizeMapOverrideEntry,
+    summarizeMapOverrideEntry,
+    extractMapOverrideForStash,
+    extractMapOverrideEntryAt,
+    normalizeMapOverrideStash,
+    upsertMapOverrideStash,
+    renameMapOverrideStash,
+    removeFromMapOverrideStash,
+    applyStashedMapOverride,
+    stashAndReleaseMapOverride,
+    stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,

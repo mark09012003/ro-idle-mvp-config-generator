@@ -424,6 +424,9 @@ function buildVaultBackup(storageDump) {
       }
     }
   }
+  const mapOverrideStash = Array.isArray(dump.pq_map_override_stash_v1)
+    ? dump.pq_map_override_stash_v1
+    : (Array.isArray(dump.mapOverrideStash) ? dump.mapOverrideStash : []);
   return {
     format: "ro-idle-account-vault-backup",
     version: 1,
@@ -433,6 +436,7 @@ function buildVaultBackup(storageDump) {
     profiles,
     credentials,
     routeCharacterRoles,
+    ...(mapOverrideStash.length ? { mapOverrideStash } : {}),
   };
 }
 
@@ -484,12 +488,17 @@ function parseVaultBackup(input) {
     }
   }
 
+  const mapOverrideStash = Array.isArray(data.mapOverrideStash)
+    ? data.mapOverrideStash
+    : (Array.isArray(data.pq_map_override_stash_v1) ? data.pq_map_override_stash_v1 : []);
+
   return {
     teams,
     viewTeam: cleanBackupText(data.viewTeam, 16),
     profiles,
     credentials,
     routeCharacterRoles,
+    mapOverrideStash,
   };
 }
 
@@ -551,6 +560,23 @@ function mergeVaultBackup(current, backup) {
 
   const mergedRoles = { ...existingRoles, ...(backup.routeCharacterRoles || {}) };
   const viewTeam = cleanBackupText(current?.viewTeam, 16) || cleanBackupText(backup.viewTeam, 16) || "";
+  const existingStash = Array.isArray(current?.mapOverrideStash) ? current.mapOverrideStash : [];
+  const incomingStash = Array.isArray(backup.mapOverrideStash) ? backup.mapOverrideStash : [];
+  const stashById = new Map();
+  for (const item of existingStash) {
+    if (item && typeof item === "object" && item.id) stashById.set(String(item.id), item);
+  }
+  let stashAdded = 0;
+  for (const item of incomingStash) {
+    if (!item || typeof item !== "object" || !item.id) continue;
+    const key = String(item.id);
+    if (!stashById.has(key)) stashAdded += 1;
+    const prev = stashById.get(key);
+    if (!prev || (Number(item.savedAt) || 0) >= (Number(prev.savedAt) || 0)) {
+      stashById.set(key, item);
+    }
+  }
+  const mergedStash = [...stashById.values()].sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
 
   return {
     profiles: mergedProfiles,
@@ -558,7 +584,8 @@ function mergeVaultBackup(current, backup) {
     viewTeam,
     credentialsToSet,
     routeRoles: mergedRoles,
-    stats: { added, updated, teamsAdded, credentialsImported },
+    mapOverrideStash: mergedStash,
+    stats: { added, updated, teamsAdded, credentialsImported, stashAdded },
   };
 }
 

@@ -137,10 +137,35 @@
       lastSavedChange: null,
       showClosedMaps: false,
       detectingStage: false,
+      mapStash: [],
+      mapStashQuery: "",
+      mapStashSwapId: "",
     };
 
     const WORLD_STAGE_STORAGE_KEY = "pq_live_world_switches_v1";
     const SYNC_CLIPBOARD_STORAGE_KEY = "pq_cross_account_sync_clip_v1";
+    const MAP_OVERRIDE_STASH_KEY = M.MAP_OVERRIDE_STASH_KEY || "pq_map_override_stash_v1";
+
+    async function loadMapOverrideStash() {
+      if (root.chrome?.storage?.local?.get) {
+        try {
+          const got = await root.chrome.storage.local.get(MAP_OVERRIDE_STASH_KEY);
+          qstate.mapStash = M.normalizeMapOverrideStash(got?.[MAP_OVERRIDE_STASH_KEY]);
+          return qstate.mapStash;
+        } catch {}
+      }
+      return qstate.mapStash;
+    }
+
+    async function persistMapOverrideStash(nextList) {
+      qstate.mapStash = M.normalizeMapOverrideStash(nextList);
+      if (root.chrome?.storage?.local?.set) {
+        try {
+          await root.chrome.storage.local.set({ [MAP_OVERRIDE_STASH_KEY]: qstate.mapStash });
+        } catch {}
+      }
+      render();
+    }
 
     async function loadSyncClipboard() {
       if (root.chrome?.storage?.local?.get) {
@@ -173,9 +198,14 @@
           qstate.syncClipboard = M.validateSyncClipboard(changes[SYNC_CLIPBOARD_STORAGE_KEY]?.newValue);
           if (qstate.open) render();
         }
+        if (area === "local" && Object.prototype.hasOwnProperty.call(changes, MAP_OVERRIDE_STASH_KEY)) {
+          qstate.mapStash = M.normalizeMapOverrideStash(changes[MAP_OVERRIDE_STASH_KEY]?.newValue);
+          if (qstate.open) render();
+        }
       });
     }
     void loadSyncClipboard();
+    void loadMapOverrideStash();
 
     async function detectLiveWorldSwitches(force = false) {
       if (qstate.detectingStage) return catalogs.worldSwitches;
@@ -2036,7 +2066,7 @@
       ]);
     }
 
-    // Shared helper: amber 12/12 cap warning box with 1-click release + switch to global
+    // Shared helper: amber 12/12 cap warning box with 1-click stash+release, release, and switch to global
     function buildMapOverrideCapBox(d, activeMapId, onSwitchGlobal, onAfterRelease) {
       const list = Array.isArray(d.mapOverrides) ? d.mapOverrides : [];
       if (list.length < 12) return null;
@@ -2053,10 +2083,32 @@
             flags.length ? el("span", { class: "qc-sk-meta" }, [flags.join("・")]) : null,
             el("button", {
               type: "button",
+              class: "btn tiny primary",
+              title: `將「${label}」暫存到小助手並釋出此空位`,
+              onClick: async () => {
+                let stashedRes = null;
+                updateDraft((cfg) => {
+                  stashedRes = M.stashAndReleaseMapOverride(cfg, mid, qstate.mapStash, {
+                    label,
+                    charName: qstate.charName || "",
+                    wholeGroup: (entry.maps || []).length > 1,
+                  });
+                }, false);
+                if (stashedRes?.ok) {
+                  await persistMapOverrideStash(stashedRes.list);
+                  onAfterRelease(mid, label, true);
+                } else {
+                  onAfterRelease(mid, label, false);
+                }
+              },
+            }, ["暫存釋出"]),
+            el("button", {
+              type: "button",
               class: "btn tiny",
+              title: `直接移除「${label}」不暫存`,
               onClick: () => {
                 updateDraft((cfg) => { M.removeMapOverrideForMap(cfg, mid); }, false);
-                onAfterRelease(mid, label);
+                onAfterRelease(mid, label, false);
               },
             }, ["釋出"]),
           ]));
@@ -2067,12 +2119,263 @@
           el("strong", { style: "font-size:11.5px;color:#8a5200" }, ["單一地圖覆寫已滿 12/12 筆"]),
           el("button", { type: "button", class: "btn tiny primary", onClick: onSwitchGlobal }, ["改切全域設定"]),
         ]),
-        el("p", { class: "qc-hint", style: "color:#8a5200" }, ["請先釋出不用的地圖覆寫，或改切全域規則。"]),
+        el("p", { class: "qc-hint", style: "color:#8a5200" }, ["可按「暫存釋出」將舊圖先存到小助手日後抽換，或改切全域規則。"]),
         el("details", { class: "qc-details", open: true }, [
           el("summary", {}, [`已佔用地圖（${rows.length} 張）`, el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"])]),
           el("div", { class: "qc-details-body" }, rows),
         ]),
       ]);
+    }
+
+    function buildMapOverrideStashBox(d, activeMapId, onPickMap, onMsg) {
+      const list = Array.isArray(d.mapOverrides) ? d.mapOverrides : [];
+      const overrideCount = list.length;
+      const activeEntry = activeMapId ? M.extractMapOverrideForStash(d, activeMapId) : null;
+      const activeMapName = activeMapId ? (catalogs.mapById.get(activeMapId)?.name || activeMapId) : "";
+      const activeMapSet = new Set(list.flatMap((o) => (Array.isArray(o?.maps) ? o.maps : [])));
+      const mapNameOf = (mid) => catalogs.mapById.get(mid)?.name || mid;
+      const stash = Array.isArray(qstate.mapStash) ? qstate.mapStash : [];
+
+      const kw = String(qstate.mapStashQuery || "").trim().toLowerCase();
+      const filtered = stash.filter((item) => {
+        if (!kw) return true;
+        const sum = M.summarizeMapOverrideEntry(item.entry, mapNameOf);
+        const hay = [
+          item.customLabel || "",
+          item.label || "",
+          item.charName || "",
+          ...sum.maps,
+          ...sum.mapNames,
+        ].join(" ").toLowerCase();
+        return hay.includes(kw);
+      });
+
+      const doApplyStash = async (item, swapOutIndex = -1) => {
+        let applyRes = null;
+        updateDraft((cfg) => {
+          applyRes = M.applyStashedMapOverride(cfg, item, { swapOutIndex });
+        }, false);
+        if (!applyRes?.ok) {
+          if (applyRes?.reason === "limit_reached") {
+            qstate.mapStashSwapId = item.id;
+            onMsg("目前配置已滿 12/12，請選擇要換出並自動暫存的舊圖", "warn");
+            render();
+            return;
+          }
+          onMsg("載入單圖暫存失敗", "error");
+          render();
+          return;
+        }
+        qstate.mapStashSwapId = "";
+        let swappedMsg = "";
+        if (applyRes.displacedEntry) {
+          const dispSum = M.summarizeMapOverrideEntry(applyRes.displacedEntry, mapNameOf);
+          const dispLabel = dispSum.mapNames.join("、");
+          const up = M.upsertMapOverrideStash(qstate.mapStash, applyRes.displacedEntry, {
+            label: dispLabel,
+            charName: qstate.charName || "",
+            replaceSameMaps: true,
+          });
+          if (up.ok) await persistMapOverrideStash(up.list);
+          swappedMsg = `，並已自動暫存「${dispLabel}」`;
+        }
+        const sum = M.summarizeMapOverrideEntry(item.entry, mapNameOf);
+        const targetLabel = item.customLabel ? `${item.customLabel}（${sum.mapNames.join("、")}）` : sum.mapNames.join("、");
+        if (sum.maps[0] && typeof onPickMap === "function") onPickMap(sum.maps[0]);
+        onMsg(`✓ 已載入「${targetLabel}」${swappedMsg}（記得按儲存套用）`, "ok");
+        render();
+      };
+
+      const rows = filtered.map((item) => {
+        const sum = M.summarizeMapOverrideEntry(item.entry, mapNameOf);
+        const mapTitle = sum.mapNames.join("、") || item.label || item.maps.join("、");
+        const overlapsActive = sum.maps.some((m) => activeMapSet.has(m));
+        const allInActive = sum.maps.length > 0 && sum.maps.every((m) => activeMapSet.has(m));
+        const isFullNeedSwap = overrideCount >= 12 && !overlapsActive;
+        const swapOpen = qstate.mapStashSwapId === item.id && isFullNeedSwap;
+
+        const swapPicker = swapOpen ? el("div", { class: "qc-stash-swap-box" }, [
+          el("div", { class: "qc-stash-swap-head" }, [
+            el("span", {}, ["選擇要換出的舊圖（會自動存入暫存庫）："]),
+            el("button", {
+              type: "button",
+              class: "btn tiny",
+              onClick: () => { qstate.mapStashSwapId = ""; render(); },
+            }, ["取消"]),
+          ]),
+          el("div", { class: "qc-stash-swap-list" }, list.map((ov, ovIdx) => {
+            const ovSum = M.summarizeMapOverrideEntry(ov, mapNameOf);
+            const ovTitle = ovSum.mapNames.join("、");
+            return el("button", {
+              type: "button",
+              class: "qc-stash-swap-opt",
+              title: `將「${ovTitle}」自動暫存，換入「${mapTitle}」`,
+              onClick: () => void doApplyStash(item, ovIdx),
+            }, [
+              el("span", { class: "qc-stash-swap-name" }, [ovTitle]),
+              ovSum.tags.length ? el("span", { class: "qc-stash-meta-tag" }, [ovSum.tags.join("・")]) : null,
+            ]);
+          })),
+        ]) : null;
+
+        return el("div", { class: `qc-stash-item${allInActive ? " is-loaded" : ""}` }, [
+          el("div", { class: "qc-stash-row" }, [
+            el("div", { class: "qc-stash-info" }, [
+              el("div", { class: "qc-stash-title", title: `${mapTitle} (${sum.maps.join(", ")})` }, [
+                el("span", { class: "qc-stash-name" }, [mapTitle]),
+                item.customLabel ? el("span", { class: "qc-stash-tag" }, [item.customLabel]) : null,
+                allInActive ? el("span", { class: "qc-stash-in-badge" }, ["已在配置"]) : null,
+              ]),
+              el("div", { class: "qc-stash-sub" }, [
+                sum.tags.length ? sum.tags.join("・") : "空規則",
+                item.charName ? ` · 來自 ${item.charName}` : "",
+              ]),
+            ]),
+            el("div", { class: "qc-stash-acts" }, [
+              el("button", {
+                type: "button",
+                class: `btn tiny${isFullNeedSwap ? " primary" : ""}`,
+                title: isFullNeedSwap
+                  ? "目前配置已滿 12/12，點擊挑選要換出並自動暫存的舊圖"
+                  : overlapsActive
+                    ? `覆蓋目前配置中的「${mapTitle}」`
+                    : `載入「${mapTitle}」到目前配置`,
+                onClick: () => {
+                  if (isFullNeedSwap) {
+                    qstate.mapStashSwapId = swapOpen ? "" : item.id;
+                    render();
+                  } else {
+                    void doApplyStash(item, -1);
+                  }
+                },
+              }, [isFullNeedSwap ? "⇄ 抽換" : (overlapsActive ? "覆蓋" : "載入")]),
+              el("button", {
+                type: "button",
+                class: "qc-ico-btn",
+                title: "編輯備註標籤",
+                onClick: async () => {
+                  const nextLbl = window.prompt(`為「${mapTitle}」設定備註標籤（例如：打寶／衝等，留空清除）：`, item.customLabel || "");
+                  if (nextLbl === null) return;
+                  const res = M.renameMapOverrideStash(qstate.mapStash, item.id, nextLbl);
+                  if (res.ok) await persistMapOverrideStash(res.list);
+                },
+              }, ["✎"]),
+              el("button", {
+                type: "button",
+                class: "qc-ico-btn",
+                title: "從暫存庫刪除",
+                onClick: async () => {
+                  if (!window.confirm(`確定從暫存庫刪除「${mapTitle}」？`)) return;
+                  if (qstate.mapStashSwapId === item.id) qstate.mapStashSwapId = "";
+                  const res = M.removeFromMapOverrideStash(qstate.mapStash, item.id);
+                  if (res.ok) {
+                    await persistMapOverrideStash(res.list);
+                    onMsg(`已刪除暫存「${mapTitle}」`, "ok");
+                  }
+                },
+              }, ["×"]),
+            ]),
+          ]),
+          swapPicker,
+        ]);
+      });
+
+      const stashDet = el("details", {
+        class: "qc-details qc-stash-det",
+        open: Boolean(qstate.openDetails.mapStash || qstate.mapStashSwapId),
+      }, [
+        el("summary", {
+          onClick: () => { qstate.openDetails.mapStash = !stashDet.open; },
+        }, [
+          `📦 單圖暫存庫（${stash.length} 筆 · 配置 ${overrideCount}/12）`,
+          el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"]),
+        ]),
+        el("div", { class: "qc-details-body" }, [
+          el("div", { class: "qc-stash-toolbar" }, [
+            el("button", {
+              type: "button",
+              class: "qc-mc-batch-btn is-accent",
+              disabled: !activeEntry,
+              title: activeEntry ? `備份「${activeMapName}」到小助手暫存庫（不移除配置）` : "目前選擇的地圖尚未設定單圖覆寫",
+              onClick: async () => {
+                if (!activeEntry) return;
+                const up = M.upsertMapOverrideStash(qstate.mapStash, activeEntry, {
+                  label: activeMapName,
+                  charName: qstate.charName || "",
+                  replaceSameMaps: true,
+                });
+                if (up.ok) {
+                  qstate.openDetails.mapStash = true;
+                  await persistMapOverrideStash(up.list);
+                  onMsg(`✓ 已暫存「${activeMapName}」${up.updated ? "（已更新原暫存）" : ""}`, "ok");
+                }
+              },
+            }, ["暫存目前圖"]),
+            el("button", {
+              type: "button",
+              class: "qc-mc-batch-btn",
+              disabled: !activeEntry,
+              title: activeEntry ? `將「${activeMapName}」暫存到小助手並釋出目前配置的 1 格空位` : "目前選擇的地圖尚未設定單圖覆寫",
+              onClick: async () => {
+                if (!activeMapId || !activeEntry) return;
+                let stashedRes = null;
+                updateDraft((cfg) => {
+                  stashedRes = M.stashAndReleaseMapOverride(cfg, activeMapId, qstate.mapStash, {
+                    label: activeMapName,
+                    charName: qstate.charName || "",
+                  });
+                }, false);
+                if (stashedRes?.ok) {
+                  qstate.openDetails.mapStash = true;
+                  await persistMapOverrideStash(stashedRes.list);
+                  onMsg(`✓ 已暫存「${activeMapName}」並釋出 1 格空位`, "ok");
+                }
+              },
+            }, ["暫存並釋出"]),
+            el("button", {
+              type: "button",
+              class: "qc-mc-batch-btn",
+              disabled: overrideCount === 0,
+              title: "將目前配置中全部單圖覆寫一次備份到暫存庫",
+              onClick: async () => {
+                const res = M.stashAllMapOverrides(d, qstate.mapStash, {
+                  charName: qstate.charName || "",
+                  labelFor: (entry) => M.summarizeMapOverrideEntry(entry, mapNameOf).mapNames.join("、"),
+                });
+                if (res.ok) {
+                  qstate.openDetails.mapStash = true;
+                  await persistMapOverrideStash(res.list);
+                  onMsg(`✓ 已備份全部 ${res.count} 筆單圖覆寫到暫存庫`, "ok");
+                }
+              },
+            }, [`備份全部 (${overrideCount})`]),
+          ]),
+          stash.length > 0 ? el("input", {
+            type: "search",
+            class: "qc-search",
+            placeholder: "搜尋暫存地圖名稱、ID 或備註…",
+            value: qstate.mapStashQuery,
+            onInput: (e) => {
+              qstate.mapStashQuery = e.target.value;
+              const start = e.target.selectionStart;
+              render();
+              const nextInp = container?.querySelector(".qc-stash-det input[type='search']");
+              if (nextInp) {
+                nextInp.focus();
+                if (typeof start === "number") nextInp.setSelectionRange(start, start);
+              }
+            },
+          }) : null,
+          rows.length
+            ? el("div", { class: "qc-stash-list" }, rows)
+            : el("p", { class: "qc-hint" }, [
+              stash.length
+                ? "找不到符合搜尋條件的暫存地圖。"
+                : "尚無暫存單圖。可按上方「暫存目前圖」或「備份全部」先存在擴充功能裡，之後超過 12 筆上限時隨時一鍵抽換（也會隨跨電腦備份一併匯出）。",
+            ]),
+        ]),
+      ]);
+      return stashDet;
     }
 
     function buildMapOverridesQuickBar(d, activeMapId, mode, onPickMap, onMsg) {
@@ -2518,7 +2821,7 @@
         d,
         activeMapId,
         () => { mc.scope = "global"; setMcMsg("已切換至全域怪物控制", "ok"); render(); },
-        (_mid, lbl) => { setMcMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
+        (_mid, lbl, stashed) => { setMcMsg(stashed ? `✓ 已將「${lbl}」暫存並釋出，現在可設定本圖` : `✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
       ) : null;
 
       const mcOvBar = isMapScope ? buildMapOverridesQuickBar(
@@ -2526,6 +2829,13 @@
         activeMapId,
         "monsters",
         (mid) => { mc.mapId = mid; mc.msg = ""; render(); },
+        (txt, tone) => setMcMsg(txt, tone)
+      ) : null;
+
+      const mcStashBox = isMapScope ? buildMapOverrideStashBox(
+        d,
+        activeMapId,
+        (mid) => { mc.mapId = mid; },
         (txt, tone) => setMcMsg(txt, tone)
       ) : null;
 
@@ -2538,6 +2848,7 @@
         buildSmartMapPicker(activeMapId, (mid) => { mc.mapId = mid; mc.msg = ""; render(); }, { emptyLabel: "選擇單一地圖…" }),
         mcOvBar,
         mcCapBox,
+        mcStashBox,
         el("div", { class: "qc-mc-filter-row" }, [
           el("input", { type: "search", class: "qc-search", placeholder: "搜尋怪物名稱或 ID…", value: mc.query, onInput: (e) => { mc.query = e.target.value; rebuildMcList(); } }),
           makeSelect([["all", "全部"], ["map", "本圖"], ["configured", "已設"], ["boss", "王/MVP"], ["aggro", "主動"]], mc.filter, (v) => { mc.filter = v; rebuildMcList(); }),
@@ -3041,7 +3352,7 @@
         d,
         activeMapId,
         () => { lt.scope = "global"; setLootMsg("已切換至全域掉落設定", "ok"); render(); },
-        (_mid, lbl) => { setLootMsg(`✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
+        (_mid, lbl, stashed) => { setLootMsg(stashed ? `✓ 已將「${lbl}」暫存並釋出，現在可設定本圖` : `✓ 已釋出「${lbl}」，現在可設定本圖`, "ok"); render(); }
       ) : null;
 
       const lootOvBar = isMapScope ? buildMapOverridesQuickBar(
@@ -3049,6 +3360,13 @@
         activeMapId,
         "loot",
         (mid) => { lt.mapId = mid; lt.source = "map"; lt.msg = ""; render(); },
+        (txt, tone) => setLootMsg(txt, tone)
+      ) : null;
+
+      const lootStashBox = isMapScope ? buildMapOverrideStashBox(
+        d,
+        activeMapId,
+        (mid) => { lt.mapId = mid; lt.source = "map"; },
         (txt, tone) => setLootMsg(txt, tone)
       ) : null;
 
@@ -3064,6 +3382,7 @@
         dropStatsEl,
         discardWarnEl,
         lootCapBox,
+        lootStashBox,
         el("div", { class: "qc-mc-filter-row" }, [
           el("input", { type: "search", class: "qc-search", placeholder: "搜尋道具名稱、ID 或怪物…", value: lt.query, onInput: (e) => { lt.query = e.target.value; rebuildDropList(); } }),
           makeSelect([["map", "此地圖掉落物"], ["rotation", "全部巡迴掉落"], ["all", "全部道具"], ["configured", "僅已設定項目"]], lt.source, (v) => { lt.source = v; rebuildDropList(); }),
