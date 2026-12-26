@@ -88,3 +88,23 @@ test("buildWarpMemoViewModel maps slots, current-map flag, dead guard, and blue 
   // Without AL_WARP returns null
   assert.equal(L.buildWarpMemoViewModel({ ...snap, character: { skills: {} } }), null);
 });
+
+test("parseBuffLine extracts concise name, kind, and remaining time from native buff lines", () => {
+  assert.deepEqual(L.parseBuffLine("▲ 覺醒藥水（藥水，剩 24 分 10 秒）"), {
+    name: "覺醒藥水",
+    kind: "藥水",
+    remain: "24分10秒",
+    raw: "▲ 覺醒藥水（藥水，剩 24 分 10 秒）",
+  });
+  assert.deepEqual(L.parseBuffLine("▲ 掉寶率 +50%（掉寶率倍增糖，剩 18 分 的掛機時間）"), {
+    name: "掉寶率 +50%",
+    kind: "掉寶率倍增糖",
+    remain: "18分",
+    raw: "▲ 掉寶率 +50%（掉寶率倍增糖，剩 18 分 的掛機時間）",
+  });
+  assert.equal(
+    L.parseBuffLine("▲ 演奏中：布萊奇之詩（效果給同圖的隊友，自己沒有）（歌舞，剩 1 分 20 秒）").name,
+    "演奏中：布萊奇之詩"
+  );
+  assert.equal(L.parseBuffLine("（沒有）"), null);
+});

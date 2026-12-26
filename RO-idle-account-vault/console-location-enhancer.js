@@ -72,6 +72,21 @@
     return { state: "none", pillText: "—", tooltip: "這張圖沒有 MVP", aliveCount: 0, respawnCount: 0 };
   }
 
+  function parseBuffLine(line) {
+    const raw = String(line || "").trim();
+    if (!raw || raw === "（沒有）") return null;
+    const body = raw.replace(/^▲\s*/, "");
+    // Match trailing "（..., 剩 X）"
+    const m = body.match(/^(.*?)[（(]([^）()]+?)[，,]\s*剩\s*([^）()]+?)[）)]$/);
+    if (m) {
+      const name = m[1].replace(/[（(]效果給同圖的隊友[^）)]*[）)]/g, "").trim();
+      const kind = m[2].trim();
+      const remain = m[3].replace(/\s*的掛機時間$/, "").replace(/\s+/g, "").trim();
+      return { name: name || body, kind, remain, raw };
+    }
+    return { name: body, kind: "", remain: "", raw };
+  }
+
   function buildWarpMemoViewModel(snapshot, mapNameFn = (id) => id) {
     if (!snapshot || typeof snapshot !== "object") return null;
     const rawLv = Number(snapshot.character?.skills?.[WARP_PORTAL_SKILL] ?? 0);
@@ -100,7 +115,6 @@
 
   function findLocationPanel(doc = typeof document !== "undefined" ? document : null) {
     if (!doc) return null;
-    // Classic: <Group title="地點與戰況"> (.xp-group > .legend)
     const legends = doc.querySelectorAll(".xp-group > .legend");
     for (const leg of legends) {
       if ((leg.textContent || "").trim() === "地點與戰況") {
@@ -109,7 +123,6 @@
         if (inner) return { kind: "classic", panel: grp, body: inner };
       }
     }
-    // UI2: <XpWindow title="地點與目標">
     const captions = doc.querySelectorAll(".xp-title .caption, .xp-title");
     for (const cap of captions) {
       if ((cap.textContent || "").trim() === "地點與目標") {
@@ -121,39 +134,20 @@
     return null;
   }
 
-  function findNativeWarpMemoContainer(bodyEl) {
-    if (!bodyEl) return null;
-    for (const child of bodyEl.children) {
-      if (child.hasAttribute?.("data-pq-loc-memo") || child.hasAttribute?.("data-pq-loc-rot")) continue;
-      const firstDiv = child.querySelector?.(":scope > div");
-      const text = (firstDiv?.textContent || child.textContent || "").trim();
-      if (text.startsWith("傳送之陣：") || text.startsWith("傳送之陣:")) {
-        return child;
-      }
-    }
-    return null;
-  }
-
-  function findNativeActionBar(bodyEl) {
-    if (!bodyEl) return null;
-    for (const child of bodyEl.children) {
-      if (child.hasAttribute?.("data-pq-loc-memo") || child.hasAttribute?.("data-pq-loc-rot")) continue;
-      const btns = [...(child.querySelectorAll?.("button") || [])];
-      if (btns.some((b) => /^(?:前往其他地圖|收起)$/.test((b.textContent || "").trim()))) {
-        return child;
-      }
-    }
-    return null;
+  function isNativeMapPickerDrawer(el) {
+    if (!el || !el.classList?.contains("xp-sunken")) return false;
+    const btns = [...(el.querySelectorAll?.("button") || [])];
+    return btns.some((b) => (b.textContent || "").trim() === "前往");
   }
 
   const exported = {
     formatCompactMinutes,
     parseMvpStatusLine,
     summarizeMapMvpEntries,
+    parseBuffLine,
     buildWarpMemoViewModel,
     findLocationPanel,
-    findNativeWarpMemoContainer,
-    findNativeActionBar,
+    isNativeMapPickerDrawer,
   };
 
   root.PQConsoleLocationEnhancer = exported;
@@ -170,6 +164,7 @@
 
   const LS_MVP_OPEN_KEY = "pq_loc_mvp_open_v1";
   const LS_MVP_ALIVE_ONLY_KEY = "pq_loc_mvp_alive_only_v1";
+  const LS_BUFF_OPEN_KEY = "pq_loc_buff_open_v1";
 
   function readBoolPref(key, fallback) {
     try {
@@ -193,6 +188,11 @@
     feedbackTimer: 0,
     mvpOpen: readBoolPref(LS_MVP_OPEN_KEY, true),
     mvpAliveOnly: readBoolPref(LS_MVP_ALIVE_ONLY_KEY, false),
+    buffOpen: readBoolPref(LS_BUFF_OPEN_KEY, true),
+    mountedBody: null,
+    panelObserver: null,
+    shell: null,
+    sigs: {},
   };
 
   const mapNameOf = (mid) => state.mapNameById.get(mid) || mid;
@@ -210,26 +210,6 @@
       '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
     );
     return (ui2Name?.textContent || "").replace(/^[★☆✦✧✪✫✬✭✮✯]\s*/, "").trim();
-  }
-
-  async function ensureInitialSnapshot() {
-    if (state.snapshot || state.bootFetched) return;
-    state.bootFetched = true;
-    try {
-      const cid = await resolveCharId();
-      if (!cid || state.snapshot) return;
-      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
-        credentials: "same-origin",
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) return;
-      const data = await res.json().catch(() => ({}));
-      const snap = data?.view?.snapshot || data?.snapshot;
-      if (snap && typeof snap === "object" && !state.snapshot) {
-        state.snapshot = snap;
-        scheduleSync();
-      }
-    } catch {}
   }
 
   function setFeedback(text, tone = "ok") {
@@ -295,6 +275,26 @@
       }
     } catch {}
     return state.charId || "";
+  }
+
+  async function ensureInitialSnapshot() {
+    if (state.snapshot || state.bootFetched) return;
+    state.bootFetched = true;
+    try {
+      const cid = await resolveCharId();
+      if (!cid || state.snapshot) return;
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const snap = data?.view?.snapshot || data?.snapshot;
+      if (snap && typeof snap === "object" && !state.snapshot) {
+        state.snapshot = snap;
+        scheduleSync();
+      }
+    } catch {}
   }
 
   async function sendCommand(command) {
@@ -366,396 +366,863 @@
     if (ok) setFeedback(`✓ 已前往 ${label || mapNameOf(mapId)}`, "ok");
   }
 
-  function parseNativeMemoRows(nativeMemoEl) {
-    const headerText = (nativeMemoEl?.querySelector(":scope > div")?.textContent || "").trim();
-    const canRecord = headerText.includes("這裡可以記錄");
-    const lv1Only = headerText.includes("Lv1");
-    const statusText = headerText.replace(/^傳送之陣[:：]\s*/, "");
-    const hintText = (nativeMemoEl?.querySelector(":scope > p")?.textContent || "").trim();
-    const rowEls = [...(nativeMemoEl?.querySelectorAll(":scope > div.flex") || [])];
-    const nativeSlots = rowEls.map((rowEl, idx) => {
-      const spanText = (rowEl.querySelector("span")?.textContent || "").trim();
-      const mapLabel = spanText.replace(/^第\s*\d+\s*格[:：]\s*/, "").trim();
-      const btns = [...rowEl.querySelectorAll("button")];
-      const recordBtn = btns.find((b) => (b.textContent || "").trim() === "記錄這裡") || null;
-      const clearBtn = btns.find((b) => (b.textContent || "").trim() === "清掉") || null;
-      return {
-        index: idx,
-        label: mapLabel === "（空）" ? "" : mapLabel,
-        recordBtn,
-        clearBtn,
-      };
-    });
-    return { canRecord, lv1Only, statusText, hintText, nativeSlots };
+  // Extract structured data from hidden native React children (never mutates React nodes!)
+  function readNativeBodyData(bodyEl) {
+    const out = {
+      mapName: "",
+      saveName: "",
+      nativeMemoEl: null,
+      memoHeader: "",
+      memoHint: "",
+      memoSlots: [],
+      actionButtons: { setSave: null, goSave: null, drops: null, picker: null },
+      pickerOpen: false,
+      pickerDrawerEl: null,
+      nativeRotEl: null,
+      rotStatus: "",
+      rotItems: [],
+      mvpLastKill: [],
+      bossRows: [],
+      eventLines: [],
+      ratesText: "",
+      activityText: "",
+      targetText: "",
+      targetBarText: "",
+      alerts: [],
+      ailments: [],
+      buffLines: [],
+    };
+
+    for (const child of bodyEl.children) {
+      if (child.hasAttribute?.("data-pq-loc-shell")) continue;
+
+      if (isNativeMapPickerDrawer(child)) {
+        out.pickerDrawerEl = child;
+        continue;
+      }
+
+      const aria = child.getAttribute?.("aria-label") || "";
+      if (aria === "地圖輪替") {
+        out.nativeRotEl = child;
+        const spans = child.querySelectorAll(":scope > div > span");
+        out.rotStatus = (spans?.[1]?.textContent || "").trim();
+        const liEls = [...child.querySelectorAll("details ul > li")];
+        out.rotItems = liEls.map((li, idx) => {
+          const rawName = (li.querySelector(":scope > span")?.textContent || "").trim();
+          const isCurrent = rawName.endsWith("（目前）");
+          const label = rawName.replace(/（目前）$/, "").trim();
+          const mvpLines = [...li.querySelectorAll("div > div")].map((d) => (d.textContent || "").trim()).filter(Boolean);
+          return { index: idx, label, isCurrent, mvpLines };
+        });
+        continue;
+      }
+      if (aria === "MVP 最後一次擊殺") {
+        out.mvpLastKill = [...child.querySelectorAll("li")].map((li) => (li.textContent || "").trim()).filter(Boolean);
+        continue;
+      }
+      if (aria === "眼前的 Boss 血量") {
+        out.bossRows = [...child.querySelectorAll("li")].map((li) => {
+          const spans = li.querySelectorAll(":scope > div:first-child > span");
+          const bar = li.querySelector('[role="progressbar"]');
+          const now = Number(bar?.getAttribute("aria-valuenow") || 0);
+          const max = Number(bar?.getAttribute("aria-valuemax") || 1);
+          const left = (spans[0]?.textContent || "").trim();
+          return {
+            isMvp: left.startsWith("MVP"),
+            label: left,
+            hpText: (spans[1]?.textContent || "").trim(),
+            pct: max > 0 ? Math.max(0, Math.min(100, (now / max) * 100)) : 0,
+          };
+        });
+        continue;
+      }
+
+      const txt = (child.textContent || "").trim();
+      if (!txt) continue;
+
+      // WarpMemoRow
+      const firstChildText = (child.querySelector?.(":scope > div")?.textContent || txt).trim();
+      if (firstChildText.startsWith("傳送之陣：") || firstChildText.startsWith("傳送之陣:")) {
+        out.nativeMemoEl = child;
+        out.memoHeader = firstChildText;
+        out.memoHint = (child.querySelector(":scope > p")?.textContent || "").trim();
+        const rows = [...child.querySelectorAll(":scope > div.flex")];
+        out.memoSlots = rows.map((rowEl, idx) => {
+          const raw = (rowEl.querySelector("span")?.textContent || "").trim();
+          const lbl = raw.replace(/^第\s*\d+\s*格[:：]\s*/, "").trim();
+          const btns = [...rowEl.querySelectorAll("button")];
+          return {
+            index: idx,
+            label: lbl === "（空）" ? "" : lbl,
+            recordBtn: btns.find((b) => (b.textContent || "").trim() === "記錄這裡") || null,
+            clearBtn: btns.find((b) => (b.textContent || "").trim() === "清掉") || null,
+          };
+        });
+        continue;
+      }
+
+      // Action button bar
+      const btns = [...(child.querySelectorAll?.("button") || [])];
+      if (btns.some((b) => /^(?:前往其他地圖|收起)$/.test((b.textContent || "").trim()))) {
+        for (const b of btns) {
+          const bt = (b.textContent || "").trim();
+          if (bt === "設為儲存點") out.actionButtons.setSave = b;
+          else if (bt === "回儲存點") out.actionButtons.goSave = b;
+          else if (bt === "這張地圖會掉什麼") out.actionButtons.drops = b;
+          else if (bt === "前往其他地圖" || bt === "收起") {
+            out.actionButtons.picker = b;
+            out.pickerOpen = bt === "收起" || b.getAttribute("aria-expanded") === "true";
+          }
+        }
+        continue;
+      }
+
+      // BuffList
+      if (txt.startsWith("目前增益")) {
+        const divs = [...child.querySelectorAll(":scope > div")].slice(1);
+        out.buffLines = divs.map((d) => (d.textContent || "").trim()).filter((t) => t && t !== "（沒有）");
+        continue;
+      }
+
+      // Key-value rows (地圖 / 儲存點 / 活動倍率 / 行動 / 目標)
+      const directChildren = [...child.children];
+      if (directChildren.length === 2) {
+        const k = (directChildren[0].textContent || "").trim();
+        const v = (directChildren[1].textContent || "").trim();
+        if (k === "地圖") { out.mapName = v; continue; }
+        if (k === "儲存點") { out.saveName = v; continue; }
+        if (k === "活動倍率") { out.ratesText = v; continue; }
+        if (k === "行動") { out.activityText = v; continue; }
+        if (k === "目標") { out.targetText = v; continue; }
+      }
+
+      // Target HP Bar
+      if (child.getAttribute?.("role") === "meter" || child.classList?.contains("bar")) {
+        out.targetBarText = txt;
+        continue;
+      }
+
+      // Danger alerts & ailments
+      if (txt.startsWith("⚠")) {
+        if (txt.includes("被圍攻") || txt.includes("隻怪物正在攻擊")) {
+          out.alerts.push(txt);
+        } else {
+          const lines = [...child.querySelectorAll(":scope > div")].map((d) => (d.textContent || "").trim()).filter(Boolean);
+          out.ailments.push(...(lines.length ? lines : [txt]));
+        }
+        continue;
+      }
+
+      // Any other event line (KillEventLine / SockEventLine)
+      if (txt.length <= 140) {
+        out.eventLines.push(txt);
+      }
+    }
+
+    return out;
   }
 
-  function renderWarpMemoCard(bodyEl, nativeMemoEl) {
-    let card = bodyEl.querySelector(":scope > [data-pq-loc-memo]");
-    if (!nativeMemoEl) {
-      if (card) card.remove();
-      return;
+  function createShell() {
+    const rootEl = document.createElement("div");
+    rootEl.className = "pq-loc-shell";
+    rootEl.setAttribute("data-pq-loc-shell", "1");
+
+    // Section 1: Location Hero Card
+    const heroCard = document.createElement("div");
+    heroCard.className = "pq-loc-card";
+    const heroTop = document.createElement("div");
+    heroTop.className = "pq-loc-hero-top";
+    const curMapEl = document.createElement("span");
+    curMapEl.className = "pq-loc-cur-map";
+    const activityPillEl = document.createElement("span");
+    activityPillEl.className = "pq-loc-badge is-accent";
+    heroTop.append(curMapEl, activityPillEl);
+
+    const saveRow = document.createElement("div");
+    saveRow.className = "pq-loc-save-row";
+    const saveNameEl = document.createElement("span");
+    saveNameEl.className = "pq-loc-save-name";
+    saveRow.append(saveNameEl);
+
+    const actsBar = document.createElement("div");
+    actsBar.className = "pq-loc-quick-acts";
+
+    const feedbackEl = document.createElement("div");
+    feedbackEl.className = "pq-loc-feedback";
+    feedbackEl.hidden = true;
+
+    heroCard.append(heroTop, saveRow, actsBar, feedbackEl);
+
+    // Section 2: Warp Portal Card
+    const memoCard = document.createElement("div");
+    memoCard.className = "pq-loc-card";
+    memoCard.hidden = true;
+
+    // Section 3: Map Rotation + MVP List Card (persistent header + scrollable list)
+    const rotCard = document.createElement("div");
+    rotCard.className = "pq-loc-card";
+    rotCard.hidden = true;
+
+    const rotHead = document.createElement("div");
+    rotHead.className = "pq-loc-head";
+    const rotHeadL = document.createElement("div");
+    rotHeadL.className = "pq-loc-head-left";
+    const rotTitle = document.createElement("span");
+    rotTitle.className = "pq-loc-head-title";
+    rotTitle.textContent = "🔄 地圖輪替";
+    const rotStopsPill = document.createElement("span");
+    rotStopsPill.className = "pq-loc-badge";
+    rotHeadL.append(rotTitle, rotStopsPill);
+    const rotStatusPill = document.createElement("span");
+    rotStatusPill.className = "pq-loc-badge is-accent";
+    rotHead.append(rotHeadL, rotStatusPill);
+
+    const rotNextRow = document.createElement("div");
+    rotNextRow.className = "pq-loc-rot-status";
+    const rotNextLbl = document.createElement("span");
+    rotNextLbl.textContent = "下一張";
+    const rotNextBtn = document.createElement("button");
+    rotNextBtn.type = "button";
+    rotNextBtn.className = "pq-loc-rot-next";
+    rotNextRow.append(rotNextLbl, rotNextBtn);
+
+    const mvpBar = document.createElement("div");
+    mvpBar.className = "pq-loc-mvp-bar";
+    const mvpToggleBtn = document.createElement("button");
+    mvpToggleBtn.type = "button";
+    mvpToggleBtn.className = "pq-loc-mvp-toggle";
+    mvpToggleBtn.addEventListener("click", () => {
+      state.mvpOpen = !state.mvpOpen;
+      try { localStorage.setItem(LS_MVP_OPEN_KEY, state.mvpOpen ? "1" : "0"); } catch {}
+      scheduleSync();
+    });
+    const mvpSummary = document.createElement("div");
+    mvpSummary.className = "pq-loc-mvp-summary";
+    const aliveBadge = document.createElement("span");
+    aliveBadge.className = "pq-loc-badge is-ok";
+    const respawnBadge = document.createElement("span");
+    respawnBadge.className = "pq-loc-badge is-warn";
+    const aliveFilterBtn = document.createElement("button");
+    aliveFilterBtn.type = "button";
+    aliveFilterBtn.className = "pq-loc-mini-btn";
+    aliveFilterBtn.textContent = "只看活著";
+    aliveFilterBtn.addEventListener("click", () => {
+      state.mvpAliveOnly = !state.mvpAliveOnly;
+      try { localStorage.setItem(LS_MVP_ALIVE_ONLY_KEY, state.mvpAliveOnly ? "1" : "0"); } catch {}
+      scheduleSync();
+    });
+    mvpSummary.append(aliveBadge, respawnBadge, aliveFilterBtn);
+    mvpBar.append(mvpToggleBtn, mvpSummary);
+
+    const mvpListEl = document.createElement("div");
+    mvpListEl.className = "pq-loc-mvp-list";
+
+    rotCard.append(rotHead, rotNextRow, mvpBar, mvpListEl);
+
+    // Section 4: Combat & Target Card (in-place HP bar updates -> zero flicker!)
+    const combatCard = document.createElement("div");
+    combatCard.className = "pq-loc-card";
+    const combatHead = document.createElement("div");
+    combatHead.className = "pq-loc-head";
+    const combatTitle = document.createElement("span");
+    combatTitle.className = "pq-loc-head-title";
+    combatTitle.textContent = "⚔ 戰況與目標";
+    const ratesBadge = document.createElement("span");
+    ratesBadge.className = "pq-loc-badge is-warn";
+    ratesBadge.hidden = true;
+    combatHead.append(combatTitle, ratesBadge);
+
+    const alertsHost = document.createElement("div");
+    alertsHost.style.display = "grid";
+    alertsHost.style.gap = "3px";
+    alertsHost.hidden = true;
+
+    const bossHost = document.createElement("div");
+    bossHost.className = "pq-loc-boss-list";
+    bossHost.hidden = true;
+
+    const targetBlock = document.createElement("div");
+    targetBlock.className = "pq-loc-target-block";
+    const targetTop = document.createElement("div");
+    targetTop.className = "pq-loc-target-top";
+    const targetNameEl = document.createElement("span");
+    targetNameEl.className = "pq-loc-target-name";
+    const targetHpTextEl = document.createElement("span");
+    targetHpTextEl.className = "pq-loc-target-hp-text";
+    targetTop.append(targetNameEl, targetHpTextEl);
+    const targetTrack = document.createElement("div");
+    targetTrack.className = "pq-loc-bar-track";
+    const targetFill = document.createElement("div");
+    targetFill.className = "pq-loc-bar-fill";
+    targetTrack.append(targetFill);
+    targetBlock.append(targetTop, targetTrack);
+
+    const noticesHost = document.createElement("div");
+    noticesHost.style.display = "grid";
+    noticesHost.style.gap = "3px";
+    noticesHost.hidden = true;
+
+    combatCard.append(combatHead, alertsHost, bossHost, targetBlock, noticesHost);
+
+    // Section 5: Buffs Card (collapsible, signature-diffed)
+    const buffCard = document.createElement("div");
+    buffCard.className = "pq-loc-card";
+    const buffHead = document.createElement("div");
+    buffHead.className = "pq-loc-head";
+    const buffToggleBtn = document.createElement("button");
+    buffToggleBtn.type = "button";
+    buffToggleBtn.className = "pq-loc-mvp-toggle";
+    buffToggleBtn.addEventListener("click", () => {
+      state.buffOpen = !state.buffOpen;
+      try { localStorage.setItem(LS_BUFF_OPEN_KEY, state.buffOpen ? "1" : "0"); } catch {}
+      scheduleSync();
+    });
+    const buffCountPill = document.createElement("span");
+    buffCountPill.className = "pq-loc-badge";
+    buffHead.append(buffToggleBtn, buffCountPill);
+    const buffListEl = document.createElement("div");
+    buffListEl.className = "pq-loc-buff-list";
+    buffCard.append(buffHead, buffListEl);
+
+    rootEl.append(heroCard, memoCard, rotCard, combatCard, buffCard);
+
+    return {
+      rootEl,
+      curMapEl,
+      activityPillEl,
+      saveNameEl,
+      actsBar,
+      feedbackEl,
+      memoCard,
+      rotCard,
+      rotStopsPill,
+      rotStatusPill,
+      rotNextRow,
+      rotNextBtn,
+      mvpBar,
+      mvpToggleBtn,
+      aliveBadge,
+      respawnBadge,
+      aliveFilterBtn,
+      mvpListEl,
+      combatCard,
+      ratesBadge,
+      alertsHost,
+      bossHost,
+      targetNameEl,
+      targetHpTextEl,
+      targetTrack,
+      targetFill,
+      noticesHost,
+      buffCard,
+      buffToggleBtn,
+      buffCountPill,
+      buffListEl,
+      nextMapTarget: { id: "", label: "" },
+      latestActions: {},
+      latestMemoSlots: [],
+    };
+  }
+
+  function updateShell(shell, data) {
+    shell.latestActions = data.actionButtons;
+    shell.latestMemoSlots = data.memoSlots;
+    const snap = state.snapshot;
+    const curMapId = String(snap?.mapId || "");
+    const dead = snap?.activity === "dead";
+
+    // --- 1. Hero Header (in-place text updates, buttons rebuilt ONLY if availability changes) ---
+    const curMapName = data.mapName || (curMapId ? mapNameOf(curMapId) : "—");
+    if (shell.curMapEl.textContent !== curMapName) {
+      shell.curMapEl.textContent = curMapName;
+      shell.curMapEl.title = curMapName;
     }
-    nativeMemoEl.classList.add("pq-loc-native-hidden");
-    if (!card) {
-      card = document.createElement("div");
-      card.className = "pq-loc-card";
-      card.setAttribute("data-pq-loc-memo", "1");
-      nativeMemoEl.insertAdjacentElement("afterend", card);
+    const actText = data.activityText || (dead ? "死亡" : "—");
+    if (shell.activityPillEl.textContent !== actText) {
+      shell.activityPillEl.textContent = actText;
+      shell.activityPillEl.className = `pq-loc-badge${dead ? " is-danger" : actText.includes("停止") ? "" : " is-accent"}`;
+    }
+    const saveText = `🏠 儲存點：${data.saveName || "—"}`;
+    if (shell.saveNameEl.textContent !== saveText) {
+      shell.saveNameEl.textContent = saveText;
+      shell.saveNameEl.title = data.saveName || "";
     }
 
-    const parsed = parseNativeMemoRows(nativeMemoEl);
-    const vm = buildWarpMemoViewModel(state.snapshot, mapNameOf);
-    const slotCount = vm ? vm.slotCount : parsed.nativeSlots.length;
-    const dead = Boolean(vm?.dead);
-
-    const frag = document.createDocumentFragment();
-
-    // Header
-    const head = document.createElement("div");
-    head.className = "pq-loc-head";
-    const headL = document.createElement("div");
-    headL.className = "pq-loc-head-left";
-    const title = document.createElement("span");
-    title.className = "pq-loc-head-title";
-    title.textContent = "🌀 傳送之陣";
-    const statusBadge = document.createElement("span");
-    statusBadge.className = `pq-loc-badge${parsed.canRecord ? " is-ok" : ""}`;
-    statusBadge.textContent = parsed.lv1Only ? "Lv1 僅儲存點" : parsed.canRecord ? "可記錄" : "不可記";
-    statusBadge.title = parsed.statusText || "";
-    headL.append(title, statusBadge);
-
-    const headR = document.createElement("div");
-    headR.className = "pq-loc-head-right";
-    if (vm && slotCount > 0) {
-      const gemBadge = document.createElement("span");
-      gemBadge.className = `pq-loc-badge${vm.gems > 0 ? " is-accent" : " is-danger"}`;
-      gemBadge.textContent = `💎 ${vm.gems}`;
-      gemBadge.title = `身上藍色魔力礦石：${vm.gems} 顆`;
-      headR.append(gemBadge);
+    const actsSig = [
+      Boolean(data.actionButtons.setSave),
+      Boolean(data.actionButtons.goSave),
+      Boolean(data.actionButtons.goSave?.disabled),
+      Boolean(data.actionButtons.drops),
+      Boolean(data.actionButtons.picker),
+      data.pickerOpen,
+    ].join("|");
+    if (state.sigs.acts !== actsSig) {
+      state.sigs.acts = actsSig;
+      const frag = document.createDocumentFragment();
+      const addAct = (key, label, nativeBtn, { active = false, title = "" } = {}) => {
+        if (!nativeBtn) return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pq-loc-act-btn${active ? " is-active" : ""}`;
+        b.textContent = label;
+        b.disabled = Boolean(nativeBtn.disabled);
+        b.title = title || nativeBtn.title || label;
+        b.addEventListener("click", () => {
+          const liveBtn = shell.latestActions?.[key];
+          if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+        });
+        frag.append(b);
+      };
+      addAct("setSave", "📌 設儲存點", data.actionButtons.setSave);
+      addAct("goSave", "🏠 回儲存點", data.actionButtons.goSave);
+      addAct("drops", "🎁 本圖掉落", data.actionButtons.drops, { title: "查看這張地圖會掉什麼" });
+      addAct("picker", data.pickerOpen ? "▴ 收起選圖" : "🗺 前往他圖", data.actionButtons.picker, { active: data.pickerOpen });
+      shell.actsBar.replaceChildren(frag);
     }
-    if (parsed.hintText || parsed.statusText) {
-      const infoIco = document.createElement("span");
-      infoIco.className = "pq-loc-info-ico";
-      infoIco.textContent = "i";
-      infoIco.title = [parsed.statusText, parsed.hintText].filter(Boolean).join("\n");
-      headR.append(infoIco);
+
+    shell.feedbackEl.hidden = !state.feedback;
+    if (state.feedback) {
+      shell.feedbackEl.textContent = state.feedback;
+      shell.feedbackEl.dataset.tone = state.feedbackTone || "ok";
     }
-    head.append(headL, headR);
-    frag.append(head);
 
-    // Memo slot rows
-    if (slotCount > 0) {
-      const listEl = document.createElement("div");
-      listEl.className = "pq-loc-memo-list";
-
+    // --- 2. Warp Portal Card (ONLY rebuilds when memo/gems/canRecord/busy changes!) ---
+    if (!data.nativeMemoEl) {
+      shell.memoCard.hidden = true;
+      state.sigs.memo = "";
+    } else {
+      shell.memoCard.hidden = false;
+      const vm = buildWarpMemoViewModel(snap, mapNameOf);
+      const canRecord = data.memoHeader.includes("這裡可以記錄");
+      const lv1Only = data.memoHeader.includes("Lv1");
+      const statusText = data.memoHeader.replace(/^傳送之陣[:：]\s*/, "");
+      const slotCount = vm ? vm.slotCount : data.memoSlots.length;
+      const slotStates = [];
       for (let i = 0; i < slotCount; i += 1) {
         const vmSlot = vm?.slots?.[i] || null;
-        const domSlot = parsed.nativeSlots[i] || null;
+        const domSlot = data.memoSlots[i] || null;
         const displayLabel = domSlot?.label || vmSlot?.mapName || "";
         const mapId = vmSlot?.mapId || (displayLabel ? state.mapIdByName.get(displayLabel) || null : null);
         const isHere = Boolean(vmSlot?.isHere || (domSlot?.recordBtn?.disabled && displayLabel));
-
-        const row = document.createElement("div");
-        row.className = `pq-loc-memo-row${isHere ? " is-here" : ""}`;
-        row.dataset.slot = String(i);
-
-        const num = document.createElement("span");
-        num.className = "pq-loc-slot-num";
-        num.textContent = String(i + 1);
-        row.append(num);
-
-        if (displayLabel || mapId) {
-          const goBtn = document.createElement("button");
-          goBtn.type = "button";
-          goBtn.className = "pq-loc-memo-go";
-          const canGo = Boolean(mapId && !isHere && !dead && !state.busy);
-          goBtn.disabled = !canGo;
-          goBtn.title = isHere
-            ? `目前已位於「${displayLabel}」`
-            : dead
-              ? "死亡狀態無法傳送"
-              : mapId
-                ? `點擊立即前往「${displayLabel}」（符合條件時自動施放傳送之陣）`
-                : `${displayLabel}（等待角色快照同步後可一鍵前往）`;
-          if (!isHere && mapId) {
-            const ico = document.createElement("span");
-            ico.className = "pq-loc-memo-go-icon";
-            ico.textContent = "▶";
-            goBtn.append(ico);
-          }
-          const nm = document.createElement("span");
-          nm.className = "pq-loc-memo-name";
-          nm.textContent = displayLabel || mapNameOf(mapId);
-          goBtn.append(nm);
-          if (isHere) {
-            const hereTag = document.createElement("span");
-            hereTag.className = "pq-loc-badge is-accent";
-            hereTag.textContent = "在此";
-            goBtn.append(hereTag);
-          }
-          if (canGo) {
-            goBtn.addEventListener("click", () => void warpToMap(mapId, displayLabel));
-          }
-          row.append(goBtn);
-        } else {
-          const empty = document.createElement("span");
-          empty.className = "pq-loc-memo-empty";
-          empty.textContent = "（空）";
-          row.append(empty);
-        }
-
-        const acts = document.createElement("div");
-        acts.className = "pq-loc-memo-acts";
-        if (parsed.canRecord && (!isHere)) {
-          const recBtn = document.createElement("button");
-          recBtn.type = "button";
-          recBtn.className = "pq-loc-mini-btn";
-          recBtn.disabled = Boolean(state.busy || domSlot?.recordBtn?.disabled);
-          recBtn.textContent = displayLabel ? "覆寫" : "記此圖";
-          recBtn.title = `將目前所在地圖記錄到第 ${i + 1} 格`;
-          recBtn.addEventListener("click", () => {
-            if (domSlot?.recordBtn?.isConnected && !domSlot.recordBtn.disabled) {
-              domSlot.recordBtn.click();
-            } else {
-              void sendCommand({ type: "warpMemo", slot: i });
-            }
-          });
-          acts.append(recBtn);
-        }
-        if (displayLabel || mapId) {
-          const clrBtn = document.createElement("button");
-          clrBtn.type = "button";
-          clrBtn.className = "pq-loc-mini-btn is-danger";
-          clrBtn.disabled = Boolean(state.busy);
-          clrBtn.textContent = "✕";
-          clrBtn.title = `清除第 ${i + 1} 格記錄`;
-          clrBtn.addEventListener("click", () => {
-            if (domSlot?.clearBtn?.isConnected) {
-              domSlot.clearBtn.click();
-            } else {
-              void sendCommand({ type: "warpMemo", slot: i, clear: true });
-            }
-          });
-          acts.append(clrBtn);
-        }
-        row.append(acts);
-        listEl.append(row);
+        slotStates.push({ i, displayLabel, mapId, isHere, domSlot });
       }
-      frag.append(listEl);
-    }
+      const memoSig = JSON.stringify([
+        canRecord, lv1Only, vm?.gems ?? -1, dead, state.busy,
+        slotStates.map((s) => [s.i, s.displayLabel, s.mapId, s.isHere, Boolean(s.domSlot?.recordBtn?.disabled)]),
+      ]);
+      if (state.sigs.memo !== memoSig) {
+        state.sigs.memo = memoSig;
+        const frag = document.createDocumentFragment();
+        const head = document.createElement("div");
+        head.className = "pq-loc-head";
+        const headL = document.createElement("div");
+        headL.className = "pq-loc-head-left";
+        const t = document.createElement("span");
+        t.className = "pq-loc-head-title";
+        t.textContent = "🌀 傳送之陣";
+        const sb = document.createElement("span");
+        sb.className = `pq-loc-badge${canRecord ? " is-ok" : ""}`;
+        sb.textContent = lv1Only ? "Lv1 僅儲存點" : canRecord ? "可記錄" : "不可記";
+        sb.title = statusText;
+        headL.append(t, sb);
 
-    if (state.feedback) {
-      const fb = document.createElement("div");
-      fb.className = "pq-loc-feedback";
-      fb.dataset.tone = state.feedbackTone || "ok";
-      fb.textContent = state.feedback;
-      frag.append(fb);
-    }
+        const headR = document.createElement("div");
+        headR.className = "pq-loc-head-right";
+        if (vm && slotCount > 0) {
+          const gem = document.createElement("span");
+          gem.className = `pq-loc-badge${vm.gems > 0 ? " is-accent" : " is-danger"}`;
+          gem.textContent = `💎 ${vm.gems}`;
+          gem.title = `身上藍色魔力礦石：${vm.gems} 顆`;
+          headR.append(gem);
+        }
+        if (data.memoHint || statusText) {
+          const ico = document.createElement("span");
+          ico.className = "pq-loc-info-ico";
+          ico.textContent = "i";
+          ico.title = [statusText, data.memoHint].filter(Boolean).join("\n");
+          headR.append(ico);
+        }
+        head.append(headL, headR);
+        frag.append(head);
 
-    card.replaceChildren(frag);
-  }
+        if (slotCount > 0) {
+          const list = document.createElement("div");
+          list.className = "pq-loc-memo-list";
+          for (const s of slotStates) {
+            const row = document.createElement("div");
+            row.className = `pq-loc-memo-row${s.isHere ? " is-here" : ""}`;
+            row.dataset.slot = String(s.i);
 
-  function renderRotationCard(bodyEl, nativeRotEl) {
-    let card = bodyEl.querySelector(":scope > [data-pq-loc-rot]");
-    if (!nativeRotEl) {
-      if (card) card.remove();
-      return;
-    }
-    nativeRotEl.classList.add("pq-loc-native-hidden");
-    if (!card) {
-      card = document.createElement("div");
-      card.className = "pq-loc-card";
-      card.setAttribute("data-pq-loc-rot", "1");
-      nativeRotEl.insertAdjacentElement("afterend", card);
-    }
+            const num = document.createElement("span");
+            num.className = "pq-loc-slot-num";
+            num.textContent = String(s.i + 1);
+            row.append(num);
 
-    const headRow = nativeRotEl.querySelector(":scope > div");
-    const statusRaw = (headRow?.querySelectorAll("span")?.[1]?.textContent || "").trim();
-    const rotSnap = state.snapshot?.mapRotation || null;
-    const snapMaps = Array.isArray(rotSnap?.maps) ? rotSnap.maps : [];
-    const curMapId = String(state.snapshot?.mapId || rotSnap?.map || "");
-    const nextMapId = rotSnap?.next ? String(rotSnap.next) : "";
-    const dead = state.snapshot?.activity === "dead";
+            if (s.displayLabel || s.mapId) {
+              const goBtn = document.createElement("button");
+              goBtn.type = "button";
+              goBtn.className = "pq-loc-memo-go";
+              const canGo = Boolean(s.mapId && !s.isHere && !dead && !state.busy);
+              goBtn.disabled = !canGo;
+              goBtn.title = s.isHere
+                ? `目前已位於「${s.displayLabel}」`
+                : dead ? "死亡狀態無法傳送" : s.mapId ? `點擊立即前往「${s.displayLabel}」` : s.displayLabel;
+              if (!s.isHere && s.mapId) {
+                const ico = document.createElement("span");
+                ico.className = "pq-loc-memo-go-icon";
+                ico.textContent = "▶";
+                goBtn.append(ico);
+              }
+              const nm = document.createElement("span");
+              nm.className = "pq-loc-memo-name";
+              nm.textContent = s.displayLabel || mapNameOf(s.mapId);
+              goBtn.append(nm);
+              if (s.isHere) {
+                const hereTag = document.createElement("span");
+                hereTag.className = "pq-loc-badge is-accent";
+                hereTag.textContent = "在此";
+                goBtn.append(hereTag);
+              }
+              if (canGo) goBtn.addEventListener("click", () => void warpToMap(s.mapId, s.displayLabel));
+              row.append(goBtn);
+            } else {
+              const emp = document.createElement("span");
+              emp.className = "pq-loc-memo-empty";
+              emp.textContent = "（空）";
+              row.append(emp);
+            }
 
-    const liEls = [...nativeRotEl.querySelectorAll("details ul > li")];
-    const items = liEls.map((li, idx) => {
-      const nameSpan = li.querySelector(":scope > span");
-      const rawName = (nameSpan?.textContent || "").trim();
-      const isCurrent = rawName.endsWith("（目前）");
-      const mapLabel = rawName.replace(/（目前）$/, "").trim();
-      const mapId = snapMaps[idx] ? String(snapMaps[idx]) : (state.mapIdByName.get(mapLabel) || "");
-      const mvpLines = [...li.querySelectorAll("div > div")].map((d) => (d.textContent || "").trim()).filter(Boolean);
-      const mvp = summarizeMapMvpEntries(mvpLines);
-      return { index: idx, mapId, mapLabel, isCurrent: isCurrent || Boolean(mapId && mapId === curMapId), mvp };
-    });
-
-    const aliveTotal = items.filter((it) => it.mvp.state === "alive").length;
-    const respawnTotal = items.filter((it) => it.mvp.state === "respawn").length;
-
-    const frag = document.createDocumentFragment();
-
-    // Header
-    const head = document.createElement("div");
-    head.className = "pq-loc-head";
-    const headL = document.createElement("div");
-    headL.className = "pq-loc-head-left";
-    const title = document.createElement("span");
-    title.className = "pq-loc-head-title";
-    title.textContent = "🔄 地圖輪替";
-    headL.append(title);
-    if (items.length) {
-      const cnt = document.createElement("span");
-      cnt.className = "pq-loc-badge";
-      cnt.textContent = `${items.length} 站`;
-      headL.append(cnt);
-    }
-    const headR = document.createElement("div");
-    headR.className = "pq-loc-head-right";
-    if (statusRaw) {
-      const shortStatus = statusRaw.split("，下一張")[0].trim();
-      const pill = document.createElement("span");
-      pill.className = `pq-loc-badge${shortStatus.includes("暫停") ? " is-warn" : " is-accent"}`;
-      pill.textContent = shortStatus.replace(/^這張還剩\s*/, "剩 ");
-      pill.title = statusRaw;
-      headR.append(pill);
-    }
-    head.append(headL, headR);
-    frag.append(head);
-
-    // Next map row
-    const nextMatch = statusRaw.match(/下一張\s+(.+)$/);
-    const nextLabel = nextMatch ? nextMatch[1].trim() : (nextMapId ? mapNameOf(nextMapId) : "");
-    if (nextLabel) {
-      const subRow = document.createElement("div");
-      subRow.className = "pq-loc-rot-status";
-      const lbl = document.createElement("span");
-      lbl.className = "pq-loc-rot-text";
-      lbl.textContent = "下一張";
-      const nextBtn = document.createElement("button");
-      nextBtn.type = "button";
-      nextBtn.className = "pq-loc-rot-next";
-      nextBtn.textContent = `→ ${nextLabel}`;
-      nextBtn.disabled = !nextMapId || dead || state.busy || nextMapId === curMapId;
-      nextBtn.title = nextMapId ? `點擊直接前往下一張「${nextLabel}」` : nextLabel;
-      if (nextMapId && !nextBtn.disabled) {
-        nextBtn.addEventListener("click", () => void warpToMap(nextMapId, nextLabel));
+            const acts = document.createElement("div");
+            acts.className = "pq-loc-memo-acts";
+            if (canRecord && !s.isHere) {
+              const recBtn = document.createElement("button");
+              recBtn.type = "button";
+              recBtn.className = "pq-loc-mini-btn";
+              recBtn.disabled = Boolean(state.busy || s.domSlot?.recordBtn?.disabled);
+              recBtn.textContent = s.displayLabel ? "覆寫" : "記此圖";
+              recBtn.title = `將目前所在地圖記錄到第 ${s.i + 1} 格`;
+              recBtn.addEventListener("click", () => {
+                const liveBtn = shell.latestMemoSlots?.[s.i]?.recordBtn;
+                if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+                else void sendCommand({ type: "warpMemo", slot: s.i });
+              });
+              acts.append(recBtn);
+            }
+            if (s.displayLabel || s.mapId) {
+              const clrBtn = document.createElement("button");
+              clrBtn.type = "button";
+              clrBtn.className = "pq-loc-mini-btn is-danger";
+              clrBtn.disabled = Boolean(state.busy);
+              clrBtn.textContent = "✕";
+              clrBtn.title = `清除第 ${s.i + 1} 格記錄`;
+              clrBtn.addEventListener("click", () => {
+                const liveBtn = shell.latestMemoSlots?.[s.i]?.clearBtn;
+                if (liveBtn?.isConnected) liveBtn.click();
+                else void sendCommand({ type: "warpMemo", slot: s.i, clear: true });
+              });
+              acts.append(clrBtn);
+            }
+            row.append(acts);
+            list.append(row);
+          }
+          frag.append(list);
+        }
+        shell.memoCard.replaceChildren(frag);
       }
-      subRow.append(lbl, nextBtn);
-      frag.append(subRow);
     }
 
-    // MVP summary & collapsible compact list
-    if (items.length > 0) {
-      const mvpBar = document.createElement("div");
-      mvpBar.className = "pq-loc-mvp-bar";
+    // --- 3. Map Rotation + MVP List (In-place header updates + signature-diffed list with preserved scrollTop!) ---
+    if (!data.nativeRotEl) {
+      shell.rotCard.hidden = true;
+      state.sigs.rotList = "";
+    } else {
+      shell.rotCard.hidden = false;
+      const rotSnap = snap?.mapRotation || null;
+      const snapMaps = Array.isArray(rotSnap?.maps) ? rotSnap.maps : [];
+      const nextMapId = rotSnap?.next ? String(rotSnap.next) : "";
 
-      const toggleBtn = document.createElement("button");
-      toggleBtn.type = "button";
-      toggleBtn.className = "pq-loc-mvp-toggle";
-      toggleBtn.textContent = `${state.mvpOpen ? "▾" : "▸"} 清單 MVP`;
-      toggleBtn.addEventListener("click", () => {
-        state.mvpOpen = !state.mvpOpen;
-        try { localStorage.setItem(LS_MVP_OPEN_KEY, state.mvpOpen ? "1" : "0"); } catch {}
-        scheduleSync();
+      const items = data.rotItems.map((it) => {
+        const mapId = snapMaps[it.index] ? String(snapMaps[it.index]) : (state.mapIdByName.get(it.label) || "");
+        const mvp = summarizeMapMvpEntries(it.mvpLines);
+        return {
+          ...it,
+          mapId,
+          isCurrent: it.isCurrent || Boolean(mapId && mapId === curMapId),
+          mvp,
+        };
       });
 
-      const summary = document.createElement("div");
-      summary.className = "pq-loc-mvp-summary";
-      if (aliveTotal > 0) {
-        const b = document.createElement("span");
-        b.className = "pq-loc-badge is-ok";
-        b.textContent = `活 ${aliveTotal}`;
-        summary.append(b);
-      }
-      if (respawnTotal > 0) {
-        const b = document.createElement("span");
-        b.className = "pq-loc-badge is-warn";
-        b.textContent = `重生 ${respawnTotal}`;
-        summary.append(b);
-      }
-      if (state.mvpOpen && aliveTotal > 0 && aliveTotal < items.length) {
-        const filterBtn = document.createElement("button");
-        filterBtn.type = "button";
-        filterBtn.className = `pq-loc-mini-btn${state.mvpAliveOnly ? " is-active" : ""}`;
-        filterBtn.textContent = "只看活著";
-        filterBtn.addEventListener("click", () => {
-          state.mvpAliveOnly = !state.mvpAliveOnly;
-          try { localStorage.setItem(LS_MVP_ALIVE_ONLY_KEY, state.mvpAliveOnly ? "1" : "0"); } catch {}
-          scheduleSync();
-        });
-        summary.append(filterBtn);
+      shell.rotStopsPill.hidden = items.length === 0;
+      if (items.length) shell.rotStopsPill.textContent = `${items.length} 站`;
+
+      const shortStatus = data.rotStatus ? data.rotStatus.split("，下一張")[0].trim().replace(/^這張還剩\s*/, "剩 ") : "";
+      shell.rotStatusPill.hidden = !shortStatus;
+      if (shortStatus) {
+        shell.rotStatusPill.textContent = shortStatus;
+        shell.rotStatusPill.title = data.rotStatus;
+        shell.rotStatusPill.className = `pq-loc-badge${shortStatus.includes("暫停") ? " is-warn" : " is-accent"}`;
       }
 
-      mvpBar.append(toggleBtn, summary);
-      frag.append(mvpBar);
+      const nextMatch = data.rotStatus.match(/下一張\s+(.+)$/);
+      const nextLabel = nextMatch ? nextMatch[1].trim() : (nextMapId ? mapNameOf(nextMapId) : "");
+      shell.rotNextRow.hidden = !nextLabel;
+      if (nextLabel) {
+        shell.rotNextBtn.textContent = `→ ${nextLabel}`;
+        const nextId = nextMapId || state.mapIdByName.get(nextLabel) || "";
+        shell.nextMapTarget.id = nextId;
+        shell.nextMapTarget.label = nextLabel;
+        shell.rotNextBtn.disabled = !nextId || dead || state.busy || nextId === curMapId;
+        shell.rotNextBtn.title = nextId ? `點擊直接前往下一張「${nextLabel}」` : nextLabel;
+      }
 
-      if (state.mvpOpen) {
+      const aliveTotal = items.filter((it) => it.mvp.state === "alive").length;
+      const respawnTotal = items.filter((it) => it.mvp.state === "respawn").length;
+
+      shell.mvpBar.hidden = items.length === 0;
+      shell.mvpToggleBtn.textContent = `${state.mvpOpen ? "▾" : "▸"} 清單 MVP`;
+      shell.aliveBadge.hidden = aliveTotal === 0;
+      shell.aliveBadge.textContent = `活 ${aliveTotal}`;
+      shell.respawnBadge.hidden = respawnTotal === 0;
+      shell.respawnBadge.textContent = `重生 ${respawnTotal}`;
+      shell.aliveFilterBtn.hidden = !(state.mvpOpen && aliveTotal > 0 && aliveTotal < items.length);
+      shell.aliveFilterBtn.classList.toggle("is-active", state.mvpAliveOnly);
+      shell.mvpListEl.hidden = !state.mvpOpen || items.length === 0;
+
+      if (state.mvpOpen && items.length > 0) {
         const shown = state.mvpAliveOnly ? items.filter((it) => it.mvp.state === "alive" || it.isCurrent) : items;
-        const listEl = document.createElement("div");
-        listEl.className = "pq-loc-mvp-list";
+        const listSig = JSON.stringify([
+          dead, state.busy,
+          shown.map((it) => [it.mapId, it.label, it.isCurrent, it.mvp.state, it.mvp.pillText]),
+        ]);
+        if (state.sigs.rotList !== listSig) {
+          state.sigs.rotList = listSig;
+          const prevScrollTop = shell.mvpListEl.scrollTop;
+          const frag = document.createDocumentFragment();
+          for (const it of shown) {
+            const row = document.createElement("div");
+            row.className = `pq-loc-mvp-row${it.isCurrent ? " is-current" : ""}${it.mvp.state === "alive" ? " is-alive" : ""}`;
 
-        for (const it of shown) {
-          const row = document.createElement("div");
-          row.className = `pq-loc-mvp-row${it.isCurrent ? " is-current" : ""}${it.mvp.state === "alive" ? " is-alive" : ""}`;
+            const mapBtn = document.createElement("button");
+            mapBtn.type = "button";
+            mapBtn.className = "pq-loc-mvp-map-btn";
+            const canGo = Boolean(it.mapId && !it.isCurrent && !dead && !state.busy);
+            mapBtn.disabled = !canGo;
+            mapBtn.title = [
+              it.isCurrent ? `${it.label}（目前所在）` : (it.mapId ? `點擊直接前往「${it.label}」` : it.label),
+              it.mvp.tooltip,
+            ].filter(Boolean).join("\n");
+            if (it.isCurrent) {
+              const dot = document.createElement("span");
+              dot.className = "pq-loc-mvp-cur-dot";
+              mapBtn.append(dot);
+            }
+            const nm = document.createElement("span");
+            nm.className = "pq-loc-mvp-map-name";
+            nm.textContent = it.label;
+            mapBtn.append(nm);
+            if (canGo) mapBtn.addEventListener("click", () => void warpToMap(it.mapId, it.label));
 
-          const mapBtn = document.createElement("button");
-          mapBtn.type = "button";
-          mapBtn.className = "pq-loc-mvp-map-btn";
-          const canGo = Boolean(it.mapId && !it.isCurrent && !dead && !state.busy);
-          mapBtn.disabled = !canGo;
-          mapBtn.title = [
-            it.isCurrent ? `${it.mapLabel}（目前所在）` : (it.mapId ? `點擊直接前往「${it.mapLabel}」` : it.mapLabel),
-            it.mvp.tooltip,
-          ].filter(Boolean).join("\n");
-          if (it.isCurrent) {
-            const dot = document.createElement("span");
-            dot.className = "pq-loc-mvp-cur-dot";
-            mapBtn.append(dot);
+            const pill = document.createElement("span");
+            pill.className = `pq-loc-mvp-pill is-${it.mvp.state}`;
+            pill.textContent = it.mvp.pillText;
+            pill.title = it.mvp.tooltip || it.mvp.pillText;
+
+            row.append(mapBtn, pill);
+            frag.append(row);
           }
-          const nm = document.createElement("span");
-          nm.className = "pq-loc-mvp-map-name";
-          nm.textContent = it.mapLabel;
-          mapBtn.append(nm);
-          if (canGo) {
-            mapBtn.addEventListener("click", () => void warpToMap(it.mapId, it.mapLabel));
-          }
-
-          const pill = document.createElement("span");
-          pill.className = `pq-loc-mvp-pill is-${it.mvp.state}`;
-          pill.textContent = it.mvp.pillText;
-          pill.title = it.mvp.tooltip || it.mvp.pillText;
-
-          row.append(mapBtn, pill);
-          listEl.append(row);
+          shell.mvpListEl.replaceChildren(frag);
+          shell.mvpListEl.scrollTop = prevScrollTop;
         }
-        frag.append(listEl);
       }
     }
 
-    if (state.feedback && !bodyEl.querySelector(":scope > [data-pq-loc-memo]")) {
-      const fb = document.createElement("div");
-      fb.className = "pq-loc-feedback";
-      fb.dataset.tone = state.feedbackTone || "ok";
-      fb.textContent = state.feedback;
-      frag.append(fb);
+    // --- 4. Combat & Target Card (smooth in-place updates!) ---
+    shell.ratesBadge.hidden = !data.ratesText;
+    if (data.ratesText) shell.ratesBadge.textContent = data.ratesText;
+
+    const allAlerts = [...data.alerts, ...data.ailments];
+    const alertsSig = allAlerts.join("\n");
+    if (state.sigs.alerts !== alertsSig) {
+      state.sigs.alerts = alertsSig;
+      shell.alertsHost.hidden = allAlerts.length === 0;
+      const frag = document.createDocumentFragment();
+      for (const a of allAlerts) {
+        const d = document.createElement("div");
+        d.className = "pq-loc-alert";
+        d.textContent = a;
+        frag.append(d);
+      }
+      shell.alertsHost.replaceChildren(frag);
     }
 
-    card.replaceChildren(frag);
+    const bossesSig = JSON.stringify(data.bossRows);
+    if (state.sigs.bosses !== bossesSig) {
+      state.sigs.bosses = bossesSig;
+      shell.bossHost.hidden = data.bossRows.length === 0;
+      const frag = document.createDocumentFragment();
+      for (const b of data.bossRows) {
+        const wrap = document.createElement("div");
+        wrap.className = "pq-loc-target-block";
+        const top = document.createElement("div");
+        top.className = "pq-loc-target-top";
+        const nm = document.createElement("span");
+        nm.className = "pq-loc-target-name";
+        nm.textContent = b.label;
+        nm.title = b.label;
+        const hp = document.createElement("span");
+        hp.className = "pq-loc-target-hp-text";
+        hp.textContent = b.hpText;
+        top.append(nm, hp);
+        const trk = document.createElement("div");
+        trk.className = "pq-loc-bar-track";
+        const fill = document.createElement("div");
+        fill.className = `pq-loc-bar-fill${b.isMvp ? " is-mvp" : ""}`;
+        fill.style.width = `${b.pct}%`;
+        trk.append(fill);
+        wrap.append(top, trk);
+        frag.append(wrap);
+      }
+      shell.bossHost.replaceChildren(frag);
+    }
+
+    const target = snap?.target || null;
+    const barMatch = data.targetBarText ? data.targetBarText.match(/([\d,]+)\s*\/\s*([\d,]+)/) : null;
+    if (data.targetText && data.targetText !== "無" && barMatch) {
+      const cur = Number(barMatch[1].replace(/,/g, ""));
+      const max = Number(barMatch[2].replace(/,/g, ""));
+      const pct = max > 0 ? Math.max(0, Math.min(100, (cur / max) * 100)) : 0;
+      const hpStr = `${cur.toLocaleString()} / ${max.toLocaleString()}`;
+      if (shell.targetNameEl.textContent !== data.targetText) shell.targetNameEl.textContent = data.targetText;
+      if (shell.targetHpTextEl.textContent !== hpStr) shell.targetHpTextEl.textContent = hpStr;
+      shell.targetTrack.hidden = false;
+      shell.targetFill.style.width = `${pct}%`;
+    } else if (target) {
+      const pct = target.maxHp > 0 ? Math.max(0, Math.min(100, (target.hp / target.maxHp) * 100)) : 0;
+      const tName = data.targetText && data.targetText !== "無" ? data.targetText : `${target.name} Lv.${target.lv}`;
+      const hpStr = `${Number(target.hp).toLocaleString()} / ${Number(target.maxHp).toLocaleString()}`;
+      if (shell.targetNameEl.textContent !== tName) shell.targetNameEl.textContent = tName;
+      if (shell.targetHpTextEl.textContent !== hpStr) shell.targetHpTextEl.textContent = hpStr;
+      shell.targetTrack.hidden = false;
+      shell.targetFill.style.width = `${pct}%`;
+    } else if (data.targetText && data.targetText !== "無") {
+      if (shell.targetNameEl.textContent !== data.targetText) shell.targetNameEl.textContent = data.targetText;
+      if (shell.targetHpTextEl.textContent !== data.targetBarText) shell.targetHpTextEl.textContent = data.targetBarText;
+      shell.targetTrack.hidden = !data.targetBarText;
+    } else {
+      if (shell.targetNameEl.textContent !== "目標：無") shell.targetNameEl.textContent = "目標：無";
+      if (shell.targetHpTextEl.textContent !== "") shell.targetHpTextEl.textContent = "";
+      shell.targetTrack.hidden = true;
+    }
+
+    const notices = [...data.mvpLastKill, ...data.eventLines];
+    const noticesSig = notices.join("\n");
+    if (state.sigs.notices !== noticesSig) {
+      state.sigs.notices = noticesSig;
+      shell.noticesHost.hidden = notices.length === 0;
+      const frag = document.createDocumentFragment();
+      for (const n of notices) {
+        const d = document.createElement("div");
+        d.className = `pq-loc-notice${n.includes("活動") || n.includes("打倒") ? " is-event" : ""}`;
+        d.textContent = n;
+        frag.append(d);
+      }
+      shell.noticesHost.replaceChildren(frag);
+    }
+
+    // --- 5. Buffs Card (signature-diffed, collapsible) ---
+    const parsedBuffs = data.buffLines.map(parseBuffLine).filter(Boolean);
+    shell.buffToggleBtn.textContent = `${state.buffOpen ? "▾" : "▸"} ✨ 目前增益`;
+    shell.buffCountPill.textContent = parsedBuffs.length ? `${parsedBuffs.length} 個` : "無";
+    shell.buffCountPill.className = `pq-loc-badge${parsedBuffs.length ? " is-ok" : ""}`;
+    shell.buffListEl.hidden = !state.buffOpen || parsedBuffs.length === 0;
+
+    if (state.buffOpen && parsedBuffs.length > 0) {
+      const buffSig = parsedBuffs.map((b) => `${b.name}|${b.remain}`).join("\n");
+      if (state.sigs.buffs !== buffSig) {
+        state.sigs.buffs = buffSig;
+        const prevScroll = shell.buffListEl.scrollTop;
+        const frag = document.createDocumentFragment();
+        for (const b of parsedBuffs) {
+          const row = document.createElement("div");
+          row.className = "pq-loc-buff-row";
+          row.title = b.raw;
+          const nm = document.createElement("span");
+          nm.className = "pq-loc-buff-name";
+          nm.textContent = b.name;
+          const tm = document.createElement("span");
+          tm.className = "pq-loc-buff-time";
+          tm.textContent = b.remain;
+          row.append(nm, tm);
+          frag.append(row);
+        }
+        shell.buffListEl.replaceChildren(frag);
+        shell.buffListEl.scrollTop = prevScroll;
+      }
+    }
+  }
+
+  function bindNextBtnOnce(shell) {
+    shell.rotNextBtn.addEventListener("click", () => {
+      if (shell.nextMapTarget.id) {
+        void warpToMap(shell.nextMapTarget.id, shell.nextMapTarget.label);
+      }
+    });
   }
 
   function syncPanel() {
     const found = findLocationPanel(document);
-    if (!found) return;
+    if (!found) {
+      if (state.panelObserver) {
+        state.panelObserver.disconnect();
+        state.panelObserver = null;
+      }
+      state.mountedBody = null;
+      return;
+    }
+
+    const bodyEl = found.body;
     if (!state.snapshot) void ensureInitialSnapshot();
-    found.panel.classList.add("pq-loc-panel");
-    const actionBar = findNativeActionBar(found.body);
-    if (actionBar) actionBar.classList.add("pq-loc-action-bar");
 
-    const nativeMemo = findNativeWarpMemoContainer(found.body);
-    renderWarpMemoCard(found.body, nativeMemo);
+    if (state.mountedBody !== bodyEl || !state.shell?.rootEl?.isConnected) {
+      if (state.panelObserver) {
+        state.panelObserver.disconnect();
+        state.panelObserver = null;
+      }
+      const existing = bodyEl.querySelector(":scope > [data-pq-loc-shell]");
+      if (existing) existing.remove();
 
-    const nativeRot = found.body.querySelector(':scope > [aria-label="地圖輪替"]');
-    renderRotationCard(found.body, nativeRot);
+      const shell = createShell();
+      bindNextBtnOnce(shell);
+      bodyEl.prepend(shell.rootEl);
+
+      state.mountedBody = bodyEl;
+      state.shell = shell;
+      state.sigs = {};
+
+      // Observe ONLY the location panel itself (NOT document.documentElement!)
+      const po = new MutationObserver((records) => {
+        const external = records.some((r) => {
+          const el = r.target?.nodeType === 1 ? r.target : r.target?.parentElement;
+          return !el?.closest?.("[data-pq-loc-shell]");
+        });
+        if (external) scheduleSync();
+      });
+      po.observe(bodyEl, { childList: true, subtree: true, characterData: true });
+      state.panelObserver = po;
+    }
+
+    // Hide all native React children except our shell & open MapPicker drawer (never mutating React nodes!)
+    for (const child of bodyEl.children) {
+      if (child === state.shell.rootEl) continue;
+      if (isNativeMapPickerDrawer(child)) {
+        child.classList.remove("pq-loc-native-hidden");
+      } else {
+        child.classList.add("pq-loc-native-hidden");
+      }
+    }
+
+    const data = readNativeBodyData(bodyEl);
+    updateShell(state.shell, data);
   }
 
   let rafPending = false;
@@ -779,17 +1246,19 @@
     }
   });
 
-  const mo = new MutationObserver((records) => {
-    // Ignore mutations purely inside our own sibling cards to avoid observer loops
-    const external = records.some((r) => {
-      const el = r.target?.nodeType === 1 ? r.target : r.target?.parentElement;
-      return !el?.closest?.("[data-pq-loc-memo], [data-pq-loc-rot]");
-    });
-    if (external) scheduleSync();
+  // Lightweight mount watcher (only triggers when panel isn't mounted yet, never on combat log ticks!)
+  let mountTimer = 0;
+  const rootWatcher = new MutationObserver(() => {
+    if (state.mountedBody?.isConnected && state.shell?.rootEl?.isConnected) return;
+    if (mountTimer) return;
+    mountTimer = setTimeout(() => {
+      mountTimer = 0;
+      syncPanel();
+    }, 120);
   });
 
   if (document.documentElement) {
-    mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    rootWatcher.observe(document.documentElement, { childList: true, subtree: true });
     void loadMapCatalog();
     scheduleSync();
   }

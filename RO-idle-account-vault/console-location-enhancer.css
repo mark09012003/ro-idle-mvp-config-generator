@@ -1,47 +1,39 @@
-/* PQ小助手：主控台「地點與戰況 / 地點與目標」窄欄排版優化 + 傳送之陣一鍵前往 + 輪替 MVP 精簡卡 */
+/* PQ小助手：主控台「地點與戰況 / 地點與目標」完整窄欄重製（零閃爍差分更新＋傳送之陣一鍵前往＋輪替 MVP 精簡卡） */
 
-/* 隱藏被小助手精簡卡取代的原生重複區塊（React 節點維持掛載，不破壞更新） */
-.pq-loc-native-hidden {
+.pq-loc-native-hidden,
+.pq-loc-shell [hidden] {
   display: none !important;
 }
 
-/* 整體窄欄微調（相容經典版與 UI2） */
-.pq-loc-panel .pq-loc-action-bar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: stretch !important;
-  gap: 4px !important;
-}
-
-.pq-loc-panel .pq-loc-action-bar > button {
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  padding-left: 6px;
-  padding-right: 6px;
-}
-
-.pq-loc-card,
-.pq-loc-card * {
+.pq-loc-shell,
+.pq-loc-shell * {
   box-sizing: border-box;
 }
 
+.pq-loc-shell {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  color: var(--text, inherit);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* 通用卡片骨架 */
 .pq-loc-card {
   width: 100%;
   max-width: 100%;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 5px 6px;
+  gap: 5px;
+  padding: 6px 7px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));
-  border-radius: 5px;
-  background: var(--face, rgba(15, 23, 42, 0.22));
-  color: var(--text, inherit);
-  font-size: 11px;
-  line-height: 1.35;
+  border-radius: 6px;
+  background: var(--face, rgba(15, 23, 42, 0.24));
 }
 
 .pq-loc-head {
@@ -74,6 +66,7 @@
   flex-shrink: 0;
 }
 
+/* 徽章 */
 .pq-loc-badge {
   display: inline-flex;
   align-items: center;
@@ -82,11 +75,12 @@
   height: 16px;
   border-radius: 999px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.32));
-  background: var(--face-2, rgba(30, 41, 59, 0.45));
+  background: var(--face-2, rgba(30, 41, 59, 0.5));
   color: var(--text-dim, #94a3b8);
   font-size: 10px;
   line-height: 1;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .pq-loc-badge.is-ok {
@@ -102,8 +96,8 @@
 }
 
 .pq-loc-badge.is-danger {
-  border-color: rgba(248, 113, 113, 0.5);
-  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(248, 113, 113, 0.52);
+  background: rgba(239, 68, 68, 0.16);
   color: #f87171;
 }
 
@@ -127,7 +121,85 @@
   flex-shrink: 0;
 }
 
-/* 傳送之陣記錄格 */
+/* 1. 地點總覽與快捷列 */
+.pq-loc-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pq-loc-cur-map {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, inherit);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-loc-save-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--text-dim, #94a3b8);
+}
+
+.pq-loc-save-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-loc-quick-acts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.pq-loc-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));
+  background: var(--face-2, rgba(30, 41, 59, 0.55));
+  color: var(--text, inherit);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pq-loc-act-btn:hover:not(:disabled) {
+  border-color: var(--select, #60a5fa);
+  background: var(--tab-on, rgba(59, 130, 246, 0.16));
+}
+
+.pq-loc-act-btn.is-active {
+  border-color: var(--select, #60a5fa);
+  background: var(--tab-on, rgba(59, 130, 246, 0.22));
+  color: #93c5fd;
+}
+
+.pq-loc-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 2. 傳送之陣記錄格 */
 .pq-loc-memo-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -141,14 +213,14 @@
   gap: 4px;
   padding: 2px 4px;
   border-radius: 4px;
-  background: var(--face-2, rgba(15, 23, 42, 0.25));
+  background: var(--face-2, rgba(15, 23, 42, 0.28));
   border: 1px solid transparent;
   min-width: 0;
 }
 
 .pq-loc-memo-row.is-here {
   border-color: rgba(96, 165, 250, 0.45);
-  background: rgba(59, 130, 246, 0.1);
+  background: rgba(59, 130, 246, 0.11);
 }
 
 .pq-loc-slot-num {
@@ -195,7 +267,7 @@
 
 .pq-loc-memo-go:disabled {
   cursor: default;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .pq-loc-memo-go-icon {
@@ -215,7 +287,7 @@
   color: var(--text-dim, #94a3b8);
   font-size: 10.5px;
   padding: 0 3px;
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
 .pq-loc-memo-acts {
@@ -255,11 +327,12 @@
 
 .pq-loc-mini-btn.is-active {
   border-color: var(--select, #60a5fa);
-  background: var(--tab-on, rgba(59, 130, 246, 0.2));
+  background: var(--tab-on, rgba(59, 130, 246, 0.22));
+  color: #93c5fd;
   font-weight: 700;
 }
 
-/* 地圖輪替 + MVP 狀態卡 */
+/* 3. 地圖輪替 + MVP 狀態 */
 .pq-loc-rot-status {
   display: flex;
   align-items: center;
@@ -270,20 +343,13 @@
   color: var(--text-dim, #94a3b8);
 }
 
-.pq-loc-rot-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .pq-loc-rot-next {
   flex-shrink: 0;
-  max-width: 55%;
+  max-width: 68%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 4px;
+  padding: 1px 5px;
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
@@ -297,13 +363,18 @@
   background: rgba(59, 130, 246, 0.14);
 }
 
+.pq-loc-rot-next:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
 .pq-loc-mvp-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding-top: 3px;
+  padding-top: 4px;
   border-top: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.2));
 }
 
@@ -331,7 +402,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  max-height: 230px;
+  max-height: 210px;
   overflow-y: auto;
   padding-right: 1px;
 }
@@ -344,13 +415,13 @@
   padding: 2px 5px;
   border-radius: 4px;
   border-left: 2px solid transparent;
-  background: var(--face-2, rgba(15, 23, 42, 0.24));
+  background: var(--face-2, rgba(15, 23, 42, 0.28));
   min-width: 0;
 }
 
 .pq-loc-mvp-row.is-current {
   border-left-color: #60a5fa;
-  background: rgba(59, 130, 246, 0.13);
+  background: rgba(59, 130, 246, 0.14);
 }
 
 .pq-loc-mvp-row.is-alive:not(.is-current) {
@@ -360,7 +431,7 @@
 .pq-loc-mvp-map-btn {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -437,12 +508,131 @@
   padding: 0 3px;
 }
 
-.pq-loc-feedback {
+/* 4. 戰況與目標卡 */
+.pq-loc-target-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.pq-loc-target-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pq-loc-target-name {
+  font-weight: 600;
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-loc-target-hp-text {
   font-size: 10px;
+  color: var(--text-dim, #94a3b8);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pq-loc-bar-track {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));
+}
+
+.pq-loc-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #d97706, #ea580c);
+  transition: width 160ms linear;
+}
+
+.pq-loc-bar-fill.is-mvp {
+  background: linear-gradient(90deg, #dc2626, #ef4444);
+}
+
+.pq-loc-boss-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.pq-loc-alert {
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.pq-loc-notice {
+  font-size: 10.5px;
+  color: var(--text-dim, #94a3b8);
   padding: 2px 5px;
   border-radius: 4px;
+  background: var(--face-2, rgba(15, 23, 42, 0.25));
+}
+
+.pq-loc-notice.is-event {
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+/* 5. 目前增益卡 */
+.pq-loc-buff-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.pq-loc-buff-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--face-2, rgba(15, 23, 42, 0.26));
+  min-width: 0;
+}
+
+.pq-loc-buff-name {
+  font-size: 10.5px;
+  color: #86efac;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-loc-buff-time {
+  font-size: 10px;
+  color: var(--text-dim, #94a3b8);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pq-loc-feedback {
+  font-size: 10.5px;
+  padding: 3px 6px;
+  border-radius: 4px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));
-  background: var(--face-2, rgba(15, 23, 42, 0.35));
+  background: var(--face-2, rgba(15, 23, 42, 0.4));
 }
 
 .pq-loc-feedback[data-tone="ok"] {
