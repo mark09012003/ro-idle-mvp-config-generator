@@ -89,6 +89,40 @@
   gap: 6px;
 }
 
+.pq-pharm-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pq-pharm-mode-btn.is-active {
+  border-color: var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.2));
+  font-weight: 700;
+}
+
+.pq-pharm-cart-box {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.26));
+  border-radius: 3px;
+  background: var(--face, transparent);
+}
+
+.pq-pharm-cart-cap {
+  font-size: 11px;
+  color: var(--text-dim, #94a3b8);
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-pharm-party-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
 .pq-pharm-cats,
 .pq-pharm-chips,
 .pq-pharm-filter-row,

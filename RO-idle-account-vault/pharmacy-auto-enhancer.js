@@ -312,6 +312,54 @@
     return total;
   }
 
+  function countCartUsable(snapshot, itemId) {
+    const id = Number(itemId);
+    let total = 0;
+    for (const st of Array.isArray(snapshot?.cart?.items) ? snapshot.cart.items : []) {
+      if (!st || Number(st.itemId) !== id || st.locked) continue;
+      total += Math.max(0, Math.floor(Number(st.qty) || 0));
+    }
+    return total;
+  }
+
+  function countCartUsableAny(snapshot, itemIds) {
+    const set = new Set((Array.isArray(itemIds) ? itemIds : []).map(Number));
+    let total = 0;
+    for (const st of Array.isArray(snapshot?.cart?.items) ? snapshot.cart.items : []) {
+      if (!st || !set.has(Number(st.itemId)) || st.locked) continue;
+      total += Math.max(0, Math.floor(Number(st.qty) || 0));
+    }
+    return total;
+  }
+
+  function estimateCartWeight(snapshot, allWeights = null) {
+    const cart = snapshot?.cart;
+    if (!cart || typeof cart !== "object") {
+      return { hasCart: false, cartWeight: 0, cartMaxWeight: 0, cartFreeWeight: 0, cartSlots: 0, cartMaxSlots: 100 };
+    }
+    const pushLv = Math.min(10, Math.max(1, Math.floor(Number(snapshot?.character?.skills?.MC_PUSHCART) || 10)));
+    const cartMaxWeight = Math.max(1, Number(cart.maxWeight) || (800 * pushLv));
+    let cartWeight = Number(cart.weight);
+    if (!Number.isFinite(cartWeight)) {
+      cartWeight = 0;
+      for (const st of Array.isArray(cart.items) ? cart.items : []) {
+        if (!st || !st.itemId || !(Number(st.qty) > 0)) continue;
+        const w = Number(allWeights?.[String(st.itemId)] ?? 0);
+        if (Number.isFinite(w)) cartWeight += w * Math.floor(Number(st.qty));
+      }
+    }
+    const cartSlots = Array.isArray(cart.items) ? cart.items.length : 0;
+    const cartMaxSlots = Math.max(1, Number(cart.maxSlots) || MAX_INVENTORY_SLOTS);
+    return {
+      hasCart: true,
+      cartWeight,
+      cartMaxWeight,
+      cartFreeWeight: Math.max(0, cartMaxWeight - cartWeight),
+      cartSlots,
+      cartMaxSlots,
+    };
+  }
+
   function estimateBagWeight(snapshot, allWeights = null) {
     const d = snapshot?.derived || {};
     const weightMax = Math.max(1, Number(d.weightMax) || 2000);
@@ -513,10 +561,13 @@
       const bag = m.qualifyingIds.length > 1
         ? countBagUsableAny(snapshot, m.qualifyingIds)
         : countBagUsable(snapshot, m.itemId);
+      const cart = snapshot?.cart && !snapshot?.vend
+        ? (m.qualifyingIds.length > 1 ? countCartUsableAny(snapshot, m.qualifyingIds) : countCartUsable(snapshot, m.itemId))
+        : 0;
       const stored = storage
         ? (m.qualifyingIds.length > 1 ? countStorageUsableAny(storage, m.qualifyingIds) : countStorageUsable(storage, m.itemId))
         : 0;
-      const haveTotal = useStorage ? (bag + stored) : bag;
+      const haveTotal = bag + cart + (useStorage ? stored : 0);
       const needed = m.isManual ? 1 : m.perUnit * qty;
       const shopChoice = pickBestShopForItem(shopMeta[key], currentMapId, preferredTowns);
       const shopBuyable = Boolean(shopChoice);
@@ -530,7 +581,7 @@
       }
 
       if (m.isManual && bag < 1 && stored >= 1) manualInStorageOnly = true;
-      if (!m.isManual && useStorage && bag < needed && stored > 0) anyFromStorage = true;
+      if (!m.isManual && useStorage && (bag + cart) < needed && stored > 0) anyFromStorage = true;
 
       const shortfall = Math.max(0, needed - haveTotal);
       let willBuyQty = 0;
@@ -564,6 +615,7 @@
         isManual: m.isManual,
         isTool: m.isTool,
         bag,
+        cart,
         stored,
         haveTotal,
         needed,
@@ -825,6 +877,108 @@
     return Math.min(rem, CRAFT_BATCH_MAX, maxBySlots, Math.max(0, maxByWeight));
   }
 
+  function computeCartCarryCapacity(snapshot, analysis, allWeights = null, options = {}) {
+    const keepBagUnder50 = options.keepBagUnder50 !== false;
+    const bagCapPct = keepBagUnder50 ? 0.48 : 0.92;
+    const wInfo = estimateBagWeight(snapshot, allWeights);
+    const cInfo = estimateCartWeight(snapshot, allWeights);
+    const matIds = new Set(
+      (analysis?.lines || [])
+        .filter((l) => !l.isManual)
+        .flatMap((l) => l.qualifyingIds || [l.itemId])
+    );
+    const perUnitMatWeight = (analysis?.lines || [])
+      .filter((l) => !l.isManual)
+      .reduce((acc, l) => acc + l.weight * l.perUnit, 0);
+
+    // Weight already occupied by THIS recipe's materials in bag + cart (reclaimable for this trip)
+    let matInBagW = 0;
+    for (const st of Array.isArray(snapshot?.inventory) ? snapshot.inventory : []) {
+      if (!st || !matIds.has(Number(st.itemId)) || st.locked) continue;
+      const w = Number(allWeights?.[String(st.itemId)] ?? 0);
+      if (w > 0) matInBagW += w * Math.floor(Number(st.qty) || 0);
+    }
+    let matInCartW = 0;
+    for (const st of Array.isArray(snapshot?.cart?.items) ? snapshot.cart.items : []) {
+      if (!st || !matIds.has(Number(st.itemId)) || st.locked) continue;
+      const w = Number(allWeights?.[String(st.itemId)] ?? 0);
+      if (w > 0) matInCartW += w * Math.floor(Number(st.qty) || 0);
+    }
+
+    const nonMatBagW = Math.max(0, wInfo.bagWeight - matInBagW);
+    const nonMatCartW = Math.max(0, cInfo.cartWeight - matInCartW);
+    const bagBudget = Math.max(0, wInfo.weightMax * bagCapPct - nonMatBagW);
+    const cartBudget = cInfo.hasCart ? Math.max(0, cInfo.cartMaxWeight - nonMatCartW) : 0;
+    const totalCarryBudget = bagBudget + cartBudget;
+    const maxUnits = perUnitMatWeight > 0 ? Math.floor(totalCarryBudget / perUnitMatWeight) : CRAFT_LOOP_MAX;
+    const totalNeededWeight = perUnitMatWeight * (analysis?.qty || 1);
+    return {
+      hasCart: cInfo.hasCart,
+      cartWeight: cInfo.cartWeight,
+      cartMaxWeight: cInfo.cartMaxWeight,
+      cartFreeWeight: cInfo.cartFreeWeight,
+      bagWeight: wInfo.bagWeight,
+      weightMax: wInfo.weightMax,
+      bagBudget,
+      cartBudget,
+      totalCarryBudget,
+      perUnitMatWeight,
+      totalNeededWeight,
+      maxUnits: Math.max(0, Math.min(CRAFT_LOOP_MAX, maxUnits)),
+      fitsSingleTrip: totalNeededWeight <= totalCarryBudget,
+    };
+  }
+
+  function planCartRefillTakes(snapshot, analysis, batchQty) {
+    const qty = Math.max(1, Math.floor(Number(batchQty) || 1));
+    const cartItems = Array.isArray(snapshot?.cart?.items) ? snapshot.cart.items : [];
+    const takes = [];
+    for (const line of analysis?.lines || []) {
+      const needTotal = line.isManual ? 1 : line.perUnit * qty;
+      const qIds = Array.isArray(line.qualifyingIds) && line.qualifyingIds.length ? line.qualifyingIds : [line.itemId];
+      const bagHave = qIds.length > 1 ? countBagUsableAny(snapshot, qIds) : countBagUsable(snapshot, line.itemId);
+      let short = Math.max(0, needTotal - bagHave);
+      if (short <= 0) continue;
+      for (const id of qIds) {
+        if (short <= 0) break;
+        for (const st of cartItems) {
+          if (!st || Number(st.itemId) !== Number(id) || st.locked || !(st.qty > 0)) continue;
+          const take = Math.min(Math.floor(Number(st.qty)), short);
+          if (take > 0) {
+            takes.push({ uid: st.uid, qty: take, itemId: Number(id), name: line.name });
+            short -= take;
+            if (short <= 0) break;
+          }
+        }
+      }
+    }
+    return takes;
+  }
+
+  function findBagSpPotionStack(snapshot, itemSupplyMeta = null) {
+    const inv = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    const worn = getEquippedUidSet(snapshot);
+    const configured = Array.isArray(snapshot?.config?.spPotion?.items)
+      ? snapshot.config.spPotion.items.map(Number)
+      : [];
+    for (const pid of configured) {
+      const hit = inv.find((st) => st && Number(st.itemId) === pid && !st.locked && !worn.has(st.uid) && st.qty > 0);
+      if (hit) {
+        return { uid: hit.uid, itemId: pid, name: itemSupplyMeta?.[String(pid)]?.n || `#${pid}` };
+      }
+    }
+    if (itemSupplyMeta && typeof itemSupplyMeta === "object") {
+      for (const st of inv) {
+        if (!st || st.locked || worn.has(st.uid) || !(st.qty > 0)) continue;
+        const meta = itemSupplyMeta[String(st.itemId)];
+        if (Array.isArray(meta?.u) && meta.u.includes("sp")) {
+          return { uid: st.uid, itemId: Number(st.itemId), name: meta.n || `#${st.itemId}` };
+        }
+      }
+    }
+    return null;
+  }
+
   const exported = {
     MEDICINE_BOWL_ID,
     STAR_CRUMB_ID,
@@ -847,6 +1001,12 @@
     countBagUsableAny,
     countStorageUsable,
     countStorageUsableAny,
+    countCartUsable,
+    countCartUsableAny,
+    estimateCartWeight,
+    computeCartCarryCapacity,
+    planCartRefillTakes,
+    findBagSpPotionStack,
     pickBestShopForItem,
     filterProduceRecipes,
     filterArrowRecipes,
@@ -873,6 +1033,8 @@
 
   let craftCatalogCache = null;
   let allWeightsCache = null;
+  let itemSupplyMetaCache = null;
+  let mapNameById = new Map();
   let catalogLoading = null;
   let catalogForceTried = false;
   let liveSnapshot = null;
@@ -880,12 +1042,16 @@
   let liveStorage = null;
   let storageLoading = false;
   let storageFetchedCharId = null;
+  let partyMembers = [];
+  let partyLoading = false;
+  let partyFetchedCharId = null;
   const charIdByName = new Map();
   let snapshotFetchInflight = null;
   let enhancing = false;
   let scheduleTimer = 0;
 
   // Produce panel state
+  let prodMode = "town"; // "town" | "cart_field"
   let prodSearch = "";
   let prodSkillCat = "all";
   let selectedProduceId = null;
@@ -900,6 +1066,12 @@
   let prodShowNative = false;
   let prodStatusNotice = null;
   let prodRunLog = [];
+
+  // Pushcart + Teammate Map state
+  let cartTargetMapId = "";
+  let cartKeepBagUnder50 = true;
+  let cartAutoStartField = false;
+  let cartAutoDrinkSp = true;
 
   // Arrow panel state
   let arrowSearch = "";
@@ -926,19 +1098,23 @@
       try {
         let res = await chrome.runtime.sendMessage({
           type: "ro-vault:get-catalogs",
-          keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog"],
+          keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog", "dropCatalog", "itemSupplyMeta"],
         });
         let ccat = res?.ok && res.catalogs?.craftCatalog?.produceRecipes ? res.catalogs.craftCatalog : null;
         let weights = res?.ok && res.catalogs?.toolsCatalog?.weights ? res.catalogs.toolsCatalog.weights : null;
+        let dropCat = res?.ok && res.catalogs?.dropCatalog ? res.catalogs.dropCatalog : null;
+        let supplyMeta = res?.ok && res.catalogs?.itemSupplyMeta ? res.catalogs.itemSupplyMeta : null;
         if (!ccat && !catalogForceTried) {
           catalogForceTried = true;
           res = await chrome.runtime.sendMessage({
             type: "ro-vault:get-catalogs",
-            keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog"],
+            keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog", "dropCatalog", "itemSupplyMeta"],
             forceRefresh: true,
           });
           ccat = res?.ok && res.catalogs?.craftCatalog?.produceRecipes ? res.catalogs.craftCatalog : ccat;
           weights = res?.ok && res.catalogs?.toolsCatalog?.weights ? res.catalogs.toolsCatalog.weights : weights;
+          dropCat = res?.ok && res.catalogs?.dropCatalog ? res.catalogs.dropCatalog : dropCat;
+          supplyMeta = res?.ok && res.catalogs?.itemSupplyMeta ? res.catalogs.itemSupplyMeta : supplyMeta;
         }
         if (!ccat && res?.ok && res.catalogs?.pharmacyCatalog?.recipes) {
           const pc = res.catalogs.pharmacyCatalog;
@@ -955,6 +1131,16 @@
         }
         if (ccat) craftCatalogCache = ccat;
         if (weights) allWeightsCache = weights;
+        if (supplyMeta) itemSupplyMetaCache = supplyMeta;
+        mapNameById = new Map();
+        if (ccat?.towns) {
+          for (const [mid, mname] of Object.entries(ccat.towns)) mapNameById.set(String(mid), String(mname));
+        }
+        if (Array.isArray(dropCat?.maps)) {
+          for (const row of dropCat.maps) {
+            if (Array.isArray(row) && row.length >= 2) mapNameById.set(String(row[0]), String(row[1]));
+          }
+        }
       } catch {}
       return Boolean(craftCatalogCache);
     })().finally(() => {
@@ -1044,6 +1230,501 @@
       return liveStorage;
     } finally {
       storageLoading = false;
+    }
+  }
+
+  async function fetchPartyMembers(silent = false) {
+    if (partyLoading) return partyMembers;
+    partyLoading = true;
+    try {
+      const cid = await resolveActiveCharId();
+      if (!cid) return partyMembers;
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/party`, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        if (!silent) throw new Error(`無法讀取隊伍資訊（HTTP ${res.status}）`);
+        return partyMembers;
+      }
+      const data = await res.json();
+      const myName = String(liveSnapshot?.character?.name || "");
+      const members = Array.isArray(data?.party?.members) ? data.party.members : [];
+      partyMembers = members
+        .filter((m) => m && String(m.id) !== String(cid) && String(m.name || "") !== myName && m.mapId)
+        .map((m) => ({
+          id: String(m.id),
+          name: String(m.name || `#${m.id}`),
+          mapId: String(m.mapId),
+          mapName: mapNameById.get(String(m.mapId)) || String(m.mapId),
+          running: Boolean(m.running),
+          baseLv: Number(m.baseLv) || 0,
+        }));
+      partyFetchedCharId = cid;
+      if (!cartTargetMapId && partyMembers.length > 0) {
+        cartTargetMapId = partyMembers[0].mapId;
+      }
+      return partyMembers;
+    } catch (err) {
+      if (!silent) throw err;
+      return partyMembers;
+    } finally {
+      partyLoading = false;
+    }
+  }
+
+  async function packBagItemIntoCart(charId, itemId, maxQty = Infinity) {
+    if (!liveSnapshot?.cart || liveSnapshot?.vend) return { ok: true, packed: 0 };
+    const worn = getEquippedUidSet(liveSnapshot);
+    const cInfo = estimateCartWeight(liveSnapshot, allWeightsCache);
+    const w = Number(allWeightsCache?.[String(itemId)] ?? craftCatalogCache?.items?.[String(itemId)]?.w ?? 0);
+    let freeCartW = cInfo.cartFreeWeight;
+    const items = [];
+    let left = maxQty;
+    for (const st of Array.isArray(liveSnapshot?.inventory) ? liveSnapshot.inventory : []) {
+      if (!st || Number(st.itemId) !== Number(itemId) || st.locked || worn.has(st.uid) || !(st.qty > 0)) continue;
+      const byWeight = w > 0 ? Math.floor(freeCartW / w) : Math.floor(Number(st.qty));
+      const take = Math.min(Math.floor(Number(st.qty)), left, Math.max(0, byWeight));
+      if (take > 0) {
+        items.push({ uid: st.uid, qty: take });
+        left -= take;
+        freeCartW -= take * w;
+        if (left <= 0 || freeCartW < w) break;
+      }
+    }
+    if (!items.length) return { ok: true, packed: 0 };
+    const r = await sendCharacterCommand(charId, { type: "cartPutMany", items });
+    if (!r.ok) return { ok: false, error: r.error };
+    if (!r.snapshot?.character) await fetchFreshSnapshot(charId);
+    return { ok: true, packed: items.reduce((a, x) => a + x.qty, 0) };
+  }
+
+  async function packRecipeMatsFromBagToCart(charId, matIdSet, excludeManualIds) {
+    if (!liveSnapshot?.cart || liveSnapshot?.vend) return 0;
+    const worn = getEquippedUidSet(liveSnapshot);
+    const cInfo = estimateCartWeight(liveSnapshot, allWeightsCache);
+    let freeCartW = cInfo.cartFreeWeight;
+    const items = [];
+    // Sort heaviest stacks first so Pushcart absorbs the biggest weight relief for the bag!
+    const candidates = (Array.isArray(liveSnapshot?.inventory) ? liveSnapshot.inventory : [])
+      .filter((st) => st && matIdSet.has(Number(st.itemId)) && !excludeManualIds.has(Number(st.itemId)) && !st.locked && !worn.has(st.uid) && st.qty > 0)
+      .map((st) => ({
+        uid: st.uid,
+        itemId: Number(st.itemId),
+        qty: Math.floor(Number(st.qty)),
+        w: Number(allWeightsCache?.[String(st.itemId)] ?? craftCatalogCache?.items?.[String(st.itemId)]?.w ?? 0),
+      }))
+      .sort((a, b) => b.w - a.w || (b.w * b.qty) - (a.w * a.qty));
+
+    for (const c of candidates) {
+      const byW = c.w > 0 ? Math.floor(freeCartW / c.w) : c.qty;
+      const take = Math.min(c.qty, Math.max(0, byW));
+      if (take > 0) {
+        items.push({ uid: c.uid, qty: take });
+        freeCartW -= take * c.w;
+      }
+    }
+    if (!items.length) return 0;
+    const r = await sendCharacterCommand(charId, { type: "cartPutMany", items });
+    if (!r.ok) throw new Error(`放入手推車失敗：${r.error}`);
+    if (!r.snapshot?.character) await fetchFreshSnapshot(charId);
+    return items.reduce((a, x) => a + x.qty, 0);
+  }
+
+  async function runCartFieldProduce(mode = "full") {
+    if (runningKind || !craftCatalogCache) return;
+    runningKind = "produce";
+    abortRequested = false;
+    prodRunLog = [];
+    prodStatusNotice = {
+      tone: "busy",
+      text: mode === "brew_here"
+        ? "準備在目前地圖以手推車材料開始製作…"
+        : mode === "pack_and_warp"
+          ? "準備採買並將材料塞入手推車…"
+          : "準備塞入手推車、前往隊友地圖並開始製作…",
+    };
+    await enhanceCraftPanels(true);
+
+    try {
+      const charId = await resolveActiveCharId();
+      if (!charId) throw new Error("無法確認目前角色 ID，請稍後再試");
+      await fetchFreshSnapshot(charId);
+
+      if (!liveSnapshot?.character) throw new Error("無法讀取角色資料");
+      if (liveSnapshot.activity === "dead") throw new Error("角色處於死亡狀態，無法執行");
+      if (!liveSnapshot.cart) throw new Error("尚未租用手推車，請先在城鎮卡普拉租用手推車");
+      if (liveSnapshot.vend) throw new Error("目前開攤中，請先收攤才能操作手推車");
+
+      const learned = getLearnedProduceRecipes();
+      const recipe = learned.find((r) => r.item === selectedProduceId) || learned[0];
+      if (!recipe) throw new Error("尚未學會可用的製作配方");
+
+      const maxQty = CRAFT_LOOP_MAX;
+      const qty = Math.max(1, Math.min(maxQty, Math.floor(Number(prodTargetQty) || 1)));
+      const townsMap = craftCatalogCache.towns || {};
+      const manualIds = new Set(recipe.mats.filter((m) => m.qty === 0).map((m) => Number(m.item)));
+
+      let totalBoughtItems = 0;
+      let totalSpentEstimate = 0;
+
+      // ── Phase 1: Buy missing shop mats & pack everything into Pushcart (+ Bag) ──
+      if (mode === "pack_and_warp" || mode === "full") {
+        if (prodUseStorage) {
+          pushLog("produce", "讀取最新倉庫庫存…");
+          await fetchFreshStorage(true);
+        }
+        const analysis = analyzeProduceRecipe(liveSnapshot, liveStorage, craftCatalogCache, recipe, qty, {
+          useStorage: prodUseStorage,
+          autoBuyShop: prodAutoBuyShop,
+          autoBuyManual: prodAutoBuyManual,
+          element: prodExtraElement,
+          stars: prodExtraStars,
+        });
+        if (analysis.zenyShortfall > 0) {
+          throw new Error(`Zeny 不足（採買需 ${analysis.totalBuyZeny.toLocaleString()} Z，尚差 ${analysis.zenyShortfall.toLocaleString()} Z）`);
+        }
+        if (analysis.missingManual) {
+          throw new Error("缺少製作說明書，請先購買或勾選「缺製作說明書時自動購買」");
+        }
+        if (analysis.missingFarmMats.length > 0) {
+          throw new Error(`非商店材料不足：${analysis.missingFarmMats.map((m) => `${m.name}缺${m.shortfall}`).join("、")}`);
+        }
+        if (!analysis.canCraftNow) {
+          throw new Error("仍有缺少的材料未勾選自動採買");
+        }
+        const capInfo = computeCartCarryCapacity(liveSnapshot, analysis, allWeightsCache, { keepBagUnder50: cartKeepBagUnder50 });
+        if (!capInfo.fitsSingleTrip) {
+          throw new Error(`本批材料總重 ${Math.round(capInfo.totalNeededWeight).toLocaleString()} 超過單趟可載上限（推車＋背包約 ${Math.round(capInfo.totalCarryBudget).toLocaleString()}，最多可載 ${capInfo.maxUnits} 份）`);
+        }
+
+        if (liveSnapshot.activity && liveSnapshot.activity !== "stopped") {
+          pushLog("produce", "停止目前掛機…");
+          const stopRes = await sendCharacterCommand(charId, { type: "stop" });
+          if (!stopRes.ok) throw new Error(`停止掛機失敗：${stopRes.error}`);
+          if (!stopRes.snapshot?.character) await fetchFreshSnapshot(charId);
+        }
+
+        const matIds = new Set(analysis.lines.filter((l) => !l.isManual).flatMap((l) => l.qualifyingIds || [l.itemId]));
+        // First push any recipe mats already in bag into Pushcart to maximize free bag weight for shopping
+        const prePacked = await packRecipeMatsFromBagToCart(charId, matIds, manualIds);
+        if (prePacked > 0) pushLog("produce", `已先將背包內 ${prePacked} 件材料塞入手推車…`);
+
+        // Buy missing shop items and immediately push them into Pushcart!
+        const route = planPharmacyShoppingRoute(analysis, String(liveSnapshot.mapId || ""), townsMap);
+        for (const stop of route) {
+          if (abortRequested) throw new Error("已手動停止");
+          if (stop.town && liveSnapshot.mapId !== stop.town) {
+            pushLog("produce", `傳送至 ${stop.townName}…`);
+            const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: stop.town });
+            if (!mv.ok) throw new Error(`傳送至 ${stop.townName} 失敗：${mv.error}`);
+            if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
+          }
+          for (const item of stop.items) {
+            if (abortRequested) throw new Error("已手動停止");
+            let remaining = item.qty;
+            while (remaining > 0) {
+              if (abortRequested) throw new Error("已手動停止");
+              const wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+              const chunk = computeWeightSafeBuyChunk(item.weight, remaining, wInfo.bagWeight, wInfo.weightMax, 0.88);
+              if (chunk <= 0) {
+                const moved = await packRecipeMatsFromBagToCart(charId, matIds, manualIds);
+                if (moved <= 0) throw new Error(`購買「${item.name}」時背包與手推車負重皆不足`);
+                continue;
+              }
+              const cmd = { type: "buy", itemId: item.itemId, qty: chunk };
+              if (item.shop) cmd.shop = item.shop;
+              pushLog("produce", `購買 ${item.name} ×${chunk.toLocaleString()}（${item.shopName}）…`);
+              const br = await sendCharacterCommand(charId, cmd);
+              if (!br.ok) throw new Error(`購買 ${item.name} 失敗：${br.error}`);
+              if (!br.snapshot?.character) await fetchFreshSnapshot(charId);
+              remaining -= chunk;
+              totalBoughtItems += chunk;
+              totalSpentEstimate += chunk * item.unitPrice;
+              if (!item.isManual) {
+                const packed = await packBagItemIntoCart(charId, item.itemId, chunk);
+                if (!packed.ok) throw new Error(`塞入手推車失敗：${packed.error}`);
+              }
+              if (remaining > 0) await new Promise((r) => setTimeout(r, 90));
+            }
+          }
+        }
+
+        // Pull needed farm/stored materials from Kafra storage and pack into Pushcart (+ Bag)
+        if (prodUseStorage) {
+          const needFromStorage = analysis.lines.some((l) => {
+            const qIds = l.qualifyingIds || [l.itemId];
+            const inHand = qIds.length > 1
+              ? (countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds))
+              : (countBagUsable(liveSnapshot, l.itemId) + countCartUsable(liveSnapshot, l.itemId));
+            return inHand < l.needed;
+          });
+          if (needFromStorage) {
+            if (!hasKafraStorage(liveSnapshot.mapId)) {
+              const dest = "aldebaran";
+              pushLog("produce", `前往 ${townsMap[dest] || dest} 開啟倉庫取料…`);
+              const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: dest });
+              if (!mv.ok) throw new Error(`前往倉庫城鎮失敗：${mv.error}`);
+              if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
+            }
+            await fetchFreshStorage(true);
+            for (const line of analysis.lines) {
+              if (abortRequested) throw new Error("已手動停止");
+              const qIds = line.qualifyingIds || [line.itemId];
+              const getInHand = () => (qIds.length > 1
+                ? countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds)
+                : countBagUsable(liveSnapshot, line.itemId) + countCartUsable(liveSnapshot, line.itemId));
+              let short = Math.max(0, line.needed - getInHand());
+              while (short > 0) {
+                if (abortRequested) throw new Error("已手動停止");
+                const wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+                const maxChunk = line.weight > 0
+                  ? Math.max(0, Math.floor((wInfo.weightMax * 0.88 - wInfo.bagWeight) / line.weight))
+                  : short;
+                if (maxChunk <= 0) {
+                  const moved = await packRecipeMatsFromBagToCart(charId, matIds, manualIds);
+                  if (moved <= 0) throw new Error(`從倉庫取「${line.name}」時背包負重不足`);
+                  continue;
+                }
+                const want = Math.min(short, maxChunk);
+                const wdItems = [];
+                let left = want;
+                for (const id of qIds) {
+                  if (left <= 0) break;
+                  for (const st of Array.isArray(liveStorage?.items) ? liveStorage.items : []) {
+                    if (!st || Number(st.itemId) !== Number(id) || st.locked || !(st.qty > 0)) continue;
+                    const take = Math.min(Math.floor(Number(st.qty)), left);
+                    if (take > 0) {
+                      wdItems.push({ sid: st.sid, qty: take });
+                      left -= take;
+                      if (left <= 0) break;
+                    }
+                  }
+                }
+                if (!wdItems.length) break;
+                const taken = wdItems.reduce((a, x) => a + x.qty, 0);
+                pushLog("produce", `從倉庫取出 ${line.name} ×${taken.toLocaleString()} 並裝車…`);
+                const wd = await sendCharacterCommand(charId, { type: "storageWithdraw", items: wdItems });
+                if (!wd.ok) throw new Error(`倉庫取出 ${line.name} 失敗：${wd.error}`);
+                if (!wd.snapshot?.character) await fetchFreshSnapshot(charId);
+                short -= taken;
+                if (!line.isManual) {
+                  await packRecipeMatsFromBagToCart(charId, matIds, manualIds);
+                }
+              }
+            }
+          }
+        }
+
+        // Ensure recipe manual is in bag (take from cart if it somehow ended up in cart)
+        for (const mid of manualIds) {
+          if (countBagUsable(liveSnapshot, mid) < 1 && countCartUsable(liveSnapshot, mid) >= 1) {
+            const st = (liveSnapshot.cart?.items || []).find((x) => x && Number(x.itemId) === mid && !x.locked && x.qty > 0);
+            if (st) {
+              const tk = await sendCharacterCommand(charId, { type: "cartTake", uid: st.uid, qty: 1 });
+              if (!tk.ok) throw new Error(`從手推車取說明書失敗：${tk.error}`);
+              if (!tk.snapshot?.character) await fetchFreshSnapshot(charId);
+            }
+          }
+        }
+
+        // Final balance: push remaining bag mats into Pushcart to keep bag < 48% when requested
+        if (cartKeepBagUnder50) {
+          await packRecipeMatsFromBagToCart(charId, matIds, manualIds);
+        }
+
+        // ── Phase 2: Single warp to teammate's map! ──
+        if (cartTargetMapId && liveSnapshot.mapId !== cartTargetMapId) {
+          const targetName = mapNameById.get(cartTargetMapId) || cartTargetMapId;
+          pushLog("produce", `單次傳送至隊友地圖「${targetName}」…`);
+          const mv = await sendCharacterCommand(charId, { type: "selectMap", mapId: cartTargetMapId });
+          if (!mv.ok) throw new Error(`傳送至 ${targetName} 失敗：${mv.error}`);
+          if (!mv.snapshot?.character) await fetchFreshSnapshot(charId);
+        }
+
+        if (cartAutoStartField && liveSnapshot.activity === "stopped" && !townsMap[liveSnapshot.mapId]) {
+          pushLog("produce", "開啟掛機以接受隊友增益與自然回 SP…");
+          const stRes = await sendCharacterCommand(charId, { type: "start" });
+          if (!stRes.ok) pushLog("produce", `開啟掛機略過：${stRes.error}`);
+          else if (!stRes.snapshot?.character) await fetchFreshSnapshot(charId);
+        }
+
+        if (mode === "pack_and_warp") {
+          const cAfter = estimateCartWeight(liveSnapshot, allWeightsCache);
+          const wAfter = estimateBagWeight(liveSnapshot, allWeightsCache);
+          const mapLbl = mapNameById.get(liveSnapshot.mapId) || liveSnapshot.mapId;
+          const buyTxt = totalBoughtItems > 0 ? `已採買 ${totalBoughtItems.toLocaleString()} 件（約 ${totalSpentEstimate.toLocaleString()} Z），` : "";
+          prodStatusNotice = {
+            tone: "ok",
+            text: `✓ ${buyTxt}已裝車完成（推車 ${Math.round(cAfter.cartWeight)}/${cAfter.cartMaxWeight}、背包 ${Math.round(wAfter.weightPct)}%）並抵達「${mapLbl}」；就緒後可點「在目前地圖用推車製作」`,
+          };
+          return;
+        }
+      }
+
+      // ── Phase 3: Brew right here pulling materials from Pushcart (`cartTake` + `produce`)! ──
+      const fieldAnalysis = analyzeProduceRecipe(liveSnapshot, null, craftCatalogCache, recipe, qty, {
+        useStorage: false,
+        autoBuyShop: false,
+        autoBuyManual: false,
+        element: prodExtraElement,
+        stars: prodExtraStars,
+      });
+      const spCost = fieldAnalysis.spCost;
+      const bagCapPct = cartKeepBagUnder50 ? 0.48 : 0.92;
+      const perUnitMatW = fieldAnalysis.lines.filter((l) => !l.isManual).reduce((a, l) => a + l.weight * l.perUnit, 0);
+      const prodW = Number(recipe.weight) || 0;
+
+      // Ensure manual is in bag (pull from cart if needed)
+      for (const mid of manualIds) {
+        if (countBagUsable(liveSnapshot, mid) < 1 && countCartUsable(liveSnapshot, mid) >= 1) {
+          const st = (liveSnapshot.cart?.items || []).find((x) => x && Number(x.itemId) === mid && !x.locked && x.qty > 0);
+          if (st) {
+            const tk = await sendCharacterCommand(charId, { type: "cartTake", uid: st.uid, qty: 1 });
+            if (!tk.ok) throw new Error(`從手推車取說明書失敗：${tk.error}`);
+            if (!tk.snapshot?.character) await fetchFreshSnapshot(charId);
+          }
+        }
+      }
+
+      let remaining = qty;
+      let doneTotal = 0;
+
+      while (remaining > 0) {
+        if (abortRequested) throw new Error(`已手動停止（已完成 ${doneTotal}/${qty}）`);
+
+        // Compute how many can still be made from Bag + Cart combined
+        let availInBagAndCart = remaining;
+        for (const l of fieldAnalysis.lines) {
+          const qIds = l.qualifyingIds || [l.itemId];
+          const inHand = qIds.length > 1
+            ? (countBagUsableAny(liveSnapshot, qIds) + countCartUsableAny(liveSnapshot, qIds))
+            : (countBagUsable(liveSnapshot, l.itemId) + countCartUsable(liveSnapshot, l.itemId));
+          if (l.isManual) {
+            if (inHand < 1) availInBagAndCart = 0;
+          } else if (l.perUnit > 0) {
+            availInBagAndCart = Math.min(availInBagAndCart, Math.floor(inHand / l.perUnit));
+          }
+        }
+        if (availInBagAndCart < 1) {
+          if (doneTotal === 0) throw new Error("背包與手推車內的製作材料不足（請先執行「塞車」）");
+          break;
+        }
+
+        // Check SP & recover if needed
+        let curSp = Math.floor(Number(liveSnapshot?.character?.sp) || 0);
+        if (spCost > 0 && curSp < spCost) {
+          let recovered = false;
+          if (cartAutoDrinkSp) {
+            const spPot = findBagSpPotionStack(liveSnapshot, itemSupplyMetaCache);
+            if (spPot) {
+              pushLog("produce", `SP 不足，自動飲用 ${spPot.name}…`);
+              const uRes = await sendCharacterCommand(charId, { type: "useItem", uid: spPot.uid });
+              if (uRes.ok) {
+                if (!uRes.snapshot?.character) await fetchFreshSnapshot(charId);
+                curSp = Math.floor(Number(liveSnapshot?.character?.sp) || 0);
+                recovered = curSp >= spCost;
+              }
+            }
+          }
+          if (!recovered) {
+            const canRegenNow = liveSnapshot.activity !== "stopped" || Boolean(townsMap[liveSnapshot.mapId]);
+            if (canRegenNow) {
+              pushLog("produce", `SP 不足（${curSp}/${spCost}），等待回復中…（已完成 ${doneTotal}/${qty}）`);
+              for (let tick = 0; tick < 12; tick += 1) {
+                if (abortRequested) throw new Error(`已手動停止（已完成 ${doneTotal}/${qty}）`);
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              await fetchFreshSnapshot(charId);
+              continue;
+            }
+            throw new Error(`SP 不足（目前 ${curSp}，每次需 ${spCost}；已完成 ${doneTotal}/${qty}）。野外停止狀態不會自然回 SP，請啟動掛機接隊友回魔或勾選「自動喝 SP 藥」後繼續。`);
+          }
+        }
+
+        const maxBySp = spCost > 0 ? Math.max(1, Math.floor(curSp / spCost)) : 100;
+        let batchQty = Math.min(availInBagAndCart, 100, maxBySp);
+
+        // If finished products in bag are pushing weight near cap, stash finished products into Pushcart first!
+        let wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+        if (wInfo.weightPct >= (bagCapPct * 100 - 4) && prodW > 0) {
+          const stashed = await packBagItemIntoCart(charId, recipe.item, Infinity);
+          if (stashed.ok && stashed.packed > 0) {
+            pushLog("produce", `已將 ${stashed.packed} 個成品放入手推車騰出負重…`);
+            wInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+          }
+        }
+
+        // Check how many we can pull from Pushcart without exceeding bagCapPct
+        const freeBagW = Math.max(0, wInfo.weightMax * bagCapPct - wInfo.bagWeight);
+        const pullNeededPerUnitW = fieldAnalysis.lines
+          .filter((l) => !l.isManual)
+          .reduce((acc, l) => {
+            const qIds = l.qualifyingIds || [l.itemId];
+            const bagHave = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, l.itemId);
+            return bagHave >= l.perUnit * batchQty ? acc : acc + l.weight * l.perUnit;
+          }, 0);
+        if (pullNeededPerUnitW > 0) {
+          const fitByPull = Math.floor(freeBagW / pullNeededPerUnitW);
+          if (fitByPull >= 1) batchQty = Math.min(batchQty, fitByPull);
+          else {
+            // Try at least 1 unit under 92% hard safety cap
+            const hardFreeW = Math.max(0, wInfo.weightMax * 0.92 - wInfo.bagWeight);
+            const hardFit = Math.floor(hardFreeW / Math.max(1, perUnitMatW));
+            if (hardFit < 1) throw new Error(`背包負重已滿（已完成 ${doneTotal}/${qty}），請先清空部分物品`);
+            batchQty = Math.min(batchQty, hardFit);
+          }
+        }
+
+        // Pull needed mats for `batchQty` from Pushcart (`cartTake`)
+        const takes = planCartRefillTakes(liveSnapshot, fieldAnalysis, batchQty);
+        for (const tk of takes) {
+          if (abortRequested) throw new Error(`已手動停止（已完成 ${doneTotal}/${qty}）`);
+          pushLog("produce", `從手推車取出 ${tk.name} ×${tk.qty}…`);
+          const tr = await sendCharacterCommand(charId, { type: "cartTake", uid: tk.uid, qty: tk.qty });
+          if (!tr.ok) throw new Error(`從手推車取出 ${tk.name} 失敗：${tr.error}`);
+          if (!tr.snapshot?.character) await fetchFreshSnapshot(charId);
+        }
+
+        // Double check actual bag makeable count after cartTake
+        let bagMakeable = batchQty;
+        for (const l of fieldAnalysis.lines) {
+          const qIds = l.qualifyingIds || [l.itemId];
+          const bagHave = qIds.length > 1 ? countBagUsableAny(liveSnapshot, qIds) : countBagUsable(liveSnapshot, l.itemId);
+          if (l.isManual) { if (bagHave < 1) bagMakeable = 0; }
+          else if (l.perUnit > 0) bagMakeable = Math.min(bagMakeable, Math.floor(bagHave / l.perUnit));
+        }
+        if (bagMakeable < 1) throw new Error(`背包材料不足（已完成 ${doneTotal}/${qty}）`);
+
+        const produceCmd = {
+          type: "produce",
+          itemId: recipe.item,
+          qty: bagMakeable,
+          ...(fieldAnalysis.extra.element ? { element: fieldAnalysis.extra.element } : {}),
+          ...(fieldAnalysis.extra.stars ? { stars: fieldAnalysis.extra.stars } : {}),
+        };
+        pushLog("produce", `製作「${recipe.name}」×${bagMakeable}（進度 ${doneTotal}/${qty}）…`);
+        const pr = await sendCharacterCommand(charId, produceCmd);
+        if (!pr.ok) throw new Error(`製作失敗：${pr.error}（已完成 ${doneTotal}/${qty}）`);
+        if (!pr.snapshot?.character) await fetchFreshSnapshot(charId);
+
+        doneTotal += bagMakeable;
+        remaining -= bagMakeable;
+        if (remaining > 0) await new Promise((r) => setTimeout(r, 120));
+      }
+
+      const buyTxt = totalBoughtItems > 0 ? `已採買 ${totalBoughtItems.toLocaleString()} 件（約 ${totalSpentEstimate.toLocaleString()} Z），` : "";
+      const mapLbl = mapNameById.get(liveSnapshot.mapId) || liveSnapshot.mapId;
+      prodStatusNotice = {
+        tone: "ok",
+        text: `✓ ${buyTxt}已在「${mapLbl}」完成推車製作「${recipe.name} ×${doneTotal.toLocaleString()}」`,
+      };
+    } catch (err) {
+      prodStatusNotice = { tone: "error", text: err?.message || String(err) };
+    } finally {
+      runningKind = null;
+      abortRequested = false;
+      await enhanceCraftPanels(true);
     }
   }
 
@@ -1802,9 +2483,17 @@
     const route = planPharmacyShoppingRoute(analysis, liveSnapshot.mapId, craftCatalogCache.towns || {});
     const activeBatch = liveSnapshot.craftBatch || null;
     const weightInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
+    const hasCartFeature = Boolean(liveSnapshot.cart) || Number(liveSnapshot.character?.skills?.MC_PUSHCART || 0) > 0;
+    const cartCap = hasCartFeature
+      ? computeCartCarryCapacity(liveSnapshot, analysis, allWeightsCache, { keepBagUnder50: cartKeepBagUnder50 })
+      : null;
+    if (prodMode === "cart_field" && partyFetchedCharId !== liveCharId && !partyLoading) {
+      void fetchPartyMembers(true).then(() => scheduleEnhance());
+    }
 
     const sig = JSON.stringify([
       liveCharId,
+      prodMode,
       prodSearch,
       prodSkillCat,
       recipe.item,
@@ -1817,6 +2506,15 @@
       prodSelfBuffs,
       prodReturnOrigin,
       prodShowNative,
+      cartTargetMapId,
+      cartKeepBagUnder50,
+      cartAutoStartField,
+      cartAutoDrinkSp,
+      partyLoading,
+      partyMembers.map((m) => [m.id, m.mapId, m.running]),
+      Boolean(liveSnapshot.cart),
+      Boolean(liveSnapshot.vend),
+      cartCap ? [Math.round(cartCap.cartWeight), cartCap.maxUnits] : null,
       runningKind,
       storageLoading,
       Boolean(liveStorage),
@@ -1825,7 +2523,7 @@
       liveSnapshot.character.zeny,
       Math.round(weightInfo.weightPct),
       activeBatch ? [activeBatch.itemId, activeBatch.remaining, activeBatch.made, activeBatch.failed] : null,
-      analysis.lines.map((l) => [l.itemId, l.bag, l.stored, l.shortfall, l.willBuyQty, l.subtotal]),
+      analysis.lines.map((l) => [l.itemId, l.bag, l.cart, l.stored, l.shortfall, l.willBuyQty, l.subtotal]),
       prodStatusNotice,
       prodRunLog,
       filtered.length,
@@ -1872,6 +2570,32 @@
 
     // Update body
     body.replaceChildren();
+
+    // Mode switcher when character has Pushcart / MC_PUSHCART (Alchemist / Blacksmith)
+    if (hasCartFeature) {
+      const modeRow = document.createElement("div");
+      modeRow.className = "pq-pharm-mode-bar";
+      const mkModeBtn = (id, label) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `xp-btn small pq-pharm-mode-btn${prodMode === id ? " is-active" : ""}`;
+        b.disabled = Boolean(runningKind);
+        b.textContent = label;
+        b.addEventListener("click", () => {
+          if (prodMode === id) return;
+          prodMode = id;
+          prodStatusNotice = null;
+          if (id === "cart_field") void fetchPartyMembers(true).then(() => enhanceCraftPanels(true));
+          else void enhanceCraftPanels(true);
+        });
+        return b;
+      };
+      modeRow.append(
+        mkModeBtn("town", "城鎮倉庫模式"),
+        mkModeBtn("cart_field", "🛒 推車帶去隊友地圖做")
+      );
+      body.append(modeRow);
+    }
 
     // Blacksmith category pills when multiple categories exist
     if (hasBs) {
@@ -2073,9 +2797,9 @@
 
       const countEl = document.createElement("span");
       countEl.className = "pq-pharm-mat-cnt";
-      countEl.textContent = prodUseStorage && liveStorage
-        ? `有 ${l.bag}+倉${l.stored} / 需 ${l.needed}`
-        : `有 ${l.bag} / 需 ${l.needed}`;
+      const cartPart = l.cart > 0 ? `+車${l.cart}` : "";
+      const storPart = prodUseStorage && liveStorage ? `+倉${l.stored}` : "";
+      countEl.textContent = `有 ${l.bag}${cartPart}${storPart} / 需 ${l.needed}`;
 
       const srcEl = document.createElement("span");
       srcEl.className = "pq-pharm-mat-src";
@@ -2139,76 +2863,224 @@
       body.append(warn);
     }
 
-    // Options
-    const optGrid = document.createElement("div");
-    optGrid.className = "pq-pharm-opts";
-    const mkOpt = (checked, text, onChange) => {
-      const lbl = document.createElement("label");
-      lbl.className = "pq-pharm-check";
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = checked;
-      cb.disabled = Boolean(runningKind);
-      cb.addEventListener("change", () => {
-        onChange(cb.checked);
-        prodStatusNotice = null;
+    if (prodMode === "cart_field" && hasCartFeature) {
+      // Pushcart + Teammate Map section
+      const cartBox = document.createElement("div");
+      cartBox.className = "pq-pharm-cart-box";
+
+      if (!liveSnapshot.cart) {
+        const warn = document.createElement("div");
+        warn.className = "pq-pharm-warn";
+        warn.textContent = "⚠ 尚未租用手推車，請先在有卡普拉的城鎮租用手推車。";
+        cartBox.append(warn);
+      } else if (liveSnapshot.vend) {
+        const warn = document.createElement("div");
+        warn.className = "pq-pharm-warn";
+        warn.textContent = "⚠ 目前擺攤中，請先收攤才能將材料塞入手推車或取出。";
+        cartBox.append(warn);
+      } else if (cartCap) {
+        const capLine = document.createElement("div");
+        capLine.className = "pq-pharm-cart-cap";
+        capLine.textContent = `推車 ${Math.round(cartCap.cartWeight).toLocaleString()} / ${Math.round(cartCap.cartMaxWeight).toLocaleString()} 重 · 背包 ${Math.round(cartCap.bagWeight).toLocaleString()} / ${Math.round(cartCap.weightMax).toLocaleString()} 重 · 本批材料重 ${Math.round(cartCap.totalNeededWeight).toLocaleString()}（單趟最多可載 ${cartCap.maxUnits.toLocaleString()} 份）`;
+        cartBox.append(capLine);
+
+        if (!cartCap.fitsSingleTrip && cartCap.maxUnits > 0) {
+          const over = document.createElement("div");
+          over.className = "pq-pharm-warn";
+          const txt = document.createElement("span");
+          txt.textContent = `⚠ 超過單趟可載重（最多 ${cartCap.maxUnits} 份）`;
+          const capBtn = document.createElement("button");
+          capBtn.type = "button";
+          capBtn.className = "xp-btn small";
+          capBtn.disabled = Boolean(runningKind);
+          capBtn.textContent = `改為單趟上限 ${cartCap.maxUnits}`;
+          capBtn.addEventListener("click", () => {
+            prodTargetQty = Math.max(1, cartCap.maxUnits);
+            prodStatusNotice = null;
+            void enhanceCraftPanels(true);
+          });
+          over.append(txt, capBtn);
+          cartBox.append(over);
+        }
+      }
+
+      // Teammate map selector
+      const partyRow = document.createElement("div");
+      partyRow.className = "pq-pharm-party-row";
+      const pLbl = document.createElement("span");
+      pLbl.textContent = "目標地圖：";
+      const pSel = document.createElement("select");
+      pSel.className = "xp-input pq-pharm-select";
+      pSel.disabled = Boolean(runningKind);
+      pSel.setAttribute("aria-label", "選擇隊友地圖");
+      const stayOpt = document.createElement("option");
+      stayOpt.value = "";
+      stayOpt.textContent = `不傳送（留在目前地圖：${mapNameById.get(liveSnapshot.mapId) || liveSnapshot.mapId}）`;
+      pSel.append(stayOpt);
+      for (const m of partyMembers) {
+        const opt = document.createElement("option");
+        opt.value = m.mapId;
+        opt.textContent = `隊友 ${m.name}：${m.mapName}${m.running ? "（掛機中）" : ""}`;
+        if (cartTargetMapId === m.mapId) opt.selected = true;
+        pSel.append(opt);
+      }
+      pSel.addEventListener("change", () => {
+        cartTargetMapId = pSel.value;
         void enhanceCraftPanels(true);
       });
-      lbl.append(cb, document.createTextNode(text));
-      return lbl;
-    };
-    optGrid.append(
-      mkOpt(prodAutoBuyShop, analysis.isInstant ? "自動採買商店工具與材料（熔礦爐／鐵鎚等）" : "自動採買商店材料與工具（藥缽／空瓶／空試管／藥水等）", (v) => { prodAutoBuyShop = v; })
-    );
-    if (analysis.lines.some((l) => l.isManual)) {
-      optGrid.append(mkOpt(prodAutoBuyManual, "缺製作說明書時自動購買（10萬–24萬 Z）", (v) => { prodAutoBuyManual = v; }));
-    }
-    optGrid.append(
-      mkOpt(
-        prodUseStorage,
-        analysis.isInstant
-          ? "優先使用倉庫並自動分批領料／成品存倉"
-          : "優先使用倉庫並搭配倉庫來回（超重自動分批買＋存倉）",
-        (v) => { prodUseStorage = v; }
-      )
-    );
-    if (!analysis.isInstant) {
-      optGrid.append(mkOpt(prodSelfBuffs, "坐下批次時自動補放對自己的輔助增益", (v) => { prodSelfBuffs = v; }));
-    }
-    optGrid.append(mkOpt(prodReturnOrigin, "採買完自動傳回原本城鎮", (v) => { prodReturnOrigin = v; }));
-    body.append(optGrid);
-
-    // Actions
-    const actions = document.createElement("div");
-    actions.className = "pq-pharm-actions";
-    const goBtn = document.createElement("button");
-    goBtn.type = "button";
-    goBtn.className = "xp-btn small pq-pharm-go-btn";
-    goBtn.disabled = Boolean(runningKind) || Boolean(activeBatch) || !analysis.canCraftNow;
-    goBtn.textContent = runningKind === "produce" ? "執行中…" : "一鍵自動採買並開始製作";
-    goBtn.addEventListener("click", () => { void runProduceAutomation("buy_and_brew"); });
-    actions.append(goBtn);
-
-    const buyOnlyBtn = document.createElement("button");
-    buyOnlyBtn.type = "button";
-    buyOnlyBtn.className = "xp-btn small";
-    buyOnlyBtn.disabled = Boolean(runningKind) || !analysis.hasAnyBuy || analysis.zenyShortfall > 0;
-    buyOnlyBtn.textContent = "僅自動採買缺料";
-    buyOnlyBtn.addEventListener("click", () => { void runProduceAutomation("buy_only"); });
-    actions.append(buyOnlyBtn);
-
-    if (runningKind === "produce") {
-      const stopBtn = document.createElement("button");
-      stopBtn.type = "button";
-      stopBtn.className = "xp-btn small pq-pharm-stop-btn";
-      stopBtn.textContent = "停止自動化";
-      stopBtn.addEventListener("click", () => {
-        abortRequested = true;
-        pushLog("produce", "正在中止…");
+      const refPartyBtn = document.createElement("button");
+      refPartyBtn.type = "button";
+      refPartyBtn.className = "xp-btn small";
+      refPartyBtn.disabled = Boolean(runningKind) || partyLoading;
+      refPartyBtn.textContent = partyLoading ? "讀取中…" : "更新隊伍";
+      refPartyBtn.addEventListener("click", async () => {
+        await fetchPartyMembers(true);
+        void enhanceCraftPanels(true);
       });
-      actions.append(stopBtn);
+      partyRow.append(pLbl, pSel, refPartyBtn);
+      cartBox.append(partyRow);
+
+      // Cart mode options
+      const optGrid = document.createElement("div");
+      optGrid.className = "pq-pharm-opts";
+      const mkOpt = (checked, text, onChange) => {
+        const lbl = document.createElement("label");
+        lbl.className = "pq-pharm-check";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = checked;
+        cb.disabled = Boolean(runningKind);
+        cb.addEventListener("change", () => {
+          onChange(cb.checked);
+          prodStatusNotice = null;
+          void enhanceCraftPanels(true);
+        });
+        lbl.append(cb, document.createTextNode(text));
+        return lbl;
+      };
+      optGrid.append(
+        mkOpt(prodAutoBuyShop, "先自動採買商店材料與工具並直接塞進手推車", (v) => { prodAutoBuyShop = v; }),
+        mkOpt(prodUseStorage, "優先從倉庫取出材料裝車", (v) => { prodUseStorage = v; }),
+        mkOpt(cartKeepBagUnder50, "維持背包負重 < 50%（方便野外掛機自然回 SP）", (v) => { cartKeepBagUnder50 = v; }),
+        mkOpt(cartAutoStartField, "抵達隊友地圖後自動開始掛機（接隊友增益＋自然回 SP）", (v) => { cartAutoStartField = v; }),
+        mkOpt(cartAutoDrinkSp, "野外製作 SP 不足時自動喝背包 SP 藥水", (v) => { cartAutoDrinkSp = v; })
+      );
+      if (analysis.lines.some((l) => l.isManual)) {
+        optGrid.append(mkOpt(prodAutoBuyManual, "缺製作說明書時自動購買（10萬–24萬 Z）", (v) => { prodAutoBuyManual = v; }));
+      }
+      cartBox.append(optGrid);
+
+      const cartReady = Boolean(liveSnapshot.cart) && !liveSnapshot.vend;
+      const canPack = cartReady && analysis.canCraftNow && Boolean(cartCap?.fitsSingleTrip);
+      const actions = document.createElement("div");
+      actions.className = "pq-pharm-actions";
+
+      const fullBtn = document.createElement("button");
+      fullBtn.type = "button";
+      fullBtn.className = "xp-btn small pq-pharm-go-btn";
+      fullBtn.disabled = Boolean(runningKind) || !canPack;
+      fullBtn.textContent = runningKind === "produce" ? "執行中…" : "一鍵塞車→傳隊友圖→開做";
+      fullBtn.addEventListener("click", () => { void runCartFieldProduce("full"); });
+
+      const packOnlyBtn = document.createElement("button");
+      packOnlyBtn.type = "button";
+      packOnlyBtn.className = "xp-btn small";
+      packOnlyBtn.disabled = Boolean(runningKind) || !canPack;
+      packOnlyBtn.textContent = "僅塞車（並傳隊友圖等增益）";
+      packOnlyBtn.addEventListener("click", () => { void runCartFieldProduce("pack_and_warp"); });
+
+      const brewHereBtn = document.createElement("button");
+      brewHereBtn.type = "button";
+      brewHereBtn.className = "xp-btn small";
+      brewHereBtn.disabled = Boolean(runningKind) || !cartReady;
+      brewHereBtn.textContent = "在目前地圖用推車製作";
+      brewHereBtn.addEventListener("click", () => { void runCartFieldProduce("brew_here"); });
+
+      actions.append(fullBtn, packOnlyBtn, brewHereBtn);
+      if (runningKind === "produce") {
+        const stopBtn = document.createElement("button");
+        stopBtn.type = "button";
+        stopBtn.className = "xp-btn small pq-pharm-stop-btn";
+        stopBtn.textContent = "停止自動化";
+        stopBtn.addEventListener("click", () => {
+          abortRequested = true;
+          pushLog("produce", "正在中止…");
+        });
+        actions.append(stopBtn);
+      }
+      cartBox.append(actions);
+      body.append(cartBox);
+    } else {
+      // Town / Kafra Storage mode options & actions
+      const optGrid = document.createElement("div");
+      optGrid.className = "pq-pharm-opts";
+      const mkOpt = (checked, text, onChange) => {
+        const lbl = document.createElement("label");
+        lbl.className = "pq-pharm-check";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = checked;
+        cb.disabled = Boolean(runningKind);
+        cb.addEventListener("change", () => {
+          onChange(cb.checked);
+          prodStatusNotice = null;
+          void enhanceCraftPanels(true);
+        });
+        lbl.append(cb, document.createTextNode(text));
+        return lbl;
+      };
+      optGrid.append(
+        mkOpt(prodAutoBuyShop, analysis.isInstant ? "自動採買商店工具與材料（熔礦爐／鐵鎚等）" : "自動採買商店材料與工具（藥缽／空瓶／空試管／藥水等）", (v) => { prodAutoBuyShop = v; })
+      );
+      if (analysis.lines.some((l) => l.isManual)) {
+        optGrid.append(mkOpt(prodAutoBuyManual, "缺製作說明書時自動購買（10萬–24萬 Z）", (v) => { prodAutoBuyManual = v; }));
+      }
+      optGrid.append(
+        mkOpt(
+          prodUseStorage,
+          analysis.isInstant
+            ? "優先使用倉庫並自動分批領料／成品存倉"
+            : "優先使用倉庫並搭配倉庫來回（超重自動分批買＋存倉）",
+          (v) => { prodUseStorage = v; }
+        )
+      );
+      if (!analysis.isInstant) {
+        optGrid.append(mkOpt(prodSelfBuffs, "坐下批次時自動補放對自己的輔助增益", (v) => { prodSelfBuffs = v; }));
+      }
+      optGrid.append(mkOpt(prodReturnOrigin, "採買完自動傳回原本城鎮", (v) => { prodReturnOrigin = v; }));
+      body.append(optGrid);
+
+      const actions = document.createElement("div");
+      actions.className = "pq-pharm-actions";
+      const goBtn = document.createElement("button");
+      goBtn.type = "button";
+      goBtn.className = "xp-btn small pq-pharm-go-btn";
+      goBtn.disabled = Boolean(runningKind) || Boolean(activeBatch) || !analysis.canCraftNow;
+      goBtn.textContent = runningKind === "produce" ? "執行中…" : "一鍵自動採買並開始製作";
+      goBtn.addEventListener("click", () => { void runProduceAutomation("buy_and_brew"); });
+      actions.append(goBtn);
+
+      const buyOnlyBtn = document.createElement("button");
+      buyOnlyBtn.type = "button";
+      buyOnlyBtn.className = "xp-btn small";
+      buyOnlyBtn.disabled = Boolean(runningKind) || !analysis.hasAnyBuy || analysis.zenyShortfall > 0;
+      buyOnlyBtn.textContent = "僅自動採買缺料";
+      buyOnlyBtn.addEventListener("click", () => { void runProduceAutomation("buy_only"); });
+      actions.append(buyOnlyBtn);
+
+      if (runningKind === "produce") {
+        const stopBtn = document.createElement("button");
+        stopBtn.type = "button";
+        stopBtn.className = "xp-btn small pq-pharm-stop-btn";
+        stopBtn.textContent = "停止自動化";
+        stopBtn.addEventListener("click", () => {
+          abortRequested = true;
+          pushLog("produce", "正在中止…");
+        });
+        actions.append(stopBtn);
+      }
+      body.append(actions);
     }
-    body.append(actions);
 
     if (prodRunLog.length > 0 && runningKind === "produce") {
       const logBox = document.createElement("div");

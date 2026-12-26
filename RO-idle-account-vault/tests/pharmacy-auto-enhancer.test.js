@@ -300,3 +300,62 @@ test("CatalogCache builds unified craftCatalog with Blacksmith tools, produce re
   assert.equal(arrowAnalysis.totalBuyZeny, 30000);
   assert.equal(arrowAnalysis.outputs.find((o) => o.itemId === 1756).totalQty, 1500);
 });
+
+test("Pushcart carry capacity, cart-aware analysis, refill planning, and SP potion lookup", () => {
+  const cat = makeSampleCatalog();
+  const weights = Object.fromEntries(Object.entries(cat.items).map(([k, v]) => [k, v.w]));
+  // Alchemist with 7000 bag weight + 8000 Pushcart (not vending!)
+  const snap = {
+    mapId: "prontera",
+    weightPercent: 5,
+    character: {
+      jobLv: 70,
+      sp: 100,
+      zeny: 2000000,
+      skills: { AM_PHARMACY: 10, AM_LEARNINGPOTION: 10, MC_DISCOUNT: 10, MC_PUSHCART: 10 },
+      stats: { int: 50, dex: 99, luk: 99 },
+    },
+    derived: { weightMax: 7000, total: { int: 50, dex: 99, luk: 99 } },
+    inventory: [
+      { uid: 1, itemId: 7133, qty: 1 }, // 纖細藥水製作說明書
+      { uid: 2, itemId: 505, qty: 10 }, // 藍色藥水 (SP potion)
+    ],
+    cart: {
+      weight: 3000,
+      maxWeight: 8000,
+      maxSlots: 100,
+      items: [
+        { uid: 201, itemId: 504, qty: 200 }, // 200 White Potions already in cart (3000 weight)
+      ],
+    },
+    equipment: {},
+    config: { spPotion: { enabled: true, items: [505] } },
+  };
+  const storage = {
+    items: [
+      { sid: 1, itemId: 1061, qty: 500 }, // 魔女之星沙
+    ],
+  };
+
+  const recipe = cat.recipes.find((r) => r.item === 547);
+  // 400 Slim White = 400 * 18 = 7200 weight (> 7000 bag max, easily fits in 8000 cart + 3360 bag budget!)
+  const analysis = Pharm.analyzeProduceRecipe(snap, storage, cat, recipe, 400, { useStorage: true, autoBuyShop: true });
+  // Already has 200 White Potions in cart -> only needs to buy 200 more!
+  assert.equal(analysis.lines.find((l) => l.itemId === 504).cart, 200);
+  assert.equal(analysis.lines.find((l) => l.itemId === 504).willBuyQty, 200);
+
+  const cap = Pharm.computeCartCarryCapacity(snap, analysis, weights, { keepBagUnder50: true });
+  assert.equal(cap.hasCart, true);
+  assert.equal(cap.perUnitMatWeight, 18);
+  assert.equal(cap.totalNeededWeight, 7200);
+  assert.equal(cap.fitsSingleTrip, true);
+  assert.ok(cap.maxUnits >= 600);
+
+  // Plan cart refill for a batch of 80: should take 80 of 504 from cart uid 201
+  const takes = Pharm.planCartRefillTakes(snap, analysis, 80);
+  assert.deepEqual(takes, [{ uid: 201, qty: 80, itemId: 504, name: "白色藥水" }]);
+
+  // SP potion lookup prefers configured spPotion in bag
+  const spPot = Pharm.findBagSpPotionStack(snap, { "505": { n: "藍色藥水", u: ["sp"] } });
+  assert.deepEqual(spPot, { uid: 2, itemId: 505, name: "藍色藥水" });
+});
