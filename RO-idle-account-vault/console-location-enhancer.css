@@ -38,9 +38,10 @@
 
 .pq-loc-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 3px 6px;
   min-width: 0;
 }
 
@@ -49,7 +50,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .pq-loc-head-title {
@@ -71,6 +72,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  max-width: 100%;
   padding: 0 5px;
   height: 16px;
   border-radius: 999px;
@@ -80,6 +82,9 @@
   font-size: 10px;
   line-height: 1;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -131,6 +136,13 @@
 }
 
 .pq-loc-cur-map {
+  appearance: none;
+  border: 0;
+  border-bottom: 1px dotted rgba(147, 197, 253, 0.42);
+  background: transparent;
+  padding: 0 0 1px;
+  text-align: left;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 700;
   color: var(--text, inherit);
@@ -138,6 +150,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.pq-loc-cur-map:hover {
+  color: #93c5fd;
+  border-bottom-color: #93c5fd;
+  border-bottom-style: solid;
 }
 
 .pq-loc-save-row {
@@ -333,6 +352,25 @@
 }
 
 /* 3. 地圖輪替 + MVP 狀態 */
+.pq-loc-rot-banner {
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(96, 165, 250, 0.38);
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.pq-loc-rot-banner.is-warn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
 .pq-loc-rot-status {
   display: flex;
   align-items: center;
@@ -678,6 +716,14 @@
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
   font-size: 12px;
   line-height: 1.4;
+}
+
+.pq-map-modal.is-info-mode {
+  width: min(500px, 100%);
+}
+
+.pq-map-detail-pane.is-full {
+  flex: 1 1 auto;
 }
 
 .pq-map-modal-head {
@@ -1054,11 +1100,281 @@
 }
 
 .pq-map-chip {
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));
   background: var(--face-2, rgba(15, 23, 42, 0.35));
+  color: var(--text, #e2e8f0);
+  font-family: inherit;
   font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.pq-map-chip.is-clickable {
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.pq-map-chip.is-clickable:hover {
+  border-color: var(--select, #60a5fa);
+  background: rgba(59, 130, 246, 0.18);
+}
+
+.pq-map-chip.is-more {
+  color: #93c5fd;
+  border-style: dashed;
+}
+
+/* 怪物 / 道具詳情下鑽頁 */
+.pq-detail-nav {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.22));
+}
+
+.pq-entity-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.24));
+}
+
+.pq-entity-art {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));
+  background: rgba(8, 12, 22, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.pq-entity-art.is-item {
+  width: 48px;
+  height: 48px;
+}
+
+.pq-entity-art[hidden] {
+  display: none !important;
+}
+
+.pq-entity-sprite {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.pq-entity-item-ico {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.pq-entity-head-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pq-entity-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.pq-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.pq-stat-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--face-2, rgba(15, 23, 42, 0.4));
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 10.5px;
+}
+
+.pq-stat-k {
+  color: var(--text-dim, #94a3b8);
+}
+
+.pq-stat-v {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-entity-subline {
+  font-size: 10.5px;
+  color: var(--text-dim, #94a3b8);
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-elem-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pq-elem-pill {
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: var(--face-2, rgba(15, 23, 42, 0.35));
+  color: var(--text-dim, #94a3b8);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-elem-pill.is-weak {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  font-weight: 600;
+}
+
+.pq-elem-pill.is-weak-hi {
+  border-color: rgba(52, 211, 153, 0.7);
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  font-weight: 700;
+}
+
+.pq-elem-pill.is-resist {
+  border-color: rgba(248, 113, 113, 0.38);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+
+.pq-item-desc {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));
+  background: rgba(8, 12, 22, 0.55);
+  white-space: pre-line;
+  font-size: 11px;
+  line-height: 1.48;
+}
+
+.pq-spec-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.pq-spec-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--face-2, rgba(15, 23, 42, 0.35));
+  font-size: 10.5px;
+}
+
+.pq-spec-k {
+  color: var(--text-dim, #94a3b8);
+}
+
+.pq-spec-v {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.pq-entity-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.pq-entity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: var(--face-2, rgba(15, 23, 42, 0.38));
+  color: var(--text, #e2e8f0);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pq-entity-row:hover {
+  border-color: var(--select, #60a5fa);
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.pq-entity-row.is-card {
+  border-color: rgba(192, 132, 252, 0.42);
+  background: rgba(168, 85, 247, 0.12);
+}
+
+.pq-entity-row-l {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pq-entity-row-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pq-entity-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.pq-entity-row-sub {
+  font-size: 10px;
+  color: var(--text-dim, #94a3b8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pq-entity-row-r {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--text-dim, #94a3b8);
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-mini-ico {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.pq-mini-ico[hidden] {
+  display: none !important;
 }
 
 .pq-map-chip.is-mvp {

@@ -6,7 +6,340 @@
   const WARP_FEE_FREE_MAP_LV = 30;
   const WARP_PORTAL_SKILL = "AL_WARP";
   const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
-  const MAP_THUMB_PATH_RE = /^client\/(?:map\/[^/]+\.png|backdrop\/map\/[^/]+\.jpg)$/;
+  const MAP_THUMB_PATH_RE = /^client\/(?:map\/[^/]+\.png|backdrop\/map\/[^/]+\.jpg|monster\/\d+\.png|item\/\d+\.png)$/;
+
+  const ELEMENTS_ORDER = ["neutral", "water", "earth", "fire", "wind", "poison", "holy", "dark", "ghost", "undead"];
+  const ELEMENT_NAMES = {
+    neutral: "無", water: "水", earth: "地", fire: "火", wind: "風",
+    poison: "毒", holy: "聖", dark: "暗", ghost: "念", undead: "不死",
+  };
+  const RACE_NAMES = {
+    formless: "無形", undead: "不死", brute: "動物", plant: "植物", insect: "昆蟲",
+    fish: "魚貝", demon: "惡魔", demihuman: "人形", angel: "天使", dragon: "龍族",
+  };
+  const SIZE_NAMES = { small: "小型", medium: "中型", large: "大型" };
+  const CATEGORY_NAMES = {
+    consumable: "消耗品", equipment: "裝備", ammo: "箭矢", card: "卡片", material: "材料", etc: "其他",
+  };
+  const EQUIP_SLOT_NAMES = {
+    weapon: "武器", shield: "盾牌", armor: "鎧甲", garment: "披肩", shoes: "鞋子",
+    headTop: "頭上", headMid: "頭中", headLow: "頭下", accessory1: "飾品", accessory2: "飾品",
+  };
+  const CARD_SLOT_NAMES = {
+    weapon: "武器", armor: "鎧甲", shield: "盾牌", garment: "披肩", shoes: "鞋子",
+    headgear: "頭飾", accessory: "飾品", any: "任意裝備",
+  };
+  const WEAPON_NAMES = {
+    fist: "空手", dagger: "短劍", "1hSword": "單手劍", "2hSword": "雙手劍",
+    "1hSpear": "單手矛", "2hSpear": "雙手矛", "1hAxe": "單手斧", "2hAxe": "雙手斧",
+    mace: "鈍器", "2hMace": "雙手鈍器", staff: "手杖", "2hStaff": "雙手杖",
+    bow: "弓", knuckle: "拳套", instrument: "樂器", whip: "鞭子", book: "書", katar: "拳刃",
+  };
+  // Pre-Renewal attribute table: [defLv - 1][atkIdx][defIdx]
+  const ATTRIBUTE_TABLE = [
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 25, 100],
+      [100, 25, 100, 150, 50, 100, 75, 100, 100, 100],
+      [100, 100, 100, 50, 150, 100, 75, 100, 100, 100],
+      [100, 50, 150, 25, 100, 100, 75, 100, 100, 125],
+      [100, 175, 50, 100, 25, 100, 75, 100, 100, 100],
+      [100, 100, 125, 125, 125, 0, 75, 50, 100, -25],
+      [100, 100, 100, 100, 100, 100, 0, 125, 100, 150],
+      [100, 100, 100, 100, 100, 50, 125, 0, 100, -25],
+      [25, 100, 100, 100, 100, 100, 75, 75, 125, 100],
+      [100, 100, 100, 100, 100, 50, 100, 0, 100, 0],
+    ],
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 25, 100],
+      [100, 0, 100, 175, 25, 100, 50, 75, 100, 100],
+      [100, 100, 50, 25, 175, 100, 50, 75, 100, 100],
+      [100, 25, 175, 0, 100, 100, 50, 75, 100, 150],
+      [100, 175, 25, 100, 0, 100, 50, 75, 100, 100],
+      [100, 75, 125, 125, 125, 0, 50, 25, 75, -50],
+      [100, 100, 100, 100, 100, 100, -25, 150, 100, 175],
+      [100, 100, 100, 100, 100, 25, 150, -25, 100, -50],
+      [0, 75, 75, 75, 75, 75, 50, 50, 150, 125],
+      [100, 75, 75, 75, 75, 25, 125, 0, 100, 0],
+    ],
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 0, 100],
+      [100, -25, 100, 200, 0, 100, 25, 50, 100, 125],
+      [100, 100, 0, 0, 200, 100, 25, 50, 100, 75],
+      [100, 0, 200, -25, 100, 100, 25, 50, 100, 175],
+      [100, 200, 0, 100, -25, 100, 25, 50, 100, 100],
+      [100, 50, 100, 100, 100, 0, 25, 0, 50, -75],
+      [100, 100, 100, 100, 100, 125, -50, 175, 100, 200],
+      [100, 100, 100, 100, 100, 0, 175, -50, 100, -75],
+      [0, 50, 50, 50, 50, 50, 25, 25, 175, 150],
+      [100, 50, 50, 50, 50, 0, 150, 0, 100, 0],
+    ],
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 0, 100],
+      [100, -50, 100, 200, 0, 75, 0, 25, 100, 150],
+      [100, 100, -25, 0, 200, 75, 0, 25, 100, 50],
+      [100, 0, 200, -50, 100, 75, 0, 25, 100, 200],
+      [100, 200, 0, 100, -50, 75, 0, 25, 100, 100],
+      [100, 25, 75, 75, 75, 0, 0, -25, 25, -100],
+      [100, 75, 75, 75, 75, 125, -100, 200, 100, 200],
+      [100, 75, 75, 75, 75, -25, 200, -100, 100, -100],
+      [0, 25, 25, 25, 25, 25, 0, 0, 200, 175],
+      [100, 25, 25, 25, 25, -25, 175, 0, 100, 0],
+    ],
+  ];
+
+  function classifyRotationStatus(rawStatus) {
+    const raw = String(rawStatus || "").trim();
+    if (!raw) return { pillText: "", bannerText: "", isWarn: false };
+    const lead = raw.split("，下一張")[0].trim();
+    const shortLead = lead.replace(/^這張還剩\s*/, "剩 ").trim();
+    if (!shortLead) return { pillText: "", bannerText: "", isWarn: false };
+    const isWarn = shortLead.includes("暫停");
+    if (shortLead.length > 9 || /隊長|跟隨|輪替/.test(shortLead)) {
+      return { pillText: "", bannerText: shortLead, isWarn };
+    }
+    return { pillText: shortLead, bannerText: "", isWarn };
+  }
+
+  function formatDropRate(rate) {
+    const pct = (Number(rate) || 0) / 100;
+    if (pct <= 0) return "0%";
+    return `${+pct.toFixed(2)}%`;
+  }
+
+  function formatRespawnDuration(sec, varSec = 0) {
+    const fmt = (s) => {
+      if (s >= 3600) return `${+(s / 3600).toFixed(2)} 小時`;
+      if (s >= 60) return `${+(s / 60).toFixed(1)} 分`;
+      return `${s} 秒`;
+    };
+    const base = Math.max(0, Number(sec) || 0);
+    const v = Math.max(0, Number(varSec) || 0);
+    if (!base) return "";
+    return v > 0 ? `${fmt(base)}～${fmt(base + v)}` : fmt(base);
+  }
+
+  function getElementModifiers(defElement, defLv = 1) {
+    const defIdx = ELEMENTS_ORDER.indexOf(String(defElement || "neutral"));
+    if (defIdx < 0) return [];
+    const lv = Math.min(4, Math.max(1, Number(defLv) || 1));
+    const table = ATTRIBUTE_TABLE[lv - 1];
+    return ELEMENTS_ORDER.map((atk, i) => ({
+      element: atk,
+      label: ELEMENT_NAMES[atk] || atk,
+      pct: table[i][defIdx],
+    }));
+  }
+
+  function buildMonsterDetailModel(monId, catalogs = {}) {
+    const id = Number(monId);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const idStr = String(id);
+    const dropMob = catalogs.dropCatalog?.monsters?.[idStr] || null;
+    const meta = catalogs.monsterMeta?.[idStr] || null;
+    const det = catalogs.monsterDetails?.[idStr] || null;
+    if (!dropMob && !meta && !det) return null;
+
+    const itemById = new Map();
+    if (catalogs.dropCatalog?.items) {
+      for (const [iid, row] of Object.entries(catalogs.dropCatalog.items)) {
+        if (Array.isArray(row)) itemById.set(Number(iid), String(row[0] || `#${iid}`));
+      }
+    }
+    if (Array.isArray(catalogs.itemLabels)) {
+      for (const row of catalogs.itemLabels) {
+        if (Array.isArray(row) && row.length >= 2 && !itemById.has(Number(row[0]))) {
+          itemById.set(Number(row[0]), String(row[1] || `#${row[0]}`));
+        }
+      }
+    }
+
+    const name = String(dropMob?.[0] || meta?.[0] || `#${id}`);
+    const lv = Number(dropMob?.[1] ?? meta?.[1] ?? 1);
+    const bossCode = dropMob ? Number(dropMob[2] || 0) : (meta?.[3] === "mvp" ? 2 : meta?.[3] === "boss" ? 1 : 0);
+    const kind = bossCode === 2 ? "mvp" : bossCode === 1 ? "boss" : "normal";
+    const aggro = Boolean(dropMob ? dropMob[3] : meta?.[2]);
+    const element = String(dropMob?.[4] || "neutral");
+    const race = String(dropMob?.[5] || "formless");
+    const size = String(dropMob?.[6] || "medium");
+    const elementLv = Number(det?.[5] || 1);
+
+    const rawDrops = Array.isArray(dropMob?.[7]) ? dropMob[7] : [];
+    const drops = [];
+    const mvpDrops = [];
+    for (const d of rawDrops) {
+      if (!Array.isArray(d) || !d[0]) continue;
+      const itemId = Number(d[0]);
+      const rate = Number(d[1] || 0);
+      const dKind = Number(d[2] || 0); // 0=normal, 1=card, 2=mvp
+      const entry = {
+        id: itemId,
+        name: itemById.get(itemId) || `#${itemId}`,
+        rate,
+        rateText: formatDropRate(rate),
+        isCard: dKind === 1,
+        isMvpDrop: dKind === 2,
+      };
+      if (dKind === 2) mvpDrops.push(entry);
+      else drops.push(entry);
+    }
+    drops.sort((a, b) => (b.isCard ? 1 : 0) - (a.isCard ? 1 : 0) || b.rate - a.rate || a.id - b.id);
+
+    const maps = [];
+    const rawMaps = Array.isArray(catalogs.roCatalog) ? catalogs.roCatalog : (Array.isArray(catalogs.roCatalog?.maps) ? catalogs.roCatalog.maps : []);
+    for (const m of rawMaps) {
+      const hit = (Array.isArray(m?.monsters) ? m.monsters : []).find((x) => Number(x?.id) === id);
+      if (!hit) continue;
+      const respawnText = Array.isArray(hit.respawn) ? formatRespawnDuration(hit.respawn[0], hit.respawn[1]) : "";
+      maps.push({
+        id: String(m.id || ""),
+        name: String(m.name || m.id || ""),
+        region: String(m.region || ""),
+        respawnText,
+      });
+    }
+
+    return {
+      id,
+      name,
+      lv,
+      kind,
+      aggro,
+      stationary: Boolean(det?.[14]),
+      element,
+      elementLabel: ELEMENT_NAMES[element] || element,
+      elementLv,
+      race,
+      raceLabel: RACE_NAMES[race] || race,
+      size,
+      sizeLabel: SIZE_NAMES[size] || size,
+      hp: det ? Number(det[0] || 0) : null,
+      atkMin: det ? Number(det[1] || 0) : null,
+      atkMax: det ? Number(det[2] || 0) : null,
+      def: det ? Number(det[3] || 0) : null,
+      mdef: det ? Number(det[4] || 0) : null,
+      baseExp: det ? Number(det[6] || 0) : null,
+      jobExp: det ? Number(det[7] || 0) : null,
+      mvpExp: det ? Number(det[8] || 0) : 0,
+      hit: det ? Number(det[9] || 0) : null,
+      flee: det ? Number(det[10] || 0) : null,
+      range: det ? Number(det[11] || 1) : null,
+      attackDelay: det ? Number(det[12] || 0) : null,
+      walkSpeed: det ? Number(det[13] || 0) : null,
+      stats: Array.isArray(det?.[15]) ? det[15] : null,
+      elementMods: getElementModifiers(element, elementLv),
+      drops,
+      mvpDrops,
+      maps,
+    };
+  }
+
+  function buildItemDetailModel(itemId, catalogs = {}) {
+    const id = Number(itemId);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const idStr = String(id);
+    const dropItem = catalogs.dropCatalog?.items?.[idStr] || null;
+    const det = catalogs.itemDetails?.[idStr] || null;
+    let labelRow = null;
+    if (Array.isArray(catalogs.itemLabels)) {
+      labelRow = catalogs.itemLabels.find((r) => Array.isArray(r) && Number(r[0]) === id) || null;
+    }
+    if (!dropItem && !det && !labelRow) return null;
+
+    const name = String(dropItem?.[0] || labelRow?.[1] || `#${id}`);
+    const category = String(dropItem?.[1] || (labelRow?.[2] === "card" ? "card" : "etc"));
+    const sell = Number(dropItem?.[2] || 0);
+    const weight = Number(dropItem?.[3] || 0);
+    const cardSlots = Number(dropItem?.[4] || 0);
+
+    const eqRow = catalogs.equipReq?.items?.[idStr] || null;
+    const equipLv = eqRow ? Number(eqRow[0] || 0) : 0;
+    const jobIdx = eqRow ? Number(eqRow[1]) : -1;
+    const weaponType = eqRow?.[2] ? String(eqRow[2]) : "";
+    const jobLabels = catalogs.jobLabels && typeof catalogs.jobLabels === "object" ? catalogs.jobLabels : {};
+    let jobsLabel = "";
+    if (category === "equipment") {
+      if (jobIdx < 0) jobsLabel = "全職業";
+      else {
+        const list = catalogs.equipReq?.jobSets?.[jobIdx];
+        jobsLabel = Array.isArray(list) && list.length
+          ? list.map((j) => jobLabels[j] || j).join("、")
+          : "無可用職業";
+      }
+    }
+
+    const slots = Array.isArray(det?.slots) ? det.slots : [];
+    const slotLabels = [...new Set(slots.map((s) => EQUIP_SLOT_NAMES[s] || s))];
+    const slotType = det?.slotType ? String(det.slotType) : "";
+    const ele = det?.ele ? String(det.ele) : "";
+
+    // Build reverse drop sources (which monsters drop this item + their spawn maps)
+    const mapsByMobId = new Map();
+    const rawMaps = Array.isArray(catalogs.roCatalog) ? catalogs.roCatalog : (Array.isArray(catalogs.roCatalog?.maps) ? catalogs.roCatalog.maps : []);
+    for (const m of rawMaps) {
+      for (const mon of (Array.isArray(m?.monsters) ? m.monsters : [])) {
+        const mid = Number(mon?.id || 0);
+        if (!mid) continue;
+        if (!mapsByMobId.has(mid)) mapsByMobId.set(mid, []);
+        mapsByMobId.get(mid).push({ id: String(m.id || ""), name: String(m.name || m.id || "") });
+      }
+    }
+
+    const sources = [];
+    if (catalogs.dropCatalog?.monsters) {
+      for (const [midStr, mRow] of Object.entries(catalogs.dropCatalog.monsters)) {
+        if (!Array.isArray(mRow) || !Array.isArray(mRow[7])) continue;
+        const mId = Number(midStr);
+        for (const d of mRow[7]) {
+          if (!Array.isArray(d) || Number(d[0]) !== id) continue;
+          const rate = Number(d[1] || 0);
+          const dKind = Number(d[2] || 0);
+          const bossCode = Number(mRow[2] || 0);
+          sources.push({
+            monsterId: mId,
+            monsterName: String(mRow[0] || `#${mId}`),
+            monsterLv: Number(mRow[1] || 1),
+            monsterKind: bossCode === 2 ? "mvp" : bossCode === 1 ? "boss" : "normal",
+            rate,
+            rateText: formatDropRate(rate),
+            isCard: dKind === 1,
+            isMvpDrop: dKind === 2,
+            maps: mapsByMobId.get(mId) || [],
+          });
+        }
+      }
+    }
+    sources.sort((a, b) => b.rate - a.rate || a.monsterLv - b.monsterLv || a.monsterId - b.monsterId);
+
+    return {
+      id,
+      name,
+      category,
+      categoryLabel: CATEGORY_NAMES[category] || category,
+      desc: det?.desc ? String(det.desc) : "",
+      sell,
+      buy: det?.buy ? Number(det.buy) : 0,
+      weight,
+      cardSlots,
+      noSell: Boolean(det?.noSell),
+      noTrade: Boolean(det?.noTrade),
+      refineable: Boolean(det?.refineable),
+      atk: det?.atk != null ? Number(det.atk) : null,
+      def: det?.def != null ? Number(det.def) : null,
+      wLv: det?.wLv ? Number(det.wLv) : 0,
+      equipLv,
+      useLv: det?.useLv ? Number(det.useLv) : 0,
+      slots,
+      slotLabels,
+      slotType,
+      slotTypeLabel: slotType ? (CARD_SLOT_NAMES[slotType] || slotType) : "",
+      ele,
+      eleLabel: ele ? (ELEMENT_NAMES[ele] || ele) : "",
+      weaponType,
+      weaponTypeLabel: weaponType ? (WEAPON_NAMES[weaponType] || weaponType) : "",
+      jobsLabel,
+      sources,
+    };
+  }
 
   function toAssetBlob(raw, mimeType = "image/png") {
     if (!raw) return null;
@@ -287,7 +620,7 @@
       });
 
       const rawDrops = Array.isArray(dropsByMap[mid]) ? dropsByMap[mid] : [];
-      const drops = rawDrops.slice(0, 16).map((d) => {
+      const drops = rawDrops.map((d) => {
         const itemId = Number(Array.isArray(d) ? d[0] : 0);
         const isCard = Boolean(Array.isArray(d) ? d[2] : false);
         const rate = Number(Array.isArray(d) ? d[1] : 0);
@@ -400,6 +733,11 @@
     toAssetBlob,
     collectMapThumbEntriesFromPack,
     resolveMapThumbCandidate,
+    classifyRotationStatus,
+    formatDropRate,
+    getElementModifiers,
+    buildMonsterDetailModel,
+    buildItemDetailModel,
   };
 
   root.PQConsoleLocationEnhancer = exported;
@@ -458,12 +796,19 @@
     thumbPackPromise: null,
     thumbPackManifestKey: "",
     thumbUrlCache: new Map(),
+    assetUrlCache: new Map(),
+    rawCatalogs: {},
+    detailCatalogsLoaded: false,
+    detailCatalogsPromise: null,
     modal: {
       open: false,
+      mode: "picker", // "picker" | "info"
       tab: "all",
       region: "",
       query: "",
       selectedId: "",
+      detailStack: [],
+      showAllDrops: false,
       detailRenderSeq: 0,
       backdropEl: null,
       listEl: null,
@@ -529,6 +874,7 @@
         keys: ["roCatalog", "marketTowns", "monsterMeta", "mapDrops", "itemLabels"],
       });
       const cats = res?.ok && res.catalogs ? res.catalogs : {};
+      state.rawCatalogs = { ...state.rawCatalogs, ...cats };
       const nextWatchManifest = res?.meta?.watchManifest && typeof res.meta.watchManifest === "object"
         ? res.meta.watchManifest
         : null;
@@ -549,8 +895,32 @@
         if (!state.mapIdByName.has(e.name)) state.mapIdByName.set(e.name, e.id);
       }
       scheduleSync();
-      if (state.modal.open) renderMapModalBody();
+      if (state.modal.open) {
+        if (state.modal.mode === "picker") renderMapModalBody();
+        else renderMapInfoBody();
+      }
     } catch {}
+  }
+
+  async function ensureDetailCatalogs() {
+    if (state.detailCatalogsLoaded) return state.rawCatalogs;
+    if (state.detailCatalogsPromise) return state.detailCatalogsPromise;
+    state.detailCatalogsPromise = (async () => {
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: "ro-vault:get-catalogs",
+          keys: ["dropCatalog", "monsterDetails", "itemDetails", "equipReq", "jobLabels"],
+        });
+        if (res?.ok && res.catalogs) {
+          state.rawCatalogs = { ...state.rawCatalogs, ...res.catalogs };
+          state.detailCatalogsLoaded = true;
+        }
+      } catch {}
+      return state.rawCatalogs;
+    })().finally(() => {
+      state.detailCatalogsPromise = null;
+    });
+    return state.detailCatalogsPromise;
   }
 
   async function refreshMapPopulation() {
@@ -562,7 +932,10 @@
       const data = await res.json().catch(() => ({}));
       if (data?.maps && typeof data.maps === "object") {
         state.population = data.maps;
-        if (state.modal.open) renderMapModalBody();
+        if (state.modal.open) {
+          if (state.modal.mode === "picker") renderMapModalBody();
+          else renderMapInfoBody();
+        }
       }
     } catch {}
   }
@@ -704,6 +1077,8 @@
   // =========================================================================
   function closeMapModal() {
     state.modal.open = false;
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = false;
     if (state.modal.backdropEl) {
       state.modal.backdropEl.remove();
       state.modal.backdropEl = null;
@@ -717,8 +1092,13 @@
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      closeMapModal();
-    } else if (e.key === "Enter" && e.target === state.modal.searchEl) {
+      if (state.modal.detailStack.length > 0) {
+        state.modal.detailStack.pop();
+        renderActiveDetail();
+      } else {
+        closeMapModal();
+      }
+    } else if (e.key === "Enter" && state.modal.mode === "picker" && e.target === state.modal.searchEl) {
       const sel = state.mapEntryById.get(state.modal.selectedId);
       if (sel && sel.id !== state.snapshot?.mapId && state.snapshot?.activity !== "dead") {
         e.preventDefault();
@@ -755,6 +1135,12 @@
       }
     }
     state.thumbUrlCache.clear();
+    for (const url of state.assetUrlCache.values()) {
+      if (url) {
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+    }
+    state.assetUrlCache.clear();
   }
 
   async function loadLocalMapThumbPack() {
@@ -868,10 +1254,467 @@
     return val;
   }
 
+  async function resolveLocalPackAssetUrl(relPath) {
+    const p = String(relPath || "").trim();
+    if (!p) return "";
+    if (state.assetUrlCache.has(p)) return state.assetUrlCache.get(p) || "";
+    const packEntries = await loadLocalMapThumbPack();
+    if (!packEntries || packEntries.size === 0) return "";
+    const getter = packEntries.get(p);
+    const blob = typeof getter === "function" ? getter() : null;
+    if (!blob) {
+      state.assetUrlCache.set(p, "");
+      return "";
+    }
+    if (state.assetUrlCache.size >= 240) {
+      for (const u of state.assetUrlCache.values()) {
+        if (u) { try { URL.revokeObjectURL(u); } catch {} }
+      }
+      state.assetUrlCache.clear();
+    }
+    const url = URL.createObjectURL(blob);
+    state.assetUrlCache.set(p, url);
+    return url;
+  }
+
+  function pushDetailView(view) {
+    if (!state.modal.open) return;
+    const top = state.modal.detailStack[state.modal.detailStack.length - 1];
+    if (top && top.type === view.type && top.id === view.id) return;
+    state.modal.detailStack.push(view);
+    renderActiveDetail();
+  }
+
+  function selectMapInActiveModal(mapId) {
+    const entry = state.mapEntryById.get(String(mapId || ""));
+    if (!entry) return;
+    state.modal.selectedId = entry.id;
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = false;
+    if (state.modal.mode === "picker") renderMapModalBody();
+    else renderMapInfoBody();
+  }
+
+  function buildDetailBackBar(mapEntry) {
+    const bar = document.createElement("div");
+    bar.className = "pq-detail-nav";
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "pq-loc-mini-btn";
+    backBtn.textContent = state.modal.detailStack.length > 1 ? "← 返回上一層" : `← 返回${mapEntry ? `「${mapEntry.name}」` : "地圖"}`;
+    backBtn.addEventListener("click", () => {
+      state.modal.detailStack.pop();
+      renderActiveDetail();
+    });
+    bar.append(backBtn);
+    if (state.modal.detailStack.length > 1) {
+      const rootBtn = document.createElement("button");
+      rootBtn.type = "button";
+      rootBtn.className = "pq-loc-mini-btn";
+      rootBtn.textContent = "🗺 回到地圖";
+      rootBtn.addEventListener("click", () => {
+        state.modal.detailStack = [];
+        renderActiveDetail();
+      });
+      bar.append(rootBtn);
+    }
+    return bar;
+  }
+
+  function renderMonsterDetailInto(detail, monId, mapEntry, renderSeq) {
+    detail.replaceChildren();
+    detail.append(buildDetailBackBar(mapEntry));
+
+    if (!state.detailCatalogsLoaded) {
+      const loading = document.createElement("div");
+      loading.className = "pq-map-empty";
+      loading.textContent = "正在載入怪物詳細資料…";
+      detail.append(loading);
+      void ensureDetailCatalogs().then(() => {
+        if (!state.modal.open || state.modal.detailRenderSeq !== renderSeq) return;
+        renderActiveDetail();
+      });
+      return;
+    }
+
+    const model = buildMonsterDetailModel(monId, state.rawCatalogs);
+    if (!model) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = `找不到怪物 #${monId} 的詳細資料。`;
+      detail.append(emp);
+      return;
+    }
+
+    const head = document.createElement("div");
+    head.className = "pq-entity-head";
+    const spriteWrap = document.createElement("div");
+    spriteWrap.className = "pq-entity-art";
+    spriteWrap.hidden = true;
+    const spriteImg = document.createElement("img");
+    spriteImg.className = "pq-entity-sprite";
+    spriteImg.alt = model.name;
+    spriteImg.addEventListener("error", () => { spriteWrap.hidden = true; });
+    spriteWrap.append(spriteImg);
+
+    const spritePath = `client/monster/${model.id}.png`;
+    if (state.assetUrlCache.has(spritePath)) {
+      const u = state.assetUrlCache.get(spritePath);
+      if (u) { spriteImg.src = u; spriteWrap.hidden = false; }
+    } else {
+      void resolveLocalPackAssetUrl(spritePath).then((u) => {
+        if (!u || !state.modal.open || state.modal.detailRenderSeq !== renderSeq || !spriteWrap.isConnected) return;
+        spriteImg.src = u;
+        spriteWrap.hidden = false;
+      });
+    }
+
+    const info = document.createElement("div");
+    info.className = "pq-entity-head-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "pq-entity-title-row";
+    const nm = document.createElement("span");
+    nm.className = "pq-map-detail-name";
+    nm.textContent = model.name;
+    titleRow.append(nm);
+    if (model.kind === "mvp") {
+      const b = document.createElement("span");
+      b.className = "pq-loc-badge is-danger";
+      b.textContent = "MVP";
+      titleRow.append(b);
+    } else if (model.kind === "boss") {
+      const b = document.createElement("span");
+      b.className = "pq-loc-badge is-warn";
+      b.textContent = "Boss";
+      titleRow.append(b);
+    }
+    const beh = document.createElement("span");
+    beh.className = `pq-loc-badge${model.aggro ? " is-danger" : ""}`;
+    beh.textContent = model.stationary ? "定點" : model.aggro ? "主動" : "被動";
+    titleRow.append(beh);
+
+    const sub = document.createElement("div");
+    sub.className = "pq-map-detail-meta";
+    sub.textContent = `#${model.id} · Lv.${model.lv} · ${model.raceLabel} · ${model.sizeLabel} · ${model.elementLabel}${model.elementLv}`;
+    info.append(titleRow, sub);
+    head.append(spriteWrap, info);
+    detail.append(head);
+
+    // Core stats grid
+    if (model.hp != null) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = "基本數值";
+      const grid = document.createElement("div");
+      grid.className = "pq-stat-grid";
+      const rows = [
+        ["HP", model.hp.toLocaleString()],
+        ["ATK", model.atkMin === model.atkMax ? model.atkMin.toLocaleString() : `${model.atkMin.toLocaleString()}–${model.atkMax.toLocaleString()}`],
+        ["DEF / MDEF", `${model.def} / ${model.mdef}`],
+        ["命中 / 迴避", `${model.hit} / ${model.flee}`],
+        ["Base EXP", model.baseExp.toLocaleString()],
+        ["Job EXP", model.jobExp.toLocaleString()],
+      ];
+      if (model.mvpExp > 0) rows.push(["MVP EXP", model.mvpExp.toLocaleString()]);
+      if (model.range) rows.push(["攻距 / 攻速", `${model.range} 格 · ${(model.attackDelay / 1000).toFixed(2)}s`]);
+      for (const [k, v] of rows) {
+        const cell = document.createElement("div");
+        cell.className = "pq-stat-cell";
+        const ck = document.createElement("span");
+        ck.className = "pq-stat-k";
+        ck.textContent = k;
+        const cv = document.createElement("span");
+        cv.className = "pq-stat-v";
+        cv.textContent = v;
+        cell.append(ck, cv);
+        grid.append(cell);
+      }
+      sec.append(st, grid);
+      if (model.stats) {
+        const statLine = document.createElement("div");
+        statLine.className = "pq-entity-subline";
+        const keys = ["STR", "AGI", "VIT", "INT", "DEX", "LUK"];
+        statLine.textContent = keys.map((k, i) => `${k} ${model.stats[i] ?? 0}`).join(" · ");
+        sec.append(statLine);
+      }
+      detail.append(sec);
+    }
+
+    // Elemental weakness / resistance
+    if (model.elementMods.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = "受到各屬性攻擊倍率";
+      const wrap = document.createElement("div");
+      wrap.className = "pq-elem-grid";
+      for (const em of model.elementMods) {
+        const pill = document.createElement("span");
+        pill.className = `pq-elem-pill${em.pct >= 150 ? " is-weak-hi" : em.pct > 100 ? " is-weak" : em.pct <= 25 ? " is-resist" : ""}`;
+        pill.textContent = `${em.label} ${em.pct}%`;
+        wrap.append(pill);
+      }
+      sec.append(st, wrap);
+      detail.append(sec);
+    }
+
+    // Drops (clickable -> opens Item Detail!)
+    const renderDropList = (titleText, list) => {
+      if (!list.length) return;
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = titleText;
+      const ul = document.createElement("div");
+      ul.className = "pq-entity-list";
+      for (const d of list) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `pq-entity-row${d.isCard ? " is-card" : ""}`;
+        btn.title = "點擊查看道具詳細資訊";
+        const left = document.createElement("span");
+        left.className = "pq-entity-row-l";
+        const ico = document.createElement("img");
+        ico.className = "pq-mini-ico";
+        ico.alt = "";
+        ico.hidden = true;
+        const itemPath = `client/item/${d.id}.png`;
+        if (state.assetUrlCache.has(itemPath)) {
+          const u = state.assetUrlCache.get(itemPath);
+          if (u) { ico.src = u; ico.hidden = false; }
+        } else {
+          void resolveLocalPackAssetUrl(itemPath).then((u) => {
+            if (!u || !state.modal.open || state.modal.detailRenderSeq !== renderSeq || !ico.isConnected) return;
+            ico.src = u;
+            ico.hidden = false;
+          });
+        }
+        const label = document.createElement("span");
+        label.className = "pq-entity-row-name";
+        label.textContent = `${d.isCard ? "🃏 " : ""}${d.name}`;
+        left.append(ico, label);
+        const rate = document.createElement("span");
+        rate.className = "pq-entity-row-r";
+        rate.textContent = d.rateText;
+        btn.append(left, rate);
+        btn.addEventListener("click", () => pushDetailView({ type: "item", id: d.id }));
+        ul.append(btn);
+      }
+      sec.append(st, ul);
+      detail.append(sec);
+    };
+
+    renderDropList(`掉落與卡片（${model.drops.length} 項，點選看詳情）`, model.drops);
+    renderDropList(`MVP 獎勵（${model.mvpDrops.length} 項）`, model.mvpDrops);
+
+    // Spawn maps
+    if (model.maps.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = `出沒地圖（${model.maps.length} 張）`;
+      const ul = document.createElement("div");
+      ul.className = "pq-entity-list";
+      for (const mp of model.maps) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pq-entity-row";
+        btn.title = "點擊查看這張地圖資訊";
+        const l = document.createElement("span");
+        l.className = "pq-entity-row-name";
+        l.textContent = mp.name;
+        const r = document.createElement("span");
+        r.className = "pq-entity-row-r";
+        r.textContent = mp.respawnText ? `重生 ${mp.respawnText}` : (mp.region || mp.id);
+        btn.append(l, r);
+        btn.addEventListener("click", () => selectMapInActiveModal(mp.id));
+        ul.append(btn);
+      }
+      sec.append(st, ul);
+      detail.append(sec);
+    }
+  }
+
+  function renderItemDetailInto(detail, itemId, mapEntry, renderSeq) {
+    detail.replaceChildren();
+    detail.append(buildDetailBackBar(mapEntry));
+
+    if (!state.detailCatalogsLoaded) {
+      const loading = document.createElement("div");
+      loading.className = "pq-map-empty";
+      loading.textContent = "正在載入道具詳細資料…";
+      detail.append(loading);
+      void ensureDetailCatalogs().then(() => {
+        if (!state.modal.open || state.modal.detailRenderSeq !== renderSeq) return;
+        renderActiveDetail();
+      });
+      return;
+    }
+
+    const model = buildItemDetailModel(itemId, state.rawCatalogs);
+    if (!model) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = `找不到道具 #${itemId} 的詳細資料。`;
+      detail.append(emp);
+      return;
+    }
+
+    const head = document.createElement("div");
+    head.className = "pq-entity-head";
+    const icoWrap = document.createElement("div");
+    icoWrap.className = "pq-entity-art is-item";
+    icoWrap.hidden = true;
+    const icoImg = document.createElement("img");
+    icoImg.className = "pq-entity-item-ico";
+    icoImg.alt = model.name;
+    icoImg.addEventListener("error", () => { icoWrap.hidden = true; });
+    icoWrap.append(icoImg);
+
+    const itemPath = `client/item/${model.id}.png`;
+    if (state.assetUrlCache.has(itemPath)) {
+      const u = state.assetUrlCache.get(itemPath);
+      if (u) { icoImg.src = u; icoWrap.hidden = false; }
+    } else {
+      void resolveLocalPackAssetUrl(itemPath).then((u) => {
+        if (!u || !state.modal.open || state.modal.detailRenderSeq !== renderSeq || !icoWrap.isConnected) return;
+        icoImg.src = u;
+        icoWrap.hidden = false;
+      });
+    }
+
+    const info = document.createElement("div");
+    info.className = "pq-entity-head-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "pq-entity-title-row";
+    const nm = document.createElement("span");
+    nm.className = "pq-map-detail-name";
+    nm.textContent = `${model.name}${model.cardSlots > 0 ? ` [${model.cardSlots}]` : ""}`;
+    titleRow.append(nm);
+    const catBadge = document.createElement("span");
+    catBadge.className = `pq-loc-badge${model.category === "card" ? " is-accent" : ""}`;
+    catBadge.textContent = model.categoryLabel;
+    titleRow.append(catBadge);
+
+    const sub = document.createElement("div");
+    sub.className = "pq-map-detail-meta";
+    const subParts = [`#${model.id}`, `重量 ${model.weight}`];
+    if (model.noSell) subParts.push("不可販售");
+    else subParts.push(`賣店 ${model.sell.toLocaleString()} z`);
+    if (model.noTrade) subParts.push("不可交易");
+    sub.textContent = subParts.join(" · ");
+    info.append(titleRow, sub);
+    head.append(icoWrap, info);
+    detail.append(head);
+
+    if (model.desc) {
+      const descBox = document.createElement("div");
+      descBox.className = "pq-item-desc";
+      descBox.textContent = model.desc;
+      detail.append(descBox);
+    }
+
+    // Structured specs
+    const specs = [];
+    if (model.slotLabels.length) specs.push(["裝備位置", model.slotLabels.join(" / ")]);
+    if (model.weaponTypeLabel) specs.push(["武器類型", model.weaponTypeLabel]);
+    if (model.slotTypeLabel) specs.push(["鑲嵌位置", model.slotTypeLabel]);
+    if (model.atk != null && model.atk > 0) specs.push(["攻擊力", String(model.atk)]);
+    if (model.def != null && model.category === "equipment") specs.push(["防禦力", String(model.def)]);
+    if (model.wLv > 0) specs.push(["武器等級", `Lv.${model.wLv}`]);
+    if (model.eleLabel) specs.push(["屬性", model.eleLabel]);
+    if (model.equipLv > 0) specs.push(["裝備等級", `Lv.${model.equipLv} 以上`]);
+    if (model.useLv > 0) specs.push(["使用等級", `Lv.${model.useLv} 以上`]);
+    if (model.category === "equipment") specs.push(["插槽 / 精煉", `${model.cardSlots} 洞 · ${model.refineable ? "可精煉" : "不可精煉"}`]);
+    if (model.jobsLabel) specs.push(["可裝備職業", model.jobsLabel]);
+    if (model.buy > 0) specs.push(["商店買價", `${model.buy.toLocaleString()} Zeny`]);
+
+    if (specs.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = "道具規格";
+      const tbl = document.createElement("div");
+      tbl.className = "pq-spec-list";
+      for (const [k, v] of specs) {
+        const row = document.createElement("div");
+        row.className = "pq-spec-row";
+        const rk = document.createElement("span");
+        rk.className = "pq-spec-k";
+        rk.textContent = k;
+        const rv = document.createElement("span");
+        rv.className = "pq-spec-v";
+        rv.textContent = v;
+        row.append(rk, rv);
+        tbl.append(row);
+      }
+      sec.append(st, tbl);
+      detail.append(sec);
+    }
+
+    // Drop sources (clickable -> opens Monster Detail!)
+    if (model.sources.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = `掉落來源（${model.sources.length} 隻怪物，點選看怪物）`;
+      const ul = document.createElement("div");
+      ul.className = "pq-entity-list";
+      for (const src of model.sources.slice(0, 30)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pq-entity-row";
+        btn.title = "點擊查看怪物詳細資訊";
+        const l = document.createElement("div");
+        l.className = "pq-entity-row-col";
+        const nmLine = document.createElement("span");
+        nmLine.className = "pq-entity-row-name";
+        nmLine.textContent = `${src.monsterKind === "mvp" ? "👑 " : src.monsterKind === "boss" ? "★ " : ""}${src.monsterName} Lv.${src.monsterLv}`;
+        l.append(nmLine);
+        if (src.maps.length) {
+          const mapLine = document.createElement("span");
+          mapLine.className = "pq-entity-row-sub";
+          mapLine.textContent = src.maps.slice(0, 2).map((m) => m.name).join("、") + (src.maps.length > 2 ? ` 等 ${src.maps.length} 張` : "");
+          l.append(mapLine);
+        }
+        const r = document.createElement("span");
+        r.className = "pq-entity-row-r";
+        r.textContent = `${src.isMvpDrop ? "MVP " : ""}${src.rateText}`;
+        btn.append(l, r);
+        btn.addEventListener("click", () => pushDetailView({ type: "monster", id: src.monsterId }));
+        ul.append(btn);
+      }
+      sec.append(st, ul);
+      detail.append(sec);
+    }
+  }
+
+  function renderActiveDetail() {
+    const entry = state.mapEntryById.get(state.modal.selectedId) || null;
+    renderMapModalDetail(entry);
+  }
+
   function renderMapModalDetail(entry) {
     const detail = state.modal.detailEl;
     if (!detail) return;
     const renderSeq = ++state.modal.detailRenderSeq;
+    const topView = state.modal.detailStack[state.modal.detailStack.length - 1] || null;
+    if (topView?.type === "monster") {
+      renderMonsterDetailInto(detail, topView.id, entry, renderSeq);
+      return;
+    }
+    if (topView?.type === "item") {
+      renderItemDetailInto(detail, topView.id, entry, renderSeq);
+      return;
+    }
+
     detail.replaceChildren();
     const curMapId = String(state.snapshot?.mapId || "");
     const dead = state.snapshot?.activity === "dead";
@@ -879,7 +1722,9 @@
     if (!entry) {
       const emp = document.createElement("div");
       emp.className = "pq-map-empty";
-      emp.textContent = "請從左側選擇一張地圖查看怪物、掉落與傳送費。";
+      emp.textContent = state.mapEntries.length === 0
+        ? "正在載入地圖目錄…"
+        : "請從左側選擇一張地圖查看怪物、掉落與傳送費。";
       detail.append(emp);
       if (state.modal.footInfoEl) state.modal.footInfoEl.textContent = "雙擊地圖或按 Enter 可直接前往";
       if (state.modal.goBtnEl) {
@@ -978,39 +1823,60 @@
     costSec.append(costTitle, costVal);
     detail.append(costSec);
 
-    // Monsters
+    // Monsters (clickable chips -> Monster Detail!)
     if (entry.monsters.length > 0) {
       const monSec = document.createElement("div");
       monSec.className = "pq-map-detail-sec";
       const monTitle = document.createElement("div");
       monTitle.className = "pq-map-detail-sec-title";
-      monTitle.textContent = `出沒怪物（${entry.monsters.length} 種）`;
+      monTitle.textContent = `出沒怪物（${entry.monsters.length} 種，點選看詳情）`;
       const wrap = document.createElement("div");
       wrap.className = "pq-map-chip-wrap";
-      for (const m of entry.monsters.slice(0, 24)) {
-        const ch = document.createElement("span");
-        ch.className = `pq-map-chip${m.kind === "mvp" ? " is-mvp" : m.kind === "boss" ? " is-boss" : ""}`;
+      for (const m of entry.monsters.slice(0, 30)) {
+        const ch = document.createElement("button");
+        ch.type = "button";
+        ch.className = `pq-map-chip is-clickable${m.kind === "mvp" ? " is-mvp" : m.kind === "boss" ? " is-boss" : ""}`;
+        ch.dataset.monsterId = String(m.id);
+        ch.title = "點擊查看怪物詳細資訊與掉落";
         ch.textContent = `${m.kind === "mvp" ? "👑 " : m.kind === "boss" ? "★ " : ""}${m.name}${m.lv ? ` Lv.${m.lv}` : ""}`;
+        ch.addEventListener("click", () => pushDetailView({ type: "monster", id: m.id }));
         wrap.append(ch);
       }
       monSec.append(monTitle, wrap);
       detail.append(monSec);
     }
 
-    // Notable drops
+    // Notable drops (clickable chips -> Item Detail!)
     if (entry.drops.length > 0) {
       const dropSec = document.createElement("div");
       dropSec.className = "pq-map-detail-sec";
       const dropTitle = document.createElement("div");
       dropTitle.className = "pq-map-detail-sec-title";
-      dropTitle.textContent = "主要掉落 / 卡片";
+      dropTitle.textContent = `主要掉落 / 卡片（${entry.drops.length} 項，點選看詳情）`;
       const wrap = document.createElement("div");
       wrap.className = "pq-map-chip-wrap";
-      for (const d of entry.drops.slice(0, 14)) {
-        const ch = document.createElement("span");
-        ch.className = `pq-map-chip${d.isCard ? " is-card" : ""}`;
-        ch.textContent = `${d.isCard ? "🃏 " : ""}${d.name}`;
+      const limit = (state.modal.mode === "info" || state.modal.showAllDrops) ? entry.drops.length : 18;
+      for (const d of entry.drops.slice(0, limit)) {
+        const ch = document.createElement("button");
+        ch.type = "button";
+        ch.className = `pq-map-chip is-clickable${d.isCard ? " is-card" : ""}`;
+        ch.dataset.itemId = String(d.id);
+        const rateTxt = d.rate ? formatDropRate(d.rate) : "";
+        ch.title = `點擊查看道具詳細資訊${rateTxt ? `（最高基準掉率 ${rateTxt}）` : ""}`;
+        ch.textContent = `${d.isCard ? "🃏 " : ""}${d.name}${rateTxt ? ` ${rateTxt}` : ""}`;
+        ch.addEventListener("click", () => pushDetailView({ type: "item", id: d.id }));
         wrap.append(ch);
+      }
+      if (entry.drops.length > limit) {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "pq-map-chip is-clickable is-more";
+        moreBtn.textContent = `+ 展開其餘 ${entry.drops.length - limit} 項`;
+        moreBtn.addEventListener("click", () => {
+          state.modal.showAllDrops = true;
+          renderActiveDetail();
+        });
+        wrap.append(moreBtn);
       }
       dropSec.append(dropTitle, wrap);
       detail.append(dropSec);
@@ -1200,6 +2066,8 @@
         row.append(star, main, right);
         row.addEventListener("click", () => {
           state.modal.selectedId = m.id;
+          state.modal.detailStack = [];
+          state.modal.showAllDrops = false;
           for (const el of listEl.querySelectorAll(".pq-map-row.is-selected")) el.classList.remove("is-selected");
           row.classList.add("is-selected");
           renderMapModalDetail(m);
@@ -1214,14 +2082,111 @@
     renderMapModalDetail(state.mapEntryById.get(state.modal.selectedId) || null);
   }
 
+  function renderMapInfoBody() {
+    if (!state.modal.open || state.modal.mode !== "info") return;
+    renderActiveDetail();
+  }
+
+  function openMapInfoModal(mapId) {
+    const targetId = String(mapId || state.snapshot?.mapId || "").trim();
+    if (state.modal.open) closeMapModal();
+    state.modal.open = true;
+    state.modal.mode = "info";
+    state.modal.selectedId = targetId;
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = true;
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "pq-map-modal-backdrop";
+    backdrop.setAttribute("data-pq-map-modal", "1");
+    backdrop.setAttribute("data-pq-map-info-modal", "1");
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeMapModal();
+    });
+
+    const dialog = document.createElement("div");
+    dialog.className = "pq-map-modal is-info-mode";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "地圖資訊");
+
+    const head = document.createElement("div");
+    head.className = "pq-map-modal-head";
+    const headL = document.createElement("div");
+    headL.className = "pq-map-modal-head-l";
+    const title = document.createElement("span");
+    title.className = "pq-map-modal-title";
+    title.textContent = "📍 地圖資訊";
+    headL.append(title);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pq-map-modal-close";
+    closeBtn.textContent = "關閉 ✕";
+    closeBtn.addEventListener("click", closeMapModal);
+    head.append(headL, closeBtn);
+
+    const detailPane = document.createElement("div");
+    detailPane.className = "pq-map-detail-pane is-full";
+
+    const foot = document.createElement("div");
+    foot.className = "pq-map-modal-foot";
+    const footInfo = document.createElement("span");
+    footInfo.className = "pq-map-foot-info";
+    const footActs = document.createElement("div");
+    footActs.className = "pq-map-foot-acts";
+
+    const switchBtn = document.createElement("button");
+    switchBtn.type = "button";
+    switchBtn.className = "pq-loc-mini-btn";
+    switchBtn.textContent = "🗺 切換其他地圖";
+    switchBtn.addEventListener("click", () => {
+      closeMapModal();
+      openMapModal();
+    });
+
+    const goBtn = document.createElement("button");
+    goBtn.type = "button";
+    goBtn.className = "pq-map-go-btn";
+    goBtn.textContent = "已在此地圖";
+    goBtn.disabled = true;
+    goBtn.addEventListener("click", () => {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      if (sel) void executeModalWarp(sel);
+    });
+
+    footActs.append(switchBtn, goBtn);
+    foot.append(footInfo, footActs);
+    dialog.append(head, detailPane, foot);
+    backdrop.append(dialog);
+    document.body.append(backdrop);
+
+    state.modal.backdropEl = backdrop;
+    state.modal.listEl = null;
+    state.modal.detailEl = detailPane;
+    state.modal.footInfoEl = footInfo;
+    state.modal.goBtnEl = goBtn;
+    state.modal.regionSelEl = null;
+    state.modal.searchEl = null;
+
+    document.addEventListener("keydown", onModalKeyDown, true);
+    void loadMapCatalog({ force: state.mapEntries.length === 0 });
+    void ensureDetailCatalogs();
+    void refreshMapPopulation();
+    renderMapInfoBody();
+  }
+
   function openMapModal() {
-    if (state.modal.open) {
+    if (state.modal.open && state.modal.mode === "picker") {
       closeMapModal();
       return;
     }
+    if (state.modal.open) closeMapModal();
     state.modal.open = true;
+    state.modal.mode = "picker";
     state.modal.query = "";
     state.modal.selectedId = "";
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = false;
 
     const backdrop = document.createElement("div");
     backdrop.className = "pq-map-modal-backdrop";
@@ -1354,6 +2319,7 @@
 
     document.addEventListener("keydown", onModalKeyDown, true);
     void loadMapCatalog({ force: state.mapEntries.length === 0 });
+    void ensureDetailCatalogs();
     void refreshMapPopulation();
     renderMapModalBody();
     requestAnimationFrame(() => searchIn.focus());
@@ -1525,8 +2491,13 @@
     heroCard.className = "pq-loc-card";
     const heroTop = document.createElement("div");
     heroTop.className = "pq-loc-hero-top";
-    const curMapEl = document.createElement("span");
+    const curMapEl = document.createElement("button");
+    curMapEl.type = "button";
     curMapEl.className = "pq-loc-cur-map";
+    curMapEl.addEventListener("click", () => {
+      const mid = String(state.snapshot?.mapId || state.mapIdByName.get((curMapEl.textContent || "").trim()) || "");
+      if (mid) openMapInfoModal(mid);
+    });
     const activityPillEl = document.createElement("span");
     activityPillEl.className = "pq-loc-badge is-accent";
     heroTop.append(curMapEl, activityPillEl);
@@ -1570,6 +2541,10 @@
     rotStatusPill.className = "pq-loc-badge is-accent";
     rotHead.append(rotHeadL, rotStatusPill);
 
+    const rotBannerEl = document.createElement("div");
+    rotBannerEl.className = "pq-loc-rot-banner";
+    rotBannerEl.hidden = true;
+
     const rotNextRow = document.createElement("div");
     rotNextRow.className = "pq-loc-rot-status";
     const rotNextLbl = document.createElement("span");
@@ -1610,7 +2585,7 @@
     const mvpListEl = document.createElement("div");
     mvpListEl.className = "pq-loc-mvp-list";
 
-    rotCard.append(rotHead, rotNextRow, mvpBar, mvpListEl);
+    rotCard.append(rotHead, rotBannerEl, rotNextRow, mvpBar, mvpListEl);
 
     // Section 4: Combat & Target Card (in-place HP bar updates -> zero flicker!)
     const combatCard = document.createElement("div");
@@ -1690,6 +2665,7 @@
       rotCard,
       rotStopsPill,
       rotStatusPill,
+      rotBannerEl,
       rotNextRow,
       rotNextBtn,
       mvpBar,
@@ -1728,7 +2704,9 @@
     const curMapName = data.mapName || (curMapId ? mapNameOf(curMapId) : "—");
     if (shell.curMapEl.textContent !== curMapName) {
       shell.curMapEl.textContent = curMapName;
-      shell.curMapEl.title = curMapName;
+      shell.curMapEl.title = curMapName && curMapName !== "—"
+        ? `${curMapName}（點擊查看地圖資訊、怪物與掉落）`
+        : "";
     }
     const actText = data.activityText || (dead ? "死亡" : "—");
     if (shell.activityPillEl.textContent !== actText) {
@@ -1965,12 +2943,18 @@
       shell.rotStopsPill.hidden = items.length === 0;
       if (items.length) shell.rotStopsPill.textContent = `${items.length} 站`;
 
-      const shortStatus = data.rotStatus ? data.rotStatus.split("，下一張")[0].trim().replace(/^這張還剩\s*/, "剩 ") : "";
-      shell.rotStatusPill.hidden = !shortStatus;
-      if (shortStatus) {
-        shell.rotStatusPill.textContent = shortStatus;
+      const rotStatusInfo = classifyRotationStatus(data.rotStatus);
+      shell.rotStatusPill.hidden = !rotStatusInfo.pillText;
+      if (rotStatusInfo.pillText) {
+        shell.rotStatusPill.textContent = rotStatusInfo.pillText;
         shell.rotStatusPill.title = data.rotStatus;
-        shell.rotStatusPill.className = `pq-loc-badge${shortStatus.includes("暫停") ? " is-warn" : " is-accent"}`;
+        shell.rotStatusPill.className = `pq-loc-badge${rotStatusInfo.isWarn ? " is-warn" : " is-accent"}`;
+      }
+      shell.rotBannerEl.hidden = !rotStatusInfo.bannerText;
+      if (rotStatusInfo.bannerText) {
+        shell.rotBannerEl.textContent = rotStatusInfo.bannerText;
+        shell.rotBannerEl.title = data.rotStatus;
+        shell.rotBannerEl.className = `pq-loc-rot-banner${rotStatusInfo.isWarn ? " is-warn" : ""}`;
       }
 
       const nextMatch = data.rotStatus.match(/下一張\s+(.+)$/);

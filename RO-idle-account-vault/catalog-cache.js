@@ -669,15 +669,44 @@
       mapDrops[m.id] = [...cards, ...norms];
     }
 
-    // 2. monsterLabels & monsterMeta & dropCatalog.monsters
+    // 2. monsterLabels & monsterMeta & monsterDetails & dropCatalog.monsters
     const monsterLabels = {};
     const monsterMeta = {};
+    const monsterDetails = {};
     const dropCatalogMonsters = {};
     for (const mob of monsters) {
       const name = resolver.monsterName(mob);
       const idStr = String(mob.id);
+      const lv = Number(mob.lv) || 1;
+      const st = mob.stats && typeof mob.stats === "object" ? mob.stats : {};
+      const str = Number(st.str) || 0;
+      const agi = Number(st.agi) || 0;
+      const vit = Number(st.vit) || 0;
+      const intl = Number(st.int) || 0;
+      const dex = Number(st.dex) || 0;
+      const luk = Number(st.luk) || 0;
+      const atkMin = Array.isArray(mob.atk) ? (Number(mob.atk[0]) || 0) : 0;
+      const atkMax = Array.isArray(mob.atk) ? (Number(mob.atk[1]) || atkMin) : atkMin;
       monsterLabels[idStr] = name;
-      monsterMeta[idStr] = [name, mob.lv || 1, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterMeta[idStr] = [name, lv, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterDetails[idStr] = [
+        Number(mob.hp) || 0,
+        atkMin,
+        atkMax,
+        Number(mob.def) || 0,
+        Number(mob.mdef) || 0,
+        Number(mob.elementLv) || 1,
+        Number(mob.baseExp) || 0,
+        Number(mob.jobExp) || 0,
+        mob.mvpExp != null ? Number(mob.mvpExp) : 0,
+        lv + dex,
+        lv + agi,
+        Number(mob.range) || 1,
+        Number(mob.attackDelay) || 0,
+        Number(mob.walkSpeed) || 0,
+        mob.stationary ? 1 : 0,
+        [str, agi, vit, intl, dex, luk],
+      ];
       const bossCode = mob.boss === "mvp" ? 2 : mob.boss === "boss" ? 1 : 0;
       const aggro = mob.behavior === "aggressive" ? 1 : 0;
       const drops = [];
@@ -685,7 +714,7 @@
       if (mob.card && mob.card.itemId) drops.push([mob.card.itemId, mob.card.rate || 1, 1]);
       for (const d of (mob.mvpDrops || [])) drops.push([d.itemId, d.rate || 0, 2]);
       dropCatalogMonsters[idStr] = [
-        name, mob.lv || 1, bossCode, aggro,
+        name, lv, bossCode, aggro,
         mob.element || "neutral", mob.race || "formless", mob.size || "medium",
         drops,
       ];
@@ -707,8 +736,9 @@
       skillDetails[s.id] = detail;
     }
 
-    // 4. itemLabels, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
+    // 4. itemLabels, itemDetails, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
     const itemLabels = [];
+    const itemDetails = {};
     const dropCatalogItems = {};
     const logItems = {};
     const marketSlots = {};
@@ -735,6 +765,20 @@
       itemLabels.push([it.id, displayName, tag]);
       logItems[idStr] = displayName;
       dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0, Number(it.cardSlots) || 0];
+      const itemDet = {};
+      if (it.desc) itemDet.desc = String(it.desc);
+      if (it.atk) itemDet.atk = Number(it.atk);
+      if (it.def !== undefined && it.def !== null) itemDet.def = Number(it.def);
+      if (it.weaponLevel) itemDet.wLv = Number(it.weaponLevel);
+      if (Array.isArray(it.slots) && it.slots.length) itemDet.slots = it.slots.map(String);
+      if (it.slotType) itemDet.slotType = String(it.slotType);
+      if (it.element) itemDet.ele = String(it.element);
+      if (it.buy) itemDet.buy = Number(it.buy);
+      if (it.noSell) itemDet.noSell = 1;
+      if (it.noTrade) itemDet.noTrade = 1;
+      if (it.refineable) itemDet.refineable = 1;
+      if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
       marketWeights[idStr] = w;
@@ -1179,6 +1223,7 @@
       mapDrops,
       monsterLabels,
       monsterMeta,
+      monsterDetails,
       skillLabels,
       skillDetails,
       skillTrees,
@@ -1190,6 +1235,7 @@
       craftCatalog,
       worldMeta,
       itemLabels,
+      itemDetails,
       logEventLabels: {
         skills: skillLabels,
         statuses: logStatuses,

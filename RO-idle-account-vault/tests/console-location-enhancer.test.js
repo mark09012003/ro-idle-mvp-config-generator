@@ -199,6 +199,7 @@ test("collectMapThumbEntriesFromPack and resolveMapThumbCandidate prioritize min
         ["client/backdrop/map/gl_knt02.jpg", new Blob([jpgB], { type: "image/jpeg" })],
         ["client/backdrop/map/prt_maze03.jpg", { type: "image/jpeg", bytes: jpgB.buffer }],
         ["client/item/501.png", new Blob([pngA], { type: "image/png" })],
+        ["client/ui/titlebar_mid.png", new Blob([pngA], { type: "image/png" })],
       ]),
     },
     watchEntries: [
@@ -209,15 +210,18 @@ test("collectMapThumbEntriesFromPack and resolveMapThumbCandidate prioritize min
           "client/map/gl_knt02.png": [4, watchPng.length], // should NOT override base pack
           "client/map/nif_fild02.png": [4, watchPng.length],
           "client/backdrop/map/moc_pryd04.jpg": [4 + watchPng.length, jpgB.length],
-          "client/monster/1002.png": [0, 4], // ignored non-map path
+          "client/monster/1002.png": [4, watchPng.length],
+          "client/audio/bgm01.mp3": [0, 4], // ignored non-UI asset path
         },
       },
     ],
   });
 
-  // Non-map entries are filtered out to keep lookup compact
-  assert.equal(entries.has("client/item/501.png"), false);
-  assert.equal(entries.has("client/monster/1002.png"), false);
+  // Map, monster, and item images are indexed; unrelated UI/audio assets are ignored
+  assert.equal(entries.has("client/item/501.png"), true);
+  assert.equal(entries.has("client/monster/1002.png"), true);
+  assert.equal(entries.has("client/ui/titlebar_mid.png"), false);
+  assert.equal(entries.has("client/audio/bgm01.mp3"), false);
 
   const lookup = (p) => entries.get(p)?.() || null;
 
@@ -244,4 +248,84 @@ test("collectMapThumbEntriesFromPack and resolveMapThumbCandidate prioritize min
 
   // 4. Missing map returns null
   assert.equal(L.resolveMapThumbCandidate("prontera", lookup), null);
+});
+
+test("classifyRotationStatus keeps short timer in header pill and moves long teammate status to banner", () => {
+  const shortTimer = L.classifyRotationStatus("這張還剩 不到 1 分，下一張 夢羅克金字塔 地下 2樓");
+  assert.equal(shortTimer.pillText, "剩 不到 1 分");
+  assert.equal(shortTimer.bannerText, "");
+  assert.equal(shortTimer.isWarn, false);
+
+  const teammate = L.classifyRotationStatus("跟著隊長 P大神官Q 的地圖輪替");
+  assert.equal(teammate.pillText, "");
+  assert.equal(teammate.bannerText, "跟著隊長 P大神官Q 的地圖輪替");
+  assert.equal(teammate.isWarn, false);
+
+  const paused = L.classifyRotationStatus("已暫停（跟著隊長 P大神官Q 的地圖輪替）");
+  assert.equal(paused.pillText, "");
+  assert.equal(paused.isWarn, true);
+});
+
+test("buildMonsterDetailModel and buildItemDetailModel assemble stats, element weaknesses, drops, and reverse sources", () => {
+  const catalogs = {
+    roCatalog: [
+      {
+        id: "prt_maze03",
+        name: "普隆德拉迷宮森林 3樓",
+        region: "普隆德拉",
+        monsters: [{ id: 1039, name: "巴風特", kind: "mvp", respawn: [7200, 600] }],
+      },
+    ],
+    dropCatalog: {
+      monsters: {
+        1039: ["巴風特", 81, 2, 1, "dark", "demon", "large", [[4147, 1, 1], [1466, 200, 0], [984, 5000, 2]]],
+      },
+      items: {
+        4147: ["巴風特卡片", "card", 10, 1, 0],
+        1466: ["新月槍", "equipment", 10, 250, 1],
+        984: ["神之金屬", "material", 500, 20, 0],
+      },
+    },
+    monsterDetails: {
+      1039: [668000, 3220, 4040, 35, 45, 3, 107250, 37895, 53625, 201, 233, 2, 768, 100, 0, [110, 152, 85, 85, 120, 95]],
+    },
+    itemDetails: {
+      4147: { desc: "命中 -10，普通攻擊擴散 3x3 格", slotType: "weapon" },
+      1466: { desc: "雙手矛，對惡魔系增傷", atk: 180, wLv: 4, slots: ["weapon"], refineable: 1 },
+    },
+    equipReq: {
+      jobSets: [["knight", "crusader"]],
+      items: { 1466: [48, 0, "2hSpear"] },
+    },
+    jobLabels: { knight: "騎士", crusader: "十字軍" },
+  };
+
+  const mob = L.buildMonsterDetailModel(1039, catalogs);
+  assert.equal(mob.name, "巴風特");
+  assert.equal(mob.kind, "mvp");
+  assert.equal(mob.hp, 668000);
+  assert.equal(mob.elementLabel, "暗");
+  assert.equal(mob.elementLv, 3);
+  assert.equal(mob.elementMods.find((e) => e.element === "holy").pct, 175); // Dark 3 weak to Holy 175%
+  assert.equal(mob.drops.length, 2);
+  assert.equal(mob.drops[0].isCard, true);
+  assert.equal(mob.drops[0].rateText, "0.01%");
+  assert.equal(mob.mvpDrops.length, 1);
+  assert.equal(mob.mvpDrops[0].rateText, "50%");
+  assert.equal(mob.maps[0].id, "prt_maze03");
+  assert.match(mob.maps[0].respawnText, /2 小時/);
+
+  const card = L.buildItemDetailModel(4147, catalogs);
+  assert.equal(card.categoryLabel, "卡片");
+  assert.equal(card.slotTypeLabel, "武器");
+  assert.match(card.desc, /3x3/);
+  assert.equal(card.sources.length, 1);
+  assert.equal(card.sources[0].monsterId, 1039);
+  assert.equal(card.sources[0].maps[0].id, "prt_maze03");
+
+  const spear = L.buildItemDetailModel(1466, catalogs);
+  assert.equal(spear.atk, 180);
+  assert.equal(spear.cardSlots, 1);
+  assert.equal(spear.weaponTypeLabel, "雙手矛");
+  assert.equal(spear.jobsLabel, "騎士、十字軍");
 });

@@ -188,3 +188,58 @@ test("CatalogCache parses jobs, homunculi, and gameplay stages with resource-pac
   assert.equal(patched.worldMeta.stages[0].title, "TitleA");
   assert.equal(patched.worldMeta.regionRules[0][0], "RegionA");
 });
+
+test("CatalogCache.buildAllCatalogs exposes monsterDetails and itemDetails for map/monster/item inspection", () => {
+  const pack = {
+    items: [
+      { id: 4140, name: "深淵騎士卡片", category: "card", desc: "對首領階級增傷 25%", slotType: "weapon", weight: 1, sell: 10 },
+      { id: 1128, name: "海東劍", category: "equipment", desc: "單手劍", atk: 115, def: 3, weaponLevel: 3, slots: ["weapon"], refineable: true, cardSlots: 2, equipLevel: 27, jobs: ["knight"], weight: 90, sell: 10000 },
+    ],
+    monsters: [
+      {
+        id: 1219,
+        name: "深淵騎士",
+        lv: 85,
+        hp: 34500,
+        atk: [900, 1200],
+        def: 55,
+        mdef: 20,
+        element: "dark",
+        elementLv: 4,
+        race: "demihuman",
+        size: "large",
+        behavior: "aggressive",
+        boss: "boss",
+        range: 2,
+        attackDelay: 900,
+        walkSpeed: 150,
+        baseExp: 12000,
+        jobExp: 8000,
+        stats: { str: 90, agi: 80, vit: 70, int: 40, dex: 110, luk: 30 },
+        drops: [{ itemId: 1128, rate: 250 }],
+        card: { itemId: 4140, rate: 1 },
+      },
+    ],
+    maps: [{ id: "gl_knt02", name: "克雷斯特漢姆古城 2樓", spawns: [{ monsterId: 1219, count: 10 }] }],
+    jobs: [{ id: "knight", name: "騎士" }],
+    skills: [],
+    shops: [],
+    refine: {},
+    refineServices: {},
+  };
+  const unlocked = new Set(["avatar/manifest.json", "client/item/4140.png", "client/item/1128.png", "client/monster/1219.png", "client/map/gl_knt02.png"]);
+  const built = CC.buildAllCatalogs(pack, { statuses: {}, buffs: {} }, unlocked);
+
+  assert.equal(built.monsterDetails["1219"][0], 34500); // hp
+  assert.equal(built.monsterDetails["1219"][1], 900); // atkMin
+  assert.equal(built.monsterDetails["1219"][2], 1200); // atkMax
+  assert.equal(built.monsterDetails["1219"][5], 4); // elementLv
+  assert.equal(built.monsterDetails["1219"][9], 85 + 110); // hit = lv + dex
+  assert.equal(built.monsterDetails["1219"][10], 85 + 80); // flee = lv + agi
+
+  assert.equal(built.itemDetails["4140"].slotType, "weapon");
+  assert.match(built.itemDetails["4140"].desc, /25%/);
+  assert.equal(built.itemDetails["1128"].atk, 115);
+  assert.equal(built.itemDetails["1128"].wLv, 3);
+  assert.equal(built.itemDetails["1128"].refineable, 1);
+});
