@@ -37,7 +37,7 @@ test("parseMvpStatusLine & summarizeMapMvpEntries classify alive, respawn, unkno
 
   const sRespawn = L.summarizeMapMvpEntries(["MVP 重生中，還有約 142 分鐘（塔奧群卡）"]);
   assert.equal(sRespawn.state, "respawn");
-  assert.equal(sRespawn.pillText, "⏳ 2h22m · 塔奧群卡");
+  assert.equal(sRespawn.pillText, "2h22m · 塔奧群卡");
 
   const sMixed = L.summarizeMapMvpEntries([
     "MVP 重生中，還有約 90 分鐘（蜂后）",

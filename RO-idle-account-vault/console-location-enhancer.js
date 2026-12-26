@@ -466,7 +466,7 @@
       const soonest = respawning.slice().sort((a, b) => (a.mins ?? 99999) - (b.mins ?? 99999))[0];
       const timeStr = soonest.mins !== null ? formatCompactMinutes(soonest.mins) : "重生中";
       const bossName = soonest.names[0] || "";
-      const pillText = bossName ? `⏳ ${timeStr} · ${bossName}` : `⏳ ${timeStr}`;
+      const pillText = bossName ? `${timeStr} · ${bossName}` : timeStr;
       return { state: "respawn", pillText, tooltip, aliveCount: 0, respawnCount: respawning.length };
     }
     if (unknown.length > 0) {
@@ -691,7 +691,7 @@
 
     const shortZeny = !portalReady && Number.isFinite(zeny) && fee > zeny ? fee - zeny : 0;
     const label = portalReady
-      ? "🌀 傳送之陣"
+      ? "傳送之陣"
       : fee <= 0
         ? (isSave ? "免費（儲存點）" : "免費")
         : `${fee.toLocaleString()} z`;
@@ -1311,7 +1311,7 @@
       const rootBtn = document.createElement("button");
       rootBtn.type = "button";
       rootBtn.className = "pq-loc-mini-btn";
-      rootBtn.textContent = "🗺 回到地圖";
+      rootBtn.textContent = "回到地圖";
       rootBtn.addEventListener("click", () => {
         state.modal.detailStack = [];
         renderActiveDetail();
@@ -1495,7 +1495,7 @@
         }
         const label = document.createElement("span");
         label.className = "pq-entity-row-name";
-        label.textContent = `${d.isCard ? "🃏 " : ""}${d.name}`;
+        label.textContent = d.name;
         left.append(ico, label);
         const rate = document.createElement("span");
         rate.className = "pq-entity-row-r";
@@ -1676,7 +1676,7 @@
         l.className = "pq-entity-row-col";
         const nmLine = document.createElement("span");
         nmLine.className = "pq-entity-row-name";
-        nmLine.textContent = `${src.monsterKind === "mvp" ? "👑 " : src.monsterKind === "boss" ? "★ " : ""}${src.monsterName} Lv.${src.monsterLv}`;
+        nmLine.textContent = `${src.monsterKind === "mvp" ? "[MVP] " : src.monsterKind === "boss" ? "[Boss] " : ""}${src.monsterName} Lv.${src.monsterLv}`;
         l.append(nmLine);
         if (src.maps.length) {
           const mapLine = document.createElement("span");
@@ -1729,7 +1729,7 @@
       if (state.modal.footInfoEl) state.modal.footInfoEl.textContent = "雙擊地圖或按 Enter 可直接前往";
       if (state.modal.goBtnEl) {
         state.modal.goBtnEl.disabled = true;
-        state.modal.goBtnEl.textContent = "▶ 立即前往";
+        state.modal.goBtnEl.textContent = "立即前往";
       }
       return;
     }
@@ -1814,7 +1814,7 @@
     costVal.textContent = isHere
       ? "目前已在此地圖"
       : feeInfo.portalReady
-        ? "🌀 使用傳送之陣（消耗藍色魔力礦石 ×1，免 Zeny）"
+        ? "使用傳送之陣（消耗藍色魔力礦石 ×1，免 Zeny）"
         : feeInfo.fee <= 0
           ? feeInfo.label
           : feeInfo.shortZeny > 0
@@ -1838,7 +1838,7 @@
         ch.className = `pq-map-chip is-clickable${m.kind === "mvp" ? " is-mvp" : m.kind === "boss" ? " is-boss" : ""}`;
         ch.dataset.monsterId = String(m.id);
         ch.title = "點擊查看怪物詳細資訊與掉落";
-        ch.textContent = `${m.kind === "mvp" ? "👑 " : m.kind === "boss" ? "★ " : ""}${m.name}${m.lv ? ` Lv.${m.lv}` : ""}`;
+        ch.textContent = `${m.kind === "mvp" ? "MVP " : m.kind === "boss" ? "Boss " : ""}${m.name}${m.lv ? ` Lv.${m.lv}` : ""}`;
         ch.addEventListener("click", () => pushDetailView({ type: "monster", id: m.id }));
         wrap.append(ch);
       }
@@ -1863,7 +1863,7 @@
         ch.dataset.itemId = String(d.id);
         const rateTxt = d.rate ? formatDropRate(d.rate) : "";
         ch.title = `點擊查看道具詳細資訊${rateTxt ? `（最高基準掉率 ${rateTxt}）` : ""}`;
-        ch.textContent = `${d.isCard ? "🃏 " : ""}${d.name}${rateTxt ? ` ${rateTxt}` : ""}`;
+        ch.textContent = `${d.name}${rateTxt ? ` ${rateTxt}` : ""}`;
         ch.addEventListener("click", () => pushDetailView({ type: "item", id: d.id }));
         wrap.append(ch);
       }
@@ -1891,7 +1891,7 @@
     }
     if (state.modal.goBtnEl) {
       state.modal.goBtnEl.disabled = Boolean(isHere || dead || state.busy || feeInfo.shortZeny > 0);
-      state.modal.goBtnEl.textContent = isHere ? "已在此地圖" : `▶ 立即前往「${entry.name}」`;
+      state.modal.goBtnEl.textContent = isHere ? "已在此地圖" : `立即前往「${entry.name}」`;
     }
   }
 
@@ -2029,7 +2029,7 @@
         if (feeInfo.isMemo) {
           const b = document.createElement("span");
           b.className = "pq-loc-badge is-accent";
-          b.textContent = "🌀";
+          b.textContent = "陣";
           b.title = "已記錄在傳送之陣";
           titleRow.append(b);
         }
@@ -2116,7 +2116,7 @@
     headL.className = "pq-map-modal-head-l";
     const title = document.createElement("span");
     title.className = "pq-map-modal-title";
-    title.textContent = "📍 地圖資訊";
+    title.textContent = "地圖資訊";
     headL.append(title);
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
@@ -2138,7 +2138,7 @@
     const switchBtn = document.createElement("button");
     switchBtn.type = "button";
     switchBtn.className = "pq-loc-mini-btn";
-    switchBtn.textContent = "🗺 切換其他地圖";
+    switchBtn.textContent = "切換其他地圖";
     switchBtn.addEventListener("click", () => {
       closeMapModal();
       openMapModal();
@@ -2207,7 +2207,7 @@
     headL.className = "pq-map-modal-head-l";
     const title = document.createElement("span");
     title.className = "pq-map-modal-title";
-    title.textContent = "🗺 選擇前往地圖";
+    title.textContent = "選擇前往地圖";
     const curBadge = document.createElement("span");
     curBadge.className = "pq-loc-badge is-accent";
     const curMapId = String(state.snapshot?.mapId || "");
@@ -2296,7 +2296,7 @@
     const goBtn = document.createElement("button");
     goBtn.type = "button";
     goBtn.className = "pq-map-go-btn";
-    goBtn.textContent = "▶ 立即前往";
+    goBtn.textContent = "立即前往";
     goBtn.disabled = true;
     goBtn.addEventListener("click", () => {
       const sel = state.mapEntryById.get(state.modal.selectedId);
@@ -2533,7 +2533,7 @@
     rotHeadL.className = "pq-loc-head-left";
     const rotTitle = document.createElement("span");
     rotTitle.className = "pq-loc-head-title";
-    rotTitle.textContent = "🔄 地圖輪替";
+    rotTitle.textContent = "地圖輪替";
     const rotStopsPill = document.createElement("span");
     rotStopsPill.className = "pq-loc-badge";
     rotHeadL.append(rotTitle, rotStopsPill);
@@ -2594,7 +2594,7 @@
     combatHead.className = "pq-loc-head";
     const combatTitle = document.createElement("span");
     combatTitle.className = "pq-loc-head-title";
-    combatTitle.textContent = "⚔ 戰況與目標";
+    combatTitle.textContent = "戰況與目標";
     const ratesBadge = document.createElement("span");
     ratesBadge.className = "pq-loc-badge is-warn";
     ratesBadge.hidden = true;
@@ -2713,7 +2713,7 @@
       shell.activityPillEl.textContent = actText;
       shell.activityPillEl.className = `pq-loc-badge${dead ? " is-danger" : actText.includes("停止") ? "" : " is-accent"}`;
     }
-    const saveText = `🏠 儲存點：${data.saveName || "—"}`;
+    const saveText = `儲存點：${data.saveName || "—"}`;
     if (shell.saveNameEl.textContent !== saveText) {
       shell.saveNameEl.textContent = saveText;
       shell.saveNameEl.title = data.saveName || "";
@@ -2745,14 +2745,14 @@
         });
         frag.append(b);
       };
-      addAct("setSave", "📌 設儲存點", data.actionButtons.setSave);
-      addAct("goSave", "🏠 回儲存點", data.actionButtons.goSave);
-      addAct("drops", "🎁 本圖掉落", data.actionButtons.drops, { title: "查看這張地圖會掉什麼" });
+      addAct("setSave", "設儲存點", data.actionButtons.setSave);
+      addAct("goSave", "回儲存點", data.actionButtons.goSave);
+      addAct("drops", "本圖掉落", data.actionButtons.drops, { title: "查看這張地圖會掉什麼" });
       if (data.actionButtons.picker) {
         const b = document.createElement("button");
         b.type = "button";
         b.className = `pq-loc-act-btn${(data.pickerOpen || state.modal.open) ? " is-active" : ""}`;
-        b.textContent = data.pickerOpen ? "▴ 收起原版" : "🗺 前往他圖";
+        b.textContent = data.pickerOpen ? "▴ 收起原版" : "前往他圖";
         b.disabled = Boolean(data.actionButtons.picker.disabled);
         b.title = data.pickerOpen ? "收起原生選圖面板" : "開啟彈出式地圖選擇視窗（可搜尋地圖／怪物／查看傳送費與掉落）";
         b.addEventListener("click", () => {
@@ -2807,7 +2807,7 @@
         headL.className = "pq-loc-head-left";
         const t = document.createElement("span");
         t.className = "pq-loc-head-title";
-        t.textContent = "🌀 傳送之陣";
+        t.textContent = "傳送之陣";
         const sb = document.createElement("span");
         sb.className = `pq-loc-badge${canRecord ? " is-ok" : ""}`;
         sb.textContent = lv1Only ? "Lv1 僅儲存點" : canRecord ? "可記錄" : "不可記";
@@ -2819,7 +2819,7 @@
         if (vm && slotCount > 0) {
           const gem = document.createElement("span");
           gem.className = `pq-loc-badge${vm.gems > 0 ? " is-accent" : " is-danger"}`;
-          gem.textContent = `💎 ${vm.gems}`;
+          gem.textContent = `藍礦 ${vm.gems}`;
           gem.title = `身上藍色魔力礦石：${vm.gems} 顆`;
           headR.append(gem);
         }
@@ -3125,7 +3125,7 @@
 
     // --- 5. Buffs Card (signature-diffed, collapsible) ---
     const parsedBuffs = data.buffLines.map(parseBuffLine).filter(Boolean);
-    shell.buffToggleBtn.textContent = `${state.buffOpen ? "▾" : "▸"} ✨ 目前增益`;
+    shell.buffToggleBtn.textContent = `${state.buffOpen ? "▾" : "▸"} 目前增益`;
     shell.buffCountPill.textContent = parsedBuffs.length ? `${parsedBuffs.length} 個` : "無";
     shell.buffCountPill.className = `pq-loc-badge${parsedBuffs.length ? " is-ok" : ""}`;
     shell.buffListEl.hidden = !state.buffOpen || parsedBuffs.length === 0;
