@@ -8,7 +8,15 @@
   margin-bottom: 0;
 }
 
+.pq-pharm-box,
+.pq-pharm-box * {
+  box-sizing: border-box;
+}
+
 .pq-pharm-box {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 0 0 8px;
   padding: 7px 8px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));
@@ -18,7 +26,9 @@
   font-size: 11px;
   line-height: 1.45;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  overflow: hidden;
 }
 
 .pq-pharm-head {
@@ -26,7 +36,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
   padding-bottom: 5px;
   border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.25));
 }
@@ -35,7 +47,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
+  min-width: 0;
 }
 
 .pq-pharm-title-wrap strong {
@@ -50,6 +63,10 @@
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));
   background: var(--face, transparent);
   color: var(--text-dim, #94a3b8);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pq-pharm-badge.is-run,
@@ -62,20 +79,26 @@
 
 .pq-pharm-head-btns {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .pq-pharm-search-wrap {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .pq-pharm-search-in {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  width: 100%;
+  width: 0;
+  max-width: 100%;
   font-size: 11px;
 }
 
@@ -86,13 +109,17 @@
 
 .pq-pharm-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-pharm-mode-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
 }
 
 .pq-pharm-mode-btn.is-active {
@@ -103,7 +130,10 @@
 
 .pq-pharm-cart-box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.26));
   border-radius: 3px;
@@ -114,13 +144,16 @@
   font-size: 11px;
   color: var(--text-dim, #94a3b8);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-party-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-pharm-cats,
@@ -132,12 +165,22 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-pharm-inline {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pq-pharm-inline select {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .pq-pharm-chip {
@@ -157,30 +200,37 @@
 .pq-pharm-muted {
   color: var(--text-dim, #94a3b8);
   padding: 4px 2px;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-ctrl-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-pharm-select {
-  flex: 1 1 170px;
-  min-width: 0;
+  flex: 1 1 150px;
+  width: 0;
+  min-width: 120px;
   max-width: 100%;
   font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pq-pharm-qty-wrap {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .pq-pharm-qty-in {
-  width: 64px;
+  width: 60px;
   font-size: 11px;
   text-align: right;
 }
@@ -189,6 +239,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-pharm-preset.is-active {
@@ -199,7 +251,10 @@
 
 .pq-pharm-mat-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
   padding: 5px 6px;
   border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.22));
   border-radius: 3px;
@@ -211,7 +266,9 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 8px;
+  gap: 2px 6px;
+  min-width: 0;
+  max-width: 100%;
   padding: 2px 0;
   border-bottom: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.16));
 }
@@ -223,16 +280,22 @@
 .pq-pharm-mat-name {
   font-weight: 600;
   color: var(--text, inherit);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-mat-cnt {
   color: var(--text-dim, #94a3b8);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .pq-pharm-mat-src {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .pq-pharm-mat-src.is-ok {
@@ -256,6 +319,9 @@
 .pq-pharm-summary {
   font-size: 11px;
   color: var(--text-dim, #94a3b8);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-warn {
@@ -264,25 +330,44 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   padding: 4px 6px;
   border-radius: 3px;
   border: 1px solid var(--danger, #f87171);
   background: color-mix(in srgb, var(--danger, #f87171) 12%, transparent);
   color: var(--danger, #f87171);
   font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-opts {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-pharm-check {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: flex-start;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
   cursor: pointer;
   color: var(--text, inherit);
+  overflow-wrap: anywhere;
+}
+
+.pq-pharm-sell-row .pq-pharm-check {
+  display: inline-flex;
+  width: auto;
+}
+
+.pq-pharm-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin-top: 2px;
 }
 
 .pq-pharm-check.is-disabled {
@@ -294,7 +379,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pq-pharm-actions button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 .pq-pharm-go-btn {
@@ -312,12 +405,16 @@
   font-size: 11px;
   color: var(--text-dim, #94a3b8);
   padding: 2px 4px;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-notice {
   padding: 4px 6px;
   border-radius: 3px;
   font-size: 11px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .pq-pharm-notice.is-ok {
