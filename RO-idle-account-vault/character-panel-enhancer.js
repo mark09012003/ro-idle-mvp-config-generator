@@ -1354,6 +1354,8 @@
     panel.append(body);
   }
 
+  let observer = null;
+
   async function enhanceCharacterPage(force = false) {
     if (enhancing) return;
     const info = findCharacterContainer();
@@ -1373,6 +1375,7 @@
       }
       renderCharacterDashboard(freshInfo);
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -1386,7 +1389,7 @@
     }, 40);
   }
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || committing) return;
     const info = findCharacterContainer();
     if (!info) return;
@@ -1399,6 +1402,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-char], [data-pq-bag-cfg], [data-pq-pet], [data-pq-sk], #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-char"))) continue;
+      }
       if (info.grid.contains(t)) {
         scheduleEnhance();
         return;

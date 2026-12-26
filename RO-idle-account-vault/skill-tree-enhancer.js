@@ -1848,11 +1848,12 @@
     if (ptsBadge.textContent !== ptsText) ptsBadge.textContent = ptsText;
 
     const hint = bar.querySelector(".pq-sk-hint");
-    hint.textContent = isPreviewSim
+    const nextHint = isPreviewSim
       ? "模擬模式不會消耗點數 · 點選想學的二轉與一轉技能試算轉職等級"
       : viewMode === "columns"
         ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
         : "點擊「點滿」可快速預覽點滿";
+    if (hint.textContent !== nextHint) hint.textContent = nextHint;
   }
 
   function renderColumnsBoard(panel, graph, eff) {
@@ -2288,6 +2289,8 @@
     }
   }
 
+  let observer = null;
+
   async function enhanceVisiblePanel() {
     if (enhancing) return;
     const panel = findSkillPanel();
@@ -2363,6 +2366,7 @@
         enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -2388,12 +2392,14 @@
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
     const panel = findSkillPanel();
     if (!panel) return;
-    const mountedBoard = panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
-    if (!mountedBoard) {
+    const mounted = viewMode === "columns"
+      ? panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]')
+      : panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
+    if (!mounted) {
       scheduleEnhance();
       return;
     }
@@ -2401,6 +2407,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-sk], #pq-sk-tooltip, #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-sk"))) continue;
+      }
       // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
       if (panel.container && panel.container.contains(t)) {
         scheduleEnhance();

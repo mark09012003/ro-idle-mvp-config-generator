@@ -3917,6 +3917,8 @@
     }
   }
 
+  let observer = null;
+
   async function enhanceCraftPanels(force = false) {
     if (enhancing) return;
     const found = findCraftGroups();
@@ -3934,6 +3936,7 @@
       if (fresh.produce) renderProduceBox(fresh.produce);
       if (fresh.arrow) renderArrowBox(fresh.arrow);
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -4002,7 +4005,7 @@
     window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
   } catch {}
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing) return;
     const found = findCraftGroups();
     if (!found.produce && !found.arrow) return;
@@ -4016,6 +4019,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-pharm], [data-pq-sk], [data-pq-pet], [data-pq-bag-cfg], [data-pq-char], #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-pharm"))) continue;
+      }
       if ((found.produce && found.produce.group.contains(t)) || (found.arrow && found.arrow.group.contains(t))) {
         scheduleEnhance();
         return;

@@ -2100,6 +2100,8 @@
     }
   }
 
+  let observer = null;
+
   async function enhanceBagPanel(force = false) {
     if (enhancing) return;
     const panelInfo = findBagItemInfoPanel();
@@ -2133,6 +2135,7 @@
       }
       renderBagConfigBox(freshPanel, itemId, itemMeta, scanned);
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -2146,7 +2149,7 @@
     }, 35);
   }
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (pendingConfigFocus) drivePendingConfigFocus();
     if (enhancing || saving) return;
     const panelInfo = findBagItemInfoPanel();
@@ -2161,6 +2164,10 @@
       const t = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
       if (!t) continue;
       if (t.closest?.('[data-pq-bag-cfg], [data-pq-pet], [data-pq-sk], #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-bag-cfg"))) continue;
+      }
       if (panelInfo.panelCard.contains(t)) {
         scheduleEnhance();
         return;

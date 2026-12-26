@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 技能加點與寵物補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.30.1
+// @version      1.42.5
 // @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -732,9 +732,11 @@
     const shops = readKey("shops", []);
     const homunculi = readKey("homunculi", []);
     const pets = readKey("pets", []);
+    const produce = readKey("produce", []);
+    const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, refine, refineServices };
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -939,6 +941,8 @@
     const shops = Array.isArray(pack.shops) ? pack.shops : [];
     const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
     const pets = Array.isArray(pack.pets) ? pack.pets : [];
+    const produce = Array.isArray(pack.produce) ? pack.produce : [];
+    const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
 
@@ -1015,15 +1019,44 @@
       mapDrops[m.id] = [...cards, ...norms];
     }
 
-    // 2. monsterLabels & monsterMeta & dropCatalog.monsters
+    // 2. monsterLabels & monsterMeta & monsterDetails & dropCatalog.monsters
     const monsterLabels = {};
     const monsterMeta = {};
+    const monsterDetails = {};
     const dropCatalogMonsters = {};
     for (const mob of monsters) {
       const name = resolver.monsterName(mob);
       const idStr = String(mob.id);
+      const lv = Number(mob.lv) || 1;
+      const st = mob.stats && typeof mob.stats === "object" ? mob.stats : {};
+      const str = Number(st.str) || 0;
+      const agi = Number(st.agi) || 0;
+      const vit = Number(st.vit) || 0;
+      const intl = Number(st.int) || 0;
+      const dex = Number(st.dex) || 0;
+      const luk = Number(st.luk) || 0;
+      const atkMin = Array.isArray(mob.atk) ? (Number(mob.atk[0]) || 0) : 0;
+      const atkMax = Array.isArray(mob.atk) ? (Number(mob.atk[1]) || atkMin) : atkMin;
       monsterLabels[idStr] = name;
-      monsterMeta[idStr] = [name, mob.lv || 1, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterMeta[idStr] = [name, lv, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterDetails[idStr] = [
+        Number(mob.hp) || 0,
+        atkMin,
+        atkMax,
+        Number(mob.def) || 0,
+        Number(mob.mdef) || 0,
+        Number(mob.elementLv) || 1,
+        Number(mob.baseExp) || 0,
+        Number(mob.jobExp) || 0,
+        mob.mvpExp != null ? Number(mob.mvpExp) : 0,
+        lv + dex,
+        lv + agi,
+        Number(mob.range) || 1,
+        Number(mob.attackDelay) || 0,
+        Number(mob.walkSpeed) || 0,
+        mob.stationary ? 1 : 0,
+        [str, agi, vit, intl, dex, luk],
+      ];
       const bossCode = mob.boss === "mvp" ? 2 : mob.boss === "boss" ? 1 : 0;
       const aggro = mob.behavior === "aggressive" ? 1 : 0;
       const drops = [];
@@ -1031,7 +1064,7 @@
       if (mob.card && mob.card.itemId) drops.push([mob.card.itemId, mob.card.rate || 1, 1]);
       for (const d of (mob.mvpDrops || [])) drops.push([d.itemId, d.rate || 0, 2]);
       dropCatalogMonsters[idStr] = [
-        name, mob.lv || 1, bossCode, aggro,
+        name, lv, bossCode, aggro,
         mob.element || "neutral", mob.race || "formless", mob.size || "medium",
         drops,
       ];
@@ -1053,8 +1086,9 @@
       skillDetails[s.id] = detail;
     }
 
-    // 4. itemLabels, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
+    // 4. itemLabels, itemDetails, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
     const itemLabels = [];
+    const itemDetails = {};
     const dropCatalogItems = {};
     const logItems = {};
     const marketSlots = {};
@@ -1081,6 +1115,20 @@
       itemLabels.push([it.id, displayName, tag]);
       logItems[idStr] = displayName;
       dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0, Number(it.cardSlots) || 0];
+      const itemDet = {};
+      if (it.desc) itemDet.desc = String(it.desc);
+      if (it.atk) itemDet.atk = Number(it.atk);
+      if (it.def !== undefined && it.def !== null) itemDet.def = Number(it.def);
+      if (it.weaponLevel) itemDet.wLv = Number(it.weaponLevel);
+      if (Array.isArray(it.slots) && it.slots.length) itemDet.slots = it.slots.map(String);
+      if (it.slotType) itemDet.slotType = String(it.slotType);
+      if (it.element) itemDet.ele = String(it.element);
+      if (it.buy) itemDet.buy = Number(it.buy);
+      if (it.noSell) itemDet.noSell = 1;
+      if (it.noTrade) itemDet.noTrade = 1;
+      if (it.refineable) itemDet.refineable = 1;
+      if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
       marketWeights[idStr] = w;
@@ -1289,6 +1337,210 @@
       };
     }
 
+    // 7c. itemSupplyMeta (per-item potion uses & shop buyability for backpack quick config)
+    const itemSupplyMeta = {};
+    for (const it of items) {
+      if (!it || !Number.isInteger(Number(it.id)) || Number(it.id) <= 0) continue;
+      const iid = Number(it.id);
+      const cat = String(it.category || "etc");
+      if (cat === "equipment") continue;
+      const uses = [];
+      if (cat === "consumable" && it.effect && typeof it.effect === "object") {
+        if (it.effect.healHp || it.effect.healHpPercent || it.effect.castSkill?.skill === "AL_HEAL") uses.push("hp");
+        if (it.effect.healSp || it.effect.healSpPercent) uses.push("sp");
+        if (it.effect.buff) uses.push("buff");
+      }
+      const inShop = shopMinPriceByItem.has(iid);
+      const inUniversal = universalShopSet.has(iid);
+      const shopBuyable = inShop || inUniversal;
+      const shopPrice = inShop
+        ? shopMinPriceByItem.get(iid)
+        : (inUniversal && Number.isFinite(Number(it.buy)) ? Number(it.buy) : null);
+      itemSupplyMeta[String(iid)] = {
+        n: resolver.itemName(it),
+        c: cat,
+        ...(uses.length ? { u: uses } : {}),
+        ...(shopBuyable ? { s: 1 } : {}),
+        ...(shopPrice != null ? { p: shopPrice } : {}),
+      };
+    }
+
+    // 7d. craftCatalog (ALL produce recipes: Alchemist, Blacksmith, Priest, Assassin, Sage + Archer arrows + tools + shops)
+    //     plus pharmacyCatalog slice preserved for backwards compatibility.
+    const MEDICINE_BOWL_ID = 7134;
+    const EXTRA_CRAFT_IDS = [MEDICINE_BOWL_ID, 986, 987, 988, 989, 994, 995, 996, 997, 1000];
+    const skillById = new Map(skills.map((s) => [s.id, s]));
+    const craftReferencedIds = new Set(EXTRA_CRAFT_IDS);
+    const produceTools = [];
+    for (const it of items) {
+      if (it && it.produceTool != null && Number.isFinite(Number(it.produceTool))) {
+        const tid = Number(it.id);
+        craftReferencedIds.add(tid);
+        produceTools.push({
+          id: tid,
+          lv: Number(it.produceTool),
+          n: resolver.itemName(it),
+          w: Number(it.weight) || 0,
+        });
+      }
+    }
+    produceTools.sort((a, b) => a.lv - b.lv || a.id - b.id);
+
+    const quiverArrowsSet = new Set();
+    for (const it of items) {
+      if (
+        it
+        && it.category === "consumable"
+        && it.effect?.bundle
+        && Number(it.effect.bundle.qty) === 500
+      ) {
+        const target = itemById.get(Number(it.effect.bundle.itemId));
+        if (target && target.category === "ammo") {
+          quiverArrowsSet.add(Number(target.id));
+        }
+      }
+    }
+
+    const produceRecipes = [];
+    const pharmacyRecipes = [];
+    for (const r of produce) {
+      if (!r || !r.skill || !Number.isInteger(Number(r.item)) || Number(r.item) <= 0) continue;
+      const prodId = Number(r.item);
+      const prodItem = itemById.get(prodId);
+      const skId = String(r.skill);
+      const skRec = skillById.get(skId);
+      const spArr = Array.isArray(skRec?.sp) ? skRec.sp.map((x) => Math.max(0, Number(x) || 0)) : [];
+      const mats = (Array.isArray(r.mats) ? r.mats : [])
+        .map((m) => ({
+          item: Number(m?.item),
+          qty: Math.max(0, Math.floor(Number(m?.qty) || 0)),
+        }))
+        .filter((m) => Number.isInteger(m.item) && m.item > 0);
+      craftReferencedIds.add(prodId);
+      for (const m of mats) craftReferencedIds.add(m.item);
+      const entry = {
+        item: prodId,
+        name: prodItem ? resolver.itemName(prodItem) : `#${prodId}`,
+        skill: skId,
+        skillName: skRec ? resolver.skillName(skRec) : (skillLabels[skId] || skId),
+        skillLv: Math.max(1, Math.floor(Number(r.skillLv) || 1)),
+        itemLv: Math.max(0, Math.floor(Number(r.itemLv) || 0)),
+        sp: spArr,
+        weight: Number(prodItem?.weight) || 0,
+        category: String(prodItem?.category || "etc"),
+        mats,
+      };
+      produceRecipes.push(entry);
+      if (skId === "AM_PHARMACY") {
+        pharmacyRecipes.push({
+          item: entry.item,
+          name: entry.name,
+          skillLv: entry.skillLv,
+          weight: entry.weight,
+          mats: entry.mats,
+        });
+      }
+    }
+    produceRecipes.sort((a, b) => a.skill.localeCompare(b.skill) || a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+    pharmacyRecipes.sort((a, b) => a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+
+    const arrowRecipes = [];
+    for (const a of arrows) {
+      const srcId = Number(a?.source);
+      if (!Number.isInteger(srcId) || srcId <= 0 || !Array.isArray(a?.make) || !a.make.length) continue;
+      const srcItem = itemById.get(srcId);
+      craftReferencedIds.add(srcId);
+      const make = [];
+      for (const mk of a.make) {
+        const aid = Number(mk?.itemId);
+        const aq = Math.max(1, Math.floor(Number(mk?.qty) || 0));
+        if (!Number.isInteger(aid) || aid <= 0) continue;
+        craftReferencedIds.add(aid);
+        const ait = itemById.get(aid);
+        make.push({
+          itemId: aid,
+          name: ait ? resolver.itemName(ait) : `#${aid}`,
+          qty: aq,
+          sell: Number(ait?.sell) || 0,
+          noSell: Boolean(ait?.noSell),
+          quiverable: quiverArrowsSet.has(aid),
+        });
+      }
+      if (make.length) {
+        arrowRecipes.push({
+          source: srcId,
+          sourceName: srcItem ? resolver.itemName(srcItem) : `#${srcId}`,
+          make,
+        });
+      }
+    }
+    arrowRecipes.sort((a, b) => a.sourceName.localeCompare(b.sourceName, "zh-Hant") || a.source - b.source);
+
+    const craftItems = {};
+    const craftShops = {};
+    const townShopsByItem = new Map();
+    for (const sh of shops) {
+      if (!sh || !sh.town || !Array.isArray(sh.items)) continue;
+      const townId = String(sh.town);
+      const townName = marketTowns[townId] || townId;
+      for (const entry of sh.items) {
+        const iid = Number(entry?.itemId);
+        const price = Number(entry?.price);
+        if (!craftReferencedIds.has(iid) || !Number.isFinite(price)) continue;
+        if (!townShopsByItem.has(iid)) townShopsByItem.set(iid, []);
+        const list = townShopsByItem.get(iid);
+        if (!list.some((x) => x.town === townId && x.shop === sh.id)) {
+          list.push({
+            town: townId,
+            townName,
+            shop: String(sh.id),
+            name: String(sh.name || sh.id),
+            price,
+            noDiscount: Boolean(sh.noDiscount),
+          });
+        }
+      }
+    }
+    for (const iid of craftReferencedIds) {
+      const it = itemById.get(iid);
+      const key = String(iid);
+      craftItems[key] = {
+        n: it ? resolver.itemName(it) : `#${iid}`,
+        w: Number(it?.weight) || 0,
+        buy: Number.isFinite(Number(it?.buy)) ? Number(it.buy) : 0,
+        sell: Number.isFinite(Number(it?.sell)) ? Number(it.sell) : 0,
+        ...(it?.noSell ? { noSell: 1 } : {}),
+        ...(it?.category ? { c: String(it.category) } : {}),
+      };
+      const isGeneral = universalShopSet.has(iid);
+      const tShops = townShopsByItem.get(iid) || [];
+      if (isGeneral || tShops.length) {
+        craftShops[key] = {
+          general: isGeneral,
+          generalPrice: isGeneral && Number.isFinite(Number(it?.buy)) ? Number(it.buy) : null,
+          townShops: tShops,
+        };
+      }
+    }
+
+    const craftCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      produceTools,
+      quiverArrows: [...quiverArrowsSet],
+      produceRecipes,
+      arrowRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
+    const pharmacyCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      recipes: pharmacyRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
+
     const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
       stage: s.stage,
       ep: s.ep || "",
@@ -1321,14 +1573,19 @@
       mapDrops,
       monsterLabels,
       monsterMeta,
+      monsterDetails,
       skillLabels,
       skillDetails,
       skillTrees,
       jobLabels,
       homunLabels,
       petCatalog,
+      itemSupplyMeta,
+      pharmacyCatalog,
+      craftCatalog,
       worldMeta,
       itemLabels,
+      itemDetails,
       logEventLabels: {
         skills: skillLabels,
         statuses: logStatuses,
@@ -3368,6 +3625,318 @@
     return clearedMaps;
   }
 
+  // ============================================================================
+  // 15B. Local Extension Stash & Swap for Map Overrides (Bypass 12-slot cap)
+  // ============================================================================
+  const MAP_OVERRIDE_STASH_KEY = "pq_map_override_stash_v1";
+  const MAP_OVERRIDE_STASH_MAX = 200;
+  const MAP_OVERRIDES_MAX = 12;
+  const VALID_MONSTER_ACTIONS = new Set(["attack", "priority", "defend", "lure"]);
+  const VALID_MONSTER_ESCAPES = new Set(["sight", "attacked", "afterTarget"]);
+
+  function sanitizeMapOverrideEntry(entry, { allowEmpty = false } = {}) {
+    if (!entry || typeof entry !== "object") return null;
+    const rawMaps = Array.isArray(entry.maps) ? entry.maps : [];
+    const maps = [];
+    const seenMaps = new Set();
+    for (const m of rawMaps) {
+      const mid = String(m || "").trim();
+      if (!mid || !/^[a-z0-9_]{1,30}$/.test(mid) || seenMaps.has(mid)) continue;
+      seenMaps.add(mid);
+      maps.push(mid);
+      if (maps.length >= MAP_OVERRIDES_MAX) break;
+    }
+    if (!maps.length) return null;
+
+    const out = { maps };
+    const f = entry.lootFilter;
+    if (f && typeof f === "object" && (f.mode === "only" || f.mode === "except")) {
+      out.lootFilter = {
+        mode: f.mode,
+        items: uniqueIds(f.items || []).slice(0, OVERRIDE_LOOT_MAX),
+        ...(f.skipRare ? { skipRare: true } : {}),
+      };
+    }
+    const p = entry.lootPriority;
+    if (p && typeof p === "object") {
+      out.lootPriority = {
+        ...(p.rare ? { rare: true } : {}),
+        items: uniqueIds(p.items || []).slice(0, OVERRIDE_PICK_MAX),
+      };
+    }
+    if (Array.isArray(entry.rarePickup)) {
+      out.rarePickup = uniqueIds(entry.rarePickup).slice(0, OVERRIDE_PICK_MAX);
+    }
+    if (Array.isArray(entry.monsterRules)) {
+      const seenMon = new Set();
+      const rules = [];
+      for (const r of entry.monsterRules) {
+        const monId = Number(r?.monsterId);
+        if (!Number.isInteger(monId) || monId <= 0 || seenMon.has(monId)) continue;
+        if (!VALID_MONSTER_ACTIONS.has(r?.action)) continue;
+        seenMon.add(monId);
+        const rule = { monsterId: monId, action: r.action };
+        if (r.escape && VALID_MONSTER_ESCAPES.has(r.escape)) rule.escape = r.escape;
+        if (r.weight !== undefined && r.weight !== 1 && Number.isFinite(Number(r.weight))) {
+          rule.weight = Math.min(10, Math.max(0, Math.round(Number(r.weight) * 10) / 10));
+        }
+        if (r.minBaseLv) rule.minBaseLv = clampInt(r.minBaseLv, 1, 99, 1);
+        if (r.hpAbove) rule.hpAbove = clampInt(r.hpAbove, 1, 100, 1);
+        if (r.spAbove) rule.spAbove = clampInt(r.spAbove, 1, 100, 1);
+        rules.push(rule);
+        if (rules.length >= 40) break;
+      }
+      if (rules.length) out.monsterRules = rules;
+    }
+    if (!allowEmpty && !hasMapOverrideContent(out)) return null;
+    return out;
+  }
+
+  function summarizeMapOverrideEntry(entry, mapNameFn = (id) => id) {
+    const maps = Array.isArray(entry?.maps) ? entry.maps.filter(Boolean) : [];
+    const mapNames = maps.map((m) => String(mapNameFn(m) || m));
+    const monsterCount = Array.isArray(entry?.monsterRules) ? entry.monsterRules.length : 0;
+    const rareCount = Array.isArray(entry?.rarePickup) ? entry.rarePickup.length : 0;
+    const prioCount = Array.isArray(entry?.lootPriority?.items) ? entry.lootPriority.items.length : 0;
+    const prioRare = Boolean(entry?.lootPriority?.rare);
+    const filterCount = Array.isArray(entry?.lootFilter?.items) ? entry.lootFilter.items.length : 0;
+    const filterMode = entry?.lootFilter?.mode || "";
+    const lootCount = rareCount + prioCount + filterCount + (prioRare ? 1 : 0) + (entry?.lootFilter?.skipRare ? 1 : 0);
+    const hasLoot = Boolean(entry?.lootFilter || entry?.lootPriority || rareCount > 0);
+    const hasMonsters = monsterCount > 0;
+    const tags = [];
+    if (hasMonsters) tags.push(`怪${monsterCount}`);
+    if (rareCount) tags.push(`必撿${rareCount}`);
+    if (prioCount || prioRare) tags.push(`優先${prioCount}${prioRare ? "+稀" : ""}`);
+    if (filterMode === "only") tags.push(`只撿${filterCount}`);
+    else if (filterMode === "except") tags.push(filterCount ? `不撿${filterCount}` : "全撿");
+    return { maps, mapNames, monsterCount, lootCount, hasMonsters, hasLoot, tags };
+  }
+
+  function extractMapOverrideForStash(cfg, mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return null;
+    const hit = cfg.mapOverrides.find((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (!hit) return null;
+    return sanitizeMapOverrideEntry({ ...clone(hit), maps: [mid] });
+  }
+
+  function extractMapOverrideEntryAt(cfg, index) {
+    if (!Array.isArray(cfg?.mapOverrides) || index < 0 || index >= cfg.mapOverrides.length) return null;
+    return sanitizeMapOverrideEntry(clone(cfg.mapOverrides[index]));
+  }
+
+  function normalizeMapOverrideStash(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seenIds = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const entry = sanitizeMapOverrideEntry(item.entry || item);
+      if (!entry) continue;
+      let id = String(item.id || "").trim();
+      if (!id || seenIds.has(id)) {
+        id = `ov_${Number(item.savedAt) || Date.now()}_${out.length}`;
+      }
+      seenIds.add(id);
+      const customLabel = String(item.customLabel || "").trim().slice(0, 40);
+      const label = String(item.label || "").trim().slice(0, 60);
+      const charName = String(item.charName || "").trim().slice(0, 40);
+      const savedAt = Number.isFinite(Number(item.savedAt)) ? Number(item.savedAt) : Date.now();
+      out.push({
+        id,
+        label,
+        customLabel,
+        maps: entry.maps.slice(),
+        entry,
+        charName,
+        savedAt,
+      });
+      if (out.length >= MAP_OVERRIDE_STASH_MAX) break;
+    }
+    out.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    return out;
+  }
+
+  function mapsSignature(maps) {
+    return (Array.isArray(maps) ? maps : []).map((m) => String(m || "").trim()).filter(Boolean).sort().join(",");
+  }
+
+  function upsertMapOverrideStash(stashList, entry, opts = {}) {
+    const clean = sanitizeMapOverrideEntry(entry);
+    const base = normalizeMapOverrideStash(stashList);
+    if (!clean) return { ok: false, reason: "empty", list: base };
+    const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    const customLabel = String(opts.customLabel || "").trim().slice(0, 40);
+    const label = String(opts.label || "").trim().slice(0, 60);
+    const charName = String(opts.charName || "").trim().slice(0, 40);
+    const replaceSameMaps = opts.replaceSameMaps !== false;
+    const sig = mapsSignature(clean.maps);
+
+    let matchIdx = -1;
+    if (opts.id) {
+      matchIdx = base.findIndex((it) => it.id === opts.id);
+    } else if (replaceSameMaps && !customLabel) {
+      matchIdx = base.findIndex((it) => !it.customLabel && mapsSignature(it.maps) === sig);
+    } else if (replaceSameMaps && customLabel) {
+      matchIdx = base.findIndex((it) => it.customLabel === customLabel && mapsSignature(it.maps) === sig);
+    }
+
+    const next = base.slice();
+    let updated = false;
+    let savedItem;
+    if (matchIdx >= 0) {
+      const prev = next[matchIdx];
+      savedItem = {
+        ...prev,
+        label: label || prev.label || "",
+        customLabel: customLabel || prev.customLabel || "",
+        maps: clean.maps.slice(),
+        entry: clean,
+        charName: charName || prev.charName || "",
+        savedAt: now,
+      };
+      next.splice(matchIdx, 1);
+      next.unshift(savedItem);
+      updated = true;
+    } else {
+      const rand = Math.random().toString(36).slice(2, 7);
+      savedItem = {
+        id: `ov_${now}_${rand}`,
+        label,
+        customLabel,
+        maps: clean.maps.slice(),
+        entry: clean,
+        charName,
+        savedAt: now,
+      };
+      next.unshift(savedItem);
+    }
+    if (next.length > MAP_OVERRIDE_STASH_MAX) next.length = MAP_OVERRIDE_STASH_MAX;
+    return { ok: true, item: savedItem, updated, list: next };
+  }
+
+  function renameMapOverrideStash(stashList, id, nextCustomLabel) {
+    const base = normalizeMapOverrideStash(stashList);
+    const idx = base.findIndex((it) => it.id === id);
+    if (idx < 0) return { ok: false, list: base };
+    const next = base.slice();
+    next[idx] = {
+      ...next[idx],
+      customLabel: String(nextCustomLabel || "").trim().slice(0, 40),
+    };
+    return { ok: true, item: next[idx], list: next };
+  }
+
+  function removeFromMapOverrideStash(stashList, id) {
+    const base = normalizeMapOverrideStash(stashList);
+    const next = base.filter((it) => it.id !== id);
+    return { ok: next.length !== base.length, list: next };
+  }
+
+  function applyStashedMapOverride(cfg, stashRecordOrEntry, opts = {}) {
+    const incoming = sanitizeMapOverrideEntry(stashRecordOrEntry?.entry || stashRecordOrEntry);
+    if (!incoming) return { ok: false, reason: "invalid" };
+    const origList = Array.isArray(cfg?.mapOverrides) ? clone(cfg.mapOverrides) : [];
+    const incomingSet = new Set(incoming.maps);
+    let replacedSameMap = false;
+
+    const working = [];
+    for (const o of origList) {
+      if (!o || !Array.isArray(o.maps)) continue;
+      const overlap = o.maps.some((m) => incomingSet.has(m));
+      if (overlap) {
+        replacedSameMap = true;
+        const remain = o.maps.filter((m) => !incomingSet.has(m));
+        if (remain.length) working.push({ ...o, maps: remain });
+      } else {
+        working.push(o);
+      }
+    }
+
+    let displacedEntry = null;
+    if (working.length >= MAP_OVERRIDES_MAX) {
+      const swapOutMapId = String(opts.swapOutMapId || "").trim();
+      const swapOutIndex = Number.isInteger(opts.swapOutIndex) ? opts.swapOutIndex : -1;
+      let targetIdx = -1;
+      if (swapOutMapId) {
+        targetIdx = working.findIndex((o) => Array.isArray(o.maps) && o.maps.includes(swapOutMapId));
+      } else if (swapOutIndex >= 0 && swapOutIndex < working.length) {
+        targetIdx = swapOutIndex;
+      }
+      if (targetIdx < 0) {
+        return { ok: false, reason: "limit_reached", count: origList.length };
+      }
+      // Always remove the whole entry to guarantee a slot is freed, and return it so caller auto-stashes it
+      displacedEntry = sanitizeMapOverrideEntry(working[targetIdx]);
+      working.splice(targetIdx, 1);
+    }
+
+    if (working.length >= MAP_OVERRIDES_MAX) {
+      return { ok: false, reason: "limit_reached", count: origList.length };
+    }
+    working.push(incoming);
+    cfg.mapOverrides = working;
+    return {
+      ok: true,
+      displacedEntry,
+      replacedSameMap,
+      entry: incoming,
+      count: working.length,
+    };
+  }
+
+  function stashAndReleaseMapOverride(cfg, mapId, stashList, opts = {}) {
+    const mid = String(mapId || "").trim();
+    const base = normalizeMapOverrideStash(stashList);
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) {
+      return { ok: false, reason: "missing", list: base };
+    }
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (idx < 0) return { ok: false, reason: "missing", list: base };
+    const existing = cfg.mapOverrides[idx];
+    const releaseWhole = Boolean(opts.wholeGroup) || existing.maps.length <= 1;
+    const toStash = releaseWhole
+      ? sanitizeMapOverrideEntry(clone(existing))
+      : sanitizeMapOverrideEntry({ ...clone(existing), maps: [mid] });
+    if (!toStash) {
+      removeMapOverrideForMap(cfg, mid);
+      return { ok: false, reason: "empty", list: base };
+    }
+    const up = upsertMapOverrideStash(base, toStash, opts);
+    if (!up.ok) return { ok: false, reason: up.reason, list: base };
+    const releasedMaps = releaseWhole ? existing.maps.slice() : [mid];
+    if (releaseWhole) {
+      cfg.mapOverrides.splice(idx, 1);
+    } else {
+      removeMapOverrideForMap(cfg, mid);
+    }
+    return { ok: true, item: up.item, updated: up.updated, list: up.list, releasedMaps };
+  }
+
+  function stashAllMapOverrides(cfg, stashList, opts = {}) {
+    let list = normalizeMapOverrideStash(stashList);
+    const entries = Array.isArray(cfg?.mapOverrides) ? cfg.mapOverrides : [];
+    let count = 0;
+    const baseNow = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    entries.forEach((entry, i) => {
+      const clean = sanitizeMapOverrideEntry(entry);
+      if (!clean) return;
+      const label = typeof opts.labelFor === "function" ? opts.labelFor(clean) : "";
+      const res = upsertMapOverrideStash(list, clean, {
+        charName: opts.charName || "",
+        label,
+        now: baseNow + i,
+        replaceSameMaps: true,
+      });
+      if (res.ok) {
+        list = res.list;
+        count += 1;
+      }
+    });
+    return { ok: count > 0, count, list };
+  }
+
   function ensureMapRotation(cfg) {
     if (!isPlainObject(cfg.mapRotation)) {
       cfg.mapRotation = {
@@ -4466,6 +5035,20 @@
     listConfiguredMapOverrides,
     clearMapOverrideSection,
     clearAllMapOverrideSections,
+    MAP_OVERRIDE_STASH_KEY,
+    MAP_OVERRIDE_STASH_MAX,
+    MAP_OVERRIDES_MAX,
+    sanitizeMapOverrideEntry,
+    summarizeMapOverrideEntry,
+    extractMapOverrideForStash,
+    extractMapOverrideEntryAt,
+    normalizeMapOverrideStash,
+    upsertMapOverrideStash,
+    renameMapOverrideStash,
+    removeFromMapOverrideStash,
+    applyStashedMapOverride,
+    stashAndReleaseMapOverride,
+    stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,
@@ -5999,11 +6582,24 @@
       if (!res.ok) {
         throw new Error(body?.error?.message || `套用技能失敗（HTTP ${res.status}）`);
       }
-      if (body?.snapshot?.character) {
-        liveSnapshot = body.snapshot;
+      const view = body?.view && typeof body.view === "object" ? body.view : null;
+      const snap = (view?.snapshot && typeof view.snapshot === "object")
+        ? view.snapshot
+        : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+      if (snap?.character) {
+        liveSnapshot = snap;
         liveCharId = String(charId);
-        const ch = body.snapshot.character;
+        const ch = snap.character;
         lastSnapSig = JSON.stringify([liveCharId, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+      }
+      if (view?.snapshot || snap) {
+        try {
+          window.postMessage({
+            source: "ro-vault-cmd-view",
+            characterId: String(charId),
+            view: view?.snapshot ? view : { snapshot: snap },
+          }, window.location.origin);
+        } catch {}
       }
       localPreviewList = [];
       commitError = "";
@@ -6321,11 +6917,12 @@
     if (ptsBadge.textContent !== ptsText) ptsBadge.textContent = ptsText;
 
     const hint = bar.querySelector(".pq-sk-hint");
-    hint.textContent = isPreviewSim
+    const nextHint = isPreviewSim
       ? "模擬模式不會消耗點數 · 點選想學的二轉與一轉技能試算轉職等級"
       : viewMode === "columns"
         ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
         : "點擊「點滿」可快速預覽點滿";
+    if (hint.textContent !== nextHint) hint.textContent = nextHint;
   }
 
   function renderColumnsBoard(panel, graph, eff) {
@@ -6761,6 +7358,8 @@
     }
   }
 
+  let observer = null;
+
   async function enhanceVisiblePanel() {
     if (enhancing) return;
     const panel = findSkillPanel();
@@ -6836,6 +7435,7 @@
         enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -6861,12 +7461,14 @@
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
     const panel = findSkillPanel();
     if (!panel) return;
-    const mountedBoard = panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
-    if (!mountedBoard) {
+    const mounted = viewMode === "columns"
+      ? panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]')
+      : panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
+    if (!mounted) {
       scheduleEnhance();
       return;
     }
@@ -6874,6 +7476,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-sk], #pq-sk-tooltip, #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-sk"))) continue;
+      }
       // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
       if (panel.container && panel.container.contains(t)) {
         scheduleEnhance();
@@ -7174,10 +7780,11 @@
     });
     if (!res.ok) throw new Error(`無法讀取角色設定（HTTP ${res.status}）`);
     const data = await res.json();
-    if (!data?.snapshot?.config) throw new Error("伺服器未回傳完整角色設定");
-    liveSnapshot = data.snapshot;
+    const snap = data?.view?.snapshot || data?.snapshot || null;
+    if (!snap?.config) throw new Error("伺服器未回傳完整角色設定");
+    liveSnapshot = snap;
     liveCharId = String(charId);
-    return data.snapshot;
+    return snap;
   }
 
   async function ensureFallbackSnapshot() {
@@ -7284,8 +7891,24 @@
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
         if (res.ok) {
-          if (body?.snapshot?.config) liveSnapshot = body.snapshot;
-          return { ok: true, snapshot: body?.snapshot || null };
+          const view = body?.view && typeof body.view === "object" ? body.view : null;
+          const snapshot = (view?.snapshot && typeof view.snapshot === "object")
+            ? view.snapshot
+            : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+          if (snapshot?.config) {
+            liveSnapshot = snapshot;
+            liveCharId = String(charId);
+          }
+          if (view?.snapshot || snapshot) {
+            try {
+              window.postMessage({
+                source: "ro-vault-cmd-view",
+                characterId: String(charId),
+                view: view?.snapshot ? view : { snapshot },
+              }, window.location.origin);
+            } catch {}
+          }
+          return { ok: true, snapshot, view };
         }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;
@@ -7408,10 +8031,15 @@
         return;
       }
 
+      let lastSnap = null;
       for (let i = 0; i < plan.commands.length; i += 1) {
         const r = await sendCharacterCommand(charId, plan.commands[i]);
         if (!r.ok) throw new Error(r.error || "儲存失敗");
+        if (r.snapshot?.config) lastSnap = r.snapshot;
         if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 70));
+      }
+      if (!lastSnap?.config) {
+        try { await fetchFreshSnapshot(charId); } catch {}
       }
 
       formDraft = null;
@@ -7727,6 +8355,8 @@
     card.append(body);
   }
 
+  let observer = null;
+
   async function enhancePetPage(force = false) {
     if (enhancing) return;
     const gridInfo = findPetGrid();
@@ -7749,6 +8379,7 @@
       }
       renderSupplyCard(freshGrid, targets);
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -7762,7 +8393,7 @@
     }, 40);
   }
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || saving) return;
     const gridInfo = findPetGrid();
     if (!gridInfo) return;
@@ -7775,6 +8406,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-pet], [data-pq-sk], #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-pet"))) continue;
+      }
       if (gridInfo.grid.contains(t)) {
         scheduleEnhance();
         return;

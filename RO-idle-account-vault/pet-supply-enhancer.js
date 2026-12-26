@@ -852,6 +852,8 @@
     card.append(body);
   }
 
+  let observer = null;
+
   async function enhancePetPage(force = false) {
     if (enhancing) return;
     const gridInfo = findPetGrid();
@@ -874,6 +876,7 @@
       }
       renderSupplyCard(freshGrid, targets);
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -887,7 +890,7 @@
     }, 40);
   }
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || saving) return;
     const gridInfo = findPetGrid();
     if (!gridInfo) return;
@@ -900,6 +903,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-pet], [data-pq-sk], #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-pet"))) continue;
+      }
       if (gridInfo.grid.contains(t)) {
         scheduleEnhance();
         return;
