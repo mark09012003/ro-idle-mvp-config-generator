@@ -108,3 +108,79 @@ test("parseBuffLine extracts concise name, kind, and remaining time from native 
   );
   assert.equal(L.parseBuffLine("（沒有）"), null);
 });
+
+test("buildMapPickerCatalog, computeMapWarpFee, and filterMapPickerEntries handle towns, MVPs, warp fees, and monster search", () => {
+  const catalog = L.buildMapPickerCatalog({
+    marketTowns: { prontera: "普隆德拉", morocc: "夢羅克" },
+    roCatalog: [
+      {
+        id: "prt_fild08",
+        name: "普隆德拉南門",
+        region: "普隆德拉",
+        monsters: [{ id: 1002, name: "波利", kind: "normal" }],
+      },
+      {
+        id: "prt_maze03",
+        name: "普隆德拉迷宮森林 3樓",
+        region: "普隆德拉",
+        monsters: [
+          { id: 1039, name: "巴風特", kind: "mvp" },
+          { id: 1101, name: "小巴風特", kind: "normal" },
+        ],
+      },
+    ],
+    monsterMeta: {
+      1002: ["波利", 1, 0, ""],
+      1039: ["巴風特", 81, 1, "mvp"],
+      1101: ["小巴風特", 57, 1, ""],
+    },
+    mapDrops: {
+      prt_maze03: [[4147, 1, 1], [984, 500, 0]],
+    },
+    itemLabels: [
+      [4147, "巴風特卡片", "card"],
+      [984, "神之金屬", "material"],
+    ],
+  });
+
+  assert.equal(catalog.length, 4);
+  const maze = catalog.find((m) => m.id === "prt_maze03");
+  const south = catalog.find((m) => m.id === "prt_fild08");
+  const prt = catalog.find((m) => m.id === "prontera");
+  const moc = catalog.find((m) => m.id === "morocc");
+
+  assert.equal(maze.hasMvp, true);
+  assert.equal(maze.feeLv, 57); // excludes MVP Lv.81 per warpFee.ts!
+  assert.equal(maze.drops[0].name, "巴風特卡片");
+  assert.equal(maze.drops[0].isCard, true);
+
+  // Warp fee calculation: Lv 99 character with saveMap = prontera & memo = prt_maze03 + Blue Gems
+  const snap99 = {
+    saveMap: "prontera",
+    activity: "hunting",
+    warpMemo: ["prt_maze03", null, null],
+    character: { baseLv: 99, zeny: 2000, skills: { AL_WARP: 4 } },
+    inventory: [{ itemId: 717, qty: 10 }],
+    config: { autoWarpPortal: true },
+  };
+  assert.equal(L.computeMapWarpFee(prt, snap99).fee, 0); // saveMap is free
+  assert.equal(L.computeMapWarpFee(moc, snap99).fee, 1000); // other town is 1000z
+  assert.equal(L.computeMapWarpFee(south, snap99).fee, 0); // map Lv <= 30 is free
+  const mazeFee = L.computeMapWarpFee(maze, snap99);
+  assert.equal(mazeFee.fee, Math.floor(57 * 57 * 1.5) + 57 * 10); // 5443z
+  assert.equal(mazeFee.portalReady, true);
+  assert.equal(mazeFee.shortZeny, 0); // portal ready -> no zeny shortfall!
+
+  // Without gems, zeny 2000 < 5443 -> shortZeny > 0
+  const noGemFee = L.computeMapWarpFee(maze, { ...snap99, inventory: [] });
+  assert.equal(noGemFee.portalReady, false);
+  assert.equal(noGemFee.shortZeny, mazeFee.fee - 2000);
+
+  // Base Lv <= 50 is always free
+  assert.equal(L.computeMapWarpFee(maze, { ...snap99, character: { baseLv: 50, zeny: 0, skills: {} } }).fee, 0);
+
+  // Filtering by monster name ("巴風特") and tab ("mvp", "town")
+  assert.deepEqual(L.filterMapPickerEntries(catalog, { query: "巴風特" }).map((m) => m.id), ["prt_maze03"]);
+  assert.deepEqual(L.filterMapPickerEntries(catalog, { tab: "mvp" }).map((m) => m.id), ["prt_maze03"]);
+  assert.deepEqual(L.filterMapPickerEntries(catalog, { tab: "town" }).map((m) => m.id).sort(), ["morocc", "prontera"]);
+});

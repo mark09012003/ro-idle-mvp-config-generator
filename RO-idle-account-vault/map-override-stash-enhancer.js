@@ -99,10 +99,9 @@
         keys: ["roCatalog", "marketTowns"],
       });
       const cats = res?.ok && res.catalogs ? res.catalogs : {};
-      if (Array.isArray(cats.roCatalog?.maps)) {
-        for (const m of cats.roCatalog.maps) {
-          if (m?.id && m?.name) state.mapNameById.set(String(m.id), String(m.name));
-        }
+      const roMaps = Array.isArray(cats.roCatalog) ? cats.roCatalog : (Array.isArray(cats.roCatalog?.maps) ? cats.roCatalog.maps : []);
+      for (const m of roMaps) {
+        if (m?.id && m?.name) state.mapNameById.set(String(m.id), String(m.name));
       }
       if (cats.marketTowns && typeof cats.marketTowns === "object") {
         for (const [id, name] of Object.entries(cats.marketTowns)) {

@@ -1,5 +1,9 @@
 (function (root) {
   const BLUE_GEMSTONE_ID = 717;
+  const BLUE_GEMSTONE_PRICE = 600;
+  const WARP_FEE_TOWN = 1000;
+  const WARP_FEE_FREE_MAX_LV = 50;
+  const WARP_FEE_FREE_MAP_LV = 30;
   const WARP_PORTAL_SKILL = "AL_WARP";
   const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
 
@@ -140,12 +144,191 @@
     return btns.some((b) => (b.textContent || "").trim() === "前往");
   }
 
+  function buildMapPickerCatalog({ roCatalog, marketTowns, monsterMeta, mapDrops, itemLabels } = {}) {
+    const monMeta = monsterMeta && typeof monsterMeta === "object" ? monsterMeta : {};
+    const dropsByMap = mapDrops && typeof mapDrops === "object" ? mapDrops : {};
+    const itemNameById = new Map();
+    if (Array.isArray(itemLabels)) {
+      for (const row of itemLabels) {
+        if (Array.isArray(row) && row.length >= 2) {
+          itemNameById.set(Number(row[0]), String(row[1] || ""));
+        }
+      }
+    }
+
+    const entries = [];
+    const seen = new Set();
+
+    // 1. Towns from marketTowns
+    if (marketTowns && typeof marketTowns === "object") {
+      for (const [id, name] of Object.entries(marketTowns)) {
+        const mid = String(id || "").trim();
+        const nm = String(name || mid).trim();
+        if (!mid || seen.has(mid)) continue;
+        seen.add(mid);
+        entries.push({
+          id: mid,
+          name: nm,
+          region: "城鎮",
+          isTown: true,
+          monsters: [],
+          minLv: 0,
+          maxLv: 0,
+          feeLv: 0,
+          hasMvp: false,
+          mvpNames: [],
+          drops: [],
+          searchHay: `${nm} ${mid} 城鎮`.toLowerCase(),
+        });
+      }
+    }
+
+    // 2. Hunting / Dungeon maps from roCatalog (array or { maps: [] })
+    const rawMaps = Array.isArray(roCatalog) ? roCatalog : (Array.isArray(roCatalog?.maps) ? roCatalog.maps : []);
+    for (const m of rawMaps) {
+      const mid = String(m?.id || "").trim();
+      if (!mid || seen.has(mid)) continue;
+      seen.add(mid);
+      const nm = String(m.name || mid).trim();
+      const region = String(m.region || "其他").trim() || "其他";
+      const rawMons = Array.isArray(m.monsters) ? m.monsters : [];
+      let minLv = Infinity;
+      let maxLv = 0;
+      let normalMaxLv = 0;
+      let allMaxLv = 0;
+      const mvpNames = [];
+      const monsters = [];
+
+      for (const mon of rawMons) {
+        const monId = Number(mon?.id || 0);
+        const meta = monMeta[String(monId)];
+        const lv = Array.isArray(meta) ? Number(meta[1] || 0) : Number(mon?.lv || 0);
+        const bossMeta = Array.isArray(meta) ? String(meta[3] || "") : "";
+        const kind = mon?.kind || (bossMeta === "mvp" ? "mvp" : bossMeta === "boss" ? "boss" : "normal");
+        const mName = String(mon?.name || (Array.isArray(meta) ? meta[0] : "") || `#${monId}`);
+        if (lv > 0) {
+          if (lv < minLv) minLv = lv;
+          if (lv > maxLv) maxLv = lv;
+          allMaxLv = Math.max(allMaxLv, lv);
+          if (kind === "normal") normalMaxLv = Math.max(normalMaxLv, lv);
+        }
+        if (kind === "mvp") mvpNames.push(mName);
+        monsters.push({ id: monId, name: mName, lv, kind });
+      }
+      monsters.sort((a, b) => {
+        const rank = (k) => (k === "mvp" ? 0 : k === "boss" ? 1 : 2);
+        return rank(a.kind) - rank(b.kind) || b.lv - a.lv;
+      });
+
+      const rawDrops = Array.isArray(dropsByMap[mid]) ? dropsByMap[mid] : [];
+      const drops = rawDrops.slice(0, 16).map((d) => {
+        const itemId = Number(Array.isArray(d) ? d[0] : 0);
+        const isCard = Boolean(Array.isArray(d) ? d[2] : false);
+        const rate = Number(Array.isArray(d) ? d[1] : 0);
+        return {
+          id: itemId,
+          name: itemNameById.get(itemId) || `#${itemId}`,
+          isCard,
+          rate,
+        };
+      });
+
+      const isTown = monsters.length === 0 && region === "城鎮";
+      const feeLv = isTown ? 0 : (normalMaxLv || allMaxLv);
+      entries.push({
+        id: mid,
+        name: nm,
+        region,
+        isTown,
+        monsters,
+        minLv: Number.isFinite(minLv) ? minLv : 0,
+        maxLv,
+        feeLv,
+        hasMvp: mvpNames.length > 0,
+        mvpNames,
+        drops,
+        searchHay: [nm, mid, region, ...monsters.map((x) => x.name)].join(" ").toLowerCase(),
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.isTown !== b.isTown) return a.isTown ? -1 : 1;
+      return a.region.localeCompare(b.region, "zh-Hant") || a.minLv - b.minLv || a.name.localeCompare(b.name, "zh-Hant");
+    });
+    return entries;
+  }
+
+  function computeMapWarpFee(mapEntry, snapshot) {
+    const mapId = String(mapEntry?.id || "");
+    const baseLv = Number(snapshot?.character?.baseLv || 0);
+    const saveMap = String(snapshot?.saveMap || "");
+    const zeny = Number(snapshot?.character?.zeny ?? Infinity);
+    const dead = snapshot?.activity === "dead";
+
+    let rawFee = 0;
+    if (mapEntry?.isTown || !(mapEntry?.feeLv > 0)) {
+      rawFee = WARP_FEE_TOWN;
+    } else if (mapEntry.feeLv <= WARP_FEE_FREE_MAP_LV) {
+      rawFee = 0;
+    } else {
+      rawFee = Math.floor(mapEntry.feeLv * mapEntry.feeLv * 1.5) + mapEntry.feeLv * 10;
+    }
+
+    const isSave = Boolean(saveMap && saveMap === mapId);
+    const fee = (baseLv > 0 && baseLv <= WARP_FEE_FREE_MAX_LV) || isSave ? 0 : rawFee;
+
+    const lv = Math.min(4, Math.floor(Number(snapshot?.character?.skills?.[WARP_PORTAL_SKILL] ?? 0)));
+    const slotCount = Math.max(0, Math.min(3, lv - 1));
+    const usableMemo = (Array.isArray(snapshot?.warpMemo) ? snapshot.warpMemo : []).slice(0, slotCount).filter(Boolean);
+    const gems = (Array.isArray(snapshot?.inventory) ? snapshot.inventory : [])
+      .filter((st) => Number(st?.itemId) === BLUE_GEMSTONE_ID)
+      .reduce((acc, st) => acc + (Number(st?.qty) || 0), 0);
+    const portalReady = fee > BLUE_GEMSTONE_PRICE
+      && snapshot?.config?.autoWarpPortal !== false
+      && !dead
+      && lv >= 2
+      && usableMemo.includes(mapId)
+      && gems > 0;
+
+    const shortZeny = !portalReady && Number.isFinite(zeny) && fee > zeny ? fee - zeny : 0;
+    const label = portalReady
+      ? "🌀 傳送之陣"
+      : fee <= 0
+        ? (isSave ? "免費（儲存點）" : "免費")
+        : `${fee.toLocaleString()} z`;
+
+    return { fee, portalReady, shortZeny, label, isMemo: usableMemo.includes(mapId) };
+  }
+
+  function filterMapPickerEntries(entries, {
+    tab = "all",
+    region = "",
+    query = "",
+    favSet = new Set(),
+    quickSet = new Set(),
+  } = {}) {
+    const kw = String(query || "").trim().toLowerCase();
+    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+    return (Array.isArray(entries) ? entries : []).filter((m) => {
+      if (tab === "quick" && !favSet.has(m.id) && !quickSet.has(m.id)) return false;
+      if (tab === "town" && !m.isTown) return false;
+      if (tab === "hunt" && m.isTown) return false;
+      if (tab === "mvp" && !m.hasMvp) return false;
+      if (region && m.region !== region) return false;
+      if (tokens.length && !tokens.every((tk) => m.searchHay.includes(tk))) return false;
+      return true;
+    });
+  }
+
   const exported = {
     formatCompactMinutes,
     parseMvpStatusLine,
     summarizeMapMvpEntries,
     parseBuffLine,
     buildWarpMemoViewModel,
+    buildMapPickerCatalog,
+    computeMapWarpFee,
+    filterMapPickerEntries,
     findLocationPanel,
     isNativeMapPickerDrawer,
   };
@@ -165,6 +348,8 @@
   const LS_MVP_OPEN_KEY = "pq_loc_mvp_open_v1";
   const LS_MVP_ALIVE_ONLY_KEY = "pq_loc_mvp_alive_only_v1";
   const LS_BUFF_OPEN_KEY = "pq_loc_buff_open_v1";
+  const LS_MAP_FAVS_KEY = "pq_loc_map_favs_v1";
+  const LS_MAP_RECENT_KEY = "pq_loc_map_recent_v1";
 
   function readBoolPref(key, fallback) {
     try {
@@ -175,11 +360,46 @@
     return fallback;
   }
 
+  function readStrListPref(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x || "").trim()).filter(Boolean);
+    } catch {}
+    return [];
+  }
+
+  function writeStrListPref(key, list) {
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {}
+  }
+
   const state = {
     charId: "",
     snapshot: null,
     mapNameById: new Map(),
     mapIdByName: new Map(),
+    mapEntries: [],
+    mapEntryById: new Map(),
+    population: {},
+    popFetchedAt: 0,
+    favMaps: new Set(readStrListPref(LS_MAP_FAVS_KEY)),
+    recentMaps: readStrListPref(LS_MAP_RECENT_KEY).slice(0, 8),
+    modal: {
+      open: false,
+      tab: "all",
+      region: "",
+      query: "",
+      selectedId: "",
+      backdropEl: null,
+      listEl: null,
+      detailEl: null,
+      footInfoEl: null,
+      goBtnEl: null,
+      regionSelEl: null,
+      tabBtns: new Map(),
+      searchEl: null,
+    },
     catalogLoaded: false,
     bootFetched: false,
     busy: false,
@@ -226,36 +446,56 @@
     scheduleSync();
   }
 
-  async function loadMapCatalog() {
-    if (state.catalogLoaded) return;
+  async function loadMapCatalog({ force = false } = {}) {
+    if (state.catalogLoaded && !force && state.mapEntries.length > 0) return;
     state.catalogLoaded = true;
     try {
       const res = await chrome.runtime.sendMessage({
         type: "ro-vault:get-catalogs",
-        keys: ["roCatalog", "marketTowns"],
+        keys: ["roCatalog", "marketTowns", "monsterMeta", "mapDrops", "itemLabels"],
       });
       const cats = res?.ok && res.catalogs ? res.catalogs : {};
-      if (Array.isArray(cats.roCatalog?.maps)) {
-        for (const m of cats.roCatalog.maps) {
-          if (m?.id && m?.name) {
-            const id = String(m.id);
-            const name = String(m.name);
-            state.mapNameById.set(id, name);
-            if (!state.mapIdByName.has(name)) state.mapIdByName.set(name, id);
-          }
-        }
-      }
-      if (cats.marketTowns && typeof cats.marketTowns === "object") {
-        for (const [id, name] of Object.entries(cats.marketTowns)) {
-          if (id && name) {
-            const nm = String(name);
-            if (!state.mapNameById.has(id)) state.mapNameById.set(id, nm);
-            if (!state.mapIdByName.has(nm)) state.mapIdByName.set(nm, id);
-          }
-        }
+      const entries = buildMapPickerCatalog(cats);
+      state.mapEntries = entries;
+      state.mapEntryById.clear();
+      for (const e of entries) {
+        state.mapEntryById.set(e.id, e);
+        state.mapNameById.set(e.id, e.name);
+        if (!state.mapIdByName.has(e.name)) state.mapIdByName.set(e.name, e.id);
       }
       scheduleSync();
+      if (state.modal.open) renderMapModalBody();
     } catch {}
+  }
+
+  async function refreshMapPopulation() {
+    if (Date.now() - state.popFetchedAt < 30000) return;
+    state.popFetchedAt = Date.now();
+    try {
+      const res = await fetch("/api/maps/population", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      if (data?.maps && typeof data.maps === "object") {
+        state.population = data.maps;
+        if (state.modal.open) renderMapModalBody();
+      }
+    } catch {}
+  }
+
+  function recordRecentMap(mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid) return;
+    state.recentMaps = [mid, ...state.recentMaps.filter((x) => x !== mid)].slice(0, 8);
+    writeStrListPref(LS_MAP_RECENT_KEY, state.recentMaps);
+  }
+
+  function toggleFavMap(mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid) return;
+    if (state.favMaps.has(mid)) state.favMaps.delete(mid);
+    else state.favMaps.add(mid);
+    writeStrListPref(LS_MAP_FAVS_KEY, [...state.favMaps]);
+    if (state.modal.open) renderMapModalBody();
   }
 
   async function resolveCharId() {
@@ -367,7 +607,502 @@
       return;
     }
     const ok = await sendCommand({ type: "selectMap", mapId });
-    if (ok) setFeedback(`✓ 已前往 ${targetName}`, "ok");
+    if (ok) {
+      recordRecentMap(mapId);
+      setFeedback(`✓ 已前往 ${targetName}`, "ok");
+    }
+    return ok;
+  }
+
+  // =========================================================================
+  // Modal Map Picker (🗺 選擇前往地圖)
+  // =========================================================================
+  function closeMapModal() {
+    state.modal.open = false;
+    if (state.modal.backdropEl) {
+      state.modal.backdropEl.remove();
+      state.modal.backdropEl = null;
+    }
+    document.removeEventListener("keydown", onModalKeyDown, true);
+    scheduleSync();
+  }
+
+  function onModalKeyDown(e) {
+    if (!state.modal.open) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMapModal();
+    } else if (e.key === "Enter" && e.target === state.modal.searchEl) {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      if (sel && sel.id !== state.snapshot?.mapId && state.snapshot?.activity !== "dead") {
+        e.preventDefault();
+        void executeModalWarp(sel);
+      }
+    }
+  }
+
+  async function executeModalWarp(entry) {
+    if (!entry || state.busy) return;
+    if (entry.id === state.snapshot?.mapId) return;
+    const ok = await warpToMap(entry.id, entry.name);
+    if (ok) closeMapModal();
+    else if (state.modal.open) renderMapModalBody();
+  }
+
+  function getQuickMapSet() {
+    const s = state.snapshot;
+    const set = new Set(state.recentMaps);
+    if (s?.saveMap) set.add(String(s.saveMap));
+    for (const m of (Array.isArray(s?.warpMemo) ? s.warpMemo : [])) {
+      if (m) set.add(String(m));
+    }
+    for (const m of (Array.isArray(s?.mapRotation?.maps) ? s.mapRotation.maps : [])) {
+      if (m) set.add(String(m));
+    }
+    return set;
+  }
+
+  function renderMapModalDetail(entry) {
+    const detail = state.modal.detailEl;
+    if (!detail) return;
+    detail.replaceChildren();
+    const curMapId = String(state.snapshot?.mapId || "");
+    const dead = state.snapshot?.activity === "dead";
+
+    if (!entry) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = "請從左側選擇一張地圖查看怪物、掉落與傳送費。";
+      detail.append(emp);
+      if (state.modal.footInfoEl) state.modal.footInfoEl.textContent = "雙擊地圖或按 Enter 可直接前往";
+      if (state.modal.goBtnEl) {
+        state.modal.goBtnEl.disabled = true;
+        state.modal.goBtnEl.textContent = "▶ 立即前往";
+      }
+      return;
+    }
+
+    const feeInfo = computeMapWarpFee(entry, state.snapshot);
+    const pop = state.population[entry.id];
+    const isHere = entry.id === curMapId;
+
+    const head = document.createElement("div");
+    head.className = "pq-map-detail-head";
+    const nm = document.createElement("div");
+    nm.className = "pq-map-detail-name";
+    nm.textContent = entry.name;
+    const meta = document.createElement("div");
+    meta.className = "pq-map-detail-meta";
+    const metaParts = [
+      entry.region,
+      entry.id,
+      entry.isTown ? "城鎮" : (entry.maxLv ? `Lv.${entry.minLv === entry.maxLv ? entry.maxLv : `${entry.minLv}~${entry.maxLv}`}` : "安全區"),
+    ];
+    if (pop && pop[0] > 0) metaParts.push(`${pop[0]}人${pop[1] > 0 ? `（${pop[1]}在線）` : ""}`);
+    meta.textContent = metaParts.join(" · ");
+    head.append(nm, meta);
+    detail.append(head);
+
+    // Cost block
+    const costSec = document.createElement("div");
+    costSec.className = "pq-map-detail-sec";
+    const costTitle = document.createElement("div");
+    costTitle.className = "pq-map-detail-sec-title";
+    costTitle.textContent = "傳送費用";
+    const costVal = document.createElement("div");
+    costVal.className = `pq-map-fee${feeInfo.portalReady ? " is-portal" : feeInfo.fee <= 0 ? " is-free" : feeInfo.shortZeny > 0 ? " is-short" : ""}`;
+    costVal.textContent = isHere
+      ? "目前已在此地圖"
+      : feeInfo.portalReady
+        ? "🌀 使用傳送之陣（消耗藍色魔力礦石 ×1，免 Zeny）"
+        : feeInfo.fee <= 0
+          ? feeInfo.label
+          : feeInfo.shortZeny > 0
+            ? `${feeInfo.fee.toLocaleString()} Zeny（身上不足，還差 ${feeInfo.shortZeny.toLocaleString()} z）`
+            : `${feeInfo.fee.toLocaleString()} Zeny`;
+    costSec.append(costTitle, costVal);
+    detail.append(costSec);
+
+    // Monsters
+    if (entry.monsters.length > 0) {
+      const monSec = document.createElement("div");
+      monSec.className = "pq-map-detail-sec";
+      const monTitle = document.createElement("div");
+      monTitle.className = "pq-map-detail-sec-title";
+      monTitle.textContent = `出沒怪物（${entry.monsters.length} 種）`;
+      const wrap = document.createElement("div");
+      wrap.className = "pq-map-chip-wrap";
+      for (const m of entry.monsters.slice(0, 24)) {
+        const ch = document.createElement("span");
+        ch.className = `pq-map-chip${m.kind === "mvp" ? " is-mvp" : m.kind === "boss" ? " is-boss" : ""}`;
+        ch.textContent = `${m.kind === "mvp" ? "👑 " : m.kind === "boss" ? "★ " : ""}${m.name}${m.lv ? ` Lv.${m.lv}` : ""}`;
+        wrap.append(ch);
+      }
+      monSec.append(monTitle, wrap);
+      detail.append(monSec);
+    }
+
+    // Notable drops
+    if (entry.drops.length > 0) {
+      const dropSec = document.createElement("div");
+      dropSec.className = "pq-map-detail-sec";
+      const dropTitle = document.createElement("div");
+      dropTitle.className = "pq-map-detail-sec-title";
+      dropTitle.textContent = "主要掉落 / 卡片";
+      const wrap = document.createElement("div");
+      wrap.className = "pq-map-chip-wrap";
+      for (const d of entry.drops.slice(0, 14)) {
+        const ch = document.createElement("span");
+        ch.className = `pq-map-chip${d.isCard ? " is-card" : ""}`;
+        ch.textContent = `${d.isCard ? "🃏 " : ""}${d.name}`;
+        wrap.append(ch);
+      }
+      dropSec.append(dropTitle, wrap);
+      detail.append(dropSec);
+    }
+
+    if (state.modal.footInfoEl) {
+      state.modal.footInfoEl.textContent = isHere
+        ? "目前已經在這張地圖"
+        : dead
+          ? "死亡狀態無法傳送"
+          : "立即到達、不回復 HP/SP；戰鬥中選圖會中斷目前戰鬥";
+    }
+    if (state.modal.goBtnEl) {
+      state.modal.goBtnEl.disabled = Boolean(isHere || dead || state.busy || feeInfo.shortZeny > 0);
+      state.modal.goBtnEl.textContent = isHere ? "已在此地圖" : `▶ 立即前往「${entry.name}」`;
+    }
+  }
+
+  function renderMapModalBody() {
+    if (!state.modal.open || !state.modal.listEl) return;
+    const curMapId = String(state.snapshot?.mapId || "");
+    const quickSet = getQuickMapSet();
+
+    for (const [k, btn] of state.modal.tabBtns.entries()) {
+      btn.classList.toggle("is-active", state.modal.tab === k);
+    }
+
+    // Populate region selector once entries arrive
+    if (state.modal.regionSelEl) {
+      const regions = [...new Set(state.mapEntries.map((e) => e.region))];
+      const curOpts = state.modal.regionSelEl.options.length;
+      if (curOpts !== regions.length + 1) {
+        state.modal.regionSelEl.replaceChildren();
+        const allOpt = document.createElement("option");
+        allOpt.value = "";
+        allOpt.textContent = `全部區域 (${state.mapEntries.length})`;
+        state.modal.regionSelEl.append(allOpt);
+        for (const r of regions) {
+          const opt = document.createElement("option");
+          opt.value = r;
+          opt.textContent = r;
+          state.modal.regionSelEl.append(opt);
+        }
+      }
+      state.modal.regionSelEl.value = state.modal.region;
+    }
+
+    const filtered = filterMapPickerEntries(state.mapEntries, {
+      tab: state.modal.tab,
+      region: state.modal.region,
+      query: state.modal.query,
+      favSet: state.favMaps,
+      quickSet,
+    });
+
+    if (!filtered.some((e) => e.id === state.modal.selectedId)) {
+      const firstOther = filtered.find((e) => e.id !== curMapId) || filtered[0] || null;
+      state.modal.selectedId = firstOther ? firstOther.id : "";
+    }
+
+    const listEl = state.modal.listEl;
+    const prevScroll = listEl.scrollTop;
+    listEl.replaceChildren();
+
+    if (!filtered.length) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = state.mapEntries.length === 0
+        ? "正在載入地圖目錄…"
+        : state.modal.tab === "quick"
+          ? "尚無常用／收藏地圖，可點地圖左側的 ☆ 加入收藏。"
+          : "找不到符合條件的地圖。";
+      listEl.append(emp);
+      renderMapModalDetail(null);
+      return;
+    }
+
+    const grouped = new Map();
+    const useFlat = Boolean(state.modal.query.trim() || state.modal.tab === "quick" || state.modal.tab === "mvp");
+    if (useFlat) {
+      const sorted = state.modal.tab === "quick"
+        ? filtered.slice().sort((a, b) => {
+          const score = (m) => (state.favMaps.has(m.id) ? 0 : m.id === state.snapshot?.saveMap ? 1 : 2);
+          return score(a) - score(b) || a.name.localeCompare(b.name, "zh-Hant");
+        })
+        : filtered;
+      grouped.set("", sorted);
+    } else {
+      for (const m of filtered) {
+        if (!grouped.has(m.region)) grouped.set(m.region, []);
+        grouped.get(m.region).push(m);
+      }
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const [regionName, rows] of grouped.entries()) {
+      if (regionName) {
+        const hd = document.createElement("div");
+        hd.className = "pq-map-region-hd";
+        const sp1 = document.createElement("span");
+        sp1.textContent = regionName;
+        const sp2 = document.createElement("span");
+        sp2.textContent = `${rows.length} 張`;
+        hd.append(sp1, sp2);
+        frag.append(hd);
+      }
+
+      for (const m of rows) {
+        const feeInfo = computeMapWarpFee(m, state.snapshot);
+        const pop = state.population[m.id];
+        const isHere = m.id === curMapId;
+        const isSelected = m.id === state.modal.selectedId;
+        const isFav = state.favMaps.has(m.id);
+
+        const row = document.createElement("div");
+        row.className = `pq-map-row${isSelected ? " is-selected" : ""}${isHere ? " is-here" : ""}`;
+        row.dataset.mapId = m.id;
+
+        const star = document.createElement("button");
+        star.type = "button";
+        star.className = `pq-map-star${isFav ? " is-fav" : ""}`;
+        star.textContent = isFav ? "★" : "☆";
+        star.title = isFav ? "取消常用收藏" : "加入常用收藏";
+        star.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleFavMap(m.id);
+        });
+
+        const main = document.createElement("div");
+        main.className = "pq-map-row-main";
+        const titleRow = document.createElement("div");
+        titleRow.className = "pq-map-row-title";
+        const nameEl = document.createElement("span");
+        nameEl.className = "pq-map-row-name";
+        nameEl.textContent = m.name;
+        titleRow.append(nameEl);
+        if (isHere) {
+          const b = document.createElement("span");
+          b.className = "pq-loc-badge is-accent";
+          b.textContent = "在此";
+          titleRow.append(b);
+        }
+        if (m.hasMvp) {
+          const b = document.createElement("span");
+          b.className = "pq-loc-badge is-danger";
+          b.textContent = "MVP";
+          b.title = m.mvpNames.join("、");
+          titleRow.append(b);
+        }
+        if (feeInfo.isMemo) {
+          const b = document.createElement("span");
+          b.className = "pq-loc-badge is-accent";
+          b.textContent = "🌀";
+          b.title = "已記錄在傳送之陣";
+          titleRow.append(b);
+        }
+
+        const sub = document.createElement("div");
+        sub.className = "pq-map-row-sub";
+        const subParts = [];
+        if (useFlat && m.region) subParts.push(m.region);
+        if (m.isTown) subParts.push("城鎮");
+        else if (m.maxLv) subParts.push(`Lv.${m.minLv === m.maxLv ? m.maxLv : `${m.minLv}~${m.maxLv}`}`);
+        if (m.mvpNames.length) subParts.push(m.mvpNames.slice(0, 2).join("、"));
+        sub.textContent = subParts.join(" · ");
+        main.append(titleRow, sub);
+
+        const right = document.createElement("div");
+        right.className = "pq-map-row-right";
+        const feeEl = document.createElement("span");
+        feeEl.className = `pq-map-fee${feeInfo.portalReady ? " is-portal" : feeInfo.fee <= 0 ? " is-free" : feeInfo.shortZeny > 0 ? " is-short" : ""}`;
+        feeEl.textContent = isHere ? "—" : feeInfo.label;
+        right.append(feeEl);
+        if (pop && pop[0] > 0) {
+          const popEl = document.createElement("span");
+          popEl.className = "pq-map-pop";
+          popEl.textContent = `${pop[0]}人`;
+          if (pop[1] > 0) {
+            const onSp = document.createElement("span");
+            onSp.className = "pq-map-pop-on";
+            onSp.textContent = `(${pop[1]})`;
+            popEl.append(onSp);
+          }
+          right.append(popEl);
+        }
+
+        row.append(star, main, right);
+        row.addEventListener("click", () => {
+          state.modal.selectedId = m.id;
+          for (const el of listEl.querySelectorAll(".pq-map-row.is-selected")) el.classList.remove("is-selected");
+          row.classList.add("is-selected");
+          renderMapModalDetail(m);
+        });
+        row.addEventListener("dblclick", () => void executeModalWarp(m));
+        frag.append(row);
+      }
+    }
+
+    listEl.append(frag);
+    listEl.scrollTop = prevScroll;
+    renderMapModalDetail(state.mapEntryById.get(state.modal.selectedId) || null);
+  }
+
+  function openMapModal() {
+    if (state.modal.open) {
+      closeMapModal();
+      return;
+    }
+    state.modal.open = true;
+    state.modal.query = "";
+    state.modal.selectedId = "";
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "pq-map-modal-backdrop";
+    backdrop.setAttribute("data-pq-map-modal", "1");
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeMapModal();
+    });
+
+    const dialog = document.createElement("div");
+    dialog.className = "pq-map-modal";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "選擇前往地圖");
+
+    const head = document.createElement("div");
+    head.className = "pq-map-modal-head";
+    const headL = document.createElement("div");
+    headL.className = "pq-map-modal-head-l";
+    const title = document.createElement("span");
+    title.className = "pq-map-modal-title";
+    title.textContent = "🗺 選擇前往地圖";
+    const curBadge = document.createElement("span");
+    curBadge.className = "pq-loc-badge is-accent";
+    const curMapId = String(state.snapshot?.mapId || "");
+    curBadge.textContent = curMapId ? `目前：${mapNameOf(curMapId)}` : "快速選圖";
+    headL.append(title, curBadge);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pq-map-modal-close";
+    closeBtn.textContent = "關閉 ✕";
+    closeBtn.addEventListener("click", closeMapModal);
+    head.append(headL, closeBtn);
+
+    const controls = document.createElement("div");
+    controls.className = "pq-map-modal-controls";
+    const searchRow = document.createElement("div");
+    searchRow.className = "pq-map-search-row";
+    const searchIn = document.createElement("input");
+    searchIn.type = "search";
+    searchIn.className = "pq-map-search-in";
+    searchIn.placeholder = "搜尋地圖名稱、代碼、區域或怪物名（例如：巴風特、古城、gl_knt）…";
+    searchIn.addEventListener("input", () => {
+      state.modal.query = searchIn.value;
+      renderMapModalBody();
+    });
+    searchRow.append(searchIn);
+
+    const tabsRow = document.createElement("div");
+    tabsRow.className = "pq-map-tabs";
+    state.modal.tabBtns.clear();
+    const TAB_DEFS = [
+      ["all", "全部"],
+      ["quick", "★ 常用"],
+      ["town", "城鎮"],
+      ["hunt", "練功／地城"],
+      ["mvp", "有 MVP"],
+    ];
+    for (const [id, lbl] of TAB_DEFS) {
+      const tb = document.createElement("button");
+      tb.type = "button";
+      tb.className = `pq-map-tab${state.modal.tab === id ? " is-active" : ""}`;
+      tb.textContent = lbl;
+      tb.addEventListener("click", () => {
+        state.modal.tab = id;
+        renderMapModalBody();
+      });
+      state.modal.tabBtns.set(id, tb);
+      tabsRow.append(tb);
+    }
+
+    const regionSel = document.createElement("select");
+    regionSel.className = "pq-map-region-select";
+    regionSel.setAttribute("aria-label", "篩選區域");
+    regionSel.addEventListener("change", () => {
+      state.modal.region = regionSel.value;
+      renderMapModalBody();
+    });
+    tabsRow.append(regionSel);
+    controls.append(searchRow, tabsRow);
+
+    const body = document.createElement("div");
+    body.className = "pq-map-modal-body";
+    const listPane = document.createElement("div");
+    listPane.className = "pq-map-list-pane";
+    const detailPane = document.createElement("div");
+    detailPane.className = "pq-map-detail-pane";
+    body.append(listPane, detailPane);
+
+    const foot = document.createElement("div");
+    foot.className = "pq-map-modal-foot";
+    const footInfo = document.createElement("span");
+    footInfo.className = "pq-map-foot-info";
+    const footActs = document.createElement("div");
+    footActs.className = "pq-map-foot-acts";
+
+    const nativeFallbackBtn = document.createElement("button");
+    nativeFallbackBtn.type = "button";
+    nativeFallbackBtn.className = "pq-loc-mini-btn";
+    nativeFallbackBtn.textContent = "原版選圖";
+    nativeFallbackBtn.title = "改用遊戲原生側欄選圖器";
+    nativeFallbackBtn.addEventListener("click", () => {
+      closeMapModal();
+      const liveBtn = state.shell?.latestActions?.picker;
+      if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+    });
+
+    const goBtn = document.createElement("button");
+    goBtn.type = "button";
+    goBtn.className = "pq-map-go-btn";
+    goBtn.textContent = "▶ 立即前往";
+    goBtn.disabled = true;
+    goBtn.addEventListener("click", () => {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      if (sel) void executeModalWarp(sel);
+    });
+    footActs.append(nativeFallbackBtn, goBtn);
+    foot.append(footInfo, footActs);
+
+    dialog.append(head, controls, body, foot);
+    backdrop.append(dialog);
+    document.body.append(backdrop);
+
+    state.modal.backdropEl = backdrop;
+    state.modal.listEl = listPane;
+    state.modal.detailEl = detailPane;
+    state.modal.footInfoEl = footInfo;
+    state.modal.goBtnEl = goBtn;
+    state.modal.regionSelEl = regionSel;
+    state.modal.searchEl = searchIn;
+
+    document.addEventListener("keydown", onModalKeyDown, true);
+    void loadMapCatalog({ force: state.mapEntries.length === 0 });
+    void refreshMapPopulation();
+    renderMapModalBody();
+    requestAnimationFrame(() => searchIn.focus());
   }
 
   // Extract structured data from hidden native React children (never mutates React nodes!)
@@ -759,6 +1494,7 @@
       Boolean(data.actionButtons.drops),
       Boolean(data.actionButtons.picker),
       data.pickerOpen,
+      state.modal.open,
     ].join("|");
     if (state.sigs.acts !== actsSig) {
       state.sigs.acts = actsSig;
@@ -780,7 +1516,23 @@
       addAct("setSave", "📌 設儲存點", data.actionButtons.setSave);
       addAct("goSave", "🏠 回儲存點", data.actionButtons.goSave);
       addAct("drops", "🎁 本圖掉落", data.actionButtons.drops, { title: "查看這張地圖會掉什麼" });
-      addAct("picker", data.pickerOpen ? "▴ 收起選圖" : "🗺 前往他圖", data.actionButtons.picker, { active: data.pickerOpen });
+      if (data.actionButtons.picker) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pq-loc-act-btn${(data.pickerOpen || state.modal.open) ? " is-active" : ""}`;
+        b.textContent = data.pickerOpen ? "▴ 收起原版" : "🗺 前往他圖";
+        b.disabled = Boolean(data.actionButtons.picker.disabled);
+        b.title = data.pickerOpen ? "收起原生選圖面板" : "開啟彈出式地圖選擇視窗（可搜尋地圖／怪物／查看傳送費與掉落）";
+        b.addEventListener("click", () => {
+          if (data.pickerOpen) {
+            const liveBtn = shell.latestActions?.picker;
+            if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+          } else {
+            openMapModal();
+          }
+        });
+        frag.append(b);
+      }
       shell.actsBar.replaceChildren(frag);
     }
 
