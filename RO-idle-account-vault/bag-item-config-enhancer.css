@@ -289,6 +289,18 @@ html.night .pq-bag-cfg-box {
   grid-column: 1 / -1;
 }
 
+.pq-bi-spec-cell.is-wide.is-multi {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.pq-bi-spec-cell.is-wide.is-multi .pq-bi-spec-v {
+  text-align: left;
+  line-height: 1.4;
+}
+
 .pq-bi-spec-k {
   color: var(--pq-bi-dim);
   flex-shrink: 0;

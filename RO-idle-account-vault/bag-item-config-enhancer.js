@@ -1236,10 +1236,20 @@
     if (detailSpecs.length) {
       const grid = document.createElement("div");
       grid.className = "pq-bi-specs";
+      const compactSpecs = [];
+      const wideSpecs = [];
       for (const [k, v] of detailSpecs) {
-        const cell = document.createElement("div");
         const isWide = v.length > 14 || k === "可裝備職業" || k === "帳號綁定" || k === "到期";
-        cell.className = `pq-bi-spec-cell${isWide ? " is-wide" : ""}`;
+        if (isWide) wideSpecs.push([k, v, true]);
+        else compactSpecs.push([k, v, false]);
+      }
+      if (compactSpecs.length % 2 === 1) {
+        compactSpecs[compactSpecs.length - 1][2] = true;
+      }
+      for (const [k, v, isWide] of [...compactSpecs, ...wideSpecs]) {
+        const isMulti = isWide && (v.length > 14 || k === "可裝備職業");
+        const cell = document.createElement("div");
+        cell.className = `pq-bi-spec-cell${isWide ? " is-wide" : ""}${isMulti ? " is-multi" : ""}`;
         const ck = document.createElement("span");
         ck.className = "pq-bi-spec-k";
         ck.textContent = k;
