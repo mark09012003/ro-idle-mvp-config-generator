@@ -341,6 +341,23 @@
   overflow-wrap: anywhere;
 }
 
+.pq-pharm-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.14));
+  color: var(--text, inherit);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .pq-pharm-opts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
