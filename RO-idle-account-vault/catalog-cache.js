@@ -382,9 +382,10 @@
     const shops = readKey("shops", []);
     const homunculi = readKey("homunculi", []);
     const pets = readKey("pets", []);
+    const produce = readKey("produce", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, refine, refineServices };
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, refine, refineServices };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -589,6 +590,7 @@
     const shops = Array.isArray(pack.shops) ? pack.shops : [];
     const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
     const pets = Array.isArray(pack.pets) ? pack.pets : [];
+    const produce = Array.isArray(pack.produce) ? pack.produce : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
 
@@ -967,6 +969,83 @@
       };
     }
 
+    // 7d. pharmacyCatalog (AM_PHARMACY recipes + shop sources + item weights/prices for job page automation)
+    const MEDICINE_BOWL_ID = 7134;
+    const pharmacyRecipes = [];
+    const pharmacyReferencedIds = new Set([MEDICINE_BOWL_ID]);
+    for (const r of produce) {
+      if (!r || r.skill !== "AM_PHARMACY" || !Number.isInteger(Number(r.item)) || Number(r.item) <= 0) continue;
+      const prodId = Number(r.item);
+      const prodItem = itemById.get(prodId);
+      const mats = (Array.isArray(r.mats) ? r.mats : [])
+        .map((m) => ({
+          item: Number(m?.item),
+          qty: Math.max(0, Math.floor(Number(m?.qty) || 0)),
+        }))
+        .filter((m) => Number.isInteger(m.item) && m.item > 0);
+      pharmacyReferencedIds.add(prodId);
+      for (const m of mats) pharmacyReferencedIds.add(m.item);
+      pharmacyRecipes.push({
+        item: prodId,
+        name: prodItem ? resolver.itemName(prodItem) : `#${prodId}`,
+        skillLv: Math.max(1, Math.floor(Number(r.skillLv) || 1)),
+        weight: Number(prodItem?.weight) || 0,
+        mats,
+      });
+    }
+    pharmacyRecipes.sort((a, b) => a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+
+    const pharmacyItems = {};
+    const pharmacyShops = {};
+    const townShopsByItem = new Map();
+    for (const sh of shops) {
+      if (!sh || !sh.town || !Array.isArray(sh.items)) continue;
+      const townId = String(sh.town);
+      const townName = marketTowns[townId] || townId;
+      for (const entry of sh.items) {
+        const iid = Number(entry?.itemId);
+        const price = Number(entry?.price);
+        if (!pharmacyReferencedIds.has(iid) || !Number.isFinite(price)) continue;
+        if (!townShopsByItem.has(iid)) townShopsByItem.set(iid, []);
+        const list = townShopsByItem.get(iid);
+        if (!list.some((x) => x.town === townId && x.shop === sh.id)) {
+          list.push({
+            town: townId,
+            townName,
+            shop: String(sh.id),
+            name: String(sh.name || sh.id),
+            price,
+            noDiscount: Boolean(sh.noDiscount),
+          });
+        }
+      }
+    }
+    for (const iid of pharmacyReferencedIds) {
+      const it = itemById.get(iid);
+      const key = String(iid);
+      pharmacyItems[key] = {
+        n: it ? resolver.itemName(it) : `#${iid}`,
+        w: Number(it?.weight) || 0,
+        buy: Number.isFinite(Number(it?.buy)) ? Number(it.buy) : 0,
+      };
+      const isGeneral = universalShopSet.has(iid);
+      const tShops = townShopsByItem.get(iid) || [];
+      if (isGeneral || tShops.length) {
+        pharmacyShops[key] = {
+          general: isGeneral,
+          generalPrice: isGeneral && Number.isFinite(Number(it?.buy)) ? Number(it.buy) : null,
+          townShops: tShops,
+        };
+      }
+    }
+    const pharmacyCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      recipes: pharmacyRecipes,
+      items: pharmacyItems,
+      shops: pharmacyShops,
+      towns: marketTowns,
+    };
+
     const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
       stage: s.stage,
       ep: s.ep || "",
@@ -1006,6 +1085,7 @@
       homunLabels,
       petCatalog,
       itemSupplyMeta,
+      pharmacyCatalog,
       worldMeta,
       itemLabels,
       logEventLabels: {

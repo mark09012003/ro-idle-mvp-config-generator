@@ -1,0 +1,233 @@
+/* PQ小助手：職業／製作頁 藥水製作自動化（沿用 playpq.com 原生主題變數） */
+
+.pq-pharm-box {
+  margin: 0 0 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));
+  border-radius: 4px;
+  background: var(--face-2, rgba(15, 23, 42, 0.2));
+  color: var(--text, inherit);
+  font-size: 11px;
+  line-height: 1.45;
+  display: grid;
+  gap: 6px;
+}
+
+.pq-pharm-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.25));
+}
+
+.pq-pharm-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pq-pharm-title-wrap strong {
+  font-size: 12px;
+  color: var(--text, inherit);
+}
+
+.pq-pharm-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));
+  background: var(--face, transparent);
+  color: var(--text-dim, #94a3b8);
+}
+
+.pq-pharm-badge.is-run,
+.pq-pharm-badge.is-batch {
+  border-color: var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.16));
+  color: var(--text, inherit);
+  font-weight: 700;
+}
+
+.pq-pharm-head-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pq-pharm-ctrl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pq-pharm-select {
+  flex: 1 1 170px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11px;
+}
+
+.pq-pharm-qty-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pq-pharm-qty-in {
+  width: 64px;
+  font-size: 11px;
+  text-align: right;
+}
+
+.pq-pharm-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pq-pharm-preset.is-active {
+  border-color: var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.2));
+  font-weight: 700;
+}
+
+.pq-pharm-mat-list {
+  display: grid;
+  gap: 3px;
+  padding: 5px 6px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.22));
+  border-radius: 3px;
+  background: var(--face, transparent);
+}
+
+.pq-pharm-mat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.16));
+}
+
+.pq-pharm-mat-row:last-child {
+  border-bottom: none;
+}
+
+.pq-pharm-mat-name {
+  font-weight: 600;
+  color: var(--text, inherit);
+}
+
+.pq-pharm-mat-cnt {
+  color: var(--text-dim, #94a3b8);
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-pharm-mat-src {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-pharm-mat-src.is-ok {
+  color: var(--ok, #4ade80);
+}
+
+.pq-pharm-mat-src.is-shop {
+  color: var(--select, #60a5fa);
+  font-weight: 600;
+}
+
+.pq-pharm-mat-src.is-warn {
+  color: #f59e0b;
+}
+
+.pq-pharm-mat-src.is-danger {
+  color: var(--danger, #f87171);
+  font-weight: 600;
+}
+
+.pq-pharm-summary {
+  font-size: 11px;
+  color: var(--text-dim, #94a3b8);
+}
+
+.pq-pharm-warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--danger, #f87171);
+  background: color-mix(in srgb, var(--danger, #f87171) 12%, transparent);
+  color: var(--danger, #f87171);
+  font-size: 11px;
+}
+
+.pq-pharm-opts {
+  display: grid;
+  gap: 3px;
+}
+
+.pq-pharm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  color: var(--text, inherit);
+}
+
+.pq-pharm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pq-pharm-go-btn {
+  border-color: var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.2));
+  font-weight: 700;
+}
+
+.pq-pharm-stop-btn {
+  border-color: var(--danger, #f87171);
+  color: var(--danger, #f87171);
+}
+
+.pq-pharm-log {
+  font-size: 11px;
+  color: var(--text-dim, #94a3b8);
+  padding: 2px 4px;
+}
+
+.pq-pharm-notice {
+  padding: 4px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.pq-pharm-notice.is-ok {
+  border: 1px solid var(--ok, #4ade80);
+  background: color-mix(in srgb, var(--ok, #4ade80) 12%, transparent);
+  color: var(--ok, #4ade80);
+}
+
+.pq-pharm-notice.is-busy {
+  border: 1px solid var(--select, #3b82f6);
+  background: var(--tab-on, rgba(59, 130, 246, 0.14));
+  color: var(--text, inherit);
+}
+
+.pq-pharm-notice.is-error {
+  border: 1px solid var(--danger, #f87171);
+  background: color-mix(in srgb, var(--danger, #f87171) 12%, transparent);
+  color: var(--danger, #f87171);
+}
