@@ -95,9 +95,9 @@ html.night .pq-bag-cfg-box {
 
 .pq-bi-art-btn {
   flex-shrink: 0;
-  width: 52px;
-  height: 52px;
-  padding: 4px;
+  width: 84px;
+  height: 84px;
+  padding: 5px;
   border-radius: 6px;
   border: 1px solid var(--pq-bi-border);
   background: var(--pq-bi-art-bg);
@@ -109,14 +109,14 @@ html.night .pq-bag-cfg-box {
 }
 
 .pq-bi-art-btn.is-icon-only {
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 52px;
   cursor: default;
 }
 
 .pq-bi-art-btn.is-zoomed {
-  width: 108px;
-  height: 108px;
+  width: 156px;
+  height: 156px;
   cursor: zoom-out;
 }
 
@@ -130,8 +130,8 @@ html.night .pq-bag-cfg-box {
 }
 
 .pq-bi-art-btn.is-icon-only .pq-bi-art-img {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   image-rendering: pixelated;
 }
 
