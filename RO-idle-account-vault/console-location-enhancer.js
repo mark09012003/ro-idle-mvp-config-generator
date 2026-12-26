@@ -355,15 +355,19 @@
     }
   }
 
-  async function warpToMap(mapId, label) {
+  async function warpToMap(mapId, label, { confirm = false } = {}) {
     if (!mapId || state.busy) return;
     if (state.snapshot?.activity === "dead") {
       setFeedback("死亡狀態無法傳送", "error");
       return;
     }
     if (state.snapshot?.mapId === mapId) return;
+    const targetName = label || mapNameOf(mapId);
+    if (confirm && !window.confirm(`確定要立即前往「${targetName}」嗎？\n（會中斷目前戰鬥並可能支付傳送費）`)) {
+      return;
+    }
     const ok = await sendCommand({ type: "selectMap", mapId });
-    if (ok) setFeedback(`✓ 已前往 ${label || mapNameOf(mapId)}`, "ok");
+    if (ok) setFeedback(`✓ 已前往 ${targetName}`, "ok");
   }
 
   // Extract structured data from hidden native React children (never mutates React nodes!)
@@ -1020,7 +1024,7 @@
             nm.className = "pq-loc-mvp-map-name";
             nm.textContent = it.label;
             mapBtn.append(nm);
-            if (canGo) mapBtn.addEventListener("click", () => void warpToMap(it.mapId, it.label));
+            if (canGo) mapBtn.addEventListener("click", () => void warpToMap(it.mapId, it.label, { confirm: true }));
 
             const pill = document.createElement("span");
             pill.className = `pq-loc-mvp-pill is-${it.mvp.state}`;
@@ -1164,7 +1168,7 @@
   function bindNextBtnOnce(shell) {
     shell.rotNextBtn.addEventListener("click", () => {
       if (shell.nextMapTarget.id) {
-        void warpToMap(shell.nextMapTarget.id, shell.nextMapTarget.label);
+        void warpToMap(shell.nextMapTarget.id, shell.nextMapTarget.label, { confirm: true });
       }
     });
   }
