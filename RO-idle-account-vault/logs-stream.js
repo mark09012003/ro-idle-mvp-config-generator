@@ -753,11 +753,13 @@
           if (prevRev === undefined || rev > prevRev) lastCmdRevByChar.set(cid, rev);
         }
         forward({type: "snapshot", characterId: cid || characterId, snapshot: snap});
-        if (cid && Number.isFinite(rev)) {
+        if (cid) {
           const syncs = activeMapSyncsByChar.get(cid);
           if (syncs) {
+            const effectiveRev = Number.isFinite(rev) ? rev : (lastCmdRevByChar.get(cid) ?? 0);
+            const syncView = Number.isFinite(rev) ? view : { ...view, commandRevision: effectiveRev };
             for (const ms of syncs) {
-              try { ms.pushAuthoritativeView(view); } catch {}
+              try { ms.pushAuthoritativeView(syncView); } catch {}
             }
           }
         }
@@ -913,20 +915,20 @@
               });
             }).catch(() => {});
           } else if (url.pathname === "/api/account/item-guard") {
-            let favorite = null;
+            let guardWrite = null;
             if (args[1]?.method?.toUpperCase() === "POST" && typeof args[1].body === "string") {
               const body = JSON.parse(args[1].body);
-              if (body?.op === "fav" && body.ids?.length === 1 && typeof body.on === "boolean") {
-                favorite = { op: "fav", itemId: Number(body.ids[0]), on: body.on };
+              if ((body?.op === "fav" || body?.op === "lock") && body.ids?.length === 1 && typeof body.on === "boolean") {
+                guardWrite = { op: body.op, itemId: Number(body.ids[0]), on: body.on };
               }
             }
             result.then(async response => {
               const payload = response.ok ? await response.clone().json() : null;
               const guard = payload?.guard && typeof payload.guard === "object" ? payload.guard : null;
               if (guard) forward({type: "guard", guard});
-              if (favorite) forward({type: "guard-write", ...favorite, guard});
+              if (guardWrite) forward({type: "guard-write", ...guardWrite, guard});
             }).catch(() => {
-              if (favorite) forward({type: "guard-write", ...favorite, guard: null});
+              if (guardWrite) forward({type: "guard-write", ...guardWrite, guard: null});
             });
           } else if (url.pathname === "/api/characters") {
             result.then(response => {

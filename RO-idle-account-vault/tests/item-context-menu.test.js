@@ -420,3 +420,115 @@ test("planStorageWithdrawAll withdraws all copies of exact equipment ID and resp
   assert.equal(nullWeightPlan.ok, true);
   assert.equal(nullWeightPlan.takeCount, 3);
 });
+
+test("matchGuardActionButton matches native fav and type-lock buttons accurately", () => {
+  assert.equal(Ctx.matchGuardActionButton("☆ 收藏", "fav"), true);
+  assert.equal(Ctx.matchGuardActionButton("★ 取消收藏", "fav"), true);
+  assert.equal(Ctx.matchGuardActionButton("收藏", "fav"), true);
+  assert.equal(Ctx.matchGuardActionButton("🔒 上鎖這種道具", "fav"), false);
+
+  assert.equal(Ctx.matchGuardActionButton("🔒 上鎖這種道具", "lock"), true);
+  assert.equal(Ctx.matchGuardActionButton("🔓 解除上鎖", "lock"), true);
+  assert.equal(Ctx.matchGuardActionButton("🔒 上鎖", "lock"), false); // individual equipment lock, not type lock
+  assert.equal(Ctx.matchGuardActionButton("☆ 收藏", "lock"), false);
+  assert.equal(Ctx.matchGuardActionButton("☆ 收藏", "other"), false);
+});
+
+test("findNativeGuardTarget detects Classic Backpack, UI2 Backpack Grid/List, Storage, and open detail panels", () => {
+  const makeNode = (spec = {}) => {
+    const node = {
+      nodeType: 1,
+      parentElement: null,
+      _matches: spec.matches || {},
+      _q: spec.querySelector || {},
+      _qa: spec.querySelectorAll || {},
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (cur._matches[sel]) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) { return this._q[sel] || null; },
+      querySelectorAll(sel) { return this._qa[sel] || []; },
+    };
+    return node;
+  };
+
+  // 1. Classic Storage inline row
+  const infoExpandBtn = makeNode();
+  const inlineRow = makeNode({
+    matches: { "li, tr, [role='row']": true },
+    querySelectorAll: { 'button[aria-label$="的物品資訊"][aria-expanded]': [infoExpandBtn] },
+  });
+  const inlineText = makeNode();
+  inlineText.parentElement = inlineRow;
+  assert.deepEqual(Ctx.findNativeGuardTarget(inlineText), { kind: "inline-row", row: inlineRow });
+
+  // 2. Classic Backpack table row
+  const searchInput = makeNode();
+  const panelRoot = makeNode({ querySelector: { 'input[aria-label="搜尋物品"]': searchInput } });
+  const leftCol = makeNode();
+  leftCol.parentElement = panelRoot;
+  const scrollEl = makeNode({ matches: { ".xp-sunken": true } });
+  scrollEl.parentElement = leftCol;
+  const tbody = makeNode({ matches: { tbody: true } });
+  tbody.parentElement = scrollEl;
+  const classicTr = makeNode({ matches: { "table.xp-table tbody tr[aria-selected]": true } });
+  classicTr.parentElement = tbody;
+  const itemBtn = makeNode();
+  itemBtn.parentElement = classicTr;
+  const classicHit = Ctx.findNativeGuardTarget(itemBtn);
+  assert.equal(classicHit.kind, "bag-classic");
+  assert.equal(classicHit.row, classicTr);
+  assert.equal(classicHit.panelRoot, panelRoot);
+
+  // 3. UI2 Backpack Grid cell
+  const ui2Detail = makeNode();
+  const ui2Page = makeNode({ matches: { ".flex.flex-col": true } });
+  const ui2GridParent = makeNode({ querySelector: { '[role="region"][aria-label="道具詳情"]': ui2Detail } });
+  ui2GridParent.parentElement = ui2Page;
+  const ui2Grid = makeNode({ matches: { '[role="group"][aria-label="道具"]': true } });
+  ui2Grid.parentElement = ui2GridParent;
+  const gridCell = makeNode({ matches: { "button[aria-selected]": true } });
+  gridCell.parentElement = ui2Grid;
+  const gridInner = makeNode();
+  gridInner.parentElement = gridCell;
+  const gridHit = Ctx.findNativeGuardTarget(gridInner);
+  assert.equal(gridHit.kind, "bag-ui2");
+  assert.equal(gridHit.itemEl, gridCell);
+  assert.equal(gridHit.detailEl, ui2Detail);
+
+  // 4. UI2 Backpack List option
+  const ui2List = makeNode({ matches: { '[role="listbox"][aria-label="道具"]': true } });
+  ui2List.parentElement = ui2GridParent;
+  const listOpt = makeNode({ matches: { '[role="option"][aria-selected]': true } });
+  listOpt.parentElement = ui2List;
+  const listHit = Ctx.findNativeGuardTarget(listOpt);
+  assert.equal(listHit.kind, "bag-ui2");
+  assert.equal(listHit.itemEl, listOpt);
+  assert.equal(listHit.listEl, ui2List);
+
+  // 5. Open detail panel
+  const openPanel = makeNode({ matches: { '[role="region"][aria-label="道具詳情"], [role="region"][aria-label="倉庫物品資訊"]': true } });
+  const innerInPanel = makeNode();
+  innerInPanel.parentElement = openPanel;
+  assert.deepEqual(Ctx.findNativeGuardTarget(innerInPanel), { kind: "open-detail", panel: openPanel });
+
+  // 6. UI2 Storage cell with ⓘ button
+  const storageRoot = makeNode();
+  const storageGroup = makeNode({ matches: { '[role="group"][aria-label="倉庫"]': true } });
+  storageGroup.parentElement = storageRoot;
+  const storageInfoBtn = makeNode();
+  const storageCellWrap = makeNode({
+    querySelectorAll: { 'button[aria-label$="的物品資訊"][aria-pressed]': [storageInfoBtn] },
+  });
+  storageCellWrap.parentElement = storageGroup;
+  const storageCellBtn = makeNode();
+  storageCellBtn.parentElement = storageCellWrap;
+  const storageHit = Ctx.findNativeGuardTarget(storageCellBtn);
+  assert.equal(storageHit.kind, "storage-ui2");
+  assert.equal(storageHit.infoBtn, storageInfoBtn);
+  assert.equal(storageHit.pageRoot, storageRoot);
+});

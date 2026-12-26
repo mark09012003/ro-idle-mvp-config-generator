@@ -698,6 +698,103 @@
     return labels.length ? "本角目前：" + labels.join("・") : "本角目前：尚未設定";
   }
 
+  const INLINE_INFO_BTN_SELECTOR = 'button[aria-label$="的物品資訊"][aria-expanded]';
+  const UI2_STORAGE_INFO_BTN_SELECTOR = 'button[aria-label$="的物品資訊"][aria-pressed]';
+
+  function matchGuardActionButton(text, op) {
+    const trimmed = String(text || "").trim();
+    if (op === "fav") return /^(?:★|☆)?\s*(?:取消)?收藏$/u.test(trimmed);
+    if (op === "lock") return /^(?:🔒|🔓)?\s*(?:上鎖這種道具|解除上鎖)$/u.test(trimmed);
+    return false;
+  }
+
+  function findNativeGuardTarget(target) {
+    const el = target && target.nodeType === 1 ? target : target?.parentElement;
+    if (!el || typeof el.closest !== "function") return null;
+
+    // 1. Classic Storage / CharacterPanel expandable row
+    const inlineRow = el.closest("li, tr, [role='row']");
+    if (inlineRow && inlineRow.querySelectorAll?.(INLINE_INFO_BTN_SELECTOR).length === 1) {
+      return { kind: "inline-row", row: inlineRow };
+    }
+
+    // 2. Right-clicked directly inside an already-open 物品資訊 / 道具詳情 / 倉庫物品資訊 panel
+    const detailRegion = el.closest('[role="region"][aria-label="道具詳情"], [role="region"][aria-label="倉庫物品資訊"]');
+    if (detailRegion) {
+      return { kind: "open-detail", panel: detailRegion };
+    }
+    const classicDetail = el.closest(".xp-group");
+    if (classicDetail && classicDetail.querySelector?.('button[aria-label="關閉物品資訊"]')) {
+      return { kind: "open-detail", panel: classicDetail };
+    }
+
+    // 3. UI2 Backpack (Grid CardGrid or List ListDetail)
+    const ui2Grid = el.closest('[role="group"][aria-label="道具"]');
+    if (ui2Grid) {
+      const itemEl = el.closest("button[aria-selected]");
+      if (itemEl && itemEl.parentElement === ui2Grid) {
+        return {
+          kind: "bag-ui2",
+          itemEl,
+          listEl: ui2Grid,
+          detailEl: ui2Grid.parentElement?.querySelector?.('[role="region"][aria-label="道具詳情"]') || null,
+          pageRoot: ui2Grid.closest?.(".flex.flex-col") || ui2Grid.parentElement?.parentElement?.parentElement || null,
+        };
+      }
+    }
+    const ui2List = el.closest('[role="listbox"][aria-label="道具"]');
+    if (ui2List) {
+      const itemEl = el.closest('[role="option"][aria-selected]');
+      if (itemEl && itemEl.parentElement === ui2List) {
+        return {
+          kind: "bag-ui2",
+          itemEl,
+          listEl: ui2List,
+          detailEl: ui2List.parentElement?.querySelector?.('[role="region"][aria-label="道具詳情"]') || null,
+          pageRoot: ui2List.closest?.(".flex.flex-col") || ui2List.parentElement?.parentElement?.parentElement || null,
+        };
+      }
+    }
+
+    // 4. Classic Backpack (InventoryPanel table.xp-table)
+    const classicRow = el.closest("table.xp-table tbody tr[aria-selected]");
+    if (classicRow) {
+      const scrollEl = classicRow.closest(".xp-sunken");
+      const panelRoot = scrollEl?.parentElement?.parentElement || null;
+      if (panelRoot && panelRoot.querySelector?.('input[aria-label="搜尋物品"]')) {
+        return {
+          kind: "bag-classic",
+          row: classicRow,
+          listEl: classicRow.closest("tbody"),
+          scrollEl,
+          panelRoot,
+        };
+      }
+    }
+
+    // 5. UI2 Storage (StoragePage Grid or List with ⓘ info button)
+    const ui2Storage = el.closest('[role="group"][aria-label="倉庫"]');
+    if (ui2Storage) {
+      let cur = el;
+      while (cur && cur !== ui2Storage && cur.parentElement !== ui2Storage) {
+        cur = cur.parentElement;
+      }
+      if (cur && cur !== ui2Storage) {
+        const infoBtns = cur.querySelectorAll?.(UI2_STORAGE_INFO_BTN_SELECTOR);
+        if (infoBtns && infoBtns.length === 1) {
+          return {
+            kind: "storage-ui2",
+            infoBtn: infoBtns[0],
+            listEl: ui2Storage,
+            pageRoot: ui2Storage.parentElement || null,
+          };
+        }
+      }
+    }
+
+    return null;
+  }
+
   const exported = {
     hasItemConfig,
     itemRuleStatus,
@@ -708,6 +805,8 @@
     planEquipActions,
     checkItemGuard,
     protectionActions,
+    matchGuardActionButton,
+    findNativeGuardTarget,
     extractRowContextHint,
     planStorageWithdrawAll,
     formatStorageWithdrawLabel,
@@ -1138,15 +1237,41 @@
     } catch {}
   }
 
-  const infoButtonSelector = 'button[aria-label$="的物品資訊"][aria-expanded]';
-
-  function nativeItemRow(target) {
-    const row = target.closest("li, tr, [role='row']");
-    if (!row || row.querySelectorAll(infoButtonSelector).length !== 1) return null;
-    return row;
+  function waitNextFrame() {
+    return new Promise(resolve => requestAnimationFrame(resolve));
   }
 
-  function waitForFavoriteWrite(button, id, on) {
+  function findGuardButtonInContainer(container, op) {
+    if (!container || typeof container.querySelectorAll !== "function") return null;
+    const buttons = [...container.querySelectorAll("button[aria-pressed]")].filter(b =>
+      matchGuardActionButton(b.textContent, op));
+    if (buttons.length !== 1 || buttons[0].disabled) return null;
+    return buttons[0];
+  }
+
+  function detailPanelMatchesItem(panel, item) {
+    if (!panel || !item) return false;
+    const titleEl = panel.querySelector(".font-bold, b");
+    if (!titleEl) return false;
+    const img = titleEl.querySelector("img");
+    if (img) {
+      const imgId = extractItemIdFromImgSrc(img.getAttribute("src") || img.src || "");
+      if (imgId > 0) return imgId === item.id;
+    }
+    const matched = matchItemNameFromText(titleEl.textContent || "", lookupIndex);
+    if (matched?.id) return matched.id === item.id;
+    if (Array.isArray(matched?.variants)) return matched.variants.some(v => v.id === item.id);
+    return false;
+  }
+
+  function findClassicDetailPanel(panelRoot) {
+    const closeBtn = panelRoot?.querySelector?.('button[aria-label="關閉物品資訊"]');
+    if (!closeBtn) return null;
+    return closeBtn.closest(".xp-group") || closeBtn.parentElement?.parentElement || null;
+  }
+
+  function waitForGuardWrite(button, op, id, on) {
+    const opName = op === "fav" ? "收藏" : "鎖定";
     return new Promise((resolve, reject) => {
       const finish = error => {
         clearTimeout(timer);
@@ -1158,53 +1283,163 @@
         const data = event.data;
         if (event.source !== window || event.origin !== location.origin ||
             data?.source !== "ro-vault-log-stream" || data.type !== "guard-write" ||
-            data.op !== "fav" || data.itemId !== id || data.on !== on) return;
-        if (!data.guard || guardHas(data.guard, "fav", id) !== on) {
-          finish(new Error("遊戲未確認收藏變更，請檢查倉庫"));
+            data.op !== op || data.itemId !== id || data.on !== on) return;
+        if (!data.guard || guardHas(data.guard, op, id) !== on) {
+          finish(new Error(`遊戲未確認${opName}變更，請檢查畫面`));
           return;
         }
         guardCache = { guard: data.guard, at: Date.now() };
         finish();
       };
-      const timer = setTimeout(() => finish(new Error("遊戲未回覆，請先確認收藏狀態")), 12000);
+      const timer = setTimeout(() => finish(new Error(`遊戲未回覆，請先確認${opName}狀態`)), 12000);
       window.addEventListener("message", receive);
       try { button.click(); } catch (err) { finish(err); }
     });
   }
 
-  async function toggleRowFavorite(row, item, on) {
-    const info = row.querySelector(infoButtonSelector);
-    const sameItem = () => row.isConnected && info?.isConnected &&
-      matchItemNameFromText(info.textContent || info.getAttribute("aria-label"), lookupIndex)?.id === item.id;
-    if (!sameItem()) throw new Error("無法確認物品版本，請重新開啟該列");
-    const expanded = info.getAttribute("aria-expanded") === "true";
-    const list = row.parentElement;
-    const previous = !expanded && list?.querySelector('button[aria-label$="的物品資訊"][aria-expanded="true"]');
-    const scrollTop = list?.scrollTop;
-    if (!expanded) info.click();
-    try {
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      if (!sameItem()) throw new Error("物品列已變更，請重新開啟選單");
-      const buttons = [...row.querySelectorAll("button[aria-pressed]")].filter(b =>
-        /^[★☆]?\s*(?:取消)?收藏$/.test(b.textContent.trim()));
-      if (buttons.length !== 1 || buttons[0].disabled) throw new Error("找不到可用的收藏按鈕");
-      const button = buttons[0];
-      if ((button.getAttribute("aria-pressed") === "true") === on) {
-        const guard = await fetchItemGuard({ force: true });
-        if (guardHas(guard, "fav", item.id) !== on) throw new Error("遊戲與伺服器狀態不同，請重新整理遊戲");
-        return;
-      }
-      guardCache = null;
-      await waitForFavoriteWrite(button, item.id, on);
-    } finally {
-      if (!expanded && sameItem() && info.getAttribute("aria-expanded") === "true") info.click();
-      if (previous?.isConnected && previous.getAttribute("aria-expanded") === "false" &&
-          !list.querySelector('button[aria-label$="的物品資訊"][aria-expanded="true"]')) previous.click();
-      if (list?.isConnected && !expanded) list.scrollTop = scrollTop;
+  async function clickNativeGuardButton(container, item, op, on) {
+    const button = findGuardButtonInContainer(container, op);
+    if (!button) return false;
+    if ((button.getAttribute("aria-pressed") === "true") === on) {
+      const guard = await fetchItemGuard({ force: true });
+      if (guardHas(guard, op, item.id) !== on) throw new Error("遊戲與伺服器狀態不同，請重新整理遊戲");
+      return true;
     }
+    guardCache = null;
+    await waitForGuardWrite(button, op, item.id, on);
+    return true;
   }
 
-  async function toggleProtection(item, action, character, row) {
+  async function toggleNativeGuard(target, item, op, on) {
+    if (!target) return false;
+
+    if (target.kind === "inline-row") {
+      const row = target.row;
+      const info = row?.querySelector?.(INLINE_INFO_BTN_SELECTOR);
+      const sameItem = () => Boolean(row?.isConnected && info?.isConnected &&
+        matchItemNameFromText(info.textContent || info.getAttribute("aria-label"), lookupIndex)?.id === item.id);
+      if (!sameItem()) return false;
+      const expanded = info.getAttribute("aria-expanded") === "true";
+      const list = row.parentElement;
+      const previous = !expanded && list?.querySelector('button[aria-label$="的物品資訊"][aria-expanded="true"]');
+      const scrollTop = list?.scrollTop;
+      if (!expanded) info.click();
+      try {
+        await waitNextFrame();
+        if (!sameItem()) return false;
+        return await clickNativeGuardButton(row, item, op, on);
+      } finally {
+        if (!expanded && sameItem() && info.getAttribute("aria-expanded") === "true") info.click();
+        if (previous?.isConnected && previous.getAttribute("aria-expanded") === "false" &&
+            !list?.querySelector('button[aria-label$="的物品資訊"][aria-expanded="true"]')) previous.click();
+        if (list?.isConnected && !expanded && typeof scrollTop === "number") list.scrollTop = scrollTop;
+      }
+    }
+
+    if (target.kind === "open-detail") {
+      if (!target.panel?.isConnected || !detailPanelMatchesItem(target.panel, item)) return false;
+      return await clickNativeGuardButton(target.panel, item, op, on);
+    }
+
+    if (target.kind === "bag-classic") {
+      const { row, listEl, scrollEl, panelRoot } = target;
+      if (!row?.isConnected || !panelRoot?.isConnected) return false;
+      const wasSelected = row.getAttribute("aria-selected") === "true";
+      const prevSelected = !wasSelected ? listEl?.querySelector('tr[aria-selected="true"]') : null;
+      const scrollTop = scrollEl?.scrollTop;
+      if (!wasSelected) row.click();
+      try {
+        let detail = null;
+        for (let i = 0; i < 3; i += 1) {
+          await waitNextFrame();
+          detail = findClassicDetailPanel(panelRoot);
+          if (detail && findGuardButtonInContainer(detail, op)) break;
+        }
+        if (!detail || !detailPanelMatchesItem(detail, item)) return false;
+        return await clickNativeGuardButton(detail, item, op, on);
+      } finally {
+        if (!wasSelected) {
+          if (prevSelected?.isConnected && prevSelected.getAttribute("aria-selected") !== "true") {
+            prevSelected.click();
+          } else {
+            const closeBtn = panelRoot.querySelector('button[aria-label="關閉物品資訊"]');
+            if (closeBtn?.isConnected) closeBtn.click();
+          }
+        }
+        if (scrollEl?.isConnected && typeof scrollTop === "number") scrollEl.scrollTop = scrollTop;
+      }
+    }
+
+    if (target.kind === "bag-ui2") {
+      const { itemEl, listEl, pageRoot } = target;
+      if (!itemEl?.isConnected || !listEl?.isConnected) return false;
+      // Never click UI2 backpack cells/options when multi-sell mode is active
+      if (pageRoot?.querySelector?.('[role="region"][aria-label="多選販售"]')) return false;
+      const wasSelected = itemEl.getAttribute("aria-selected") === "true";
+      const prevSelected = !wasSelected ? listEl.querySelector('[aria-selected="true"]') : null;
+      const scrollTop = listEl.scrollTop;
+      const winY = window.scrollY;
+      if (!wasSelected) itemEl.click();
+      try {
+        let detail = null;
+        for (let i = 0; i < 3; i += 1) {
+          await waitNextFrame();
+          detail = target.detailEl?.isConnected
+            ? target.detailEl
+            : listEl.parentElement?.querySelector?.('[role="region"][aria-label="道具詳情"]') || null;
+          if (detail && findGuardButtonInContainer(detail, op)) break;
+        }
+        if (!detail || !detailPanelMatchesItem(detail, item)) return false;
+        return await clickNativeGuardButton(detail, item, op, on);
+      } finally {
+        if (!wasSelected) {
+          if (prevSelected?.isConnected && prevSelected.getAttribute("aria-selected") !== "true") {
+            prevSelected.click();
+          } else {
+            const d = target.detailEl?.isConnected
+              ? target.detailEl
+              : listEl.parentElement?.querySelector?.('[role="region"][aria-label="道具詳情"]');
+            const closeBtn = d?.querySelector?.('button[aria-label="關閉物品資訊"]');
+            if (closeBtn?.isConnected) closeBtn.click();
+          }
+        }
+        if (listEl.isConnected && typeof scrollTop === "number") listEl.scrollTop = scrollTop;
+        if (Math.abs(window.scrollY - winY) > 2) window.scrollTo(window.scrollX, winY);
+      }
+    }
+
+    if (target.kind === "storage-ui2") {
+      const { infoBtn, listEl, pageRoot } = target;
+      if (!infoBtn?.isConnected || !pageRoot?.isConnected) return false;
+      const wasOpen = infoBtn.getAttribute("aria-pressed") === "true";
+      const prevOpen = !wasOpen ? pageRoot.querySelector('button[aria-label$="的物品資訊"][aria-pressed="true"]') : null;
+      const scrollTop = listEl?.scrollTop;
+      if (!wasOpen) infoBtn.click();
+      try {
+        let detail = null;
+        for (let i = 0; i < 3; i += 1) {
+          await waitNextFrame();
+          detail = pageRoot.querySelector('[role="region"][aria-label="倉庫物品資訊"]');
+          if (detail && findGuardButtonInContainer(detail, op)) break;
+        }
+        if (!detail || !detailPanelMatchesItem(detail, item)) return false;
+        return await clickNativeGuardButton(detail, item, op, on);
+      } finally {
+        if (!wasOpen) {
+          if (prevOpen?.isConnected && prevOpen.getAttribute("aria-pressed") !== "true") {
+            prevOpen.click();
+          } else if (infoBtn.isConnected && infoBtn.getAttribute("aria-pressed") === "true") {
+            infoBtn.click();
+          }
+        }
+        if (listEl?.isConnected && typeof scrollTop === "number") listEl.scrollTop = scrollTop;
+      }
+    }
+
+    return false;
+  }
+
+  async function toggleProtection(item, action, character, guardTarget) {
     if (busy) return;
     busy = true;
     closeMenu();
@@ -1224,23 +1459,26 @@
           const confirmed = updated.inventory?.find(st => st.uid === stack.uid && Number(st.itemId) === item.id);
           if (!confirmed || Boolean(confirmed.locked) !== action.command.locked) throw new Error("無法確認物品鎖定狀態");
         }
-      } else if (row && action.body.op === "fav") {
-        await toggleRowFavorite(row, item, action.body.on);
       } else {
         const { op, on } = action.body;
-        guardCache = null;
-        const res = await fetch("/api/account/item-guard", {
-          method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(12000),
-          headers: { "content-type": "application/json", "x-ro-client": "1" },
-          body: JSON.stringify(action.body),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error?.message || data?.message || "修改失敗（HTTP " + res.status + "）");
-        const next = data?.guard;
-        if (!next || typeof next !== "object" || Array.isArray(next) || guardHas(next, op, item.id) !== on) {
-          throw new Error("無法確認道具保護狀態，請重新開啟選單");
+        const handledNatively = guardTarget && (op === "fav" || op === "lock")
+          ? await toggleNativeGuard(guardTarget, item, op, on)
+          : false;
+        if (!handledNatively) {
+          guardCache = null;
+          const res = await fetch("/api/account/item-guard", {
+            method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(12000),
+            headers: { "content-type": "application/json", "x-ro-client": "1" },
+            body: JSON.stringify(action.body),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error?.message || data?.message || "修改失敗（HTTP " + res.status + "）");
+          const next = data?.guard;
+          if (!next || typeof next !== "object" || Array.isArray(next) || guardHas(next, op, item.id) !== on) {
+            throw new Error("無法確認道具保護狀態，請重新開啟選單");
+          }
+          guardCache = { guard: next, at: Date.now() };
         }
-        guardCache = { guard: next, at: Date.now() };
       }
       const variant = item.cat === "equipment" ? ` [${item.cardSlots}] #${item.id}` : "";
       showToast("✓ " + item.name + variant + " · " + action.label);
@@ -1684,7 +1922,7 @@
       protection.classList.toggle("by-stack", !actions.some(a => a.body?.op === "lock"));
       for (const act of actions) {
         const b = addBtn({ icon: "", label: act.label, parent: protection,
-          onClick: () => void toggleProtection(item, act, hydratedChar, contextHint?.itemRow) });
+          onClick: () => void toggleProtection(item, act, hydratedChar, contextHint?.guardTarget) });
         b.classList.toggle("is-active", act.active);
         b.setAttribute("role", "menuitemcheckbox");
         b.setAttribute("aria-checked", String(act.active));
@@ -1938,7 +2176,7 @@
     const item = detectItemAtTarget(e.target, lookupIndex);
     if (!item) return;
     const contextHint = extractRowContextHint(e.target);
-    contextHint.itemRow = nativeItemRow(e.target);
+    contextHint.guardTarget = findNativeGuardTarget(e.target);
     e.preventDefault();
     e.stopPropagation();
     openMenu(item, e.clientX, e.clientY, contextHint);
