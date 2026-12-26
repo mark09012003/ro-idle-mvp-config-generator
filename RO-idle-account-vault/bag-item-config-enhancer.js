@@ -973,36 +973,16 @@
     hero.dataset.pqHeroSig = heroSig;
     hero.replaceChildren();
 
-    // 1. Top row: framed artwork + title + badges + quick meta
+    // 1. Top header: title + badges + quick meta; full-width artwork directly below when available
     const top = document.createElement("div");
     top.className = "pq-bi-top";
 
     const hasArt = Boolean(scanned.artSrc);
-    const thumbSrc = scanned.artSrc || scanned.iconSrc;
-    if (thumbSrc) {
-      const artBtn = document.createElement("button");
-      artBtn.type = "button";
-      artBtn.className = `pq-bi-art-btn${hasArt ? "" : " is-icon-only"}${isZoomed ? " is-zoomed" : ""}`;
-      artBtn.title = hasArt ? (isZoomed ? "點擊縮小圖示" : "點擊放大查看完整物品插圖") : "";
-      const img = document.createElement("img");
-      img.className = "pq-bi-art-img";
-      img.src = thumbSrc;
-      img.alt = scanned.titleText || "";
-      artBtn.append(img);
-      if (hasArt) {
-        artBtn.addEventListener("click", () => {
-          zoomedArtKey = zoomedArtKey === artKey ? "" : artKey;
-          renderHeroCard(contentGrid, scanned, itemId, itemMeta);
-        });
-      }
-      top.append(artBtn);
-    }
-
     const headInfo = document.createElement("div");
     headInfo.className = "pq-bi-head-info";
     const titleRow = document.createElement("div");
     titleRow.className = "pq-bi-title-row";
-    if (hasArt && scanned.iconSrc && scanned.iconSrc !== scanned.artSrc) {
+    if (scanned.iconSrc && scanned.iconSrc !== scanned.artSrc) {
       const sm = document.createElement("img");
       sm.className = "pq-bi-ico-sm";
       sm.src = scanned.iconSrc;
@@ -1058,6 +1038,23 @@
 
     top.append(headInfo);
     hero.append(top);
+
+    if (hasArt) {
+      const artBtn = document.createElement("button");
+      artBtn.type = "button";
+      artBtn.className = `pq-bi-art-btn${isZoomed ? " is-zoomed" : ""}`;
+      artBtn.title = isZoomed ? "點擊縮小物品圖片" : "點擊放大物品圖片";
+      const img = document.createElement("img");
+      img.className = "pq-bi-art-img";
+      img.src = scanned.artSrc;
+      img.alt = scanned.titleText || "";
+      artBtn.append(img);
+      artBtn.addEventListener("click", () => {
+        zoomedArtKey = zoomedArtKey === artKey ? "" : artKey;
+        renderHeroCard(contentGrid, scanned, itemId, itemMeta);
+      });
+      hero.append(artBtn);
+    }
 
     // 2. Description
     if (scanned.descText) {

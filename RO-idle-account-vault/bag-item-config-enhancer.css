@@ -135,45 +135,34 @@ html.night .pq-bag-cfg-box {
 }
 
 .pq-bi-art-btn {
-  flex-shrink: 0;
-  width: 84px;
-  height: 84px;
-  padding: 5px;
-  border-radius: 6px;
-  border: 1px solid var(--pq-bi-border);
-  background: var(--pq-bi-art-bg);
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  padding: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--pq-bi-border);
+  background: var(--pq-bi-art-bg);
   cursor: zoom-in;
   overflow: hidden;
 }
 
-.pq-bi-art-btn.is-icon-only {
-  width: 52px;
-  height: 52px;
-  cursor: default;
-}
-
 .pq-bi-art-btn.is-zoomed {
-  width: 156px;
-  height: 156px;
   cursor: zoom-out;
 }
 
 .pq-bi-art-img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
-  object-fit: contain;
   display: block;
+  width: 100%;
+  height: auto;
+  max-height: 180px;
+  object-fit: contain;
+  border-radius: 4px;
 }
 
-.pq-bi-art-btn.is-icon-only .pq-bi-art-img {
-  width: 36px;
-  height: 36px;
-  image-rendering: pixelated;
+.pq-bi-art-btn.is-zoomed .pq-bi-art-img {
+  max-height: 320px;
 }
 
 .pq-bi-head-info {
