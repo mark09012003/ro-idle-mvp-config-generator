@@ -842,6 +842,7 @@
     modal: {
       open: false,
       mode: "picker", // "picker" | "info"
+      mobileView: "list", // "list" | "detail" (used at <= 680px)
       tab: "all",
       region: "",
       query: "",
@@ -850,6 +851,9 @@
       showAllDrops: false,
       detailRenderSeq: 0,
       backdropEl: null,
+      dialogEl: null,
+      mobileListBtnEl: null,
+      mobileDetailBtnEl: null,
       listEl: null,
       detailEl: null,
       footInfoEl: null,
@@ -1118,12 +1122,43 @@
     state.modal.open = false;
     state.modal.detailStack = [];
     state.modal.showAllDrops = false;
+    state.modal.mobileView = "list";
     if (state.modal.backdropEl) {
       state.modal.backdropEl.remove();
       state.modal.backdropEl = null;
     }
+    state.modal.dialogEl = null;
+    state.modal.mobileListBtnEl = null;
+    state.modal.mobileDetailBtnEl = null;
     document.removeEventListener("keydown", onModalKeyDown, true);
     scheduleSync();
+  }
+
+  function isNarrowViewport() {
+    return typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 680px)")?.matches);
+  }
+
+  function setModalMobileView(view) {
+    state.modal.mobileView = view === "detail" ? "detail" : "list";
+    if (state.modal.dialogEl) {
+      state.modal.dialogEl.dataset.mobileView = state.modal.mobileView;
+    }
+    if (state.modal.mobileListBtnEl) {
+      state.modal.mobileListBtnEl.classList.toggle("is-active", state.modal.mobileView === "list");
+    }
+    if (state.modal.mobileDetailBtnEl) {
+      state.modal.mobileDetailBtnEl.classList.toggle("is-active", state.modal.mobileView === "detail");
+    }
+  }
+
+  function updateMobileSwitcherLabels(filteredCount) {
+    if (state.modal.mobileListBtnEl && Number.isFinite(filteredCount)) {
+      state.modal.mobileListBtnEl.textContent = `地圖清單 (${filteredCount})`;
+    }
+    if (state.modal.mobileDetailBtnEl) {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      state.modal.mobileDetailBtnEl.textContent = sel ? `詳情：${sel.name}` : "地圖詳情";
+    }
   }
 
   function onModalKeyDown(e) {
@@ -1989,6 +2024,7 @@
       const firstOther = filtered.find((e) => e.id !== curMapId) || filtered[0] || null;
       state.modal.selectedId = firstOther ? firstOther.id : "";
     }
+    updateMobileSwitcherLabels(filtered.length);
 
     const listEl = state.modal.listEl;
     const prevScroll = listEl.scrollTop;
@@ -2132,7 +2168,9 @@
           state.modal.showAllDrops = false;
           for (const el of listEl.querySelectorAll(".pq-map-row.is-selected")) el.classList.remove("is-selected");
           row.classList.add("is-selected");
+          updateMobileSwitcherLabels();
           renderMapModalDetail(m);
+          if (isNarrowViewport()) setModalMobileView("detail");
         });
         row.addEventListener("dblclick", () => void executeModalWarp(m));
         frag.append(row);
@@ -2245,6 +2283,7 @@
     if (state.modal.open) closeMapModal();
     state.modal.open = true;
     state.modal.mode = "picker";
+    state.modal.mobileView = "list";
     state.modal.query = "";
     state.modal.selectedId = "";
     state.modal.detailStack = [];
@@ -2259,6 +2298,7 @@
 
     const dialog = document.createElement("div");
     dialog.className = "pq-map-modal";
+    dialog.dataset.mobileView = "list";
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
     dialog.setAttribute("aria-label", "選擇前往地圖");
@@ -2292,6 +2332,7 @@
     searchIn.placeholder = "搜尋地圖、區域、怪物或掉落物（例如：巴風特、深淵騎士卡片、神之金屬）…";
     searchIn.addEventListener("input", () => {
       state.modal.query = searchIn.value;
+      if (isNarrowViewport()) setModalMobileView("list");
       renderMapModalBody();
     });
     searchRow.append(searchIn);
@@ -2313,6 +2354,7 @@
       tb.textContent = lbl;
       tb.addEventListener("click", () => {
         state.modal.tab = id;
+        if (isNarrowViewport()) setModalMobileView("list");
         renderMapModalBody();
       });
       state.modal.tabBtns.set(id, tb);
@@ -2324,10 +2366,25 @@
     regionSel.setAttribute("aria-label", "篩選區域");
     regionSel.addEventListener("change", () => {
       state.modal.region = regionSel.value;
+      if (isNarrowViewport()) setModalMobileView("list");
       renderMapModalBody();
     });
     tabsRow.append(regionSel);
     controls.append(searchRow, tabsRow);
+
+    const mobileBar = document.createElement("div");
+    mobileBar.className = "pq-map-mobile-bar";
+    const mobileListBtn = document.createElement("button");
+    mobileListBtn.type = "button";
+    mobileListBtn.className = "pq-map-mobile-btn is-active";
+    mobileListBtn.textContent = "地圖清單";
+    mobileListBtn.addEventListener("click", () => setModalMobileView("list"));
+    const mobileDetailBtn = document.createElement("button");
+    mobileDetailBtn.type = "button";
+    mobileDetailBtn.className = "pq-map-mobile-btn";
+    mobileDetailBtn.textContent = "地圖詳情";
+    mobileDetailBtn.addEventListener("click", () => setModalMobileView("detail"));
+    mobileBar.append(mobileListBtn, mobileDetailBtn);
 
     const body = document.createElement("div");
     body.className = "pq-map-modal-body";
@@ -2367,11 +2424,14 @@
     footActs.append(nativeFallbackBtn, goBtn);
     foot.append(footInfo, footActs);
 
-    dialog.append(head, controls, body, foot);
+    dialog.append(head, controls, mobileBar, body, foot);
     backdrop.append(dialog);
     document.body.append(backdrop);
 
     state.modal.backdropEl = backdrop;
+    state.modal.dialogEl = dialog;
+    state.modal.mobileListBtnEl = mobileListBtn;
+    state.modal.mobileDetailBtnEl = mobileDetailBtn;
     state.modal.listEl = listPane;
     state.modal.detailEl = detailPane;
     state.modal.footInfoEl = footInfo;
