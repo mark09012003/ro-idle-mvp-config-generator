@@ -961,6 +961,14 @@
   color: var(--text-dim, #94a3b8);
 }
 
+.pq-map-row-drop-hit {
+  font-size: 10.5px;
+  color: #6ee7b7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pq-map-row-right {
   display: flex;
   flex-direction: column;
@@ -1123,6 +1131,13 @@
 .pq-map-chip.is-more {
   color: #93c5fd;
   border-style: dashed;
+}
+
+.pq-map-chip.is-hit {
+  border-color: rgba(52, 211, 153, 0.78);
+  background: rgba(16, 185, 129, 0.22);
+  color: #a7f3d0;
+  font-weight: 700;
 }
 
 /* 怪物 / 道具詳情下鑽頁 */

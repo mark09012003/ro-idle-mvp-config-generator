@@ -646,7 +646,7 @@
         hasMvp: mvpNames.length > 0,
         mvpNames,
         drops,
-        searchHay: [nm, mid, region, ...monsters.map((x) => x.name)].join(" ").toLowerCase(),
+        searchHay: [nm, mid, region, ...monsters.map((x) => x.name), ...drops.map((d) => d.name)].join(" ").toLowerCase(),
       });
     }
 
@@ -699,6 +699,28 @@
     return { fee, portalReady, shortZeny, label, isMemo: usableMemo.includes(mapId) };
   }
 
+  function findMatchedDrops(entry, query) {
+    const kw = String(query || "").trim().toLowerCase();
+    if (!kw || !Array.isArray(entry?.drops) || entry.drops.length === 0) return [];
+    const tokens = kw.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+    const allMatch = entry.drops.filter((d) => {
+      const nm = String(d?.name || "").toLowerCase();
+      return tokens.every((tk) => nm.includes(tk));
+    });
+    const hits = allMatch.length
+      ? allMatch
+      : entry.drops.filter((d) => {
+        const nm = String(d?.name || "").toLowerCase();
+        return tokens.some((tk) => nm.includes(tk));
+      });
+    return hits.slice().sort((a, b) => {
+      const aExact = String(a.name || "").toLowerCase() === kw ? 1 : 0;
+      const bExact = String(b.name || "").toLowerCase() === kw ? 1 : 0;
+      return bExact - aExact || (b.rate || 0) - (a.rate || 0) || (b.isCard ? 1 : 0) - (a.isCard ? 1 : 0);
+    });
+  }
+
   function filterMapPickerEntries(entries, {
     tab = "all",
     region = "",
@@ -708,7 +730,7 @@
   } = {}) {
     const kw = String(query || "").trim().toLowerCase();
     const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
-    return (Array.isArray(entries) ? entries : []).filter((m) => {
+    const matched = (Array.isArray(entries) ? entries : []).filter((m) => {
       if (tab === "quick" && !favSet.has(m.id) && !quickSet.has(m.id)) return false;
       if (tab === "town" && !m.isTown) return false;
       if (tab === "hunt" && m.isTown) return false;
@@ -716,6 +738,22 @@
       if (region && m.region !== region) return false;
       if (tokens.length && !tokens.every((tk) => m.searchHay.includes(tk))) return false;
       return true;
+    });
+    if (!tokens.length) return matched;
+    // Rank search hits: direct map/id match -> monster match -> drop match sorted by highest drop rate!
+    return matched.slice().sort((a, b) => {
+      const scoreOf = (m) => {
+        const nameId = `${m.name} ${m.id}`.toLowerCase();
+        if (tokens.every((tk) => nameId.includes(tk))) return [0, 0];
+        const monHay = m.monsters.map((x) => x.name).join(" ").toLowerCase();
+        if (tokens.every((tk) => monHay.includes(tk))) return [1, 0];
+        const dropHits = findMatchedDrops(m, kw);
+        const topRate = dropHits.length ? (dropHits[0].rate || 0) : 0;
+        return [2, -topRate];
+      };
+      const [ra, pa] = scoreOf(a);
+      const [rb, pb] = scoreOf(b);
+      return ra - rb || pa - pb || a.minLv - b.minLv || a.name.localeCompare(b.name, "zh-Hant");
     });
   }
 
@@ -727,6 +765,7 @@
     buildWarpMemoViewModel,
     buildMapPickerCatalog,
     computeMapWarpFee,
+    findMatchedDrops,
     filterMapPickerEntries,
     findLocationPanel,
     isNativeMapPickerDrawer,
@@ -1855,11 +1894,25 @@
       dropTitle.textContent = `主要掉落 / 卡片（${entry.drops.length} 項，點選看詳情）`;
       const wrap = document.createElement("div");
       wrap.className = "pq-map-chip-wrap";
-      const limit = (state.modal.mode === "info" || state.modal.showAllDrops) ? entry.drops.length : 18;
-      for (const d of entry.drops.slice(0, limit)) {
+      const matchedDropIds = new Set(
+        state.modal.mode === "picker" && state.modal.query.trim()
+          ? findMatchedDrops(entry, state.modal.query).map((d) => d.id)
+          : []
+      );
+      const orderedDrops = matchedDropIds.size
+        ? [
+          ...entry.drops.filter((d) => matchedDropIds.has(d.id)),
+          ...entry.drops.filter((d) => !matchedDropIds.has(d.id)),
+        ]
+        : entry.drops;
+      const limit = (state.modal.mode === "info" || state.modal.showAllDrops)
+        ? orderedDrops.length
+        : Math.max(18, matchedDropIds.size);
+      for (const d of orderedDrops.slice(0, limit)) {
         const ch = document.createElement("button");
         ch.type = "button";
-        ch.className = `pq-map-chip is-clickable${d.isCard ? " is-card" : ""}`;
+        const isHit = matchedDropIds.has(d.id);
+        ch.className = `pq-map-chip is-clickable${d.isCard ? " is-card" : ""}${isHit ? " is-hit" : ""}`;
         ch.dataset.itemId = String(d.id);
         const rateTxt = d.rate ? formatDropRate(d.rate) : "";
         ch.title = `點擊查看道具詳細資訊${rateTxt ? `（最高基準掉率 ${rateTxt}）` : ""}`;
@@ -1867,11 +1920,11 @@
         ch.addEventListener("click", () => pushDetailView({ type: "item", id: d.id }));
         wrap.append(ch);
       }
-      if (entry.drops.length > limit) {
+      if (orderedDrops.length > limit) {
         const moreBtn = document.createElement("button");
         moreBtn.type = "button";
         moreBtn.className = "pq-map-chip is-clickable is-more";
-        moreBtn.textContent = `+ 展開其餘 ${entry.drops.length - limit} 項`;
+        moreBtn.textContent = `+ 展開其餘 ${orderedDrops.length - limit} 項`;
         moreBtn.addEventListener("click", () => {
           state.modal.showAllDrops = true;
           renderActiveDetail();
@@ -2043,6 +2096,15 @@
         if (m.mvpNames.length) subParts.push(m.mvpNames.slice(0, 2).join("、"));
         sub.textContent = subParts.join(" · ");
         main.append(titleRow, sub);
+        if (state.modal.query.trim()) {
+          const dropHits = findMatchedDrops(m, state.modal.query);
+          if (dropHits.length > 0) {
+            const dh = document.createElement("div");
+            dh.className = "pq-map-row-drop-hit";
+            dh.textContent = `掉落：${dropHits.slice(0, 2).map((d) => `${d.name}${d.rate ? ` ${formatDropRate(d.rate)}` : ""}`).join("、")}${dropHits.length > 2 ? ` 等 ${dropHits.length} 項` : ""}`;
+            main.append(dh);
+          }
+        }
 
         const right = document.createElement("div");
         right.className = "pq-map-row-right";
@@ -2227,7 +2289,7 @@
     const searchIn = document.createElement("input");
     searchIn.type = "search";
     searchIn.className = "pq-map-search-in";
-    searchIn.placeholder = "搜尋地圖名稱、代碼、區域或怪物名（例如：巴風特、古城、gl_knt）…";
+    searchIn.placeholder = "搜尋地圖、區域、怪物或掉落物（例如：巴風特、深淵騎士卡片、神之金屬）…";
     searchIn.addEventListener("input", () => {
       state.modal.query = searchIn.value;
       renderMapModalBody();

@@ -183,6 +183,26 @@ test("buildMapPickerCatalog, computeMapWarpFee, and filterMapPickerEntries handl
   assert.deepEqual(L.filterMapPickerEntries(catalog, { query: "巴風特" }).map((m) => m.id), ["prt_maze03"]);
   assert.deepEqual(L.filterMapPickerEntries(catalog, { tab: "mvp" }).map((m) => m.id), ["prt_maze03"]);
   assert.deepEqual(L.filterMapPickerEntries(catalog, { tab: "town" }).map((m) => m.id).sort(), ["morocc", "prontera"]);
+
+  // Reverse search maps by dropped item name & rank by highest drop rate
+  const dropSearchCatalog = L.buildMapPickerCatalog({
+    roCatalog: [
+      { id: "map_low", name: "低掉率圖", region: "A", monsters: [{ id: 1002, name: "波利", kind: "normal" }] },
+      { id: "map_high", name: "高掉率圖", region: "A", monsters: [{ id: 1002, name: "波利", kind: "normal" }] },
+    ],
+    mapDrops: {
+      map_low: [[984, 150, 0]],
+      map_high: [[984, 800, 0], [4147, 1, 1]],
+    },
+    itemLabels: [
+      [984, "神之金屬", "material"],
+      [4147, "巴風特卡片", "card"],
+    ],
+  });
+  const byOridecon = L.filterMapPickerEntries(dropSearchCatalog, { query: "神之金屬" });
+  assert.deepEqual(byOridecon.map((m) => m.id), ["map_high", "map_low"]);
+  assert.equal(L.findMatchedDrops(byOridecon[0], "神之金屬")[0].rate, 800);
+  assert.deepEqual(L.filterMapPickerEntries(dropSearchCatalog, { query: "巴風特卡片" }).map((m) => m.id), ["map_high"]);
 });
 
 test("collectMapThumbEntriesFromPack and resolveMapThumbCandidate prioritize minimap over scene backdrop and combine base + watch packs", async () => {
