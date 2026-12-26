@@ -1,5 +1,13 @@
 /* PQ小助手：職業／製作頁 藥水製作自動化（沿用 playpq.com 原生主題變數） */
 
+.pq-pharm-replace-native > :not(.legend):not([data-pq-pharm="panel"]) {
+  display: none !important;
+}
+
+.pq-pharm-replace-native > .pq-pharm-box {
+  margin-bottom: 0;
+}
+
 .pq-pharm-box {
   margin: 0 0 8px;
   padding: 7px 8px;

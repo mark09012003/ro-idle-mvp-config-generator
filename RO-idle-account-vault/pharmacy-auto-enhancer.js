@@ -487,7 +487,7 @@
   let optUseStorage = true;
   let optSelfBuffs = false;
   let optReturnOrigin = false;
-  let panelCollapsed = false;
+  let showNativeList = false;
 
   let running = false;
   let abortRequested = false;
@@ -997,9 +997,18 @@
 
     const learned = getLearnedRecipes();
     if (!liveSnapshot?.character || learned.length === 0) {
+      group.classList.remove("pq-pharm-replace-native");
       if (box) box.remove();
       return;
     }
+
+    const skills = liveSnapshot.character.skills || {};
+    const hasOtherProduceSkill = [
+      "ASC_CDP", "AL_HOLYWATER", "SA_CREATECON",
+      "BS_IRON", "BS_STEEL", "BS_ENCHANTEDSTONE",
+      "BS_DAGGER", "BS_SWORD", "BS_TWOHANDSWORD", "BS_AXE", "BS_MACE", "BS_KNUCKLE", "BS_SPEAR",
+    ].some((sk) => Number(skills[sk] || 0) > 0);
+    group.classList.toggle("pq-pharm-replace-native", !showNativeList && !hasOtherProduceSkill);
 
     if (!selectedRecipeId || !learned.some((r) => r.item === selectedRecipeId)) {
       selectedRecipeId = learned[0].item;
@@ -1034,7 +1043,8 @@
       optUseStorage,
       optSelfBuffs,
       optReturnOrigin,
-      panelCollapsed,
+      showNativeList,
+      hasOtherProduceSkill,
       running,
       storageLoading,
       Boolean(liveStorage),
@@ -1079,19 +1089,21 @@
       void enhanceProducePanel(true);
     });
 
-    const toggleBtn = document.createElement("button");
-    toggleBtn.type = "button";
-    toggleBtn.className = "xp-btn small";
-    toggleBtn.textContent = panelCollapsed ? "展開" : "收合";
-    toggleBtn.addEventListener("click", () => {
-      panelCollapsed = !panelCollapsed;
-      void enhanceProducePanel(true);
-    });
-    headRight.append(reloadStorBtn, toggleBtn);
+    if (!hasOtherProduceSkill) {
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "xp-btn small";
+      toggleBtn.textContent = showNativeList ? "隱藏原生" : "原生清單";
+      toggleBtn.addEventListener("click", () => {
+        showNativeList = !showNativeList;
+        void enhanceProducePanel(true);
+      });
+      headRight.append(reloadStorBtn, toggleBtn);
+    } else {
+      headRight.append(reloadStorBtn);
+    }
     head.append(titleWrap, headRight);
     box.append(head);
-
-    if (panelCollapsed) return;
 
     // Row 1: Recipe selector + Target qty + Quick presets
     const ctrlRow = document.createElement("div");
