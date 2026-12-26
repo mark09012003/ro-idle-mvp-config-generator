@@ -400,6 +400,38 @@
     return { view, snapshot };
   }
 
+  function classifyItemInfoButton(text) {
+    const t = String(text || "").trim();
+    if (!t) return "other";
+    if (t === "使用") return "use";
+    if (t === "裝備" || t === "裝進箭矢欄") return "equip";
+    if (t === "裝備到左手") return "equipLeft";
+    if (t === "卸下" || t === "卸下箭矢") return "unequip";
+    if (/^修理/.test(t)) return "repair";
+    if (/^[★☆]\s*(?:收藏|取消收藏)$/.test(t)) return "fav";
+    if (/^(?:🔒|🔓)?\s*(?:上鎖|解鎖)$/u.test(t)) return "lock";
+    if (/^(?:🔒|🔓)?\s*(?:上鎖這種道具|解除上鎖)$/u.test(t)) return "typeLock";
+    if (t === "貼到聊天") return "paste";
+    if (t === "丟棄") return "discard";
+    if (/^賣給商店/.test(t)) return "sell";
+    return "other";
+  }
+
+  function isBoilerplateHintText(text) {
+    const t = String(text || "").trim();
+    if (!t) return false;
+    return /^(?:手動賣出只能在城鎮|通用商店在任何地點都能使用|保護中[（(]|上鎖後不會被賣掉|已上鎖：不能賣給商店)/.test(t);
+  }
+
+  const CATEGORY_LABEL_OF = {
+    consumable: "消耗品",
+    equipment: "裝備",
+    ammo: "箭矢",
+    card: "卡片",
+    material: "材料",
+    etc: "其他",
+  };
+
   const exported = {
     USE_META,
     getSupplyPresets,
@@ -407,6 +439,8 @@
     readItemBagConfigState,
     buildBagItemConfigPlan,
     extractCommandView,
+    classifyItemInfoButton,
+    isBoilerplateHintText,
   };
 
   root.PQBagItemConfigEnhancer = exported;
@@ -667,13 +701,492 @@
     if (!closeBtn) return null;
     const panelCard = closeBtn.closest(".xp-group") || closeBtn.parentElement?.parentElement;
     if (!panelCard) return null;
+    const contentGrid = panelCard.querySelector(":scope > .grid.gap-2") || panelCard.querySelector(":scope > .grid");
     const cfgSummary = panelCard.querySelector('div[aria-label$="的掛機設定"]');
-    if (!cfgSummary) return null;
-    const itemName = String(cfgSummary.getAttribute("aria-label") || "").replace(/的掛機設定$/, "").trim();
-    if (!itemName) return null;
-    const imgEl = panelCard.querySelector("img[src]");
-    const imgSrc = imgEl ? String(imgEl.getAttribute("src") || "") : "";
-    return { panelCard, cfgSummary, itemName, imgSrc };
+    const itemName = cfgSummary
+      ? String(cfgSummary.getAttribute("aria-label") || "").replace(/的掛機設定$/, "").trim()
+      : "";
+    const firstNativeTitle = contentGrid
+      ? [...contentGrid.children].find((el) => !el.hasAttribute("data-pq-bag-cfg"))
+      : null;
+    const fallbackName = (firstNativeTitle?.textContent || "").trim();
+    const resolvedName = itemName || fallbackName;
+    if (!resolvedName) return null;
+    const nativeImgs = [...panelCard.querySelectorAll("img[src]")].filter((img) => !img.closest("[data-pq-bag-cfg]"));
+    const imgSrc = nativeImgs[0] ? String(nativeImgs[0].getAttribute("src") || "") : "";
+    return { panelCard, contentGrid, cfgSummary, itemName: resolvedName, imgSrc };
+  }
+
+  function scanNativeItemInfoDom(panelCard, contentGrid, cfgSummary) {
+    const res = {
+      titleText: "",
+      iconSrc: "",
+      artSrc: "",
+      descText: "",
+      unidentified: false,
+      specs: [],
+      extraBlocks: [],
+      primaryBtns: [],
+      favBtn: null,
+      favOn: false,
+      lockBtn: null,
+      lockOn: false,
+      typeLockBtn: null,
+      typeLockOn: false,
+      protectLabel: "",
+      guardErr: "",
+      pasteBtn: null,
+      town: null,
+    };
+    if (!panelCard) return res;
+    panelCard.classList.add("pq-bi-panel");
+    if (!contentGrid) return res;
+
+    const nativeChildren = [...contentGrid.children].filter((el) => !el.hasAttribute("data-pq-bag-cfg"));
+    for (const el of nativeChildren) {
+      el.classList.remove("pq-bi-native-hidden", "pq-bi-trade-row");
+    }
+
+    const PRIMARY_KINDS = new Set(["use", "equip", "equipLeft", "unequip", "repair"]);
+
+    for (let idx = 0; idx < nativeChildren.length; idx += 1) {
+      const el = nativeChildren[idx];
+      const tag = el.tagName;
+      const txt = (el.textContent || "").trim();
+
+      // 1. Title row (first child with icon + item stack label)
+      if (idx === 0 && tag === "DIV" && !el.querySelector("button, input, select, table")) {
+        res.titleText = txt;
+        const ico = el.querySelector("img[src]");
+        if (ico) res.iconSrc = String(ico.getAttribute("src") || "");
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 2. ItemDetail block (contains table + desc + optional art/cards/combos)
+      if (tag === "DIV" && el.querySelector("table") && !el.querySelector("input, select")) {
+        const artImg = el.querySelector("img[src]");
+        if (artImg) res.artSrc = String(artImg.getAttribute("src") || "");
+        const descP = el.querySelector("p.xp-sunken");
+        if (descP) res.descText = (descP.textContent || "").trim();
+        for (const tr of el.querySelectorAll("table tbody tr")) {
+          const tds = tr.querySelectorAll("td");
+          if (tds.length >= 2) {
+            const k = (tds[0].textContent || "").trim();
+            const v = (tds[1].textContent || "").trim();
+            if (k && v) res.specs.push([k, v]);
+          }
+        }
+        for (const sub of el.children) {
+          if (sub.tagName !== "DIV") continue;
+          const st = (sub.textContent || "").trim();
+          if (st.startsWith("已鑲嵌") || st.startsWith("所屬套裝")) {
+            const headLine = (sub.firstElementChild?.textContent || "").trim();
+            const lines = [...sub.children].slice(1).map((c) => (c.textContent || "").trim()).filter(Boolean);
+            if (lines.length) res.extraBlocks.push({ title: headLine, lines });
+          }
+        }
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 2b. Unidentified item notice
+      if (tag === "P" && txt.startsWith("未鑑定的裝備")) {
+        res.unidentified = true;
+        res.descText = txt;
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 3. ItemConfigSummary (回城處理 + 到掛機設定修改 + 丟棄清單)
+      if (el === cfgSummary || (el.getAttribute("aria-label") || "").endsWith("的掛機設定")) {
+        const rg = el.querySelector('[role="radiogroup"]');
+        const radios = {};
+        if (rg) {
+          for (const inp of rg.querySelectorAll('input[type="radio"]')) {
+            const aria = String(inp.getAttribute("aria-label") || "");
+            const lblEl = inp.closest("label");
+            const lblText = (lblEl?.textContent || "").trim();
+            const key = aria.endsWith("不處理") ? "none" : aria.endsWith("回城賣") ? "sell" : aria.endsWith("存倉") ? "store" : "";
+            if (!key) continue;
+            radios[key] = {
+              el: inp,
+              checked: Boolean(inp.checked),
+              disabled: Boolean(inp.disabled),
+              label: lblText,
+              title: String(lblEl?.getAttribute("title") || ""),
+            };
+          }
+        }
+        const keepMatch = (rg?.textContent || "").match(/身上留\s*(\d+)\s*個/);
+        const storeKeepText = keepMatch ? `留 ${keepMatch[1]} 個` : "";
+        const btns = [...el.querySelectorAll("button")];
+        const goConfigBtn = btns.find((b) => (b.textContent || "").trim() === "到掛機設定修改") || null;
+        const discardListBtn = btns.find((b) => /^(?:加入|移出)丟棄清單$/.test((b.textContent || "").trim())) || null;
+        const inDiscardList = Boolean(discardListBtn && (discardListBtn.textContent || "").trim() === "移出丟棄清單");
+        res.town = {
+          radios,
+          storeKeepText,
+          goConfigBtn,
+          discardListBtn,
+          inDiscardList,
+          discardDisabled: Boolean(discardListBtn?.disabled),
+        };
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 4. Static boilerplate paragraphs (keep actual warnings/errors visible!)
+      if (tag === "P" && isBoilerplateHintText(txt)) {
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // Keep regions (販售確認), select widgets (插卡), or interactive input bars (精煉/開箱/做箭筒/廣播/賣/丟棄)
+      if (el.getAttribute("role") === "region") continue;
+      if (el.querySelector("select")) continue;
+
+      const btns = [...el.querySelectorAll("button")];
+      const hasInput = Boolean(el.querySelector("input"));
+
+      // Trade rows (discard / sell) stay native so React NumberInput & dynamic Zeny total work natively!
+      if (btns.some((b) => {
+        const k = classifyItemInfoButton(b.textContent);
+        return k === "sell" || k === "discard";
+      })) {
+        el.classList.add("pq-bi-trade-row");
+        continue;
+      }
+
+      if (hasInput || btns.length === 0) continue;
+
+      const kinds = btns.map((b) => classifyItemInfoButton(b.textContent));
+
+      // 5. Primary action bar (使用 / 裝備 / 卸下 / 裝備到左手 / 裝進箭矢欄 / 修理)
+      if (kinds.every((k) => PRIMARY_KINDS.has(k))) {
+        for (let i = 0; i < btns.length; i += 1) {
+          res.primaryBtns.push({
+            kind: kinds[i],
+            label: (btns[i].textContent || "").trim(),
+            disabled: Boolean(btns[i].disabled),
+            title: String(btns[i].getAttribute("title") || ""),
+            el: btns[i],
+          });
+        }
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 6. Individual lock row (🔒 上鎖 / 🔓 解鎖)
+      if (kinds.length === 1 && kinds[0] === "lock") {
+        const b = btns[0];
+        res.lockBtn = b;
+        res.lockOn = b.getAttribute("aria-pressed") === "true" || /解鎖/.test(b.textContent || "");
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 7. GuardItemActions (☆ 收藏 / ★ 取消收藏 + 🔒 上鎖這種道具)
+      if (kinds.includes("fav")) {
+        for (let i = 0; i < btns.length; i += 1) {
+          const b = btns[i];
+          if (kinds[i] === "fav") {
+            res.favBtn = b;
+            res.favOn = b.getAttribute("aria-pressed") === "true" || /取消收藏/.test(b.textContent || "");
+          } else if (kinds[i] === "typeLock") {
+            res.typeLockBtn = b;
+            res.typeLockOn = b.getAttribute("aria-pressed") === "true" || /解除上鎖/.test(b.textContent || "");
+          }
+        }
+        for (const p of el.querySelectorAll("p")) {
+          const pt = (p.textContent || "").trim();
+          const pm = pt.match(/^保護中[（(]([^）)]+)[）)]/);
+          if (pm) res.protectLabel = pm[1].trim();
+          else if (pt) res.guardErr = pt;
+        }
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+
+      // 8. Paste to chat row
+      if (kinds.length === 1 && kinds[0] === "paste") {
+        res.pasteBtn = btns[0];
+        el.classList.add("pq-bi-native-hidden");
+        continue;
+      }
+    }
+
+    return res;
+  }
+
+  let zoomedArtKey = "";
+
+  function renderHeroCard(contentGrid, scanned, itemId, itemMeta) {
+    if (!contentGrid) return;
+    let hero = contentGrid.querySelector(':scope > .pq-bi-hero[data-pq-bag-cfg="hero"]');
+    if (!hero) {
+      hero = document.createElement("div");
+      hero.className = "pq-bi-hero";
+      hero.dataset.pqBagCfg = "hero";
+      contentGrid.prepend(hero);
+    }
+
+    hero.__pqLive = {
+      primaryBtns: scanned.primaryBtns,
+      favBtn: scanned.favBtn,
+      lockBtn: scanned.lockBtn,
+      typeLockBtn: scanned.typeLockBtn,
+      pasteBtn: scanned.pasteBtn,
+    };
+
+    const bagQty = (liveSnapshot?.inventory && itemId)
+      ? liveSnapshot.inventory
+        .filter((st) => st && Number(st.itemId) === Number(itemId) && Number(st.qty) > 0)
+        .reduce((sum, st) => sum + Math.floor(Number(st.qty) || 0), 0)
+      : 0;
+
+    const artKey = `${itemId || scanned.titleText}:${scanned.artSrc}`;
+    const isZoomed = Boolean(scanned.artSrc && zoomedArtKey === artKey);
+
+    const heroSig = JSON.stringify([
+      itemId || 0,
+      itemMeta?.c || "",
+      bagQty,
+      isZoomed,
+      scanned.titleText,
+      scanned.iconSrc,
+      scanned.artSrc,
+      scanned.descText,
+      scanned.unidentified,
+      scanned.specs,
+      scanned.extraBlocks,
+      scanned.primaryBtns.map((b) => [b.kind, b.label, b.disabled, b.title]),
+      Boolean(scanned.favBtn), scanned.favOn,
+      Boolean(scanned.lockBtn), scanned.lockOn,
+      Boolean(scanned.typeLockBtn), scanned.typeLockOn,
+      scanned.protectLabel,
+      scanned.guardErr,
+      Boolean(scanned.pasteBtn),
+    ]);
+
+    if (hero.dataset.pqHeroSig === heroSig && hero.firstElementChild) return;
+    hero.dataset.pqHeroSig = heroSig;
+    hero.replaceChildren();
+
+    // 1. Top row: framed artwork + title + badges + quick meta
+    const top = document.createElement("div");
+    top.className = "pq-bi-top";
+
+    const hasArt = Boolean(scanned.artSrc);
+    const thumbSrc = scanned.artSrc || scanned.iconSrc;
+    if (thumbSrc) {
+      const artBtn = document.createElement("button");
+      artBtn.type = "button";
+      artBtn.className = `pq-bi-art-btn${hasArt ? "" : " is-icon-only"}${isZoomed ? " is-zoomed" : ""}`;
+      artBtn.title = hasArt ? (isZoomed ? "點擊縮小圖示" : "點擊放大查看完整物品插圖") : "";
+      const img = document.createElement("img");
+      img.className = "pq-bi-art-img";
+      img.src = thumbSrc;
+      img.alt = scanned.titleText || "";
+      artBtn.append(img);
+      if (hasArt) {
+        artBtn.addEventListener("click", () => {
+          zoomedArtKey = zoomedArtKey === artKey ? "" : artKey;
+          renderHeroCard(contentGrid, scanned, itemId, itemMeta);
+        });
+      }
+      top.append(artBtn);
+    }
+
+    const headInfo = document.createElement("div");
+    headInfo.className = "pq-bi-head-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "pq-bi-title-row";
+    if (hasArt && scanned.iconSrc && scanned.iconSrc !== scanned.artSrc) {
+      const sm = document.createElement("img");
+      sm.className = "pq-bi-ico-sm";
+      sm.src = scanned.iconSrc;
+      sm.alt = "";
+      titleRow.append(sm);
+    }
+    const nm = document.createElement("span");
+    nm.className = "pq-bi-name";
+    nm.textContent = scanned.titleText || itemMeta?.n || (itemId ? `#${itemId}` : "物品資訊");
+    titleRow.append(nm);
+
+    const addBadge = (text, tone = "", title = "") => {
+      const b = document.createElement("span");
+      b.className = `pq-bi-badge${tone ? ` is-${tone}` : ""}`;
+      b.textContent = text;
+      if (title) b.title = title;
+      titleRow.append(b);
+    };
+
+    if (itemId) addBadge(`#${itemId}`);
+    const cat = itemMeta?.c || (scanned.specs.some(([k]) => k === "鑲嵌位置") ? "card" : scanned.specs.some(([k]) => k === "位置") ? "equipment" : "");
+    if (cat && CATEGORY_LABEL_OF[cat]) addBadge(CATEGORY_LABEL_OF[cat], cat === "card" ? "card" : "");
+    if (scanned.unidentified) addBadge("未鑑定", "warn");
+    if (scanned.primaryBtns.some((b) => b.kind === "unequip")) addBadge("已裝備", "ok");
+    if (scanned.favOn) addBadge("★ 收藏", "warn", "收藏保護中：不能手動賣給商店或丟棄");
+    if (scanned.lockOn) addBadge("已上鎖", "danger", "已上鎖：不能賣出、丟棄、交易、擺攤、寄送或精煉");
+    if (scanned.typeLockOn) addBadge("鎖定此類", "danger", "同種道具全部保護中");
+    if (scanned.protectLabel && !scanned.favOn && !scanned.lockOn && !scanned.typeLockOn) {
+      addBadge(`保護：${scanned.protectLabel}`, "warn");
+    }
+
+    headInfo.append(titleRow);
+
+    // Inline key meta (extract 重量 & 商店收購價 from table specs so simple items don't need a bulky table!)
+    const metaParts = [];
+    const detailSpecs = [];
+    for (const [k, v] of scanned.specs) {
+      if (k === "重量") metaParts.push(`重 ${v}`);
+      else if (k === "商店收購價") {
+        const cleanSell = v.replace(/\s*Zeny/, " z").replace(/（賣出不獲得金錢）/, "（0 元）");
+        metaParts.push(`賣 ${cleanSell}`);
+      } else {
+        detailSpecs.push([k, v]);
+      }
+    }
+    if (bagQty > 0) metaParts.push(`身上 ×${bagQty.toLocaleString()}`);
+    if (metaParts.length) {
+      const metaRow = document.createElement("div");
+      metaRow.className = "pq-bi-meta-row";
+      metaRow.textContent = metaParts.join(" · ");
+      headInfo.append(metaRow);
+    }
+
+    top.append(headInfo);
+    hero.append(top);
+
+    // 2. Description
+    if (scanned.descText) {
+      const desc = document.createElement("div");
+      desc.className = "pq-bi-desc";
+      desc.textContent = scanned.descText;
+      hero.append(desc);
+    }
+
+    // 3. Compact 2-column specs (equipment / card / ammo / bound / expiry)
+    if (detailSpecs.length) {
+      const grid = document.createElement("div");
+      grid.className = "pq-bi-specs";
+      for (const [k, v] of detailSpecs) {
+        const cell = document.createElement("div");
+        const isWide = v.length > 14 || k === "可裝備職業" || k === "帳號綁定" || k === "到期";
+        cell.className = `pq-bi-spec-cell${isWide ? " is-wide" : ""}`;
+        const ck = document.createElement("span");
+        ck.className = "pq-bi-spec-k";
+        ck.textContent = k;
+        const cv = document.createElement("span");
+        cv.className = "pq-bi-spec-v";
+        cv.textContent = v;
+        cell.append(ck, cv);
+        grid.append(cell);
+      }
+      hero.append(grid);
+    }
+
+    // 4. Socketed cards / Set combos
+    for (const blk of scanned.extraBlocks) {
+      const box = document.createElement("div");
+      box.className = "pq-bi-extra-box";
+      if (blk.title) {
+        const t = document.createElement("div");
+        t.className = "pq-bi-extra-title";
+        t.textContent = blk.title;
+        box.append(t);
+      }
+      for (const ln of blk.lines) {
+        const d = document.createElement("div");
+        d.textContent = ln;
+        box.append(d);
+      }
+      hero.append(box);
+    }
+
+    // 5. Unified Quick Action Bar
+    const actBar = document.createElement("div");
+    actBar.className = "pq-bi-act-bar";
+    scanned.primaryBtns.forEach((pb, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-bi-btn${i === 0 ? " is-primary" : ""}`;
+      b.disabled = pb.disabled;
+      b.textContent = pb.label;
+      if (pb.title) b.title = pb.title;
+      b.addEventListener("click", () => {
+        const live = hero.__pqLive?.primaryBtns?.[i]?.el;
+        if (live?.isConnected && !live.disabled) live.click();
+      });
+      actBar.append(b);
+    });
+
+    if (scanned.favBtn) {
+      const fb = document.createElement("button");
+      fb.type = "button";
+      fb.className = `pq-bi-btn${scanned.favOn ? " is-star-on" : ""}`;
+      fb.textContent = scanned.favOn ? "★ 已收藏" : "☆ 收藏";
+      fb.title = scanned.favOn
+        ? "保護中（★ 收藏）：不能手動賣給商店或丟棄；擺攤、交易、寄出照常（點擊取消收藏）"
+        : "加入 ★ 收藏：可篩選且避免誤賣／誤丟";
+      fb.addEventListener("click", () => {
+        const live = hero.__pqLive?.favBtn;
+        if (live?.isConnected && !live.disabled) live.click();
+      });
+      actBar.append(fb);
+    }
+
+    if (scanned.lockBtn) {
+      const lb = document.createElement("button");
+      lb.type = "button";
+      lb.className = `pq-bi-btn${scanned.lockOn ? " is-danger-on" : ""}`;
+      lb.textContent = scanned.lockOn ? "已上鎖" : "上鎖";
+      lb.title = scanned.lockOn
+        ? "已上鎖：不能賣出、丟棄、交易、擺攤、寄出、精煉或插卡（點擊解鎖）"
+        : "上鎖這一件裝備／卡片，防止誤賣、丟棄、交易或精煉";
+      lb.addEventListener("click", () => {
+        const live = hero.__pqLive?.lockBtn;
+        if (live?.isConnected && !live.disabled) live.click();
+      });
+      actBar.append(lb);
+    }
+
+    if (scanned.typeLockBtn) {
+      const tb = document.createElement("button");
+      tb.type = "button";
+      tb.className = `pq-bi-btn${scanned.typeLockOn ? " is-danger-on" : ""}`;
+      tb.textContent = scanned.typeLockOn ? "已鎖此類" : "上鎖此類";
+      tb.title = scanned.typeLockOn
+        ? "已依道具種類上鎖：同種道具不可賣出、丟棄、交易、擺攤或寄出（點擊解除）"
+        : "依道具種類上鎖：同種道具不可賣出、丟棄、交易、擺攤或寄出";
+      tb.addEventListener("click", () => {
+        const live = hero.__pqLive?.typeLockBtn;
+        if (live?.isConnected && !live.disabled) live.click();
+      });
+      actBar.append(tb);
+    }
+
+    if (scanned.pasteBtn) {
+      const pb = document.createElement("button");
+      pb.type = "button";
+      pb.className = "pq-bi-btn";
+      pb.textContent = "貼到聊天";
+      pb.addEventListener("click", () => {
+        const live = hero.__pqLive?.pasteBtn;
+        if (live?.isConnected && !live.disabled) live.click();
+      });
+      actBar.append(pb);
+    }
+
+    if (actBar.childNodes.length) hero.append(actBar);
+
+    if (scanned.guardErr) {
+      const errEl = document.createElement("div");
+      errEl.className = "pq-bi-guard-err";
+      errEl.textContent = scanned.guardErr;
+      hero.append(errEl);
+    }
   }
 
   function makeDraftFromState(draftKey, state) {
@@ -796,40 +1309,57 @@
     }
   }
 
-  function renderBagConfigBox(panelInfo, itemId, itemMeta) {
+  function renderBagConfigBox(panelInfo, itemId, itemMeta, scanned) {
     const { panelCard } = panelInfo;
+    const hasSupplyCfg = Boolean(itemId && itemMeta && itemMeta.c !== "equipment");
+    const hasTownCfg = Boolean(scanned?.town);
     let box = panelCard.querySelector(':scope > .pq-bag-cfg-box[data-pq-bag-cfg="panel"]');
-    if (!itemId || !itemMeta || itemMeta.c === "equipment") {
+    if (!hasSupplyCfg && !hasTownCfg) {
       if (box) box.remove();
       return;
     }
     if (!box) {
       box = document.createElement("div");
-      box.className = "xp-sunken pq-bag-cfg-box";
+      box.className = "pq-bag-cfg-box";
       box.dataset.pqBagCfg = "panel";
       panelCard.append(box);
     }
 
-    if (!liveSnapshot?.config) {
-      const waitSig = `loading:${itemId}`;
-      if (box.dataset.pqBagSig === waitSig) return;
-      box.dataset.pqBagSig = waitSig;
-      box.replaceChildren();
-      const p = document.createElement("div");
-      p.className = "pq-bag-muted";
-      p.textContent = "讀取角色掛機設定中…";
-      box.append(p);
-      return;
-    }
+    box.__pqTownLive = scanned?.town || null;
 
-    const state = readItemBagConfigState(liveSnapshot, itemId, itemMeta);
-    const draftKey = `${liveCharId || ""}:${itemId}`;
-    if (!formDraft || formDraft.key !== draftKey) {
+    const townSig = scanned?.town
+      ? [
+        ["none", "sell", "store"].map((k) => {
+          const r = scanned.town.radios[k];
+          return r ? [r.checked, r.disabled, r.label] : null;
+        }),
+        scanned.town.storeKeepText,
+        Boolean(scanned.town.goConfigBtn),
+        Boolean(scanned.town.discardListBtn),
+        scanned.town.inDiscardList,
+        scanned.town.discardDisabled,
+      ]
+      : null;
+
+    const state = (hasSupplyCfg && liveSnapshot?.config)
+      ? readItemBagConfigState(liveSnapshot, itemId, itemMeta)
+      : null;
+    const draftKey = `${liveCharId || ""}:${itemId || ""}`;
+    if (state && (!formDraft || formDraft.key !== draftKey)) {
       formDraft = makeDraftFromState(draftKey, state);
       statusNotice = statusNotice && statusNotice.itemId === itemId ? statusNotice : null;
     }
 
-    const sig = JSON.stringify([draftKey, state, formDraft, saving, statusNotice]);
+    const sig = JSON.stringify([
+      draftKey,
+      hasSupplyCfg,
+      Boolean(liveSnapshot?.config),
+      townSig,
+      state,
+      hasSupplyCfg ? formDraft : null,
+      saving,
+      statusNotice,
+    ]);
     if (box.dataset.pqBagSig === sig && box.firstElementChild) return;
     box.dataset.pqBagSig = sig;
     box.replaceChildren();
@@ -837,12 +1367,106 @@
     const titleRow = document.createElement("div");
     titleRow.className = "pq-bag-head";
     const title = document.createElement("strong");
-    title.textContent = "快速設定（用途・順位・補給）";
-    const idTag = document.createElement("span");
-    idTag.className = "pq-bag-id";
-    idTag.textContent = `#${itemId}`;
-    titleRow.append(title, idTag);
+    title.textContent = hasSupplyCfg ? "掛機與補給設定" : "掛機與回城設定";
+    const headR = document.createElement("div");
+    headR.className = "pq-bag-head-r";
+    if (itemId) {
+      const idTag = document.createElement("span");
+      idTag.className = "pq-bag-id";
+      idTag.textContent = `#${itemId}`;
+      headR.append(idTag);
+    }
+    if (scanned?.town?.goConfigBtn) {
+      const advBtn = document.createElement("button");
+      advBtn.type = "button";
+      advBtn.className = "pq-bag-pill";
+      advBtn.textContent = "進階設定";
+      advBtn.title = "前往掛機設定檢視與修改此道具完整規則";
+      advBtn.addEventListener("click", () => {
+        const live = box.__pqTownLive?.goConfigBtn;
+        if (live?.isConnected && !live.disabled) live.click();
+      });
+      headR.append(advBtn);
+    }
+    titleRow.append(title, headR);
     box.append(titleRow);
+
+    // ── Section 0: 回城處理 + 丟棄清單（整合原生 ItemConfigSummary） ─────────
+    if (scanned?.town) {
+      const tSec = document.createElement("div");
+      tSec.className = "pq-bag-sec";
+      const tRow = document.createElement("div");
+      tRow.className = "pq-bag-town-row";
+      const tLbl = document.createElement("span");
+      tLbl.className = "pq-bag-lbl";
+      tLbl.textContent = "回城：";
+      tRow.append(tLbl);
+
+      const tPills = document.createElement("div");
+      tPills.className = "pq-bag-pills";
+      const TOWN_OPTS = [
+        ["none", "不處理"],
+        ["sell", "賣"],
+        ["store", "存倉"],
+      ];
+      for (const [k, fallbackLbl] of TOWN_OPTS) {
+        const info = scanned.town.radios[k];
+        if (!info) continue;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pq-bag-pill${info.checked ? " is-active" : ""}`;
+        b.disabled = info.disabled;
+        b.textContent = k === "sell" && info.label.includes("不可販售")
+          ? "賣（不可售）"
+          : k === "sell" && info.label.includes("有設補給")
+            ? "賣（有補給）"
+            : fallbackLbl;
+        if (info.title) b.title = info.title;
+        b.addEventListener("click", () => {
+          const liveRadio = box.__pqTownLive?.radios?.[k]?.el;
+          if (liveRadio?.isConnected && !liveRadio.disabled && !liveRadio.checked) liveRadio.click();
+        });
+        tPills.append(b);
+      }
+      tRow.append(tPills);
+
+      if (scanned.town.storeKeepText) {
+        const kp = document.createElement("span");
+        kp.className = "pq-bi-badge";
+        kp.textContent = scanned.town.storeKeepText;
+        kp.title = "回城存倉時身上保留數量（可點右上角「進階設定」調整）";
+        tRow.append(kp);
+      }
+
+      if (scanned.town.discardListBtn) {
+        const db = document.createElement("button");
+        db.type = "button";
+        db.className = `pq-bag-pill${scanned.town.inDiscardList ? " is-danger-on" : ""}`;
+        db.disabled = scanned.town.discardDisabled;
+        db.textContent = scanned.town.inDiscardList ? "移出丟棄清單" : "加入丟棄清單";
+        db.title = scanned.town.inDiscardList
+          ? "目前在丟棄清單中：掛機撿到會直接丟掉（點擊移出）"
+          : "掛機中偷到、撿到這個道具時直接丟掉，不進背包";
+        db.addEventListener("click", () => {
+          const live = box.__pqTownLive?.discardListBtn;
+          if (live?.isConnected && !live.disabled) live.click();
+        });
+        tRow.append(db);
+      }
+
+      tSec.append(tRow);
+      box.append(tSec);
+    }
+
+    if (!hasSupplyCfg) return;
+
+    if (!state) {
+      const p = document.createElement("div");
+      p.className = "pq-bag-muted";
+      p.textContent = "讀取角色掛機設定中…";
+      box.append(p);
+      return;
+    }
 
     // ── Section 1: Potion Role & Priority (HP / SP / Buff) ─────────────────
     if (state.allowedUses.length > 0) {
@@ -1253,7 +1877,7 @@
     if (willActivate && relevantConflicts.length > 0) {
       const warn = document.createElement("div");
       warn.className = "pq-bag-warn";
-      warn.textContent = `⚠ 目前在「${relevantConflicts.join("、")}」清單，儲存時將自動移出以免衝突。`;
+      warn.textContent = `目前在「${relevantConflicts.join("、")}」清單，儲存時將自動移出以免衝突。`;
       box.append(warn);
     }
 
@@ -1315,8 +1939,7 @@
     const panelInfo = findBagItemInfoPanel();
     if (!panelInfo) return;
 
-    const ok = await ensureCatalog();
-    if (!ok || !itemSupplyMetaCache) return;
+    await ensureCatalog();
     if (!liveSnapshot?.config || !liveCharId) void ensureFallbackSnapshot();
 
     const freshPanel = findBagItemInfoPanel();
@@ -1324,20 +1947,25 @@
 
     enhancing = true;
     try {
+      const scanned = scanNativeItemInfoDom(freshPanel.panelCard, freshPanel.contentGrid, freshPanel.cfgSummary);
       const itemId = resolveBagItemId({
         itemName: freshPanel.itemName,
-        imgSrc: freshPanel.imgSrc,
+        imgSrc: scanned.artSrc || scanned.iconSrc || freshPanel.imgSrc,
         snapshot: liveSnapshot,
         itemSupplyMeta: itemSupplyMetaCache,
         itemLabels: itemLabelsCache,
       });
-      const itemMeta = itemId ? itemSupplyMetaCache[String(itemId)] || null : null;
+      const itemMeta = (itemId && itemSupplyMetaCache) ? itemSupplyMetaCache[String(itemId)] || null : null;
+      renderHeroCard(freshPanel.contentGrid, scanned, itemId, itemMeta);
       const draftKey = `${liveCharId || ""}:${itemId || ""}`;
       if (!force && formDraft?.dirty && formDraft.key === draftKey) {
         const existing = freshPanel.panelCard.querySelector(':scope > .pq-bag-cfg-box[data-pq-bag-cfg="panel"]');
-        if (existing) return;
+        if (existing) {
+          existing.__pqTownLive = scanned.town || null;
+          return;
+        }
       }
-      renderBagConfigBox(freshPanel, itemId, itemMeta);
+      renderBagConfigBox(freshPanel, itemId, itemMeta, scanned);
     } finally {
       enhancing = false;
     }
@@ -1357,13 +1985,14 @@
     const panelInfo = findBagItemInfoPanel();
     if (!panelInfo) return;
     const existing = panelInfo.panelCard.querySelector(':scope > .pq-bag-cfg-box[data-pq-bag-cfg="panel"]');
-    if (!existing) {
+    const hero = panelInfo.contentGrid?.querySelector(':scope > .pq-bi-hero[data-pq-bag-cfg="hero"]');
+    if (!existing || !hero) {
       scheduleEnhance();
       return;
     }
     for (const m of mutations) {
-      const t = m.target;
-      if (!t || t.nodeType !== 1) continue;
+      const t = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+      if (!t) continue;
       if (t.closest?.('[data-pq-bag-cfg], [data-pq-pet], [data-pq-sk], #pq-ctx-menu, #pq-ctx-toast')) continue;
       if (panelInfo.panelCard.contains(t)) {
         scheduleEnhance();
@@ -1375,7 +2004,9 @@
   observer.observe(document.body || document.documentElement, {
     childList: true,
     subtree: true,
-    characterData: false,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["aria-pressed", "disabled", "checked", "aria-label"],
   });
 
   if (findBagItemInfoPanel()) {

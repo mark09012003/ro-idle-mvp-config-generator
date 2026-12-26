@@ -208,3 +208,23 @@ test("extractCommandView unwraps playpq.com { view: { snapshot } } and legacy { 
   assert.equal(empty.snapshot, null);
   assert.equal(empty.view, null);
 });
+
+test("classifyItemInfoButton and isBoilerplateHintText classify native item info controls without hiding warnings", () => {
+  assert.equal(Bag.classifyItemInfoButton("使用"), "use");
+  assert.equal(Bag.classifyItemInfoButton("裝備"), "equip");
+  assert.equal(Bag.classifyItemInfoButton("裝備到左手"), "equipLeft");
+  assert.equal(Bag.classifyItemInfoButton("卸下箭矢"), "unequip");
+  assert.equal(Bag.classifyItemInfoButton("修理（5,000 Zeny）"), "repair");
+  assert.equal(Bag.classifyItemInfoButton("★ 取消收藏"), "fav");
+  assert.equal(Bag.classifyItemInfoButton("☆ 收藏"), "fav");
+  assert.equal(Bag.classifyItemInfoButton("🔒 上鎖"), "lock");
+  assert.equal(Bag.classifyItemInfoButton("🔓 解除上鎖"), "typeLock");
+  assert.equal(Bag.classifyItemInfoButton("貼到聊天"), "paste");
+  assert.equal(Bag.classifyItemInfoButton("賣給商店（60 Zeny）"), "sell");
+  assert.equal(Bag.classifyItemInfoButton("丟棄"), "discard");
+
+  assert.equal(Bag.isBoilerplateHintText("手動賣出只能在城鎮；掛機時用「回城賣」。"), true);
+  assert.equal(Bag.isBoilerplateHintText("保護中（★ 收藏）：不能手動賣給商店或丟棄"), true);
+  assert.equal(Bag.isBoilerplateHintText("等級不足（需要 Lv.85）"), false);
+  assert.equal(Bag.isBoilerplateHintText("已加入存倉清單，但回城存倉目前沒有開啟"), false);
+});
