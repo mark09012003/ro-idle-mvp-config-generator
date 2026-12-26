@@ -663,3 +663,23 @@ html.night .pq-bag-cfg-box {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 從背包「進階設定」跳轉至道具設定時的高亮動畫 */
+@keyframes pq-bag-focus-flash {
+  0% {
+    box-shadow: 0 0 0 2px #3b82f6, 0 0 14px rgba(59, 130, 246, 0.55);
+    background-color: rgba(59, 130, 246, 0.24);
+  }
+  70% {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.7), 0 0 8px rgba(59, 130, 246, 0.25);
+    background-color: rgba(59, 130, 246, 0.14);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.pq-bag-focus-hit {
+  border-radius: 4px;
+  animation: pq-bag-focus-flash 2.5s ease-out;
+}

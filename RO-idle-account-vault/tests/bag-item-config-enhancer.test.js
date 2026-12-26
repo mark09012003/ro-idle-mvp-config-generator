@@ -228,3 +228,38 @@ test("classifyItemInfoButton and isBoilerplateHintText classify native item info
   assert.equal(Bag.isBoilerplateHintText("等級不足（需要 Lv.85）"), false);
   assert.equal(Bag.isBoilerplateHintText("已加入存倉清單，但回城存倉目前沒有開啟"), false);
 });
+
+test("findConfigFocusTargets locates UI2/OpenKore item tab, collapsed group toggle, bag-view radio, and item row", () => {
+  const mkBtn = (text, attrs = {}) => ({
+    textContent: text,
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+  });
+  const navBtn = mkBtn("道具與補給", {});
+  const expandBtn = mkBtn("▶ 道具設定（使用、補給、回城賣、存倉）", { "aria-expanded": "false" });
+  const radio = { checked: false };
+  const row509 = { textContent: "白色藥草" };
+  const listEl = {
+    querySelector: (sel) => (sel === '[data-item="509"]' ? row509 : null),
+    querySelectorAll: () => [row509],
+  };
+  const doc = {
+    querySelectorAll: (sel) => {
+      if (sel.includes('nav[aria-label="設定分類"]')) return [mkBtn("基本", { "aria-current": "page" }), navBtn];
+      if (sel.includes("fieldset.xp-group")) return [expandBtn];
+      return [];
+    },
+    querySelector: (sel) => {
+      if (sel === 'ul[aria-label="道具設定清單"]') return listEl;
+      if (sel === '[role="radiogroup"][aria-label="道具設定顯示範圍"]') {
+        return { querySelectorAll: () => [{ textContent: "加上背包與本圖掉落", querySelector: () => radio }] };
+      }
+      return null;
+    },
+  };
+
+  const hit = Bag.findConfigFocusTargets(doc, { itemId: 509, itemName: "白色藥草" });
+  assert.equal(hit.tabBtn, navBtn);
+  assert.equal(hit.expandBtn, expandBtn);
+  assert.equal(hit.bagViewRadio, radio);
+  assert.equal(hit.targetRow, row509);
+});

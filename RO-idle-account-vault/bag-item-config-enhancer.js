@@ -432,6 +432,77 @@
     etc: "其他",
   };
 
+  function findConfigFocusTargets(doc, { itemId = 0, itemName = "" } = {}) {
+    if (!doc) return { tabBtn: null, expandBtn: null, listEl: null, bagViewRadio: null, searchInput: null, targetRow: null };
+    const idStr = itemId ? String(itemId) : "";
+    const cleanName = String(itemName || "").trim();
+
+    // 1. UI2 SectionNav ("設定分類") or Classic OpenKore tablist ("OpenKore 設定檔")
+    let tabBtn = null;
+    const ui2NavBtns = [...doc.querySelectorAll('nav[aria-label="設定分類"] button')];
+    for (const b of ui2NavBtns) {
+      const t = (b.textContent || "").trim();
+      if (/^(?:道具與補給|道具控制|道具設定)/.test(t)) {
+        if (b.getAttribute("aria-current") !== "page") tabBtn = b;
+        break;
+      }
+    }
+    if (!tabBtn) {
+      const koTabs = [...doc.querySelectorAll('[role="tablist"][aria-label="OpenKore 設定檔"] [role="tab"]')];
+      for (const b of koTabs) {
+        const t = (b.textContent || "").trim();
+        if (/^(?:道具與補給|道具控制|道具設定)/.test(t)) {
+          if (b.getAttribute("aria-selected") !== "true") tabBtn = b;
+          break;
+        }
+      }
+    }
+
+    // 2. Collapsible Group legend toggle for 道具設定 / 道具控制
+    let expandBtn = null;
+    for (const b of doc.querySelectorAll('fieldset.xp-group > legend button[aria-expanded]')) {
+      const t = (b.textContent || "").trim();
+      if (/道具設定|道具控制/.test(t)) {
+        if (b.getAttribute("aria-expanded") === "false") expandBtn = b;
+        break;
+      }
+    }
+
+    // 3. ItemSettingsTable list, view radio ("加上背包與本圖掉落"), search input, and target row
+    const listEl = doc.querySelector('ul[aria-label="道具設定清單"]');
+    let bagViewRadio = null;
+    const rg = doc.querySelector('[role="radiogroup"][aria-label="道具設定顯示範圍"]');
+    if (rg) {
+      for (const lbl of rg.querySelectorAll("label")) {
+        if ((lbl.textContent || "").includes("加上背包與本圖掉落")) {
+          const r = lbl.querySelector('input[type="radio"]');
+          if (r && !r.checked) bagViewRadio = r;
+          break;
+        }
+      }
+    }
+    const searchInput = doc.querySelector('input[aria-label="搜尋道具設定"]');
+
+    let targetRow = null;
+    if (listEl) {
+      if (idStr) {
+        targetRow = listEl.querySelector(`[data-item="${idStr}"]`);
+      }
+      if (!targetRow && cleanName) {
+        for (const li of listEl.querySelectorAll(":scope > li")) {
+          const firstBold = li.querySelector("b, strong, button, span");
+          const txt = (firstBold?.textContent || li.textContent || "").trim();
+          if (txt === cleanName || txt.startsWith(`${cleanName} `) || txt.startsWith(`${cleanName}（`) || txt.startsWith(`${cleanName}(`)) {
+            targetRow = li;
+            break;
+          }
+        }
+      }
+    }
+
+    return { tabBtn, expandBtn, listEl, bagViewRadio, searchInput, targetRow };
+  }
+
   const exported = {
     USE_META,
     getSupplyPresets,
@@ -441,6 +512,7 @@
     extractCommandView,
     classifyItemInfoButton,
     isBoilerplateHintText,
+    findConfigFocusTargets,
   };
 
   root.PQBagItemConfigEnhancer = exported;
@@ -469,6 +541,102 @@
   let scheduleTimer = 0;
   let formDraft = null;
   let statusNotice = null;
+  let pendingConfigFocus = null;
+  let focusRetryTimer = 0;
+
+  function setNativeInputValue(input, value) {
+    try {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+      if (setter) setter.call(input, value);
+      else input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    } catch {}
+  }
+
+  function startPendingConfigFocus(itemId, itemName) {
+    pendingConfigFocus = {
+      itemId: Number(itemId) || 0,
+      itemName: String(itemName || "").trim(),
+      startedAt: Date.now(),
+      switchedToBagView: false,
+      clearedSearch: false,
+    };
+    clearTimeout(focusRetryTimer);
+    focusRetryTimer = window.setTimeout(() => drivePendingConfigFocus(), 40);
+  }
+
+  function drivePendingConfigFocus() {
+    if (!pendingConfigFocus) return;
+    if (Date.now() - pendingConfigFocus.startedAt > 6500) {
+      pendingConfigFocus = null;
+      return;
+    }
+    const t = findConfigFocusTargets(document, pendingConfigFocus);
+
+    // 1. Switch to 道具與補給 tab (UI2 SectionNav or Classic OpenKore)
+    if (t.tabBtn) {
+      t.tabBtn.click();
+      clearTimeout(focusRetryTimer);
+      focusRetryTimer = window.setTimeout(() => drivePendingConfigFocus(), 60);
+      return;
+    }
+
+    // 2. Auto-expand collapsed 道具設定 / 道具控制 section
+    if (t.expandBtn) {
+      t.expandBtn.click();
+      clearTimeout(focusRetryTimer);
+      focusRetryTimer = window.setTimeout(() => drivePendingConfigFocus(), 60);
+      return;
+    }
+
+    // 3. Once list is mounted, ensure item is visible (clear search / switch to 加上背包與本圖掉落 if needed)
+    if (t.listEl && !t.targetRow) {
+      if (t.searchInput && t.searchInput.value && !pendingConfigFocus.clearedSearch) {
+        pendingConfigFocus.clearedSearch = true;
+        setNativeInputValue(t.searchInput, "");
+        clearTimeout(focusRetryTimer);
+        focusRetryTimer = window.setTimeout(() => drivePendingConfigFocus(), 60);
+        return;
+      }
+      if (t.bagViewRadio && !pendingConfigFocus.switchedToBagView) {
+        pendingConfigFocus.switchedToBagView = true;
+        t.bagViewRadio.click();
+        clearTimeout(focusRetryTimer);
+        focusRetryTimer = window.setTimeout(() => drivePendingConfigFocus(), 80);
+        return;
+      }
+    }
+
+    // 4. Target item row found -> scroll into view, focus, and highlight!
+    if (t.targetRow) {
+      const row = t.targetRow;
+      pendingConfigFocus = null;
+      clearTimeout(focusRetryTimer);
+      try {
+        row.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch {
+        try { row.scrollIntoView(); } catch {}
+      }
+      try {
+        const focusable = row.querySelector('select:not(:disabled), input:not(:disabled), button:not(:disabled)');
+        if (focusable && typeof focusable.focus === "function") {
+          focusable.focus({ preventScroll: true });
+        } else {
+          if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "-1");
+          row.focus({ preventScroll: true });
+        }
+      } catch {}
+      row.classList.remove("pq-bag-focus-hit");
+      void row.offsetWidth;
+      row.classList.add("pq-bag-focus-hit");
+      window.setTimeout(() => row.classList.remove("pq-bag-focus-hit"), 2600);
+      return;
+    }
+
+    // Still transitioning from Inventory tab to AutoConfig tab -> keep retrying briefly
+    clearTimeout(focusRetryTimer);
+    focusRetryTimer = window.setTimeout(() => drivePendingConfigFocus(), 80);
+  }
 
   function rebuildItemNameMap() {
     itemNameById = new Map();
@@ -1381,6 +1549,7 @@
       advBtn.title = "前往掛機設定檢視與修改此道具完整規則";
       advBtn.addEventListener("click", () => {
         const live = box.__pqTownLive?.goConfigBtn;
+        startPendingConfigFocus(itemId, panelInfo.itemName || itemMeta?.n || "");
         if (live?.isConnected && !live.disabled) live.click();
       });
       headR.append(advBtn);
@@ -1978,6 +2147,7 @@
   }
 
   const observer = new MutationObserver((mutations) => {
+    if (pendingConfigFocus) drivePendingConfigFocus();
     if (enhancing || saving) return;
     const panelInfo = findBagItemInfoPanel();
     if (!panelInfo) return;
