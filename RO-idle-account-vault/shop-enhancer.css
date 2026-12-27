@@ -113,13 +113,13 @@ nav.pq-store-native-hidden { display: none !important; }
   vertical-align: middle;
   margin: 0;
   padding: 0 3px;
-  font-size: 13px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .pq-shop-layout button.xp-btn.pq-buy-step {
   width: 32px;
   min-width: 32px;
-  font-size: 18px;
+  font-size: 14px;
   line-height: 1;
 }
 .pq-shop-layout input.pq-buy-count {
@@ -167,6 +167,7 @@ nav.pq-store-native-hidden { display: none !important; }
   border: 1px solid var(--edge-mid, #b6becb);
   border-radius: 5px;
   font-variant-numeric: tabular-nums;
+  font-size: 12px;
   min-width: 0;
 }
 .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover,:focus-within) {
@@ -184,7 +185,7 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {
   grid-column: 1 / -1;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: bold;
 }
 .pq-shop-layout td:first-child .pq-shop-detail { float: right; margin: 0; }
