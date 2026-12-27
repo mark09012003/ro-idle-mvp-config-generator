@@ -30,3 +30,26 @@ fieldset.pq-store {
   justify-content: flex-start;
 }
 .pq-store-merchant::before { content: "▸ "; }
+
+nav.pq-store-native-hidden { display: none !important; }
+.pq-store-wide {
+  display: grid !important;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  grid-template-rows: repeat(5, max-content) minmax(0, 1fr);
+}
+.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }
+.pq-store-wide > .pq-store {
+  grid-column: 1;
+  grid-row: 1 / span 6;
+  position: sticky;
+  top: 4px;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+}
+.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
+.pq-store-wide .pq-store-bar { margin-bottom: 6px; }
+.pq-store-wide .pq-store-search { order: 3; width: 100%; }
+.pq-store-wide .pq-store-merchant[aria-current="page"] { font-weight: bold; }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 城鎮商店與 NPC 導覽
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.1
+// @version      1.44.2
 // @description  選擇商人、搜尋店名及 NPC，保留原生購買流程與原版列表。
 // @match        https://playpq.com/*
 // @run-at       document-idle
@@ -14,7 +14,7 @@
 (() => {
   if (document.documentElement.hasAttribute("data-pq-shop-mounted")) return;
   const style = document.createElement("style");
-  style.textContent = "[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }\nfieldset.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px 8px 9px;\n  color: var(--text, inherit);\n  font-size: 12px;\n}\n.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.pq-store-title { overflow-wrap: anywhere; }\n.pq-store-bar .pq-store-link:last-child { margin-left: auto; }\n.pq-store-search { flex: 1; min-width: 90px; max-width: 260px; }\n.pq-store-speech {\n  margin: 6px 0;\n  padding: 5px 8px;\n  line-height: 1.5;\n  background: var(--face-2, transparent);\n  border-left: 2px solid var(--select, currentColor);\n  overflow-wrap: anywhere;\n}\n.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }\n.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }\n.pq-store .pq-store-merchant {\n  min-width: 0;\n  min-height: 30px;\n  height: auto;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n}\n.pq-store-merchant::before { content: \"▸ \"; }";
+  style.textContent = "[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }\nfieldset.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px 8px 9px;\n  color: var(--text, inherit);\n  font-size: 12px;\n}\n.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.pq-store-title { overflow-wrap: anywhere; }\n.pq-store-bar .pq-store-link:last-child { margin-left: auto; }\n.pq-store-search { flex: 1; min-width: 90px; max-width: 260px; }\n.pq-store-speech {\n  margin: 6px 0;\n  padding: 5px 8px;\n  line-height: 1.5;\n  background: var(--face-2, transparent);\n  border-left: 2px solid var(--select, currentColor);\n  overflow-wrap: anywhere;\n}\n.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }\n.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }\n.pq-store .pq-store-merchant {\n  min-width: 0;\n  min-height: 30px;\n  height: auto;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n}\n.pq-store-merchant::before { content: \"▸ \"; }\n\nnav.pq-store-native-hidden { display: none !important; }\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 176px minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n  grid-template-rows: repeat(5, max-content) minmax(0, 1fr);\n}\n.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 1 / span 6;\n  position: sticky;\n  top: 4px;\n  max-height: calc(100dvh - 24px);\n  overflow: auto;\n  box-sizing: border-box;\n}\n.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }\n.pq-store-wide .pq-store-bar { margin-bottom: 6px; }\n.pq-store-wide .pq-store-search { order: 3; width: 100%; }\n.pq-store-wide .pq-store-merchant[aria-current=\"page\"] { font-weight: bold; }";
   document.head.append(style);
 })();
 
@@ -96,6 +96,16 @@
     const menu = make("fieldset", "", "xp-group pq-store");
     menu.setAttribute("aria-label", "商店導覽");
     const state = { menu, kind, current: "", original: false, query: "", signature: "", hidden: new Set() };
+    state.nav = kind === "classic" ? null : root.parentElement.previousElementSibling;
+    const container = state.nav?.parentElement || root;
+    state.wide = container.clientWidth >= 720;
+    state.resize = new ResizeObserver(([entry]) => {
+      const wide = entry.contentRect.width >= 720;
+      if (wide === state.wide || mounts.get(root) !== state) return;
+      state.wide = wide;
+      update(root, kind);
+    });
+    state.resize.observe(container);
     mounts.set(root, state);
     root.prepend(menu);
     return state;
@@ -111,8 +121,16 @@
     const { menu } = state;
     if (menu.parentNode !== root) root.prepend(menu);
     const { entries, panels, town, selector } = describe(root, kind);
-    const current = entries.find(e => e.key === state.current);
-    if (!current) state.current = "";
+    const wide = state.wide && !state.original && entries.length > 0;
+    let current = entries.find(e => e.key === state.current);
+    if (!current && !state.original && (!state.browsing || wide)) {
+      current = entries.find(e => e.label === "通用商店") ||
+        entries.find(e => e.tab?.getAttribute("aria-pressed") === "true") || entries[0];
+      current?.panel.querySelector(':scope > legend button[aria-expanded="false"]')?.click();
+    }
+    state.current = current?.key || "";
+    root.classList.toggle("pq-store-wide", wide);
+    state.nav?.classList.toggle("pq-store-native-hidden", wide);
     const hidden = new Set();
     if (!state.original && entries.length) {
       const targets = kind === "square" ? [...root.children].filter(n => n !== menu) : kind === "town" ? [...root.children].filter(n => n !== menu && n !== root.querySelector(":scope > p:first-of-type")) : panels;
@@ -128,15 +146,17 @@
     for (const node of state.hidden) if (!hidden.has(node)) node.removeAttribute("data-pq-store-hidden");
     for (const node of hidden) if (!node.hasAttribute("data-pq-store-hidden")) node.setAttribute("data-pq-store-hidden", "");
     state.hidden = hidden;
-    const signature = JSON.stringify([entries.map(e => e.key), state.current, state.original]);
+    const signature = JSON.stringify([entries.map(e => e.key), state.current, state.original, wide]);
     if (signature === state.signature) return;
     state.signature = signature;
+    const previousScroll = menu.scrollTop;
     menu.replaceChildren();
     menu.hidden = !entries.length;
     if (!entries.length) return;
     const reset = () => {
       if (kind === "town" || state.current === "town-search") clearTownSearch(describe(root, kind).town);
       state.current = "";
+      state.browsing = true;
       state.original = false;
       update(root, kind, true);
     };
@@ -144,8 +164,8 @@
     menu.append(make("legend", "城鎮商店導覽", "legend"), bar);
     if (state.original) {
       bar.append(button("返回 NPC 選單", reset));
-    } else if (current) {
-      bar.append(button("‹ 選擇其他店家", reset), make("strong", current.label, "pq-store-title"));
+    } else if (current && !wide) {
+      bar.append(button("‹ 選擇其他店家", reset), make("strong", current.label === "通用商店" ? "通用商人" : current.label, "pq-store-title"));
       menu.append(make("p", "「" + greeting(current) + "」", "pq-store-speech"));
     } else {
       const townName = kind === "classic" && town ? title(town).split("：")[1] :
@@ -165,11 +185,21 @@
         bar.insertBefore(search, bar.lastChild);
       }
       const list = make("div", "", "pq-store-list");
+      if (wide && state.nav && kind !== "square") {
+        const categories = make("div", "", "pq-store-grid");
+        for (const tab of state.nav.querySelectorAll("button")) {
+          const link = button(text(tab) === "通用商店" ? "通用商人" : text(tab), () => tab.click(), "pq-store-merchant");
+          if (tab.getAttribute("aria-current") === "page") link.classList.add("primary");
+          categories.append(link);
+        }
+        menu.append(categories);
+      }
       menu.append(speech, list);
       const enter = entry => {
         const live = describe(root, kind).entries.find(e => e.key === entry.key);
         if (!live) return reset();
         if (kind === "square" && live.tab) return live.tab.click();
+        state.browsing = false;
         state.current = live.key;
         const expand = live.panel.querySelector(':scope > legend button[aria-expanded="false"]');
         if (expand) expand.click();
@@ -184,7 +214,7 @@
         state.query = search.value;
         const needle = state.query.trim().toLowerCase();
         list.replaceChildren();
-        speech.textContent = "城鎮嚮導「歡迎！今天想找哪位商人？」";
+        speech.textContent = current ? "「" + greeting(current) + "」" : "城鎮嚮導「歡迎！今天想找哪位商人？」";
         for (const category of ["市集", "日常補給", "城鎮商店", "NPC 服務"]) {
           const matches = entries.filter(e => e.category === category && (e.label + category).toLowerCase().includes(needle));
           if (!matches.length) continue;
@@ -192,7 +222,11 @@
           if (kind === "classic") list.append(make("div", category, "pq-store-category"));
           list.append(grid);
           for (const entry of matches) {
-            const merchant = button(entry.label, () => enter(entry), "pq-store-merchant");
+            const merchant = button(entry.label === "通用商店" ? "通用商人" : entry.label, () => enter(entry), "pq-store-merchant");
+            if (entry.key === current?.key) {
+              merchant.classList.add("primary");
+              merchant.setAttribute("aria-current", "page");
+            }
             const speak = () => { speech.textContent = entry.label + "「" + greeting(entry) + "」"; };
             merchant.addEventListener("pointerenter", speak);
             merchant.addEventListener("focus", speak);
@@ -204,8 +238,9 @@
       search.addEventListener("input", display);
       display();
     }
+    if (wide) menu.scrollTop = previousScroll;
     if (focus) {
-      menu.querySelector("button")?.focus({ preventScroll: true });
+      (menu.querySelector('[aria-current="page"]') || menu.querySelector("button"))?.focus({ preventScroll: true });
       menu.scrollIntoView({ block: "nearest" });
     }
   }
@@ -230,6 +265,9 @@
     }
     for (const [root, state] of mounts) {
       if (roots.get(root) === state.kind) continue;
+      state.resize.disconnect();
+      state.nav?.classList.remove("pq-store-native-hidden");
+      root.classList.remove("pq-store-wide");
       reveal(state);
       state.menu.remove();
       mounts.delete(root);
