@@ -8,8 +8,8 @@ import {
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-6a36eff17-1";
-import { createSkillFxEngine } from "./skill-fx.js?v=pq-6a36eff17-1";
+} from "./resource-pack.js?v=pq-6a36eff17-2";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-6a36eff17-2";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -228,7 +228,7 @@ export function parseSimTimeline(timeline, { monsterHp = 10000, playerMaxHp = 10
       });
       continue;
     }
-    if (text.startsWith("下一隻 ")) {
+    if (text.startsWith("下一隻 ") || text.startsWith("變身為 ")) {
       curMobHp = maxMobHp;
       events.push({
         at,

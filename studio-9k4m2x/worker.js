@@ -1,4 +1,4 @@
-import {attackSkills, builderCatalog, copyTowerFromIdle, equipmentCatalog, monsterSkills, previewCharacter, recommendOneStep, scenarioCatalog, simulate, simulateTower, suggestTowerSettings, supportSkills, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=pq-6a36eff17-1";
+import {attackSkills, builderCatalog, copyTowerFromIdle, equipmentCatalog, monsterSkills, previewCharacter, recommendOneStep, scenarioCatalog, simulate, simulateTower, suggestTowerSettings, supportSkills, targets, testMonsterSkill, testPlayerSkill, towerCatalog} from "../RO-idle-dps/engine.js?v=pq-6a36eff17-2";
 
 self.onmessage = ({data: {id, action, snapshot, options}}) => {
   try {

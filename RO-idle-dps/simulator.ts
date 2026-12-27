@@ -1,3 +1,4 @@
+import { beforeMorphHp } from "./src/game/sim/instantMetamorph";
 // SPDX-License-Identifier: GPL-3.0-only
 import { createGameState, type GameState, type ActiveMonster, type ActiveBuff } from "./src/game/sim/state";
 import { attachPartyHooks, autoEquipFor, derived, monsterAttack, moveTime, nextEventTime, observeDamage, performMobSkill, plagiarizable, processAt, receiveHealing, refillAmmo, setDamageImmunity, skillItemsAt, type Ally } from "./src/game/sim/engine";
@@ -2139,6 +2140,15 @@ function simulateSupport(snapshot: GameSnapshot, options: Options) {
   };
 }
 
+// A transformed target keeps its UID. Settle the previous HP bar exactly once.
+function settleForm(current: ActiveMonster, form: MonsterDef) {
+  const remaining = beforeMorphHp.get(current);
+  const next = MONSTERS.get(current.monsterId);
+  if (remaining === undefined || !next) return null;
+  beforeMorphHp.delete(current);
+  return { damage: Math.max(0, form.hp - remaining), next };
+}
+
 export function simulate(snapshot: GameSnapshot, options: Options) {
   if (options.mode === "support") return simulateSupport(snapshot, options);
   if (options.monsterId === DUMMY_MONSTER_ID) applyDummyConfig(options.scenario?.dummy);
@@ -2242,6 +2252,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
     record(`對戰開始 · ${monster.name}`);
     prepareEncounter(state, options, logMobDefenseEvent);
     let current = state.monsters[0];
+    let form = monster;
     const pulses = songs.filter(song => song.heal > 0).map(song => ({...song, at:song.interval,
       buff:state.buffs.find(buff => buff.id === song.id)}));
     const summonHp = new Map<number, number>();
@@ -2355,7 +2366,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
           if (dealt > 0) {
             current.hp -= dealt;
             const entry = line(GOSPEL_PULSE_ID);
-            const effDmg = Math.min(dealt, Math.max(0, monster.hp - credited));
+            const effDmg = Math.min(dealt, Math.max(0, form.hp - credited));
             entry.normal = addHit(entry.normal, dealt);
             credited += effDmg;
             entry.damage += effDmg;
@@ -2487,15 +2498,16 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         nextGospelAt = nextAt < gospelConfig.until ? nextAt : NEVER;
         for (let caster = 0; caster < gospelConfig.casterCount; caster++) applyGospelPulse();
         if (current.hp <= 0 && !state.monsters.includes(current)) {
-          total += monster.hp;
+          total += form.hp;
           kills++;
           commitCompletedKillZeny();
           if (!firstKill) {
             killTimes.push(state.time);
             firstKill = true;
           }
-          record(`擊倒 ${monster.name}`);
+          record(`擊倒 ${form.name}`);
           record(`下一隻 ${monster.name} 進入戰鬥`, "monster");
+          form = monster;
           current = replaceTarget(state, monster, options, logMobDefenseEvent);
           summonHp.clear();
           nextDefenseCheckAt = !counterattack && mobDefense ? state.time + defenseTickMs : NEVER;
@@ -2506,7 +2518,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
       if (!counterattack && mobDefense && nextDefenseCheckAt <= next && nextDefenseCheckAt < engineTime) {
         nextDefenseCheckAt = state.time + defenseTickMs;
         if (current.hp > 0 && state.monsters.includes(current)) {
-          tryCombatMobDefense(state, current, monster, logMobDefenseEvent);
+          tryCombatMobDefense(state, current, form, logMobDefenseEvent);
         }
         continue;
       }
@@ -2602,7 +2614,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
             event.damage > 0) {
           const entry = line(event.type === "playerAttack" ? "普攻" : event.type === "homunAttack" ? "生命體" : event.skill);
           if (event.uid === current.uid) {
-            const damage = Math.min(event.damage, Math.max(0, monster.hp - credited));
+            const damage = Math.min(event.damage, Math.max(0, form.hp - credited));
             const critical = event.result === "crit" || ("crit" in event && event.crit === true);
             const slot = critical ? "critical" : "normal";
             entry[slot] = addHit(entry[slot], event.damage);
@@ -2632,28 +2644,36 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
           record(`擊倒召喚物 ${MONSTERS.get(event.monsterId)?.name ?? "小怪"}`, "player");
         }
       });
+      const transition = settleForm(current, form);
+      if (transition) {
+        total += transition.damage;
+        form = transition.next;
+        credited = 0;
+        record(`變身為 ${form.name} · HP ${form.hp}`, "monster");
+      }
       if (current.hp <= 0 && !state.monsters.includes(current)) {
-        total += monster.hp;
+        total += form.hp;
         kills++;
         commitCompletedKillZeny();
         if (!firstKill) {
           killTimes.push(state.time);
           firstKill = true;
         }
-        record(`擊倒 ${monster.name}`);
+        record(`擊倒 ${form.name}`);
         if (state.character.hp <= 0) {
-          current.hp = monster.hp;
+          current.hp = form.hp;
           break;
         }
         record(`下一隻 ${monster.name} 進入戰鬥`, "monster");
+        form = monster;
         current = replaceTarget(state, monster, options, logMobDefenseEvent);
         summonHp.clear();
         nextDefenseCheckAt = !counterattack && mobDefense ? state.time + defenseTickMs : NEVER;
         credited = 0;
-      } else if (!state.monsters.includes(current) || current.monsterId !== monster.id) break;
+      } else if (!state.monsters.includes(current) || current.monsterId !== form.id) break;
       if (steps === 14999) throw new Error("模擬事件超過上限，請改用較短的試算時間。");
     }
-    total += Math.max(0, monster.hp - current.hp);
+    total += Math.max(0, form.hp - current.hp);
     endingSp += state.character.sp;
     endingHp += Math.max(0, state.character.hp);
     if (state.activity.kind === "dead" || state.character.hp <= 0) deathTimes.push(state.time);
@@ -2896,6 +2916,7 @@ function evalFastDps(snapshot: GameSnapshot, options: Options, seed: number): nu
     const lockedBuffs = keepAllBuffs ? structuredClone(state.buffs) : null;
     prepareEncounter(state, fastOpts);
     let current = state.monsters[0];
+    let form = monster;
     if (!current) continue;
     for (let steps = 0; steps < 2500; steps++) {
       if (infiniteSp) state.character.sp = derived(state).maxSp;
@@ -2904,15 +2925,21 @@ function evalFastDps(snapshot: GameSnapshot, options: Options, seed: number): nu
       if (next > duration || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
       moveTime(state, Math.max(state.time, next));
       processAt(state, () => {});
+      const transition = settleForm(current, form);
+      if (transition) {
+        total += transition.damage;
+        form = transition.next;
+      }
       if (current.hp <= 0) {
-        total += monster.hp;
-        if (state.character.hp <= 0) break;
+        total += form.hp;
+        if (state.character.hp <= 0) { current.hp = form.hp; break; }
+        form = monster;
         current = replaceTarget(state, monster, fastOpts);
-      } else if (!state.monsters.includes(current) || current.monsterId !== monster.id) {
+      } else if (!state.monsters.includes(current) || current.monsterId !== form.id) {
         break;
       }
     }
-    total += Math.max(0, monster.hp - current.hp);
+    total += Math.max(0, form.hp - current.hp);
   }
   return total / trials / (duration / 1000);
 }

@@ -237,3 +237,12 @@ replace_once("""      ...(out.kind === 'hit' && 'crit' in out && out.crit && !gu
     """      ...(out.kind === 'hit' && 'crit' in out && out.crit && !guarded && !prot.blocked && damage > 0 ? { crit: true } : {}),
       ...(id === 'ASC_BREAKER' ? { breaker: { physical: prot.damage, intelligence: breakerInt, missed: breakerPhysicalMiss } } : {}),""")
 path.write_text(source)
+
+# Capture remaining HP before the game refills the same monster on transformation.
+morph_path = path.with_name("instantMetamorph.ts")
+morph = morph_path.read_text()
+hook = "  Object.assign(m, { monsterId: to, hp: metamorphHp(to), skillReadyAt: {} });"
+if morph.count(hook) != 1:
+    raise RuntimeError("Unexpected monster transformation hook")
+morph_path.write_text(morph.replace(hook, "  beforeMorphHp.set(m, m.hp);\n" + hook)
+                      + "\nexport const beforeMorphHp = new WeakMap<ActiveMonster, number>();\n")
