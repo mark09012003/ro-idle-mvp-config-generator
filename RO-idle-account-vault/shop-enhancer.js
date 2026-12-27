@@ -22,6 +22,45 @@
     return node;
   }
 
+  // The first match determines both the group and the order within it.
+  const sections = [
+    ["常用", [/^通用商店$/, /^搜尋本城所有商店$/, /^城鎮商店/]],
+    ["道具與補給", [/^道具商人/, /魔法道具/, /道具|藥水|卷軸|新手/]],
+    ["彈藥與投擲", [/箭矢|彈藥/, /墓地商人|毒刃|投擲/]],
+    ["武器", [/^武器商人/, /單手武器/, /雙手武器/, /武器|法杖|Axe Dealer|書商/i]],
+    ["防具與飾品", [/防具/, /口罩|修女|金先生的商店/, /珠寶|飾品/]],
+    ["精煉與製作", [/精煉|忽克連/, /頭飾製作/, /鍊金|煉金|鍛造/, /鐵匠|礦工|金屬|材料/]],
+    ["食材與料理", [/牛奶/, /水果/, /蔬菜/, /肉販/, /果汁|料理/]],
+    ["寵物與坐騎", [/寵物/, /飼養員|騎乘|獵鷹/]],
+    ["角色服務", [/重置/, /健身房|教練/]],
+    ["兌換與抽獎", [/換裝備|Kachua/i, /轉蛋|抽獎|（斐揚）/]],
+    ["禮品與雜貨", [/花少女|花婦人/, /禮品|紀念品/, /娃娃|玩具/, /收購/]],
+    ["其他商店", []],
+    ["其他 NPC", []],
+  ];
+  const sortNames = new Intl.Collator("zh-Hant", { numeric: true, sensitivity: "base" });
+  function groupMerchants(entries, needle) {
+    const groups = new Map(sections.map(([label]) => [label, []]));
+    for (const entry of entries) {
+      let category = entry.category === "NPC 服務" ? "其他 NPC" : "其他商店";
+      let rank = 0;
+      for (const [label, rules] of sections) {
+        const index = rules.findIndex(rule => rule.test(entry.label));
+        if (index < 0) continue;
+        category = label;
+        rank = index;
+        break;
+      }
+      const alias = entry.label === "通用商店" ? "通用商人" : entry.label === "墓地商人" ? "毒刃" : "";
+      if ([entry.label, category, entry.category, alias].some(s => s.toLowerCase().includes(needle))) {
+        groups.get(category).push({ entry, rank });
+      }
+    }
+    return [...groups].filter(([, rows]) => rows.length).map(([label, rows]) => [
+      label, rows.sort((a, b) => a.rank - b.rank || sortNames.compare(a.entry.label, b.entry.label)).map(row => row.entry),
+    ]);
+  }
+
   // Only use the game's own store selectors. Never clone product or purchase controls.
   function describe(root, kind) {
     const panels = fields(root);
@@ -55,6 +94,7 @@
   function greeting({ label, category }) {
     if (/搜尋/.test(label)) return "要找哪樣貨？告訴我品名或編號吧。";
     if (/精煉|忽克連/.test(label)) return "爐火正旺！要敲哪件裝備？";
+    if (/墓地商人/.test(label)) return "要補充毒刃嗎？出門記得帶足。";
     if (/武器|弓箭/.test(label)) return "挑把趁手的傢伙，再去城外冒險吧。";
     if (/防具|裝備/.test(label)) return "走遠路，身上的行頭得挑仔細些。";
     if (/頭飾/.test(label)) return "帶了什麼材料來？讓我瞧瞧。";
@@ -158,9 +198,9 @@
       const speech = make("p", "", "pq-store-speech");
       const search = make("input", "", "xp-input pq-store-search");
       search.type = "search";
-      search.placeholder = "搜尋商人或 NPC";
+      search.placeholder = "搜尋商人、NPC 或分類";
       search.setAttribute("aria-label", search.placeholder);
-      if (entries.length > 4) {
+      if (kind !== "square" && entries.length > 1) {
         search.value = state.query;
         bar.insertBefore(search, bar.lastChild);
       }
@@ -195,11 +235,14 @@
         const needle = state.query.trim().toLowerCase();
         list.replaceChildren();
         speech.textContent = current ? "「" + greeting(current) + "」" : "城鎮嚮導「歡迎！今天想找哪位商人？」";
-        for (const category of ["市集", "日常補給", "城鎮商店", "NPC 服務"]) {
-          const matches = entries.filter(e => e.category === category && (e.label + category).toLowerCase().includes(needle));
-          if (!matches.length) continue;
+        const groups = kind === "square" ? [["市集", entries]] : groupMerchants(entries, needle);
+        for (const [category, matches] of groups) {
           const grid = make("div", "", "pq-store-grid");
-          if (kind === "classic") list.append(make("div", category, "pq-store-category"));
+          if (kind !== "square") {
+            list.append(make("div", category + "（" + matches.length + "）", "pq-store-category"));
+            grid.setAttribute("role", "group");
+            grid.setAttribute("aria-label", category);
+          }
           list.append(grid);
           for (const entry of matches) {
             const merchant = button(entry.label === "通用商店" ? "通用商人" : entry.label, () => enter(entry), "pq-store-merchant");
