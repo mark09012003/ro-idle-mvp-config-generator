@@ -1050,3 +1050,17 @@ test("editing a saved profile preserves its own fields and leaves live config un
   assert.deepEqual(snapshot, original);
   assert.throws(() => M.profileDraftCommand(snapshot, "missing", base, draft));
 });
+
+test("map override edits default to active profile even on a numbered route", () => {
+  const cfg = id => ({mapOverrides: [{ maps: ["same"], rarePickup: [id] }]});
+  const snapshot = { activeProfile: "01", config: cfg(501),
+    profiles: [{ name: "01", config: cfg(501) }, { name: "02", config: cfg(502) }] };
+  const diff = M.diffConfigPaths(cfg(501), cfg(503));
+  const syncMode = M.recommendSyncMode(snapshot, diff);
+  const plan = M.buildSaveCommands(snapshot, cfg(501), cfg(503), {syncMode});
+  assert.deepEqual(plan.syncedProfiles, ["01"]);
+  assert.deepEqual(plan.commands[1].config, cfg(503));
+  assert.equal(M.recommendSyncMode({...snapshot, activeProfile: null}, diff), "live");
+  assert.deepEqual(M.profileDraftCommand(snapshot, "01", cfg(501), cfg(503)).config, cfg(503));
+  assert.deepEqual(snapshot.profiles[1].config, cfg(502));
+});

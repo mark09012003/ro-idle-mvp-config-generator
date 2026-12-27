@@ -132,3 +132,14 @@ test("leader waits for all 11 teammates on every handoff and followers do not wa
   assert.throws(() => M.rotationPartySize({}, "1"));
   assert.throws(() => M.rotationPartySize({ party }, "2"));
 });
+
+test("regenerating a route retains distinct map overrides including an empty profile", () => {
+  const cfg = route(35);
+  const rules = id => [{maps: ["same"], rarePickup: [id]}];
+  cfg.mapOverrides = rules(501);
+  const profiles = [{ name: "01", config: { mapOverrides: rules(501) } },
+    { name: "02", config: { mapOverrides: rules(502) } }, { name: "03", config: {} }];
+  const plan = M.rotationPlan(cfg, profiles);
+  assert.deepEqual(plan.commands.slice(0, 4).map(c => c.config.mapOverrides),
+    [rules(501), rules(502), undefined, rules(501)]);
+});

@@ -457,6 +457,7 @@
     }
 
     async function loadCharacter(charId, charNameHint) {
+      qstate.overrideSyncMode = "";
       qstate.editingProfile = "";
       qstate.loadingChar = true;
       qstate.charId = String(charId || "");
@@ -594,8 +595,13 @@
         const partySize = manualSize || await detectRotationParty(charId);
         if (charId !== qstate.charId) return;
         const plan = M.rotationPlan(config, fresh.profiles, partySize);
+        if (!M.deepEqual(qstate.baseConfig.mapOverrides, draft.mapOverrides)) {
+          const active = plan.commands.find(c => c.type === "profileSave" && c.name === qstate.snapshot.activeProfile);
+          if (!active) throw new Error("請先儲存單圖覆寫再串接，以免遺失草稿。");
+          active.config.mapOverrides = M.clone(draft.mapOverrides);
+        }
         const waitText = partySize > 1 ? "隊伍 " + partySize + " 人，交接時等待 " + (partySize - 1) + " 位隊友同圖。" : "單人巡迴，不等待隊友。";
-        if (!window.confirm(waitText + "\n將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段共用目前設定，起點為第一站。\n整份覆寫：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
+        if (!window.confirm(waitText + "\n將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段保留原有單圖覆寫，新檔沿用目前設定，起點為第一站。\n更新配置：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
         for (const cmd of plan.commands) {
           setStatus((cmd.type === "profileSave" ? "寫入配置 " : "啟用配置 ") + cmd.name);
           const res = await bridge.sendCommand(charId, cmd);
@@ -617,11 +623,25 @@
       }
     }
 
+    function saveMode(diff) {
+      if (!diff.changedKeys.includes("mapOverrides")) return qstate.syncMode;
+      return qstate.overrideSyncMode || M.recommendSyncMode(qstate.snapshot, diff);
+    }
+
+    function confirmMapSync(mode, hasOverrides) {
+      return !hasOverrides || !["numeric", "all"].includes(mode) ||
+        window.confirm("這次會把單圖覆寫同步到" + (mode === "numeric" ? "所有編號巡迴檔" : "全部配置檔") +
+          "，可能覆蓋各檔原有的怪控和掉落規則。確定繼續？");
+    }
+
     async function applyDraftChanges() {
       if (qstate.busy || !qstate.snapshot || !qstate.baseConfig || !qstate.draft) return;
       if (M.needsChain(qstate.draft)) return setStatus("請使用輪替產生器套用長路線或重複地圖。", "error");
+      const diff = M.diffConfigPaths(qstate.baseConfig, qstate.draft);
+      const mode = saveMode(diff);
+      if (!confirmMapSync(mode, diff.changedKeys.includes("mapOverrides"))) return;
       const plan = M.buildSaveCommands(qstate.snapshot, qstate.baseConfig, qstate.draft, {
-        syncMode: qstate.syncMode,
+        syncMode: mode,
       });
       if (!plan.commands.length) return;
 
@@ -637,6 +657,7 @@
           if (!res || !res.ok) throw new Error(res?.error || "寫入設定失敗");
           if (i < plan.commands.length - 1) await new Promise((r) => setTimeout(r, 110));
         }
+        qstate.overrideSyncMode = "";
         const prevBase = M.clone(qstate.baseConfig);
         const prevDraft = M.clone(qstate.draft);
         const updatedLive = plan.commands[0].config;
@@ -882,6 +903,9 @@
             entries.push({ charId: String(cid), charName: cname, snapshot: snap?.ok ? snap : null });
           }
         }
+        if (!follower && !confirmMapSync(qstate.batchSyncMode, memory.mode === "delta"
+          ? !M.deepEqual(memory.baseConfig.mapOverrides, memory.editedConfig.mapOverrides)
+          : M.expandSectionIds(memory.sectionIds).includes("map.overrides"))) return;
         const plans = M.buildClipboardApplyPlan(memory, entries.map(e => ({ ...e, accountId })), qstate.batchSyncMode);
         if (follower && plans.some(p => p.commands.length)) {
           const preview = plans.map(p => p.charName + "：" + (p.skippedReason ||
@@ -974,6 +998,9 @@
         if (!sectionIds.length) { qstate.batchLog = "請先勾選至少 1 個要同步的子區塊。"; render(); return; }
       }
 
+      const includesOverrides = delta ? delta.diff.changedKeys.includes("mapOverrides")
+        : M.expandSectionIds(sectionIds).includes("map.overrides");
+      if (!confirmMapSync(qstate.batchSyncMode, includesOverrides)) return;
       qstate.batchBusy = true;
       qstate.batchLog = `正在準備同步至 ${targetIds.length} 隻角色…`;
       render();
@@ -983,8 +1010,9 @@
         if (mode === "delta" && delta.kind === "unsaved" && !qstate.editingProfile && qstate.batchApplySelf && qstate.snapshot) {
           qstate.batchLog = `套用目前角色「${qstate.charName}」設定中…`;
           render();
+          if (!confirmMapSync(saveMode(delta.diff), includesOverrides)) return;
           const selfPlan = M.buildSaveCommands(qstate.snapshot, qstate.baseConfig, qstate.draft, {
-            syncMode: qstate.syncMode,
+            syncMode: saveMode(delta.diff),
           });
           let selfOk = true;
           let selfErr = "";
@@ -1066,7 +1094,7 @@
       qstate.batchOpen = false;
       qstate.teamOps.open = false;
       qstate.clearLog = "";
-      qstate.clearSyncMode = qstate.syncMode || "active";
+      qstate.clearSyncMode = M.recommendSyncMode(qstate.snapshot, { changedKeys: ["mapOverrides"] });
       if (qstate.clearChars.size === 0) {
         liveCharacters().forEach((c) => qstate.clearChars.add(String(c.id)));
       }
@@ -1426,6 +1454,7 @@
         setStatus("讀不到配置內容，請重新整理。", "error");
         return render();
       }
+      qstate.overrideSyncMode = "";
       qstate.editingProfile = name;
       qstate.baseConfig = M.ensureDraftShape(raw);
       qstate.draft = M.clone(qstate.baseConfig);
@@ -4198,7 +4227,10 @@
       return el("footer", { class: "qc-savebar" }, [
         el("div", { class: "qc-savebar-top" }, [
           el("span", { class: "qc-dirty-badge" }, [`已改 ${diff.dirtyCount}`]),
-          M.needsChain(qstate.draft) ? el("span", {}, ["自動串接巡迴配置"]) : makeSelect(syncOptions, qstate.syncMode, (v) => { qstate.syncMode = v; }, "qc-sync-select"),
+          M.needsChain(qstate.draft) ? el("span", {}, ["自動串接巡迴配置"]) : makeSelect(syncOptions, saveMode(diff), (v) => {
+            if (diff.changedKeys.includes("mapOverrides")) qstate.overrideSyncMode = v;
+            else qstate.syncMode = v;
+          }, "qc-sync-select"),
         ]),
         el("div", { class: "qc-savebar-actions" }, [
           el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: () => { qstate.draft = M.clone(qstate.baseConfig); render(); } }, ["還原"]),

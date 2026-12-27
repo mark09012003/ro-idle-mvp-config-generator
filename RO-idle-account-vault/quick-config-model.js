@@ -1058,10 +1058,10 @@
       .sort((a, b) => Number(a.name) - Number(b.name));
   }
 
-  function recommendSyncMode(snapshot) {
+  function recommendSyncMode(snapshot, diff) {
     const profiles = Array.isArray(snapshot?.profiles) ? snapshot.profiles : [];
     const numeric = listNumericProfiles(profiles);
-    if (numeric.length >= 2) return "numeric";
+    if (numeric.length >= 2 && !diff?.changedKeys?.includes("mapOverrides")) return "numeric";
     if (snapshot?.activeProfile && profiles.some((p) => p && p.name === snapshot.activeProfile)) {
       return "active";
     }
@@ -2410,6 +2410,12 @@
       const next = (i + 1) % groups.length;
       const hand = groups[next][0];
       const config = clone(cfg);
+      // Each numbered profile owns its map rules, including an intentionally empty list.
+      const saved = profiles.find(p => p.name === names[i])?.config;
+      if (saved) {
+        if (Array.isArray(saved.mapOverrides)) config.mapOverrides = clone(saved.mapOverrides);
+        else delete config.mapOverrides;
+      }
       config.lockMap = group[0].mapId;
       config.mapRotation.maps = clone([...group, { ...hand, minutes: Math.max(5, hand.minutes || 10) }]);
       config.macros = [{
