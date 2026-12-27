@@ -271,6 +271,42 @@
   const quantitySelector = 'input[type="number"][aria-label$="購買數量"]';
   const steppers = new Map();
 
+  function pinHeaders(root, state) {
+    const area = state.nav ? state.nav.parentElement.parentElement : root;
+    const balance = [...area.children].find(n => n.tagName === "P" && /持有\s*Zeny/i.test(text(n)));
+    if (state.balance !== balance) {
+      state.balance?.classList.remove("pq-shop-balance");
+      state.headerResize?.disconnect();
+      state.balance = balance;
+      if (balance) {
+        balance.classList.add("pq-shop-balance");
+        state.headerResize = new ResizeObserver(() => {
+          root.style.setProperty("--pq-shop-offset", balance.getBoundingClientRect().height + "px");
+        });
+        state.headerResize.observe(balance);
+      } else root.style.removeProperty("--pq-shop-offset");
+    }
+    root.classList.add("pq-shop-layout");
+  }
+
+  function attachDescription(input) {
+    const row = input.closest("tr");
+    const desc = row ? row.cells[0]?.querySelector("div.whitespace-pre-line") :
+      input.parentElement.parentElement?.querySelector(":scope > p.whitespace-pre-line");
+    if (!desc || !text(desc)) return null;
+    const toggle = button("詳細", () => {
+      const expanded = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = expanded ? "收合" : "詳細";
+      desc.classList.toggle("pq-shop-folded", !expanded);
+    }, "pq-shop-detail");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-label", input.getAttribute("aria-label").replace(/購買數量$/, "商品詳細說明"));
+    desc.classList.add("pq-shop-folded");
+    desc.before(toggle);
+    return { desc, toggle };
+  }
+
   function syncQuantities() {
     for (const [input, pair] of steppers) {
       if (input.isConnected && mounts.has(pair.root) && input.matches(quantitySelector) &&
@@ -278,6 +314,8 @@
         pair.refresh();
         continue;
       }
+      pair.detail?.toggle.remove();
+      pair.detail?.desc.classList.remove("pq-shop-folded");
       pair.minus.remove();
       pair.plus.remove();
       input.removeEventListener("input", pair.refresh);
@@ -312,7 +350,7 @@
         input.before(minus);
         input.after(plus);
         input.addEventListener("input", refresh);
-        steppers.set(input, { root, minus, plus, refresh });
+        steppers.set(input, { root, minus, plus, refresh, detail: attachDescription(input) });
         refresh();
       }
     }
@@ -339,13 +377,20 @@
     for (const [root, state] of mounts) {
       if (roots.get(root) === state.kind) continue;
       state.resize.disconnect();
+      state.headerResize?.disconnect();
+      state.balance?.classList.remove("pq-shop-balance");
+      root.classList.remove("pq-shop-layout");
+      root.style.removeProperty("--pq-shop-offset");
       state.nav?.classList.remove("pq-store-native-hidden");
       root.classList.remove("pq-store-wide");
       reveal(state);
       state.menu.remove();
       mounts.delete(root);
     }
-    for (const [root, kind] of roots) update(root, kind);
+    for (const [root, kind] of roots) {
+      update(root, kind);
+      pinHeaders(root, mounts.get(root));
+    }
     syncQuantities();
   }
   let timer;
