@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PQ小助手",
   "short_name": "PQ小助手",
-  "version": "1.43.13",
+  "version": "1.44.0",
   "description": "playpq.com 側邊欄小助手：快速切換帳號、掛機與掉落補給設定、全隊批次操作，並內建裝備精練與快速寄信工具。",
   "permissions": [
     "cookies",
@@ -64,6 +64,7 @@
         "character-panel-enhancer.js",
         "pharmacy-auto-enhancer.js",
         "map-override-stash-enhancer.js",
+        "shop-enhancer.js",
         "console-location-enhancer.js"
       ],
       "css": [
@@ -74,6 +75,7 @@
         "character-panel-enhancer.css",
         "pharmacy-auto-enhancer.css",
         "map-override-stash-enhancer.css",
+        "shop-enhancer.css",
         "console-location-enhancer.css"
       ],
       "run_at": "document_idle"
