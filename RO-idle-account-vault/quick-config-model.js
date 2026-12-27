@@ -2390,6 +2390,21 @@
     return maps.length > 12 || new Set(maps.map(s => s.mapId)).size < maps.length;
   }
 
+  function appendMacroCopy(macros, source) {
+    if (!Array.isArray(macros) || macros.length >= 10) throw new Error("已達 10 條巨集上限");
+    if (!isPlainObject(source) || !Array.isArray(source.steps)) throw new Error("請先複製一條巨集");
+    const copy = clone(source);
+    const names = new Set(macros.map(m => m.name));
+    const original = String(copy.name || "巨集").trim() || "巨集";
+    copy.name = original.slice(0, 40);
+    for (let n = 1; names.has(copy.name); n++) {
+      const prefix = n === 1 ? "副本・" : "副本" + n + "・";
+      copy.name = prefix + original.slice(0, 40 - prefix.length);
+    }
+    macros.push(copy);
+    return copy;
+  }
+
   function isHandoff(m) {
     return m?.name?.startsWith("輪替交接_") && m.steps?.[0]?.do === "profile";
   }
@@ -3582,6 +3597,7 @@
     rotationPlan,
     readChain,
     followerMemory,
+    appendMacroCopy,
     isHandoff,
     cleanCondObject,
     statRaiseCost,

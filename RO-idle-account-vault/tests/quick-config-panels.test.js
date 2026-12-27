@@ -23,3 +23,21 @@ test("expanded profile macro renders step choices using the panel item catalog",
   assert.ok(choices.some(([id, label]) => id === "fly" && label === "Fly Wing"));
   assert.ok(choices.some(([id, label]) => id === "butterfly" && label === M.MACRO_STEP_DEFS.find(s => s.do === id).label));
 });
+
+test("single macro paste keeps independent conditions and steps and respects limits", () => {
+  const source = { name: "x".repeat(40), enabled: false, once: true, cooldownSec: 15,
+    cond: { maps: ["a"], partyAtLeast: 11 }, steps: [{ do: "profile", name: "02" }] };
+  const macros = [];
+  const first = M.appendMacroCopy(macros, source);
+  assert.deepEqual(first, source);
+  const second = M.appendMacroCopy(macros, source);
+  second.steps[0].name = "03";
+  second.cond.maps.push("b");
+  assert.deepEqual(first, source);
+  while (macros.length < 10) M.appendMacroCopy(macros, source);
+  assert.equal(new Set(macros.map(m => m.name)).size, 10);
+  assert.ok(macros.every(m => m.name.length <= 40));
+  assert.throws(() => M.appendMacroCopy(macros, source));
+  assert.throws(() => M.appendMacroCopy([], null));
+  assert.equal(macros.length, 10);
+});

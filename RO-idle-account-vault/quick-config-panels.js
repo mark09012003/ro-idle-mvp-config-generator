@@ -1313,6 +1313,10 @@
   // ==========================================================================
   // TAB 6: Profile CRUD + JSON Export/Import + ProfileSwitch + Macros
   // ==========================================================================
+  // Keep single-macro copies independent of the cross-account settings clipboard.
+  const MACRO_CLIP_KEY = "pq_single_macro_v1";
+  let sessionMacro = null;
+
   function buildMacrosAndProfilesTab(ctx) {
     const {
       el, catalogs, qstate, updateDraft, runInstantCommand, loadCharacter, setStatus,
@@ -1448,7 +1452,24 @@
     // Event Macros (compact 1-line bars)
     const macroCard = el("div", { class: "qc-card" }, [
       el("h3", { class: "qc-card-title" }, [
-        "事件巨集（macros）",
+        "事件巨集",
+        el("button", {
+          type: "button", class: "btn tiny",
+          disabled: qstate.busy || d.macros.length >= 10,
+          title: d.macros.length >= 10 ? "已達 10 條巨集上限" : "附加到目前草稿，不覆寫其他巨集",
+          onClick: async () => {
+            try {
+              const store = root.chrome?.storage?.session;
+              const source = store ? (await store.get(MACRO_CLIP_KEY))[MACRO_CLIP_KEY] : sessionMacro;
+              if (qstate.draft !== d || qstate.busy) return;
+              updateDraft(cfg => {
+                const copy = M.appendMacroCopy(cfg.macros, source);
+                qstate.openDetails["macro_" + (cfg.macros.length - 1)] = true;
+                setStatus("已貼上「" + copy.name + "」至草稿，請確認後儲存。", "ok");
+              }, true);
+            } catch (err) { setStatus(err.message, "error"); }
+          },
+        }, ["貼上巨集"]),
         el("button", {
           class: "btn tiny primary",
           type: "button",
@@ -1481,6 +1502,18 @@
             el("span", { class: "qc-sk-meta" }, [`${steps.length}步 · CD ${mc.cooldownSec || 10}s`]),
           ]),
           el("span", { class: "qc-sk-acts" }, [
+            el("button", {
+              type: "button", class: "btn tiny", title: "複製單一巨集，保留條件與步驟",
+              onClick: async () => {
+                const copy = M.clone(mc);
+                try {
+                  const store = root.chrome?.storage?.session;
+                  if (store) await store.set({ [MACRO_CLIP_KEY]: copy });
+                  else sessionMacro = copy;
+                  setStatus("已複製「" + (copy.name || "巨集") + "」，可切換配置或角色後按「貼上巨集」。", "ok");
+                } catch (err) { setStatus("複製失敗：" + err.message, "error"); }
+              },
+            }, ["複製"]),
             el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, onClick: () => updateDraft((cfg) => { cfg.macros = M.moveItem(cfg.macros, idx, idx - 1); }, true) }, ["↑"]),
             el("button", { class: "qc-ico-btn", type: "button", disabled: idx === d.macros.length - 1, onClick: () => updateDraft((cfg) => { cfg.macros = M.moveItem(cfg.macros, idx, idx + 1); }, true) }, ["↓"]),
             el("button", { class: "qc-ico-btn", type: "button", onClick: () => updateDraft((cfg) => { cfg.macros.splice(idx, 1); }, true) }, ["×"]),
