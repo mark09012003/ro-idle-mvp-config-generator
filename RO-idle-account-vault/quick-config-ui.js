@@ -2685,11 +2685,13 @@
         apply.textContent = chained ? "套用串接配置" : "帶回地圖輪替";
         apply.disabled = !rot.maps.length;
         message.textContent = "12 站內可帶回面板，重複地圖或超過 12 站會串接。";
+        let segments = [];
         if (chained) {
           try {
             const plan = M.rotationPlan(draft, qstate.snapshot.profiles);
+            segments = plan.commands.slice(0, -1);
             message.textContent = "串接 " + plan.names.length + " 份（各段 " +
-              plan.commands.slice(0, -1).map(c => c.config.mapRotation.maps.length - 1).join("、") + " 站），末段回到 01。";
+              segments.map(c => c.config.mapRotation.maps.length - 1).join("、") + " 站），末段回到 01。";
           } catch (err) { message.textContent = err.message; apply.disabled = true; }
         }
         const [controls, picker, ...fields] = rotationFields(draft, change, generator);
@@ -2697,6 +2699,22 @@
         picker.refreshStops?.(rot.maps.map(s => s.mapId), rot.maps.length >= 110);
         topControls.replaceChildren(controls);
         rows.replaceChildren(...fields);
+        if (segments.length) {
+          const stops = rows.querySelectorAll(".qc-sk-bar");
+          let start = 0;
+          for (const [index, segment] of segments.entries()) {
+            // The last map is shared with the next profile and appears only once in the editor.
+            const end = start + segment.config.mapRotation.maps.length - 1;
+            const range = end === start + 1 ? String(end) : (start + 1) + "–" + end;
+            const next = segments[(index + 1) % segments.length].name;
+            stops[start].before(el("div", { class: "qc-rotation-split" }, [
+              el("strong", {}, ["配置 " + segment.name]),
+              el("span", {}, ["第 " + range + " 站"]),
+              el("span", {}, [end === stops.length ? "回到 " + next : "交接至 " + next]),
+            ]));
+            start = end;
+          }
+        }
         if (fullRoute) topControls.prepend(el("button", { class: "btn tiny", type: "button", onClick: () => {
           rot.maps = M.clone(fullRoute);
           rot.enabled = true;

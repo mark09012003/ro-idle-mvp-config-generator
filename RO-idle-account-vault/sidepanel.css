@@ -3757,3 +3757,21 @@ dialog.qc-generator::backdrop { background: rgb(0 0 0 / 45%); }
 @media (prefers-reduced-motion: reduce) {
   .qc-generator-rows .qc-sk-bar { transition: none; }
 }
+
+.qc-rotation-split {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 1px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.qc-rotation-split strong { color: var(--accent); font-size: 12px; }
+.qc-rotation-split::before, .qc-rotation-split::after {
+  content: "";
+  border-top: 1px dashed var(--accent);
+  opacity: .75;
+}
+.qc-rotation-split::before { width: 12px; }
+.qc-rotation-split::after { flex: 1; order: 1; }
+.qc-rotation-split span:last-child { order: 2; }
