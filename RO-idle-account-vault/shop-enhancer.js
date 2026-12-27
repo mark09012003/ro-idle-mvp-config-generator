@@ -230,6 +230,7 @@
           }
         }
     }
+    placeView(root, state, state.balance);
     if (wide) menu.scrollTop = previousScroll;
     if (focus) {
       (menu.querySelector('[aria-current="page"]') || menu.querySelector("button"))?.focus({ preventScroll: true });
@@ -251,10 +252,48 @@
     }
   }
 
+  const viewKey = "pq-shop-view";
+  let compact = false;
+  try { compact = localStorage.getItem(viewKey) === "list"; } catch {}
+
+  function placeView(root, state, balance) {
+    if (!state.view) {
+      const view = make("span", "", "pq-shop-view");
+      view.setAttribute("role", "group");
+      view.setAttribute("aria-label", "商品瀏覽");
+      for (const [label, list] of [["清單", true], ["列表", false]]) {
+        const option = button(label, () => {
+          compact = list;
+          try { localStorage.setItem(viewKey, list ? "list" : "cards"); } catch {}
+          for (const entry of mounts.values()) entry.renderView?.();
+        }, "pq-view-option");
+        option.title = list ? "清單：每列一件商品" : "列表：商品卡片";
+        view.append(option);
+      }
+      state.view = view;
+      state.renderView = () => {
+        root.classList.toggle("pq-shop-compact", compact);
+        [...view.children].forEach((option, i) => {
+          const active = compact === (i === 0);
+          option.setAttribute("aria-pressed", String(active));
+          option.classList.toggle("primary", active);
+        });
+      };
+      state.renderView();
+    }
+    const target = balance || state.menu.querySelector(".pq-store-bar");
+    if (target && state.view.parentNode !== target) {
+      if (balance && state.action?.parentNode === balance) state.action.after(state.view);
+      else if (balance) balance.prepend(state.view);
+      else target.append(state.view);
+    }
+  }
+
   function pinHeaders(root, state) {
     const area = state.nav ? state.nav.parentElement.parentElement : root;
     const balance = [...area.children].find(n => n.tagName === "P" && /持有\s*Zeny/i.test(text(n)));
     placeOriginal(state, balance);
+    placeView(root, state, balance);
     if (!state.bounds) {
       state.fit = () => {
         let bottom = window.innerHeight;
@@ -387,7 +426,8 @@
       root.style.removeProperty("--pq-height");
       state.headerResize?.disconnect();
       state.balance?.classList.remove("pq-shop-balance");
-      root.classList.remove("pq-shop-layout");
+      state.view?.remove();
+      root.classList.remove("pq-shop-layout", "pq-shop-compact");
       root.style.removeProperty("--pq-shop-offset");
       state.nav?.classList.remove("pq-store-native-hidden");
       root.classList.remove("pq-store-wide");
