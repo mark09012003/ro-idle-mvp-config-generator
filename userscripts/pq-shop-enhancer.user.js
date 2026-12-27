@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 城鎮商店與 NPC 導覽
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.6
+// @version      1.44.7
 // @description  依分類切換商人與 NPC，支援購買數量加減及商品說明收合。
 // @match        https://playpq.com/*
 // @run-at       document-idle
@@ -14,7 +14,7 @@
 (() => {
   if (document.documentElement.hasAttribute("data-pq-shop-mounted")) return;
   const style = document.createElement("style");
-  style.textContent = "[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }\nfieldset.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px 8px 9px;\n  color: var(--text, inherit);\n  font-size: 12px;\n}\n.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.pq-store-title { overflow-wrap: anywhere; }\n.pq-store-bar .pq-store-link:last-child { margin-left: auto; }\n.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }\n.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }\n.pq-store .pq-store-merchant {\n  min-width: 0;\n  min-height: 30px;\n  height: auto;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n}\n.pq-store-merchant::before { content: \"▸ \"; }\n\nnav.pq-store-native-hidden { display: none !important; }\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 176px minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n  grid-template-rows: repeat(5, max-content) minmax(0, 1fr);\n}\n.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 1 / span 6;\n  position: sticky;\n  top: 4px;\n  max-height: calc(100dvh - 24px);\n  overflow: auto;\n  box-sizing: border-box;\n}\n.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }\n.pq-store-wide .pq-store-bar { margin-bottom: 6px; }\n.pq-store-wide .pq-store-merchant[aria-current=\"page\"] { font-weight: bold; }\n\n/* Keep the original balance and active shop caption visible while scrolling. */\n.pq-shop-balance {\n  position: sticky;\n  top: 0;\n  z-index: 6;\n  background: var(--face, #fff);\n  padding-block: 5px;\n  margin: 0;\n}\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {\n  position: sticky;\n  top: var(--pq-shop-offset, 0px);\n  z-index: 5;\n}\n.pq-shop-layout.pq-store-wide > .pq-store {\n  top: calc(var(--pq-shop-offset, 0px) + 4px);\n  max-height: calc(100dvh - var(--pq-shop-offset, 0px) - 24px);\n}\n.pq-shop-folded { display: none !important; }\n.pq-shop-layout button.pq-shop-detail {\n  vertical-align: middle;\n  margin-inline: 5px;\n  min-height: 23px;\n  width: fit-content;\n  padding-inline: 7px;\n}\n.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 252px; }\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) {\n  white-space: nowrap;\n  vertical-align: middle;\n  text-align: right;\n  padding-block: 4px;\n}\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {\n  white-space: normal;\n  margin-top: 2px;\n  line-height: 1.35;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step,\n.pq-shop-layout input.pq-buy-count,\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  box-sizing: border-box;\n  height: 32px;\n  vertical-align: middle;\n  margin: 0;\n  padding: 0 3px;\n  font-size: 13px;\n  font-variant-numeric: tabular-nums;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step {\n  width: 32px;\n  min-width: 32px;\n  font-size: 18px;\n  line-height: 1;\n}\n.pq-shop-layout input.pq-buy-count {\n  width: 56px;\n  margin-inline: 4px;\n  text-align: center;\n  appearance: textfield;\n}\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  margin-left: 8px;\n  min-width: 78px;\n  padding-inline: 8px;\n  font-weight: bold;\n}\n.pq-buy-count::-webkit-inner-spin-button,\n.pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }\n@media (max-width: 639px) {\n  .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }\n}";
+  style.textContent = "[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }\nfieldset.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px 8px 9px;\n  color: var(--text, inherit);\n  font-size: 12px;\n}\n.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.pq-store-title { overflow-wrap: anywhere; }\n.pq-store-bar .pq-store-link:last-child { margin-left: auto; }\n.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }\n.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }\n.pq-store .pq-store-merchant {\n  min-width: 0;\n  min-height: 30px;\n  height: auto;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n}\n.pq-store-merchant::before { content: \"▸ \"; }\n\nnav.pq-store-native-hidden { display: none !important; }\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 176px minmax(0, 1fr);\n  grid-template-rows: repeat(5, max-content);\n  gap: 0 8px;\n  align-items: start;\n  align-content: start;\n  box-sizing: border-box;\n  max-height: var(--pq-height, 85dvh);\n  overflow: auto;\n  padding-block: 0;\n}\n.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 1 / -1;\n  position: sticky;\n  top: 0;\n  max-height: var(--pq-height, 85dvh);\n  overflow: auto;\n  overscroll-behavior: contain;\n  box-sizing: border-box;\n  padding-top: 0;\n}\n.pq-store-wide:has(> .pq-shop-balance) {\n  grid-template-rows: auto minmax(0, 1fr);\n  height: var(--pq-height, 85dvh);\n  overflow: hidden;\n}\n.pq-store-wide > p.pq-shop-balance { grid-area: 1 / 1 / 2 / -1; }\n.pq-store-wide:has(> .pq-shop-balance) > :is(.pq-store, fieldset.xp-group) {\n  grid-row: 2;\n  position: relative;\n  top: auto;\n  min-height: 0;\n  max-height: none;\n  align-self: stretch;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n.pq-store-wide > fieldset.xp-group:not(.pq-store) > legend.legend { top: 0 !important; }\n.pq-shop-balance .pq-shop-original { float: right; margin-inline-start: 8px; }\n.pq-store .pq-store-link[hidden] { display: none !important; }\n.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }\n.pq-store-wide .pq-store-bar { margin-bottom: 6px; }\n.pq-store-wide .pq-store-merchant[aria-current=\"page\"] { font-weight: bold; }\n\n/* Keep the original balance and active shop caption visible while scrolling. */\n.pq-shop-balance {\n  position: sticky;\n  top: 0;\n  z-index: 6;\n  background: var(--face, #fff);\n  padding-block: 5px;\n  margin: 0;\n}\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {\n  position: sticky;\n  top: var(--pq-shop-offset, 0px);\n  z-index: 5;\n}\n\n.pq-shop-folded { display: none !important; }\n.pq-shop-layout button.pq-shop-detail {\n  vertical-align: middle;\n  margin-inline: 5px;\n  min-height: 23px;\n  width: fit-content;\n  padding-inline: 7px;\n}\n.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 270px; }\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) {\n  white-space: nowrap;\n  vertical-align: middle;\n  text-align: right;\n  padding-block: 4px;\n}\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {\n  white-space: normal;\n  margin-top: 2px;\n  line-height: 1.35;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step,\n.pq-shop-layout input.pq-buy-count,\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  box-sizing: border-box;\n  height: 32px;\n  vertical-align: middle;\n  margin: 0;\n  padding: 0 3px;\n  font-size: 13px;\n  font-variant-numeric: tabular-nums;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step {\n  width: 32px;\n  min-width: 32px;\n  font-size: 18px;\n  line-height: 1;\n}\n.pq-shop-layout input.pq-buy-count {\n  width: 56px;\n  margin-inline: 4px;\n  text-align: center;\n  appearance: textfield;\n}\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  margin-left: 8px;\n  min-width: 78px;\n  padding-inline: 8px;\n  font-weight: bold;\n}\n.pq-buy-count::-webkit-inner-spin-button,\n.pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }\n@media (max-width: 639px) {\n  .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }\n}\n\n/* Keep native item and checkout nodes so React owns all prices and actions. */\n.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  display: block;\n  width: 100%;\n}\n.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) > thead {\n  position: absolute;\n  clip-path: inset(50%);\n  width: 1px;\n  overflow: hidden;\n}\n.pq-shop-layout tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));\n  gap: 8px;\n  padding-block: 3px 8px;\n}\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n  display: grid;\n  grid-template-columns: 1fr auto;\n  grid-template-rows: 1fr auto auto;\n  gap: 6px 12px;\n  padding: 10px 12px;\n  background: var(--face-2, #f5f7fa);\n  border: 1px solid var(--edge-mid, #b6becb);\n  border-radius: 5px;\n  font-variant-numeric: tabular-nums;\n  min-width: 0;\n}\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover,:focus-within) {\n  border-color: var(--edge-dark, #7084a1);\n}\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td {\n  width: auto;\n  padding: 0;\n  border: none;\n  background: transparent;\n  text-align: left;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  color: var(--text, inherit);\n}\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n  grid-column: 1 / -1;\n  font-size: 14px;\n  font-weight: bold;\n}\n.pq-shop-layout td:first-child .pq-shop-detail { float: right; margin: 0; }\n.pq-shop-layout td:first-child .whitespace-pre-line {\n  clear: both;\n  font-size: 12px;\n  font-weight: normal;\n  line-height: 1.6;\n  padding-top: 6px;\n}\n.pq-shop-layout tr:has(> td > .pq-buy-count) > td[data-pq-label]::before {\n  content: attr(data-pq-label);\n  color: var(--text-dim, #68758b);\n  margin-right: 6px;\n  font-size: 12px;\n}\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n  grid-column: 1 / -1;\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px;\n  padding-top: 8px;\n  border-top: 1px solid var(--edge-mid, #b6becb);\n}\n.pq-shop-layout td:nth-child(4):last-child input.pq-buy-count { margin: 0; }\n.pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn {\n  flex: 1 0 auto;\n  margin-left: 4px;\n  color: var(--title-text, inherit);\n  background: linear-gradient(var(--title-1, #e3ebf6),var(--title-3, #c6d5e7));\n}\n.pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn:enabled:hover {\n  filter: brightness(1.15);\n}\n.pq-shop-layout td:nth-child(4):last-child:has(> .pq-buy-count) > div {\n  flex-basis: 100%;\n  font-size: 12px;\n  color: var(--text-dim, #68758b);\n}\n.pq-shop-layout tbody:has(.pq-buy-count) > tr:not(:has(.pq-buy-count)) { grid-column: 1 / -1; }\n\n.pq-shop-layout div:has(> p.whitespace-pre-line):has(> div > .pq-buy-count) {\n  padding: 10px;\n  background: var(--face-2, #f5f7fa);\n  border: 1px solid var(--edge-mid, #b6becb);\n  border-radius: 5px;\n}\n.pq-shop-layout div:has(> .pq-buy-count) {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n.pq-shop-layout div:has(> .pq-buy-count) > div { flex-basis: 100%; }\n.pq-shop-layout div > .pq-buy-step + button.xp-btn { flex: 1 0 auto; }";
   document.head.append(style);
 })();
 
@@ -172,6 +172,11 @@
     const signature = JSON.stringify([entries.map(e => e.key), state.current, state.original, wide]);
     if (signature === state.signature) return;
     state.signature = signature;
+    if (wide && state.current !== state.lastShop) {
+      root.scrollTop = 0;
+      if (current?.panel) current.panel.scrollTop = 0;
+    }
+    state.lastShop = state.current;
     const previousScroll = menu.scrollTop;
     menu.replaceChildren();
     menu.hidden = !entries.length;
@@ -254,6 +259,36 @@
   function pinHeaders(root, state) {
     const area = state.nav ? state.nav.parentElement.parentElement : root;
     const balance = [...area.children].find(n => n.tagName === "P" && /持有\s*Zeny/i.test(text(n)));
+    const link = state.menu.querySelector(".pq-store-link");
+    if (state.shortcut && (!balance || !state.wide || state.original || !state.menu.contains(state.shortcut))) {
+      state.shortcut.hidden = false;
+      state.action.remove();
+      state.shortcut = null;
+    }
+    if (balance && state.wide && !state.original && link && text(link) === "原版列表") {
+      if (state.shortcut !== link) {
+        state.shortcut = link;
+        state.action = button("原版列表", () => link.click(), "pq-shop-original");
+        link.hidden = true;
+      }
+      if (state.action.parentNode !== balance) balance.prepend(state.action);
+    }
+    if (!state.bounds) {
+      state.fit = () => {
+        let bottom = window.innerHeight;
+        for (let el = root.parentElement; el && el !== document.body; el = el.parentElement) {
+          if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) {
+            bottom = Math.min(bottom, el.getBoundingClientRect().top + el.clientHeight);
+          }
+        }
+        const height = Math.max(180, Math.floor(bottom - root.getBoundingClientRect().top - 10));
+        root.style.setProperty("--pq-height", height + "px");
+      };
+      state.bounds = new ResizeObserver(state.fit);
+      state.bounds.observe(root.parentElement);
+      window.addEventListener("resize", state.fit);
+    }
+    state.fit();
     if (state.balance !== balance) {
       state.balance?.classList.remove("pq-shop-balance");
       state.headerResize?.disconnect();
@@ -294,6 +329,7 @@
         pair.refresh();
         continue;
       }
+      for (const cell of pair.labels) delete cell.dataset.pqLabel;
       pair.detail?.toggle.remove();
       pair.detail?.desc.classList.remove("pq-shop-folded");
       pair.minus.remove();
@@ -330,7 +366,13 @@
         input.before(minus);
         input.after(plus);
         input.addEventListener("input", refresh);
-        steppers.set(input, { root, minus, plus, refresh, detail: attachDescription(input) });
+        const row = input.closest("tr");
+        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement ?
+          [row.cells[1], row.cells[2]] : [];
+        labels.forEach((cell, i) => {
+          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
+        });
+        steppers.set(input, { root, labels, minus, plus, refresh, detail: attachDescription(input) });
         refresh();
       }
     }
@@ -357,6 +399,10 @@
     for (const [root, state] of mounts) {
       if (roots.get(root) === state.kind) continue;
       state.resize.disconnect();
+      state.bounds?.disconnect();
+      window.removeEventListener("resize", state.fit);
+      state.action?.remove();
+      root.style.removeProperty("--pq-height");
       state.headerResize?.disconnect();
       state.balance?.classList.remove("pq-shop-balance");
       root.classList.remove("pq-shop-layout");

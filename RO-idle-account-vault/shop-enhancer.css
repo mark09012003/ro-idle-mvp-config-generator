@@ -26,20 +26,46 @@ nav.pq-store-native-hidden { display: none !important; }
 .pq-store-wide {
   display: grid !important;
   grid-template-columns: 176px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-rows: repeat(5, max-content);
+  gap: 0 8px;
   align-items: start;
-  grid-template-rows: repeat(5, max-content) minmax(0, 1fr);
+  align-content: start;
+  box-sizing: border-box;
+  max-height: var(--pq-height, 85dvh);
+  overflow: auto;
+  padding-block: 0;
 }
 .pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }
 .pq-store-wide > .pq-store {
   grid-column: 1;
-  grid-row: 1 / span 6;
+  grid-row: 1 / -1;
   position: sticky;
-  top: 4px;
-  max-height: calc(100dvh - 24px);
+  top: 0;
+  max-height: var(--pq-height, 85dvh);
   overflow: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
+  padding-top: 0;
 }
+.pq-store-wide:has(> .pq-shop-balance) {
+  grid-template-rows: auto minmax(0, 1fr);
+  height: var(--pq-height, 85dvh);
+  overflow: hidden;
+}
+.pq-store-wide > p.pq-shop-balance { grid-area: 1 / 1 / 2 / -1; }
+.pq-store-wide:has(> .pq-shop-balance) > :is(.pq-store, fieldset.xp-group) {
+  grid-row: 2;
+  position: relative;
+  top: auto;
+  min-height: 0;
+  max-height: none;
+  align-self: stretch;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pq-store-wide > fieldset.xp-group:not(.pq-store) > legend.legend { top: 0 !important; }
+.pq-shop-balance .pq-shop-original { float: right; margin-inline-start: 8px; }
+.pq-store .pq-store-link[hidden] { display: none !important; }
 .pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
 .pq-store-wide .pq-store-bar { margin-bottom: 6px; }
 .pq-store-wide .pq-store-merchant[aria-current="page"] { font-weight: bold; }
@@ -58,10 +84,7 @@ nav.pq-store-native-hidden { display: none !important; }
   top: var(--pq-shop-offset, 0px);
   z-index: 5;
 }
-.pq-shop-layout.pq-store-wide > .pq-store {
-  top: calc(var(--pq-shop-offset, 0px) + 4px);
-  max-height: calc(100dvh - var(--pq-shop-offset, 0px) - 24px);
-}
+
 .pq-shop-folded { display: none !important; }
 .pq-shop-layout button.pq-shop-detail {
   vertical-align: middle;
@@ -70,7 +93,7 @@ nav.pq-store-native-hidden { display: none !important; }
   width: fit-content;
   padding-inline: 7px;
 }
-.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 252px; }
+.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 270px; }
 .pq-shop-layout :is(td, div):has(> .pq-buy-count) {
   white-space: nowrap;
   vertical-align: middle;
@@ -116,3 +139,105 @@ nav.pq-store-native-hidden { display: none !important; }
 @media (max-width: 639px) {
   .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }
 }
+
+/* Keep native item and checkout nodes so React owns all prices and actions. */
+.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
+  display: block;
+  width: 100%;
+}
+.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) > thead {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  overflow: hidden;
+}
+.pq-shop-layout tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 8px;
+  padding-block: 3px 8px;
+}
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 1fr auto auto;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  background: var(--face-2, #f5f7fa);
+  border: 1px solid var(--edge-mid, #b6becb);
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover,:focus-within) {
+  border-color: var(--edge-dark, #7084a1);
+}
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td {
+  width: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text, inherit);
+}
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  font-weight: bold;
+}
+.pq-shop-layout td:first-child .pq-shop-detail { float: right; margin: 0; }
+.pq-shop-layout td:first-child .whitespace-pre-line {
+  clear: both;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.6;
+  padding-top: 6px;
+}
+.pq-shop-layout tr:has(> td > .pq-buy-count) > td[data-pq-label]::before {
+  content: attr(data-pq-label);
+  color: var(--text-dim, #68758b);
+  margin-right: 6px;
+  font-size: 12px;
+}
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge-mid, #b6becb);
+}
+.pq-shop-layout td:nth-child(4):last-child input.pq-buy-count { margin: 0; }
+.pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn {
+  flex: 1 0 auto;
+  margin-left: 4px;
+  color: var(--title-text, inherit);
+  background: linear-gradient(var(--title-1, #e3ebf6),var(--title-3, #c6d5e7));
+}
+.pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn:enabled:hover {
+  filter: brightness(1.15);
+}
+.pq-shop-layout td:nth-child(4):last-child:has(> .pq-buy-count) > div {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--text-dim, #68758b);
+}
+.pq-shop-layout tbody:has(.pq-buy-count) > tr:not(:has(.pq-buy-count)) { grid-column: 1 / -1; }
+
+.pq-shop-layout div:has(> p.whitespace-pre-line):has(> div > .pq-buy-count) {
+  padding: 10px;
+  background: var(--face-2, #f5f7fa);
+  border: 1px solid var(--edge-mid, #b6becb);
+  border-radius: 5px;
+}
+.pq-shop-layout div:has(> .pq-buy-count) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pq-shop-layout div:has(> .pq-buy-count) > div { flex-basis: 100%; }
+.pq-shop-layout div > .pq-buy-step + button.xp-btn { flex: 1 0 auto; }

@@ -152,6 +152,11 @@
     const signature = JSON.stringify([entries.map(e => e.key), state.current, state.original, wide]);
     if (signature === state.signature) return;
     state.signature = signature;
+    if (wide && state.current !== state.lastShop) {
+      root.scrollTop = 0;
+      if (current?.panel) current.panel.scrollTop = 0;
+    }
+    state.lastShop = state.current;
     const previousScroll = menu.scrollTop;
     menu.replaceChildren();
     menu.hidden = !entries.length;
@@ -234,6 +239,36 @@
   function pinHeaders(root, state) {
     const area = state.nav ? state.nav.parentElement.parentElement : root;
     const balance = [...area.children].find(n => n.tagName === "P" && /持有\s*Zeny/i.test(text(n)));
+    const link = state.menu.querySelector(".pq-store-link");
+    if (state.shortcut && (!balance || !state.wide || state.original || !state.menu.contains(state.shortcut))) {
+      state.shortcut.hidden = false;
+      state.action.remove();
+      state.shortcut = null;
+    }
+    if (balance && state.wide && !state.original && link && text(link) === "原版列表") {
+      if (state.shortcut !== link) {
+        state.shortcut = link;
+        state.action = button("原版列表", () => link.click(), "pq-shop-original");
+        link.hidden = true;
+      }
+      if (state.action.parentNode !== balance) balance.prepend(state.action);
+    }
+    if (!state.bounds) {
+      state.fit = () => {
+        let bottom = window.innerHeight;
+        for (let el = root.parentElement; el && el !== document.body; el = el.parentElement) {
+          if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) {
+            bottom = Math.min(bottom, el.getBoundingClientRect().top + el.clientHeight);
+          }
+        }
+        const height = Math.max(180, Math.floor(bottom - root.getBoundingClientRect().top - 10));
+        root.style.setProperty("--pq-height", height + "px");
+      };
+      state.bounds = new ResizeObserver(state.fit);
+      state.bounds.observe(root.parentElement);
+      window.addEventListener("resize", state.fit);
+    }
+    state.fit();
     if (state.balance !== balance) {
       state.balance?.classList.remove("pq-shop-balance");
       state.headerResize?.disconnect();
@@ -274,6 +309,7 @@
         pair.refresh();
         continue;
       }
+      for (const cell of pair.labels) delete cell.dataset.pqLabel;
       pair.detail?.toggle.remove();
       pair.detail?.desc.classList.remove("pq-shop-folded");
       pair.minus.remove();
@@ -310,7 +346,13 @@
         input.before(minus);
         input.after(plus);
         input.addEventListener("input", refresh);
-        steppers.set(input, { root, minus, plus, refresh, detail: attachDescription(input) });
+        const row = input.closest("tr");
+        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement ?
+          [row.cells[1], row.cells[2]] : [];
+        labels.forEach((cell, i) => {
+          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
+        });
+        steppers.set(input, { root, labels, minus, plus, refresh, detail: attachDescription(input) });
         refresh();
       }
     }
@@ -337,6 +379,10 @@
     for (const [root, state] of mounts) {
       if (roots.get(root) === state.kind) continue;
       state.resize.disconnect();
+      state.bounds?.disconnect();
+      window.removeEventListener("resize", state.fit);
+      state.action?.remove();
+      root.style.removeProperty("--pq-height");
       state.headerResize?.disconnect();
       state.balance?.classList.remove("pq-shop-balance");
       root.classList.remove("pq-shop-layout");
