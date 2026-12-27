@@ -1064,3 +1064,26 @@ test("map override edits default to active profile even on a numbered route", ()
   assert.deepEqual(M.profileDraftCommand(snapshot, "01", cfg(501), cfg(503)).config, cfg(503));
   assert.deepEqual(snapshot.profiles[1].config, cfg(502));
 });
+
+test("named sync updates only the chosen file for each character, including clipboard", () => {
+  const entries = ["01", "custom", "missing"].map((profileName, i) => ({
+    charId: String(i), profileName,
+    snapshot: { config: { lockMap: "live" }, activeProfile: "other",
+      profiles: ["01", "custom", "other"].map(name => ({ name, config: { lockMap: "old", keep: name } })) },
+  }));
+  const original = structuredClone(entries);
+  const baseConfig = { lockMap: "old" }, editedConfig = { lockMap: "new" };
+  const clip = M.buildSyncClipboardPayload({ mode: "delta", baseConfig, editedConfig });
+  for (const plans of [
+    M.buildDeltaBatchSyncPlan(baseConfig, editedConfig, entries, "named"),
+    M.buildBatchSyncPlan(editedConfig, entries, ["map.lock"], "named"),
+    M.buildClipboardApplyPlan(clip, entries, "named"),
+  ]) {
+    for (const [i, name] of ["01", "custom"].entries()) {
+      assert.deepEqual(plans[i].commands, [{ type: "profileSave", name, config: { lockMap: "new", keep: name } }]);
+    }
+    assert.deepEqual(plans[2].commands, []);
+    assert.ok(plans[2].skippedReason);
+  }
+  assert.deepEqual(entries, original);
+});

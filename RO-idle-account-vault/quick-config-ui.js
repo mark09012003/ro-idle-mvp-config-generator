@@ -124,6 +124,8 @@
       batchChars: new Set(),
       batchSections: new Set(["recovery.potions", "escape", "items.sell"]),
       batchSyncMode: "active",
+      profileChoices: new Map(),
+      profileTargets: new Map(),
       batchBusy: false,
       batchLog: "",
       clipChars: new Set(),
@@ -459,6 +461,8 @@
     async function loadCharacter(charId, charNameHint) {
       qstate.overrideSyncMode = "";
       qstate.editingProfile = "";
+      qstate.profileChoices = new Map();
+      qstate.profileTargets.clear();
       qstate.loadingChar = true;
       qstate.charId = String(charId || "");
       qstate.charName = String(charNameHint || "");
@@ -762,6 +766,32 @@
       return null;
     }
 
+    async function loadProfileChoices() {
+      const choices = qstate.profileChoices;
+      const clip = qstate.batchMode === "clipboard";
+      if (qstate.batchSyncMode !== "named" || (clip && qstate.syncClipboard?.mode === "follower")) return;
+      const selected = clip ? qstate.clipChars : qstate.batchChars;
+      for (const char of liveCharacters()) {
+        const id = String(char.id);
+        if (choices !== qstate.profileChoices || qstate.batchSyncMode !== "named" || !qstate.batchOpen) return;
+        if ((!clip && id === String(qstate.charId)) || !selected.has(id) || choices.has(id)) continue;
+        choices.set(id, null);
+        try {
+          const snap = await bridge.readCharacter(id, char.name);
+          if (choices !== qstate.profileChoices) return;
+          if (!snap?.ok || !Array.isArray(snap.profiles)) throw new Error("讀取失敗");
+          const names = snap.profiles.filter(p => p?.name && p.config).map(p => p.name);
+          choices.set(id, { names, active: snap.activeProfile });
+          if (!names.includes(qstate.profileTargets.get(id))) qstate.profileTargets.delete(id);
+        } catch {
+          if (choices !== qstate.profileChoices) return;
+          choices.set(id, { names: [], error: true });
+          qstate.profileTargets.delete(id);
+        }
+        render();
+      }
+    }
+
     function openBatchPanel(preferredMode = "") {
       if (M.needsChain(qstate.draft)) return setStatus("多配置巡迴請使用「套用設定」逐一寫入角色。", "error");
       const allChars = liveCharacters();
@@ -798,6 +828,7 @@
         qstate.batchSections = new Set(delta.diff.changedSections);
       }
       render();
+      void loadProfileChoices();
       const bodyEl = container?.querySelector(".qc-body");
       if (bodyEl) bodyEl.scrollTop = 0;
     }
@@ -882,7 +913,9 @@
         return;
       }
 
-      if (qstate.editingProfile && targetIds.some(id => String(id) === String(qstate.charId))) {
+      const separateFile = !follower && qstate.batchSyncMode === "named" &&
+        qstate.profileTargets.get(String(qstate.charId)) !== qstate.editingProfile;
+      if (!separateFile && qstate.editingProfile && targetIds.some(id => String(id) === String(qstate.charId))) {
         qstate.batchLog = "套用記憶到本角前，請切回即時設定。";
         return render();
       }
@@ -894,7 +927,7 @@
         for (const cid of targetIds) {
           const ch = allChars.find((c) => String(c.id) === String(cid));
           const cname = ch?.name || cid;
-          if (!follower && String(cid) === String(qstate.charId) && qstate.snapshot) {
+          if (!follower && qstate.batchSyncMode !== "named" && String(cid) === String(qstate.charId) && qstate.snapshot) {
             entries.push({ charId: String(cid), charName: cname, snapshot: qstate.snapshot });
           } else {
             qstate.batchLog = `讀取「${cname}」設定中…`;
@@ -906,7 +939,7 @@
         if (!follower && !confirmMapSync(qstate.batchSyncMode, memory.mode === "delta"
           ? !M.deepEqual(memory.baseConfig.mapOverrides, memory.editedConfig.mapOverrides)
           : M.expandSectionIds(memory.sectionIds).includes("map.overrides"))) return;
-        const plans = M.buildClipboardApplyPlan(memory, entries.map(e => ({ ...e, accountId })), qstate.batchSyncMode);
+        const plans = M.buildClipboardApplyPlan(memory, entries.map(e => ({ ...e, accountId, profileName: qstate.profileTargets.get(e.charId) })), qstate.batchSyncMode);
         if (follower && plans.some(p => p.commands.length)) {
           const preview = plans.map(p => p.charName + "：" + (p.skippedReason ||
             "覆寫 " + (p.overwritten.join("、") || "無"))).join("\n");
@@ -934,7 +967,7 @@
             if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 110));
           }
           if (ok) {
-            results.push(`✓ ${plan.charName}`);
+            results.push(`✓ ${plan.charName}${plan.commands[0]?.type === "profileSave" && !plan.overwritten ? " → " + plan.commands[0].name : ""}`);
             if (String(plan.charId) === String(qstate.charId) && qstate.snapshot) {
               if (follower) {
                 const saved = plan.commands.filter(c => c.type === "profileSave");
@@ -944,6 +977,11 @@
                 qstate.baseConfig = M.ensureDraftShape(saved[0].config);
                 qstate.draft = M.clone(qstate.baseConfig);
                 qstate.lastSavedChange = null;
+                continue;
+              }
+              if (qstate.batchSyncMode === "named") {
+                const saved = plan.commands[0];
+                qstate.snapshot.profiles = qstate.snapshot.profiles.map(p => p.name === saved.name ? { ...p, config: saved.config } : p);
                 continue;
               }
               const updatedLive = plan.commands[0]?.config;
@@ -978,7 +1016,7 @@
     async function runBatchSync() {
       if (M.needsChain(qstate.draft)) return setStatus("多配置巡迴請使用「套用設定」逐一寫入角色。", "error");
       if (qstate.batchBusy || !qstate.draft) return;
-      const targetIds = [...qstate.batchChars];
+      const targetIds = liveCharacters().map(c => String(c.id)).filter(id => id !== String(qstate.charId) && qstate.batchChars.has(id));
       if (!targetIds.length) { qstate.batchLog = "請先勾選至少 1 隻目標角色。"; render(); return; }
 
       const mode = qstate.batchMode || "delta";
@@ -1007,7 +1045,7 @@
       try {
         const results = [];
         // In delta mode with unsaved changes, optionally apply to current character first!
-        if (mode === "delta" && delta.kind === "unsaved" && !qstate.editingProfile && qstate.batchApplySelf && qstate.snapshot) {
+        if (mode === "delta" && delta.kind === "unsaved" && qstate.batchSyncMode !== "named" && !qstate.editingProfile && qstate.batchApplySelf && qstate.snapshot) {
           qstate.batchLog = `套用目前角色「${qstate.charName}」設定中…`;
           render();
           if (!confirmMapSync(saveMode(delta.diff), includesOverrides)) return;
@@ -1059,6 +1097,7 @@
           const snap = await bridge.readCharacter(String(cid), cname);
           entries.push({ charId: String(cid), charName: cname, snapshot: snap?.ok ? snap : null });
         }
+        for (const entry of entries) entry.profileName = qstate.profileTargets.get(entry.charId);
         const plans = mode === "delta"
           ? M.buildDeltaBatchSyncPlan(delta.baseConfig, delta.editedConfig, entries, qstate.batchSyncMode)
           : M.buildBatchSyncPlan(qstate.draft, entries, sectionIds, qstate.batchSyncMode);
@@ -1075,7 +1114,7 @@
             if (!r || !r.ok) { ok = false; errMsg = r?.error || "寫入失敗"; break; }
             if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 110));
           }
-          if (ok) results.push(`✓ ${plan.charName}`);
+          if (ok) results.push(`✓ ${plan.charName}${plan.commands[0]?.type === "profileSave" && !plan.overwritten ? " → " + plan.commands[0].name : ""}`);
           else results.push(`✕ ${plan.charName}（${errMsg}）`);
         }
         qstate.batchLog = results.join(" · ");
@@ -1477,6 +1516,10 @@
         await runInstantCommand(cmd, "儲存配置「" + name + "」", () => {
           const target = qstate.snapshot.profiles.find(p => p.name === name);
           target.config = cmd.config;
+          qstate.lastSavedChange = {
+            charId: qstate.charId, baseConfig: qstate.baseConfig, editedConfig: M.clone(edited),
+            diff: M.diffConfigPaths(qstate.baseConfig, edited),
+          };
           qstate.baseConfig = edited;
         });
       } finally { container.inert = false; }
@@ -1812,6 +1855,7 @@
       const isClipboardMode = qstate.batchMode === "clipboard";
       const targetPool = isClipboardMode ? allChars : others;
       const targetSet = isClipboardMode ? qstate.clipChars : qstate.batchChars;
+      const named = qstate.batchSyncMode === "named" && !(isClipboardMode && clip?.mode === "follower");
       const selectedCharCount = targetPool.filter((c) => targetSet.has(String(c.id))).length;
 
       const modeTabs = el("div", { class: "qc-subtabs", role: "tablist" }, [
@@ -1834,9 +1878,35 @@
             if (!valid.length) qstate.clipChars = new Set([...curIds]);
           }
           render();
+          void loadProfileChoices();
         },
       }, [lbl])));
 
+      const selectedTargets = targetPool.filter(c => targetSet.has(String(c.id)));
+      const profilePicker = named ? el("div", { class: "qc-card" }, [
+        el("div", { class: "qc-row" }, [
+          "只儲存指定檔，不切換掛機",
+          el("button", { type: "button", class: "btn tiny", disabled: qstate.batchBusy, onClick: () => {
+            qstate.profileChoices = new Map();
+            render();
+            void loadProfileChoices();
+          } }, ["重讀"]),
+        ]),
+        ...selectedTargets.map(c => {
+          const id = String(c.id);
+          const list = qstate.profileChoices.get(id);
+          const hint = !list ? "讀取中…" : list.error ? "讀取失敗" : list.names.length ? "選擇配置" : "尚無配置";
+          const select = makeSelect([["", hint], ...(list?.names || []).map(n => [n, n === list.active ? n + "（目前）" : n])],
+            qstate.profileTargets.get(id) || "", value => {
+              qstate.profileTargets.set(id, value);
+              render();
+            });
+          select.disabled = qstate.batchBusy || !list?.names.length;
+          select.setAttribute("aria-label", c.name + " 的目標配置");
+          select.style.cssText = "width:48%;min-width:0";
+          return el("label", { class: "qc-row" }, [el("span", { class: "qc-sk-name" }, [c.name]), select]);
+        }),
+      ]) : null;
       const charChecks = targetPool.length
         ? el("div", { class: "qc-batch-list" }, targetPool.map((c) => {
             const cid = String(c.id);
@@ -1851,6 +1921,7 @@
                   if (e.target.checked) targetSet.add(cid);
                   else targetSet.delete(cid);
                   render();
+                  void loadProfileChoices();
                 },
               }),
               el("span", { class: "qc-sync-name" }, [`${c.running ? "● " : "○ "}${c.name}${isClipboardMode && isSelf ? "（本角）" : ""}`]),
@@ -1863,7 +1934,7 @@
         el("strong", { style: "font-size:11.5px" }, [`目標角色（已選 ${selectedCharCount}/${targetPool.length}）`]),
         targetPool.length
           ? el("div", { class: "qc-row-wrap" }, [
-              el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { targetPool.forEach((c) => targetSet.add(String(c.id))); render(); } }, ["全選"]),
+              el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { targetPool.forEach((c) => targetSet.add(String(c.id))); render(); void loadProfileChoices(); } }, ["全選"]),
               el("button", { class: "btn tiny", type: "button", disabled: qstate.batchBusy, onClick: () => { targetSet.clear(); render(); } }, ["全不選"]),
             ])
           : null,
@@ -1879,15 +1950,15 @@
         if (delta && changeBadges.length) {
           const sourceHint = delta.kind === "unsaved"
             ? "已自動偵測你剛改動的設定（只同步以下差異，保留各角原有其他設定）："
-            : "已記住你剛套用的設定變更（只同步以下差異，保留各角原有其他設定）：";
+            : "已記住你剛儲存的設定變更（只同步以下差異，保留各角原有其他設定）：";
           modeBody = el("div", { class: "qc-sync-summary" }, [
             el("p", { class: "qc-hint", style: "margin:0;color:var(--title);font-weight:600" }, [sourceHint]),
             el("div", { class: "qc-sync-chips" }, changeBadges.map((txt) => el("span", { class: "qc-pill-tag" }, [txt]))),
-            delta.kind === "unsaved" && !qstate.editingProfile && others.length > 0
+            delta.kind === "unsaved" && qstate.batchSyncMode !== "named" && !qstate.editingProfile && others.length > 0
               ? makeCheckboxRow(`連同目前角色「${qstate.charName}」一起套用`, qstate.batchApplySelf, (v) => { qstate.batchApplySelf = v; render(); })
               : null,
           ]);
-          actionBtnLabel = delta.kind === "unsaved" && !qstate.editingProfile && qstate.batchApplySelf
+          actionBtnLabel = delta.kind === "unsaved" && qstate.batchSyncMode !== "named" && !qstate.editingProfile && qstate.batchApplySelf
             ? `套用本角並同步給 ${selectedCharCount} 隻角色`
             : `只同步剛改的項目給 ${selectedCharCount} 隻角色`;
           rememberLabel = "📌 記住變更（跨帳號用）";
@@ -2010,9 +2081,20 @@
       const modeSel = makeSelect([
         ["live", "僅套用各角即時設定"],
         ["active", "同步覆寫各角目前檔"],
+        ["named", "指定各角色配置檔"],
         ["numeric", "同步覆寫巡迴檔 (01~10)"],
         ["all", "同步覆寫全部配置檔"],
-      ], qstate.batchSyncMode, (v) => { qstate.batchSyncMode = v; });
+      ], qstate.batchSyncMode, (v) => {
+        qstate.batchSyncMode = v;
+        qstate.batchLog = "";
+        render();
+        void loadProfileChoices();
+      });
+      modeSel.disabled = qstate.batchBusy;
+      if (named && selectedTargets.some(c => {
+        const id = String(c.id);
+        return !qstate.profileChoices.get(id)?.names.includes(qstate.profileTargets.get(id));
+      })) actionDisabled = true;
 
       const actionsRow = isClipboardMode
         ? el("button", {
@@ -2049,6 +2131,7 @@
         (!isClipboardMode || clip) ? targetHeader : null,
         (!isClipboardMode || clip) ? charChecks : null,
         (!isClipboardMode || (clip && clip.mode !== "follower")) ? el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]) : null,
+        profilePicker,
         actionsRow,
         qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
       ]);

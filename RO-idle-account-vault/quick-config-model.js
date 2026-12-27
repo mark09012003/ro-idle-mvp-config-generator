@@ -1330,6 +1330,28 @@
     return next;
   }
 
+  function namedProfilePlan(entry, merge) {
+    const name = entry.profileName;
+    const profile = entry.snapshot.profiles?.find(p => p?.name === name);
+    const result = { charId: String(entry.charId ?? entry.id ?? ""), charName: entry.charName || entry.name || "",
+      commands: [], syncedProfiles: [], skippedReason: "" };
+    if (!name || !isPlainObject(profile?.config)) {
+      result.skippedReason = name ? "找不到配置「" + name + "」" : "未選擇配置";
+      return result;
+    }
+    const config = merge(profile.config);
+    delete config.profileSwitch;
+    const original = clone(profile.config);
+    delete original.profileSwitch;
+    if (deepEqual(config, original)) {
+      result.skippedReason = "配置「" + name + "」無變更";
+      return result;
+    }
+    result.commands.push({ type: "profileSave", name, config });
+    result.syncedProfiles.push(name);
+    return result;
+  }
+
   function buildDeltaBatchSyncPlan(baseConfig, editedConfig, targetEntries, syncMode = "live") {
     const diff = diffConfigPaths(baseConfig, editedConfig);
     return (Array.isArray(targetEntries) ? targetEntries : []).map((entry) => {
@@ -1342,6 +1364,7 @@
       if (diff.dirtyCount === 0) {
         return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "目前沒有可同步的變更" };
       }
+      if (syncMode === "named") return namedProfilePlan(entry, config => mergeConfigDelta(baseConfig, editedConfig, config));
       const nextLive = mergeConfigDelta(baseConfig, editedConfig, snap.config);
       const commands = [{ type: "updateConfig", config: nextLive }];
       const targets = resolveTargetProfiles(snap, syncMode);
@@ -1631,6 +1654,7 @@
       if (!cleanSections.length) {
         return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "未勾選任何同步區塊" };
       }
+      if (syncMode === "named") return namedProfilePlan(entry, config => mergeSectionKeys(config, sourceConfig, cleanSections));
       const nextLive = mergeSectionKeys(snap.config, sourceConfig, cleanSections);
       const commands = [{ type: "updateConfig", config: nextLive }];
       const targets = resolveTargetProfiles(snap, syncMode);
