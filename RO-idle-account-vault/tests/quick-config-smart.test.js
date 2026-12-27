@@ -273,3 +273,19 @@ test("buildMapOptions filters closed maps by worldSwitches unless includeClosed 
   assert.equal(allMaps.length, 4);
   assert.equal(allMaps.find((o) => o.value === "abbey01").badge, "未開放");
 });
+
+test("abbey03 transformed MVP is searchable from cached Boss spawn without promoting its minion", () => {
+  const monsters = [{ id: 1873, name: "詛咒蠅", kind: "boss" }];
+  const maps = [{ id: "abbey03", name: "修道院 3F", monsters },
+    { id: "other", name: "其他", monsters: [{ id: 1872, name: "詛咒蠅王的蒼蠅", kind: "normal" }] }];
+  const catalogs = { maps, monsters: [...monsters, { id: 1874, name: "詛咒蠅王" }], mapById: new Map(maps.map(m => [m.id, m])) };
+  const draft = { lockMap: "abbey03" };
+  const options = S.buildMapOptions({ catalogs, draft, includeClosed: true });
+  const abbey = options.find(o => o.value === "abbey03");
+  assert.equal(abbey.badge, "MVP");
+  assert.ok(abbey.tags.includes("mvp"));
+  for (const name of ["詛咒蠅", "蒼蠅王", "詛咒蠅王"]) assert.ok(abbey.searchFields.includes(name));
+  assert.ok(!options.find(o => o.value === "other").tags.includes("mvp"));
+  for (const o of S.buildMonsterOptions({ catalogs, draft })) assert.equal(o.badge, "MVP");
+  assert.equal(monsters[0].kind, "boss");
+});

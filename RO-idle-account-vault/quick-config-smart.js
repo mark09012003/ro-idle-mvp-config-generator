@@ -304,6 +304,12 @@
     }
   }
 
+  // abbey03 spawns 1873, which transforms into MVP 1874. Keep the actual spawn ID.
+  const flyKingAliases = ["蒼蠅王", "詛咒蠅王", "Beelzebub"];
+  function isFlyKing(id) {
+    return Number(id) === 1873 || Number(id) === 1874;
+  }
+
   function mapHasKind(mp, kind) {
     return Array.isArray(mp?.monsters) && mp.monsters.some((m) => m && m.kind === kind);
   }
@@ -334,9 +340,11 @@
       const isReferenced = m.id === curMapId || m.id === lockMapId || rotSet.has(m.id);
       if (!isOpen && !includeClosed && !isReferenced) continue;
 
-      const hasMvp = mapHasKind(m, "mvp");
+      const flyKing = (m.monsters || []).some(x => isFlyKing(x.id));
+      const hasMvp = flyKing || mapHasKind(m, "mvp");
       const hasBoss = mapHasKind(m, "boss");
-      const mvpNames = (m.monsters || []).filter((x) => x.kind === "mvp" || x.kind === "boss").map((x) => x.name);
+      const mvpNames = (m.monsters || []).filter(x => !isFlyKing(x.id) && (x.kind === "mvp" || x.kind === "boss")).map(x => x.name);
+      if (flyKing) mvpNames.unshift("詛咒蠅王（蒼蠅王）");
       const allMonNames = (m.monsters || []).map((x) => x.name);
 
       let score = 0;
@@ -374,7 +382,7 @@
         recommended: isOpen && score >= 35,
         recScore: score,
         tags: [hasMvp ? "mvp" : "", hasBoss ? "boss" : "", isOpen && score >= 35 ? "rec" : "", isOpen ? "open" : "closed"].filter(Boolean),
-        searchFields: [m.id, m.region || "", ...allMonNames],
+        searchFields: [m.id, m.region || "", ...allMonNames, ...(flyKing ? flyKingAliases : [])],
       });
     }
 
@@ -655,7 +663,7 @@
       const id = Number(m.id);
       const onCur = curMapMons.get(id);
       const onRot = rotMons.get(id);
-      const kind = onCur?.kind || onRot?.kind || "";
+      const kind = isFlyKing(id) ? "mvp" : onCur?.kind || onRot?.kind || "";
       let score = 0;
       let reason = "";
       if (onCur) {
@@ -678,7 +686,7 @@
         recommended: score >= 55,
         recScore: score,
         tags: [score >= 55 ? "rec" : "", kind].filter(Boolean),
-        searchFields: [String(id), kind],
+        searchFields: [String(id), kind, ...(isFlyKing(id) ? flyKingAliases : [])],
       };
     });
 
@@ -1071,6 +1079,7 @@
     scoreTextMatch,
     loadRecent,
     recordRecent,
+    isFlyKing,
     buildMapOptions,
     buildSkillOptions,
     buildEquipOptions,

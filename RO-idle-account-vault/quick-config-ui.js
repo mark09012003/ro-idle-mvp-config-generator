@@ -2844,7 +2844,7 @@
           if (!nid || seen.has(nid)) return;
           seen.add(nid);
           const meta = catalogs.monsterMetaById.get(nid);
-          const boss = meta?.boss || (mapEntry?.kind === "mvp" || mapEntry?.kind === "boss" ? mapEntry.kind : "");
+          const boss = S?.isFlyKing(id) ? "mvp" : meta?.boss || (mapEntry?.kind === "mvp" || mapEntry?.kind === "boss" ? mapEntry.kind : "");
           out.push({ id: nid, name: meta?.name || mapEntry?.name || monsterName(nid), lv: meta?.lv || 0, aggro: Boolean(meta?.aggro), boss, onMap: mapMonIds.has(nid), rule: ruleById.get(nid) || null });
         };
         if (mc.searchAll) {
