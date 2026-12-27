@@ -8,8 +8,8 @@ import {
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-e91feeda9-1";
-import { createSkillFxEngine } from "./skill-fx.js?v=pq-e91feeda9-1";
+} from "./resource-pack.js?v=pq-6a36eff17-1";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-6a36eff17-1";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
