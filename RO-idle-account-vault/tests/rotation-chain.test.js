@@ -4,7 +4,7 @@ const M = require("../quick-config-model.js");
 
 function route(n) {
   const cfg = { macros: [{ name: "custom" }] };
-  for (let i = 0; i < n; i++) M.addRotationStop(cfg, "map" + i, i % 10 + 1);
+  for (let i = 0; i < n; i++) M.addGeneratorStop(cfg, "map" + i, i % 10 + 1);
   cfg.mapRotation.enabled = true;
   return cfg;
 }
@@ -96,7 +96,7 @@ test("skip leader, incomplete memory, full profiles and full macros", () => {
 test("repeat a portal between MVP stops and preserve individual times and skip settings", () => {
   const cfg = {};
   for (const [id, minutes] of [["portal", 1], ["boss1", 7], ["portal", 2], ["boss2", 8]]) {
-    M.addRotationStop(cfg, id, minutes);
+    M.addGeneratorStop(cfg, id, minutes);
   }
   cfg.mapRotation.enabled = cfg.mapRotation.skipMvpDown = true;
   const profiles = M.rotationPlan(cfg).commands.slice(0, -1);
@@ -105,4 +105,15 @@ test("repeat a portal between MVP stops and preserve individual times and skip s
   assert.deepEqual(M.readChain(snap), cfg.mapRotation.maps);
   const clip = M.followerMemory(snap, { id: "a" }, "1", "leader");
   assert.deepEqual(clip.segments.flatMap(s => s.ids), ["portal", "boss1", "portal", "boss2"]);
+});
+
+test("inline rotation stays unique and capped at twelve", () => {
+  const cfg = {};
+  M.addRotationStop(cfg, "town");
+  M.addRotationStop(cfg, "town");
+  assert.equal(cfg.mapRotation.maps.length, 1);
+  for (let i = 0; i < 15; i++) M.addRotationStop(cfg, "m" + i);
+  assert.equal(cfg.mapRotation.maps.length, 12);
+  M.addGeneratorStop(cfg, "town");
+  assert.equal(cfg.mapRotation.maps.length, 13);
 });

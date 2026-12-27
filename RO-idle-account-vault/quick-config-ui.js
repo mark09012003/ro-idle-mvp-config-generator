@@ -572,41 +572,43 @@
       }
     }
 
+    async function applyChain(draft) {
+      qstate.busy = true;
+      render();
+      let saved = 0;
+      try {
+        const charId = qstate.charId;
+        const fresh = await bridge.readCharacter(charId, qstate.charName);
+        if (charId !== qstate.charId) return;
+        if (!fresh?.ok || !Array.isArray(fresh.profiles)) throw new Error("無法確認角色配置格位");
+        const config = M.mergeConfigChanges(qstate.baseConfig, draft, fresh.config);
+        config.mapRotation = M.clone(draft.mapRotation);
+        const plan = M.rotationPlan(config, fresh.profiles);
+        if (!window.confirm("將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段共用目前設定，起點為第一站。\n整份覆寫：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
+        for (const cmd of plan.commands) {
+          setStatus((cmd.type === "profileSave" ? "寫入配置 " : "啟用配置 ") + cmd.name);
+          const res = await bridge.sendCommand(charId, cmd);
+          if (!res?.ok) throw new Error(res?.error || "配置寫入失敗");
+          if (cmd.type === "profileSave") {
+            saved++;
+            await new Promise(resolve => setTimeout(resolve, 110));
+          }
+        }
+        if (charId !== qstate.charId) return;
+        await loadCharacter(charId, qstate.charName);
+        if (qstate.snapshot) setStatus("已串接 " + saved + " 份配置並啟用 01。", "ok");
+        return true;
+      } catch (err) {
+        setStatus("已寫入 " + saved + " 份。" + err.message, "error");
+      } finally {
+        qstate.busy = false;
+        render();
+      }
+    }
+
     async function applyDraftChanges() {
       if (qstate.busy || !qstate.snapshot || !qstate.baseConfig || !qstate.draft) return;
-      if (M.needsChain(qstate.draft)) {
-        qstate.busy = true;
-        render();
-        let saved = 0;
-        try {
-          const charId = qstate.charId;
-          const fresh = await bridge.readCharacter(charId, qstate.charName);
-          if (charId !== qstate.charId) return;
-          if (!fresh?.ok || !Array.isArray(fresh.profiles)) throw new Error("無法確認角色配置格位");
-          const config = M.mergeConfigChanges(qstate.baseConfig, qstate.draft, fresh.config);
-          config.mapRotation = M.clone(qstate.draft.mapRotation);
-          const plan = M.rotationPlan(config, fresh.profiles);
-          if (!window.confirm("將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段共用目前設定，起點為第一站。\n整份覆寫：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
-          for (const cmd of plan.commands) {
-            setStatus((cmd.type === "profileSave" ? "寫入配置 " : "啟用配置 ") + cmd.name);
-            const res = await bridge.sendCommand(charId, cmd);
-            if (!res?.ok) throw new Error(res?.error || "配置寫入失敗");
-            if (cmd.type === "profileSave") {
-              saved++;
-              await new Promise(resolve => setTimeout(resolve, 110));
-            }
-          }
-          if (charId !== qstate.charId) return;
-          await loadCharacter(charId, qstate.charName);
-          if (qstate.snapshot) setStatus("已串接 " + saved + " 份配置並啟用 01。", "ok");
-        } catch (err) {
-          setStatus("已寫入 " + saved + " 份。" + err.message, "error");
-        } finally {
-          qstate.busy = false;
-          render();
-        }
-        return;
-      }
+      if (M.needsChain(qstate.draft)) return setStatus("請使用輪替產生器套用長路線或重複地圖。", "error");
       const plan = M.buildSaveCommands(qstate.snapshot, qstate.baseConfig, qstate.draft, {
         syncMode: qstate.syncMode,
       });
@@ -2533,31 +2535,127 @@
     // ========================================================================
     // TAB 1: Compact Map + Collapsible Rotation/Targets + Single-Map Monster Control
     // ========================================================================
+    function rotationFields(d, change, generator = false) {
+      const rot = d.mapRotation;
+      const rotStops = rot?.maps || [];
+      const limit = generator ? 110 : 12;
+      const addStop = generator ? M.addGeneratorStop : M.addRotationStop;
+      return [
+          el("div", { class: "qc-row" }, [
+            makeCheckboxRow("啟用輪替", Boolean(rot?.enabled), (v) => change((cfg) => { M.ensureMapRotation(cfg).enabled = v; }, true)),
+            el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || (!generator && rotStops.some(s => s.mapId === d.lockMap)) || rotStops.length >= limit, onClick: () => change((cfg) => { addStop(cfg, d.lockMap, 10); }, true) }, ["+ 加目前圖"]),
+          ]),
+          buildSmartMapPicker("", (mapId) => { if (!generator && rotStops.some(s => s.mapId === mapId)) return setStatus("重複地圖請使用輪替產生器。", "error"); if (mapId) change((cfg) => { addStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", repeatLabel: generator ? "再加一站" : "", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= limit, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
+          ...(generator && rotStops.length ? [el("small", { class: "qc-hint" }, ["按 ＋ 將同圖和停留時間複製到末站。相鄰站（含首尾）不可同圖。"])] : []),
+          ...rotStops.map((st, idx) => el("div", { class: "qc-sk-bar" }, [
+            el("span", { class: "qc-sk-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
+            el("span", { class: "qc-num-unit" }, [makeNumInput(st.minutes || 10, 1, 1440, (v) => change((cfg) => { cfg.mapRotation.maps[idx].minutes = v; })), "分"]),
+            generator && el("button", {
+              class: "qc-ico-btn", type: "button", title: "同圖再加一站", "aria-label": "將第 " + (idx + 1) + " 站複製到末站",
+              disabled: rotStops.length >= limit || st.mapId === rotStops.at(-1).mapId,
+              onClick: () => change(cfg => { addStop(cfg, st.mapId, st.minutes); }, true),
+            }, ["＋"]),
+            el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, onClick: () => change((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx - 1); }, true) }, ["↑"]),
+            el("button", { class: "qc-ico-btn", type: "button", disabled: idx === rotStops.length - 1, onClick: () => change((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx + 1); }, true) }, ["↓"]),
+            el("button", { class: "qc-ico-btn", type: "button", onClick: () => change((cfg) => { cfg.mapRotation.maps.splice(idx, 1); }, true) }, ["×"]),
+          ])),
+          el("div", { class: "qc-row" }, [
+            makeCheckboxRow("打王延長", rot?.bossWait !== false, (v) => change((cfg) => { M.ensureMapRotation(cfg).bossWait = v; })),
+            el("span", { class: "qc-num-unit" }, ["最多", makeNumInput(rot?.bossWaitMin || 10, 1, 60, (v) => change((cfg) => { M.ensureMapRotation(cfg).bossWaitMin = v; })), "分"]),
+          ]),
+          el("div", { class: "qc-row" }, [
+            makeCheckboxRow("MVP 活著留打", Boolean(rot?.stayForMvp), (v) => change((cfg) => { M.ensureMapRotation(cfg).stayForMvp = v; })),
+            el("span", { class: "qc-num-unit" }, ["最多", makeNumInput(rot?.stayForMvpMin || 10, 1, 60, (v) => change((cfg) => { M.ensureMapRotation(cfg).stayForMvpMin = v; })), "分"]),
+          ]),
+          el("div", { class: "qc-row-wrap" }, [
+            makeCheckboxRow("打倒 MVP 就換圖", Boolean(rot?.leaveAfterMvp), (v) => change((cfg) => { M.ensureMapRotation(cfg).leaveAfterMvp = v; })),
+            makeCheckboxRow("重生中直接跳過", Boolean(rot?.skipMvpDown), (v) => change((cfg) => { M.ensureMapRotation(cfg).skipMvpDown = v; })),
+          ]),
+      ];
+    }
+
+    function openRotationGenerator() {
+      const draft = M.clone(qstate.draft);
+      const charId = qstate.charId;
+      const rot = M.ensureMapRotation(draft);
+      const fullRoute = M.readChain(qstate.snapshot);
+      rot.enabled = true;
+      const dialog = el("dialog", { class: "qc-generator", "aria-label": "輪替產生器" });
+      const body = el("div", { class: "qc-details-body" });
+      const message = el("small", { role: "status" });
+      const title = el("strong");
+      const cancel = el("button", { type: "button", class: "btn tiny", onClick: () => dialog.close() }, ["取消"]);
+      const apply = el("button", { type: "button", class: "btn tiny primary", onClick: async () => {
+        if (charId !== qstate.charId || !qstate.open) return dialog.close();
+        if (!M.needsChain(draft)) {
+          if (fullRoute) {
+            qstate.draft.macros = qstate.draft.macros.filter(m => !M.isHandoff(m));
+            qstate.draft.lockMap = rot.maps[0].mapId;
+            qstate.syncMode = "live";
+          }
+          qstate.draft.mapRotation = M.clone(rot);
+          qstate.openDetails.mapRotation = true;
+          dialog.close();
+          render();
+          return;
+        }
+        body.inert = apply.disabled = cancel.disabled = true;
+        message.textContent = "正在準備串接配置…";
+        try {
+          if (await applyChain(draft)) dialog.close();
+          else message.textContent = qstate.statusTone === "error" ? qstate.status : "未套用，路線仍保留。";
+        } finally {
+          body.inert = apply.disabled = cancel.disabled = false;
+        }
+      } });
+      function change(mutator, redraw) {
+        mutator(draft);
+        if (redraw) draw();
+      }
+      function draw() {
+        const scroll = body.scrollTop;
+        const chained = M.needsChain(draft);
+        title.textContent = "輪替產生器 · " + rot.maps.length + "/110 站";
+        apply.textContent = chained ? "套用串接配置" : "帶回地圖輪替";
+        apply.disabled = !rot.maps.length;
+        message.textContent = "12 站內可帶回面板，重複地圖或超過 12 站會串接。";
+        if (chained) {
+          try {
+            const plan = M.rotationPlan(draft, qstate.snapshot.profiles);
+            message.textContent = "串接 " + plan.names.length + " 份（各段 " +
+              plan.commands.slice(0, -1).map(c => c.config.mapRotation.maps.length - 1).join("、") + " 站），末段回到 01。";
+          } catch (err) { message.textContent = err.message; apply.disabled = true; }
+        }
+        body.replaceChildren(...rotationFields(draft, change, true));
+        if (fullRoute) body.prepend(el("button", { class: "btn tiny", type: "button", onClick: () => {
+          rot.maps = M.clone(fullRoute);
+          rot.enabled = true;
+          draw();
+        } }, ["還原完整巡迴（" + fullRoute.length + " 站）"]));
+        body.scrollTop = scroll;
+      }
+      dialog.append(title, body, message, el("div", { class: "qc-row" }, [cancel, apply]));
+      dialog.addEventListener("cancel", e => { if (cancel.disabled) e.preventDefault(); });
+      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      document.body.append(dialog);
+      draw();
+      dialog.showModal();
+    }
+
     function buildMapTab() {
       const d = qstate.draft;
       const rot = d.mapRotation;
       const rotStops = rot?.maps || [];
 
       const fullRoute = M.readChain(qstate.snapshot);
-      let routeHint = "超過 12 站或重複地圖會自動串接，最多 10 份。";
-      if (M.needsChain(d)) {
-        try {
-          const plan = M.rotationPlan(d, qstate.snapshot.profiles);
-          routeHint = "串接 " + plan.names.length + " 份配置（各段站數 " +
-            plan.commands.slice(0, -1).map(c => c.config.mapRotation.maps.length - 1).join("、") + "），末段回到 01。";
-        } catch (err) { routeHint = err.message; }
-      }
       const rotDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.mapRotation) }, [
         el("summary", { onClick: () => { qstate.openDetails.mapRotation = !rotDet.open; } }, [
-          `官方地圖輪替（${rot?.enabled ? "啟用" : "關閉"} · ${rotStops.length}/110 站）`,
+          "地圖輪替（" + (rot?.enabled ? "啟用" : "關閉") + " · " + rotStops.length + "/12 站）",
           el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"]),
         ]),
         el("div", { class: "qc-details-body" }, [
-          el("div", { class: "qc-row" }, [
-            makeCheckboxRow("啟用輪替", Boolean(rot?.enabled), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).enabled = v; }, true)),
-            el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || rotStops.length >= 110, onClick: () => updateDraft((cfg) => { M.addRotationStop(cfg, d.lockMap, 10); }, true) }, ["+ 加目前圖"]),
-          ]),
-          el("small", {}, [routeHint]),
+          el("button", { class: "btn tiny primary", type: "button", disabled: qstate.busy || qstate.batchBusy,
+            onClick: openRotationGenerator }, ["輪替產生器（最多 110 站）"]),
           ...(fullRoute && !M.needsChain(d) ? [el("button", {
             class: "btn tiny", type: "button", disabled: qstate.busy || qstate.batchBusy,
             onClick: async () => {
@@ -2570,41 +2668,8 @@
               qstate.batchLog = "已記住隊員巡迴，可勾選隊員或換帳號後從同步套用。";
               render();
             },
-          }, ["📌 記住隊員巡迴"]), el("button", {
-            class: "btn tiny", type: "button", disabled: qstate.busy,
-            onClick: () => updateDraft(cfg => {
-              M.ensureMapRotation(cfg).maps = fullRoute;
-              cfg.mapRotation.enabled = true;
-              cfg.lockMap = fullRoute[0].mapId;
-              cfg.macros = cfg.macros.filter(m => !M.isHandoff(m));
-            }, true),
-          }, ["載入完整巡迴（" + fullRoute.length + " 站）"])] : []),
-          buildSmartMapPicker("", (mapId) => { if (mapId) updateDraft((cfg) => { M.addRotationStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", repeatLabel: "再加一站", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= 110, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
-          ...(rotStops.length ? [el("small", { class: "qc-hint" }, ["按 ＋ 將同圖和停留時間複製到末站。相鄰站（含首尾）不可同圖。"])] : []),
-          ...rotStops.map((st, idx) => el("div", { class: "qc-sk-bar" }, [
-            el("span", { class: "qc-sk-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
-            el("span", { class: "qc-num-unit" }, [makeNumInput(st.minutes || 10, 1, 1440, (v) => updateDraft((cfg) => { cfg.mapRotation.maps[idx].minutes = v; })), "分"]),
-            el("button", {
-              class: "qc-ico-btn", type: "button", title: "同圖再加一站", "aria-label": "將第 " + (idx + 1) + " 站複製到末站",
-              disabled: rotStops.length >= 110 || st.mapId === rotStops.at(-1).mapId,
-              onClick: () => updateDraft(cfg => { M.addRotationStop(cfg, st.mapId, st.minutes); }, true),
-            }, ["＋"]),
-            el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx - 1); }, true) }, ["↑"]),
-            el("button", { class: "qc-ico-btn", type: "button", disabled: idx === rotStops.length - 1, onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx + 1); }, true) }, ["↓"]),
-            el("button", { class: "qc-ico-btn", type: "button", onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps.splice(idx, 1); }, true) }, ["×"]),
-          ])),
-          el("div", { class: "qc-row" }, [
-            makeCheckboxRow("打王延長", rot?.bossWait !== false, (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).bossWait = v; })),
-            el("span", { class: "qc-num-unit" }, ["最多", makeNumInput(rot?.bossWaitMin || 10, 1, 60, (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).bossWaitMin = v; })), "分"]),
-          ]),
-          el("div", { class: "qc-row" }, [
-            makeCheckboxRow("MVP 活著留打", Boolean(rot?.stayForMvp), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).stayForMvp = v; })),
-            el("span", { class: "qc-num-unit" }, ["最多", makeNumInput(rot?.stayForMvpMin || 10, 1, 60, (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).stayForMvpMin = v; })), "分"]),
-          ]),
-          el("div", { class: "qc-row-wrap" }, [
-            makeCheckboxRow("打倒 MVP 就換圖", Boolean(rot?.leaveAfterMvp), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).leaveAfterMvp = v; })),
-            makeCheckboxRow("重生中直接跳過", Boolean(rot?.skipMvpDown), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).skipMvpDown = v; })),
-          ]),
+          }, ["📌 記住隊員巡迴"])] : []),
+          ...rotationFields(d, updateDraft),
         ]),
       ]);
 

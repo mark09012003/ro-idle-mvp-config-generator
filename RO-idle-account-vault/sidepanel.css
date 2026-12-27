@@ -3723,3 +3723,21 @@ body {
 
 
 
+
+dialog.qc-generator {
+  box-sizing: border-box;
+  width: min(460px, 96vw);
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--title);
+  font: inherit;
+}
+dialog.qc-generator[open] { display: flex; flex-direction: column; gap: 9px; }
+dialog.qc-generator::backdrop { background: rgb(0 0 0 / 45%); }
+.qc-generator .qc-details-body { overflow: auto; min-height: 0; padding: 2px; }
+.qc-generator .qc-details-body > * { flex-shrink: 0; }
+.qc-generator > .qc-row { justify-content: flex-end; }

@@ -6,7 +6,7 @@
     { id: "basic.party", label: "組隊協助與輔助", keys: ["partyAssist", "partyAssistSkipEscape", "partyAssistNames", "partySupport"] },
     { id: "basic.stop", label: "復掛／停止條件", keys: ["autoResumeAfterDeath", "deathLimit", "stopOnOverweight", "stopOnNoIncome", "stopAtLv"] },
     { id: "map.lock", label: "固定掛機地圖", keys: ["lockMap"] },
-    { id: "map.rotation", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.rotation", label: "地圖輪替", keys: ["mapRotation"] },
     { id: "map.monsters", label: "選怪／怪控／覆寫", keys: ["targets", "monsterRules", "lureCount", "mapOverrides"] },
     { id: "recovery.potions", label: "藥水與解異常", keys: ["hpPotion", "spPotion", "buffPotion", "cureItems"] },
     { id: "recovery.sit", label: "坐下與回復順序", keys: ["sit", "recovery"] },
@@ -26,7 +26,7 @@
 
   const CLEAR_SECTIONS = [
     { id: "map.lock", tab: "map", label: "固定掛機地圖", keys: ["lockMap"] },
-    { id: "map.rotation", tab: "map", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.rotation", tab: "map", label: "地圖輪替", keys: ["mapRotation"] },
     { id: "map.targets", tab: "map", label: "選怪／白黑名單", keys: ["targets", "lureCount"] },
     { id: "map.monsterRules", tab: "map", label: "全域怪物控制", keys: ["monsterRules"] },
     { id: "map.overrides", tab: "map", label: "單一地圖覆寫", keys: ["mapOverrides"] },
@@ -2423,6 +2423,12 @@
 
   function addRotationStop(cfg, mapId, minutes = 10) {
     const rot = ensureMapRotation(cfg);
+    if (rot.maps.length >= 12 || rot.maps.some(s => s.mapId === String(mapId).trim())) return rot;
+    return addGeneratorStop(cfg, mapId, minutes);
+  }
+
+  function addGeneratorStop(cfg, mapId, minutes = 10) {
+    const rot = ensureMapRotation(cfg);
     const id = String(mapId || "").trim();
     if (!id || rot.maps.length >= 110) return rot;
     rot.maps.push({ mapId: id, minutes: clampInt(minutes, 1, 1440, 10) });
@@ -3518,6 +3524,7 @@
     stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
+    addGeneratorStop,
     needsChain,
     rotationPlan,
     readChain,
