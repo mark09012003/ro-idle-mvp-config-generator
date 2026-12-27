@@ -53,3 +53,25 @@ nav.pq-store-native-hidden { display: none !important; }
 .pq-store-wide .pq-store-bar { margin-bottom: 6px; }
 .pq-store-wide .pq-store-search { order: 3; width: 100%; }
 .pq-store-wide .pq-store-merchant[aria-current="page"] { font-weight: bold; }
+
+button.xp-btn.pq-buy-step {
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  vertical-align: middle;
+  font-size: 15px;
+  line-height: 1;
+}
+input.xp-input.pq-buy-count {
+  box-sizing: border-box;
+  width: 54px;
+  height: 24px;
+  margin: 0 2px;
+  padding: 0 2px;
+  text-align: center;
+  vertical-align: middle;
+  appearance: textfield;
+}
+.pq-buy-count::-webkit-inner-spin-button,
+.pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }

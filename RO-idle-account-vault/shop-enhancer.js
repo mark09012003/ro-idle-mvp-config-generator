@@ -225,6 +225,56 @@
     }
   }
 
+  const quantitySelector = 'input[type="number"][aria-label$="購買數量"]';
+  const steppers = new Map();
+
+  function syncQuantities() {
+    for (const [input, pair] of steppers) {
+      if (input.isConnected && mounts.has(pair.root) && input.matches(quantitySelector) &&
+          input.previousElementSibling === pair.minus && input.nextElementSibling === pair.plus) {
+        pair.refresh();
+        continue;
+      }
+      pair.minus.remove();
+      pair.plus.remove();
+      input.removeEventListener("input", pair.refresh);
+      input.classList.remove("pq-buy-count");
+      steppers.delete(input);
+    }
+    for (const root of mounts.keys()) {
+      for (const input of root.querySelectorAll(quantitySelector)) {
+        if (steppers.has(input)) continue;
+        const min = () => Number(input.min || 1);
+        const max = () => Number(input.max || 30000);
+        const change = delta => {
+          if (input.disabled || input.readOnly || !input.isConnected) return;
+          const value = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) + delta : min();
+          const next = Math.min(max(), Math.max(min(), value));
+          // Use the native setter so the game's controlled input updates its total and weight.
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(next));
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          refresh();
+        };
+        const minus = button("−", () => change(-1), "pq-buy-step");
+        const plus = button("+", () => change(1), "pq-buy-step");
+        function refresh() {
+          const locked = input.disabled || input.readOnly;
+          const label = input.getAttribute("aria-label");
+          minus.setAttribute("aria-label", "減少" + label);
+          plus.setAttribute("aria-label", "增加" + label);
+          minus.disabled = locked || input.valueAsNumber <= min();
+          plus.disabled = locked || input.valueAsNumber >= max();
+        }
+        input.classList.add("pq-buy-count");
+        input.before(minus);
+        input.after(plus);
+        input.addEventListener("input", refresh);
+        steppers.set(input, { root, minus, plus, refresh });
+        refresh();
+      }
+    }
+  }
+
   function scan() {
     const roots = new Map();
     for (const legend of document.querySelectorAll("fieldset.xp-group > legend")) {
@@ -253,6 +303,7 @@
       mounts.delete(root);
     }
     for (const [root, kind] of roots) update(root, kind);
+    syncQuantities();
   }
   let timer;
   const observer = new MutationObserver(records => {
