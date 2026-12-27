@@ -179,6 +179,7 @@
     }
 
     async function persistSyncClipboard(payload) {
+      const previous = qstate.syncClipboard;
       qstate.syncClipboard = payload ? M.validateSyncClipboard(payload) : null;
       if (root.chrome?.storage?.local) {
         try {
@@ -824,7 +825,7 @@
         render();
         return;
       }
-      await persistSyncClipboard(payload);
+      if (await persistSyncClipboard(payload) === false) return;
       qstate.batchLog = `✓ 已記住「${payload.label}」— 換帳號後打開「⇄ 同步 → 📌 跨帳號」即可一鍵套用！`;
       if (bridge.onToast) bridge.onToast(`已記住跨帳號設定：${payload.label}`);
       render();
@@ -832,6 +833,9 @@
 
     async function runClipboardApply() {
       if (qstate.batchBusy || !qstate.syncClipboard) return;
+      const memory = qstate.syncClipboard;
+      const follower = memory.mode === "follower";
+      const accountId = bridge.getCurrentAccount?.()?.id;
       const allChars = liveCharacters();
       const targetIds = [...qstate.clipChars].filter((id) => allChars.some((c) => String(c.id) === String(id)));
       if (!targetIds.length) {
@@ -848,7 +852,7 @@
         for (const cid of targetIds) {
           const ch = allChars.find((c) => String(c.id) === String(cid));
           const cname = ch?.name || cid;
-          if (String(cid) === String(qstate.charId) && qstate.snapshot) {
+          if (!follower && String(cid) === String(qstate.charId) && qstate.snapshot) {
             entries.push({ charId: String(cid), charName: cname, snapshot: qstate.snapshot });
           } else {
             qstate.batchLog = `讀取「${cname}」設定中…`;
@@ -857,7 +861,16 @@
             entries.push({ charId: String(cid), charName: cname, snapshot: snap?.ok ? snap : null });
           }
         }
-        const plans = M.buildClipboardApplyPlan(qstate.syncClipboard, entries, qstate.batchSyncMode);
+        const plans = M.buildClipboardApplyPlan(memory, entries.map(e => ({ ...e, accountId })), qstate.batchSyncMode);
+        if (follower && plans.some(p => p.commands.length)) {
+          const preview = plans.map(p => p.charName + "：" + (p.skippedReason ||
+            "覆寫 " + (p.overwritten.join("、") || "無"))).join("\n");
+          if (!window.confirm("建立隊員配置 " + memory.segments.map(s => s.name).join(" → ") +
+            " → 01，關閉自身輪替並啟用 01。保留各檔其他設定，新檔沿用隊員即時設定。\n" + preview)) {
+            qstate.batchLog = "已取消，未寫入。";
+            return;
+          }
+        }
         const results = [];
         for (const plan of plans) {
           if (plan.skippedReason || !plan.commands.length) {
@@ -870,6 +883,7 @@
           let errMsg = "";
           for (let i = 0; i < plan.commands.length; i += 1) {
             const cmd = plan.commands[i];
+            if (follower && bridge.getCurrentAccount?.()?.id !== accountId) throw new Error("帳號已切換，停止寫入");
             const r = await bridge.sendCommand(plan.charId, cmd);
             if (!r || !r.ok) { ok = false; errMsg = r?.error || "寫入失敗"; break; }
             if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 110));
@@ -877,6 +891,16 @@
           if (ok) {
             results.push(`✓ ${plan.charName}`);
             if (String(plan.charId) === String(qstate.charId) && qstate.snapshot) {
+              if (follower) {
+                const saved = plan.commands.filter(c => c.type === "profileSave");
+                qstate.snapshot = { ...qstate.snapshot, activeProfile: "01", config: M.clone(saved[0].config),
+                  profiles: [...entries.find(e => e.charId === plan.charId).snapshot.profiles.filter(p =>
+                    !saved.some(c => c.name === p.name)), ...saved.map(({ name, config }) => ({ name, config }))] };
+                qstate.baseConfig = M.ensureDraftShape(saved[0].config);
+                qstate.draft = M.clone(qstate.baseConfig);
+                qstate.lastSavedChange = null;
+                continue;
+              }
               const updatedLive = plan.commands[0]?.config;
               if (updatedLive) {
                 qstate.snapshot = {
@@ -1849,7 +1873,7 @@
           if (clip.sourceAccountName) fromParts.push(clip.sourceAccountName);
           const ageTxt = formatRelativeTime(clip.savedAt);
           const badges = clip.mode === "delta" ? (clip.changeBadges || []) : (clip.sectionLabels || []);
-          const modeTag = clip.mode === "delta" ? "僅套用差異（不覆蓋他角其他設定）" : "覆蓋所選區塊";
+          const modeTag = clip.mode === "follower" ? "關閉自身輪替，依隊長分段自動產生交接巨集，套用 01" : clip.mode === "delta" ? "僅套用差異（不覆蓋他角其他設定）" : "覆蓋所選區塊";
           modeBody = el("div", { class: "qc-clip-card" }, [
             el("div", { class: "qc-clip-head" }, [
               el("strong", { style: "font-size:12px" }, [`📌 ${clip.label}`]),
@@ -1858,7 +1882,7 @@
                 class: "btn tiny danger",
                 disabled: qstate.batchBusy,
                 onClick: async () => {
-                  await persistSyncClipboard(null);
+                  if (await persistSyncClipboard(null) === false) return;
                   qstate.batchLog = "已清除跨帳號記憶設定。";
                   render();
                 },
@@ -1927,7 +1951,7 @@
         modeBody,
         (!isClipboardMode || clip) ? targetHeader : null,
         (!isClipboardMode || clip) ? charChecks : null,
-        (!isClipboardMode || clip) ? el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]) : null,
+        (!isClipboardMode || (clip && clip.mode !== "follower")) ? el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["寫入"]), modeSel]) : null,
         actionsRow,
         qstate.batchLog ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.batchLog]) : null,
       ]);
@@ -2531,6 +2555,18 @@
           ]),
           el("small", {}, [routeHint]),
           ...(fullRoute && !M.needsChain(d) ? [el("button", {
+            class: "btn tiny", type: "button", disabled: qstate.busy || qstate.batchBusy,
+            onClick: async () => {
+              const memory = M.followerMemory(qstate.snapshot, bridge.getCurrentAccount?.(), qstate.charId, qstate.charName);
+              if (!memory) return setStatus("請先套用從 01 依序串接的隊長巡迴。", "error");
+              if (qstate.syncClipboard && !window.confirm("以已儲存的隊長巡迴取代目前的跨帳號記憶？")) return;
+              if (await persistSyncClipboard(memory) === false) return;
+              openBatchPanel("clipboard");
+              qstate.clipChars.delete(String(qstate.charId));
+              qstate.batchLog = "已記住隊員巡迴，可勾選隊員或換帳號後從同步套用。";
+              render();
+            },
+          }, ["📌 記住隊員巡迴"]), el("button", {
             class: "btn tiny", type: "button", disabled: qstate.busy,
             onClick: () => updateDraft(cfg => {
               M.ensureMapRotation(cfg).maps = fullRoute;

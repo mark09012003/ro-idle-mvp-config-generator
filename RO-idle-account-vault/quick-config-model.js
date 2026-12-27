@@ -1383,8 +1383,65 @@
     };
   }
 
+  function followerMemory(snapshot, account, charId, charName) {
+    const segments = [];
+    if (!readChain(snapshot, segments)) return null;
+    return validateSyncClipboard({
+      mode: "follower", segments, savedAt: Date.now(),
+      sourceAccountId: account?.id, sourceAccountName: account?.name,
+      sourceCharId: charId, sourceCharName: charName,
+    });
+  }
+
+  function followerPlan(clip, entry) {
+    const { charId, charName, snapshot } = entry;
+    const skip = skippedReason => ({ charId, charName, commands: [], skippedReason });
+    if (String(charId) === clip.sourceCharId && (!entry.accountId || !clip.sourceAccountId ||
+        String(entry.accountId) === clip.sourceAccountId)) return skip("略過來源隊長");
+    if (!isPlainObject(snapshot?.config) || !Array.isArray(snapshot.profiles)) return skip("無法讀取角色配置");
+    const profiles = snapshot.profiles;
+    const names = clip.segments.map(s => s.name);
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10) return skip("配置格位不足");
+    const commands = [];
+    const overwritten = [];
+    for (const [i, { name, ids }] of clip.segments.entries()) {
+      const existing = profiles.find(p => p.name === name);
+      if (existing && !isPlainObject(existing.config)) return skip("無法讀取配置 " + name);
+      if (existing) overwritten.push(name);
+      const config = clone(existing ? existing.config : snapshot.config);
+      const macros = (config.macros || []).filter(m => !isHandoff(m));
+      if (macros.length >= 10) return skip(name + " 沒有交接巨集空位");
+      const next = clip.segments[(i + 1) % names.length];
+      const maps = next.ids.filter(id => !ids.includes(id));
+      config.lockMap = ids[0];
+      config.mapRotation = { enabled: false, maps: [] };
+      config.macros = [{
+        name: ("輪替交接_" + next.name + "_" + next.ids[0]).slice(0, 40),
+        cooldownSec: 5, cond: { maps }, steps: [{ do: "profile", name: next.name }],
+      }, ...macros];
+      commands.push({ type: "profileSave", name, config });
+    }
+    commands.push({ type: "profileApply", name: names[0] });
+    return { charId, charName, commands, overwritten };
+  }
+
   function validateSyncClipboard(raw) {
     if (!isPlainObject(raw)) return null;
+    if (raw.mode === "follower") {
+      const parts = raw.segments;
+      if (!raw.sourceCharId || !Array.isArray(parts) || parts.length < 2 || parts.length > 10) return null;
+      if (!parts.every((s, i) => s?.name === String(i + 1).padStart(2, "0") &&
+        Array.isArray(s.ids) && s.ids.length > 0 && s.ids.length <= 11 &&
+        s.ids.every(id => typeof id === "string" && id.trim()) && new Set(s.ids).size === s.ids.length)) return null;
+      if (parts.some((s, i) => s.ids.includes(parts[(i + 1) % parts.length].ids[0]))) return null;
+      return {
+        version: 1, mode: "follower", savedAt: Number(raw.savedAt) || 0,
+        sourceAccountId: String(raw.sourceAccountId || ""), sourceAccountName: String(raw.sourceAccountName || ""),
+        sourceCharId: String(raw.sourceCharId), sourceCharName: String(raw.sourceCharName || ""),
+        label: "隊員巡迴（" + parts.reduce((n, s) => n + s.ids.length, 0) + " 站／" + parts.length + " 份）",
+        segments: parts.map(s => ({ name: s.name, ids: [...s.ids] })),
+      };
+    }
     if (raw.mode === "delta") {
       if (!isPlainObject(raw.baseConfig) || !isPlainObject(raw.editedConfig)) return null;
       return {
@@ -1431,6 +1488,7 @@
         skippedReason: "記憶內容無效",
       }));
     }
+    if (clip.mode === "follower") return targetEntries.map(entry => followerPlan(clip, entry));
     if (clip.mode === "delta") {
       return buildDeltaBatchSyncPlan(clip.baseConfig, clip.editedConfig, targetEntries, syncMode);
     }
@@ -2344,7 +2402,7 @@
     return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
   }
 
-  function readChain(snapshot) {
+  function readChain(snapshot, segments = []) {
     const profiles = snapshot?.profiles || [];
     const stops = [];
     let name = "01";
@@ -2355,6 +2413,7 @@
       const maps = cfg?.mapRotation?.maps;
       const macro = cfg?.macros?.find(isHandoff);
       if (!macro || !maps || maps.length < 2 || !macro.cond?.maps?.includes(maps.at(-1).mapId)) return null;
+      segments.push({ name, ids: maps.slice(0, -1).map(s => s.mapId) });
       stops.push(...maps.slice(0, -1));
       name = macro.steps[0].name;
       if (profiles.find(p => p.name === name)?.config?.mapRotation?.maps?.[0]?.mapId !== maps.at(-1).mapId) return null;
@@ -3462,6 +3521,7 @@
     needsChain,
     rotationPlan,
     readChain,
+    followerMemory,
     isHandoff,
     cleanCondObject,
     statRaiseCost,

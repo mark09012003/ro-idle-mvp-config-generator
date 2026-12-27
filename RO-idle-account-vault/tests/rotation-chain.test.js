@@ -51,3 +51,44 @@ test("repeat splits, adjacent duplicates and insufficient slots fail before writ
   disabled.mapRotation.enabled = false;
   assert.throws(() => M.rotationPlan(disabled), /啟用/);
 });
+
+function leaderClip() {
+  const profiles = M.rotationPlan(route(15)).commands.slice(0, -1);
+  return M.followerMemory({ profiles, activeProfile: "02" }, { id: "a" }, "1", "leader");
+}
+
+test("follower memory contains only route data and builds catch-up macros per member", () => {
+  const clip = M.validateSyncClipboard(JSON.parse(JSON.stringify(leaderClip())));
+  assert.ok(!JSON.stringify(clip).includes("custom"));
+  const member = { charId: "1", accountId: "b", snapshot: {
+    config: { skills: [1] }, profiles: [{ name: "01", config: { skills: [2], macros: [{ name: "mine" }] } }],
+  } };
+  const [plan] = M.buildClipboardApplyPlan(clip, [member]);
+  const [first, second, apply] = plan.commands;
+  assert.deepEqual(plan.overwritten, ["01"]);
+  assert.deepEqual(first.config.skills, [2]);
+  assert.deepEqual(second.config.skills, [1]);
+  assert.equal(first.config.macros[1].name, "mine");
+  assert.deepEqual(first.config.macros[0].cond.maps, ["map11", "map12", "map13", "map14"]);
+  assert.equal(second.config.macros[0].steps[0].name, "01");
+  assert.deepEqual(second.config.mapRotation, { enabled: false, maps: [] });
+  assert.equal(second.config.lockMap, "map11");
+  assert.deepEqual(apply, { type: "profileApply", name: "01" });
+  member.snapshot.profiles = [first, second];
+  assert.deepEqual(M.buildClipboardApplyPlan(clip, [member])[0].commands, plan.commands);
+});
+
+test("skip leader, incomplete memory, full profiles and full macros", () => {
+  const clip = leaderClip();
+  const entries = [
+    { charId: "1", accountId: "a", snapshot: { config: {}, profiles: [] } },
+    { charId: "2", snapshot: { config: {}, profiles: Array.from({ length: 9 }, (_, i) => ({ name: "other" + i })) } },
+    { charId: "3", snapshot: { config: {}, profiles: [{ name: "02", config: { macros: Array(10).fill({}) } }] } },
+  ];
+  for (const plan of M.buildClipboardApplyPlan(clip, entries)) {
+    assert.ok(plan.skippedReason);
+    assert.deepEqual(plan.commands, []);
+  }
+  clip.segments[1].ids[0] = "map0";
+  assert.equal(M.validateSyncClipboard(clip), null);
+});
