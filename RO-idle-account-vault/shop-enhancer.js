@@ -158,6 +158,8 @@
     }
     state.lastShop = state.current;
     const previousScroll = menu.scrollTop;
+    state.action?.remove();
+    state.action = null;
     menu.replaceChildren();
     menu.hidden = !entries.length;
     if (!entries.length) return;
@@ -178,10 +180,12 @@
       const townName = kind === "classic" && town ? title(town).split("：")[1] :
         kind === "town" ? text(root.querySelector(":scope > p:first-of-type")) : "";
       const heading = townName || (kind === "npc" ? "NPC 服務" : "城鎮廣場");
-      bar.append(make("strong", heading, "pq-store-title"), button("原版列表", () => {
+      bar.append(make("strong", heading, "pq-store-title"));
+      state.action = button("原版列表", () => {
         state.original = true;
         update(root, kind, true);
-      }));
+      });
+      placeOriginal(state, state.balance);
       const list = make("div", "", "pq-store-list");
       if (wide && state.nav && kind !== "square") {
         const categories = make("div", "", "pq-store-grid");
@@ -236,23 +240,21 @@
   const quantitySelector = 'input[type="number"][aria-label$="購買數量"]';
   const steppers = new Map();
 
+  function placeOriginal(state, balance) {
+    if (!state.action) return;
+    const pinned = Boolean(balance && state.wide);
+    const target = pinned ? balance : state.menu.querySelector(".pq-store-bar");
+    state.action.classList.toggle("pq-shop-original", pinned);
+    if (state.action.parentNode !== target) {
+      if (pinned) target.prepend(state.action);
+      else target.append(state.action);
+    }
+  }
+
   function pinHeaders(root, state) {
     const area = state.nav ? state.nav.parentElement.parentElement : root;
     const balance = [...area.children].find(n => n.tagName === "P" && /持有\s*Zeny/i.test(text(n)));
-    const link = state.menu.querySelector(".pq-store-link");
-    if (state.shortcut && (!balance || !state.wide || state.original || !state.menu.contains(state.shortcut))) {
-      state.shortcut.hidden = false;
-      state.action.remove();
-      state.shortcut = null;
-    }
-    if (balance && state.wide && !state.original && link && text(link) === "原版列表") {
-      if (state.shortcut !== link) {
-        state.shortcut = link;
-        state.action = button("原版列表", () => link.click(), "pq-shop-original");
-        link.hidden = true;
-      }
-      if (state.action.parentNode !== balance) balance.prepend(state.action);
-    }
+    placeOriginal(state, balance);
     if (!state.bounds) {
       state.fit = () => {
         let bottom = window.innerHeight;

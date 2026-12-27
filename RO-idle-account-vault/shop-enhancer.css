@@ -65,7 +65,6 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 .pq-store-wide > fieldset.xp-group:not(.pq-store) > legend.legend { top: 0 !important; }
 .pq-shop-balance .pq-shop-original { float: right; margin-inline-start: 8px; }
-.pq-store .pq-store-link[hidden] { display: none !important; }
 .pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
 .pq-store-wide .pq-store-bar { margin-bottom: 6px; }
 .pq-store-wide .pq-store-merchant[aria-current="page"] { font-weight: bold; }
@@ -130,7 +129,9 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 .pq-shop-layout .pq-buy-step + button.xp-btn {
   margin-left: 8px;
-  min-width: 78px;
+  min-width: 32px;
+  width: max-content;
+  white-space: nowrap;
   padding-inline: 8px;
   font-weight: bold;
 }
@@ -142,6 +143,8 @@ nav.pq-store-native-hidden { display: none !important; }
 
 /* Keep native item and checkout nodes so React owns all prices and actions. */
 .pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
+  /* The native legend floats. Its clearing sibling is hidden in town shops. */
+  clear: both;
   display: block;
   width: 100%;
 }
@@ -213,7 +216,7 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 .pq-shop-layout td:nth-child(4):last-child input.pq-buy-count { margin: 0; }
 .pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   margin-left: 4px;
   color: var(--title-text, inherit);
   background: linear-gradient(var(--title-1, #e3ebf6),var(--title-3, #c6d5e7));
@@ -241,4 +244,4 @@ nav.pq-store-native-hidden { display: none !important; }
   gap: 4px;
 }
 .pq-shop-layout div:has(> .pq-buy-count) > div { flex-basis: 100%; }
-.pq-shop-layout div > .pq-buy-step + button.xp-btn { flex: 1 0 auto; }
+.pq-shop-layout div > .pq-buy-step + button.xp-btn { flex: 0 0 auto; }
