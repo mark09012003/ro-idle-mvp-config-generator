@@ -572,7 +572,11 @@
       }
     }
 
-    async function applyChain(draft) {
+    async function detectRotationParty(charId) {
+      return M.rotationPartySize(await bridge.readRotationParty(charId), charId);
+    }
+
+    async function applyChain(draft, manualSize) {
       qstate.busy = true;
       render();
       let saved = 0;
@@ -583,8 +587,11 @@
         if (!fresh?.ok || !Array.isArray(fresh.profiles)) throw new Error("無法確認角色配置格位");
         const config = M.mergeConfigChanges(qstate.baseConfig, draft, fresh.config);
         config.mapRotation = M.clone(draft.mapRotation);
-        const plan = M.rotationPlan(config, fresh.profiles);
-        if (!window.confirm("將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段共用目前設定，起點為第一站。\n整份覆寫：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
+        const partySize = manualSize || await detectRotationParty(charId);
+        if (charId !== qstate.charId) return;
+        const plan = M.rotationPlan(config, fresh.profiles, partySize);
+        const waitText = partySize > 1 ? "隊伍 " + partySize + " 人，交接時等待 " + (partySize - 1) + " 位隊友同圖。" : "單人巡迴，不等待隊友。";
+        if (!window.confirm(waitText + "\n將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段共用目前設定，起點為第一站。\n整份覆寫：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
         for (const cmd of plan.commands) {
           setStatus((cmd.type === "profileSave" ? "寫入配置 " : "啟用配置 ") + cmd.name);
           const res = await bridge.sendCommand(charId, cmd);
@@ -2608,15 +2615,35 @@
           render();
           return;
         }
-        body.inert = apply.disabled = cancel.disabled = true;
+        body.inert = partySelect.disabled = apply.disabled = cancel.disabled = true;
         message.textContent = "正在準備串接配置…";
         try {
-          if (await applyChain(draft)) dialog.close();
+          if (await applyChain(draft, manualSize)) dialog.close();
           else message.textContent = qstate.statusTone === "error" ? qstate.status : "未套用，路線仍保留。";
         } finally {
-          body.inert = apply.disabled = cancel.disabled = false;
+          body.inert = partySelect.disabled = apply.disabled = cancel.disabled = false;
         }
       } });
+      let manualSize = 0;
+      const partyHint = el("small", { class: "qc-hint" });
+      const partySelect = makeSelect([["0", "自動偵測"], ...Array.from({ length: 12 }, (_, i) =>
+        [String(i + 1), (i + 1) + " 人"])], "0", value => {
+          manualSize = Number(value);
+          refreshParty();
+        });
+      let request = 0;
+      async function refreshParty() {
+        const current = ++request;
+        partyHint.textContent = "讀取隊伍名單中…";
+        try {
+          const count = manualSize || await detectRotationParty(charId);
+          if (request !== current) return;
+          partyHint.textContent = count > 1 ? count + " 人隊伍，交接需 " + (count - 1) + " 位隊友同圖。" : "單人巡迴，不等待隊友。";
+        } catch (err) {
+          if (request === current) partyHint.textContent = err.message + "，可手動選人數。";
+        }
+      }
+      const partyBox = el("div", {}, [el("label", { class: "qc-row" }, ["交接人數（含隊長）", partySelect]), partyHint]);
       const generator = {};
       const rows = el("div", { class: "qc-generator-rows" });
       rows.addEventListener("pointerdown", event => {
@@ -2685,6 +2712,7 @@
         apply.textContent = chained ? "套用串接配置" : "帶回地圖輪替";
         apply.disabled = !rot.maps.length;
         message.textContent = "12 站內可帶回面板，重複地圖或超過 12 站會串接。";
+        partyBox.hidden = !chained;
         let segments = [];
         if (chained) {
           try {
@@ -2722,12 +2750,13 @@
         } }, ["還原完整巡迴（" + fullRoute.length + " 站）"]));
         body.scrollTop = scroll;
       }
-      dialog.append(title, body, message, el("div", { class: "qc-row" }, [cancel, apply]));
+      dialog.append(title, partyBox, body, message, el("div", { class: "qc-row" }, [cancel, apply]));
       dialog.addEventListener("cancel", e => { if (cancel.disabled) e.preventDefault(); });
       dialog.addEventListener("close", () => dialog.remove(), { once: true });
       document.body.append(dialog);
       draw();
       dialog.showModal();
+      void refreshParty();
     }
 
     function buildMapTab() {

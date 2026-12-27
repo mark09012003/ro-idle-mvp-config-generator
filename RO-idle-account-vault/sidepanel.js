@@ -3459,6 +3459,24 @@ const quickConfigController = globalThis.QuickConfigUI
         const activeName = cleanLabel(state.current?.activeCharacterName, 24);
         return chars.find((c) => activeName && cleanLabel(c.name, 24) === activeName) || chars[0] || null;
       },
+      readRotationParty: async charId => {
+        if (preview) return { party: null };
+        const tab = await findActiveGameTab();
+        if (tab?.id == null) throw new Error("找不到遊戲分頁");
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [String(charId)],
+          func: async id => {
+            const response = await fetch("/api/characters/" + encodeURIComponent(id) + "/party", {
+              credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(8000),
+            });
+            const data = await response.json();
+            if (!response.ok) return { error: data?.error?.message || "讀取隊伍失敗" };
+            return data;
+          },
+        });
+        return result?.result;
+      },
       readCharacter: async (charId, charName) => {
         if (preview || !globalThis.chrome?.scripting) {
           return buildPreviewSnapshot(charId, charName);

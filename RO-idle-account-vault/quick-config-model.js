@@ -2361,7 +2361,19 @@
     return m?.name?.startsWith("輪替交接_") && m.steps?.[0]?.do === "profile";
   }
 
-  function rotationPlan(cfg, profiles = []) {
+  function rotationPartySize(data, charId) {
+    if (data?.party === null) return 1;
+    const party = data?.party;
+    if (!Array.isArray(party?.members) || !party.members.length || party.leaderId == null ||
+        party.members.some(m => m?.id == null)) throw new Error(data?.error?.message || (typeof data?.error === "string" && data.error) || "無法確認隊伍名單");
+    if (String(party.leaderId) !== String(charId)) throw new Error("目前角色不是隊長，請切換到隊長產生巡迴");
+    const size = new Set([String(charId), ...party.members.map(m => String(m.id))]).size;
+    if (size > 12) throw new Error("隊伍人數超過 12 人");
+    return size;
+  }
+
+  function rotationPlan(cfg, profiles = [], partySize = 1) {
+    if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("隊伍人數須為 1～12 人");
     const stops = cfg.mapRotation.maps;
     const n = stops.length;
     if (!cfg.mapRotation.enabled) throw new Error("多配置巡迴請先啟用輪替。");
@@ -2393,7 +2405,7 @@
       config.mapRotation.maps = clone([...group, { ...hand, minutes: Math.max(5, hand.minutes || 10) }]);
       config.macros = [{
         name: ("輪替交接_" + names[next] + "_" + hand.mapId).slice(0, 40),
-        cooldownSec: 5, cond: { maps: [hand.mapId] },
+        cooldownSec: 5, cond: { maps: [hand.mapId], ...(partySize > 1 ? { partyAtLeast: partySize - 1 } : {}) },
         steps: [{ do: "profile", name: names[next] }],
       }, ...clone(macros)];
       return { type: "profileSave", name: names[i], config };
@@ -3526,6 +3538,7 @@
     addRotationStop,
     addGeneratorStop,
     needsChain,
+    rotationPartySize,
     rotationPlan,
     readChain,
     followerMemory,

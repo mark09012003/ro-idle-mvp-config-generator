@@ -117,3 +117,18 @@ test("inline rotation stays unique and capped at twelve", () => {
   M.addGeneratorStop(cfg, "town");
   assert.equal(cfg.mapRotation.maps.length, 13);
 });
+
+test("leader waits for all 11 teammates on every handoff and followers do not wait", () => {
+  const party = { leaderId: 1, members: Array.from({ length: 12 }, (_, i) => ({ id: i + 1 })) };
+  const count = M.rotationPartySize({ party }, "1");
+  assert.equal(count, 12);
+  const profiles = M.rotationPlan(route(25), [], count).commands.slice(0, -1);
+  for (const p of profiles) assert.equal(p.config.macros[0].cond.partyAtLeast, 11);
+  const clip = M.followerMemory({ profiles, activeProfile: "01" }, { id: "a" }, "1", "leader");
+  const [member] = M.buildClipboardApplyPlan(clip, [{charId: "2", snapshot: {config: {}, profiles: []}}]);
+  for (const p of member.commands.slice(0, -1)) assert.equal(p.config.macros[0].cond.partyAtLeast, undefined);
+  assert.equal(M.rotationPartySize({ party: null }, "1"), 1);
+  assert.equal(M.rotationPartySize({ party: { leaderId: 1, members: [{ id: 2 }, { id: "2" }] } }, "1"), 2);
+  assert.throws(() => M.rotationPartySize({}, "1"));
+  assert.throws(() => M.rotationPartySize({ party }, "2"));
+});
