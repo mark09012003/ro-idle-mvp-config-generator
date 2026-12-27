@@ -1084,6 +1084,15 @@
     return [];
   }
 
+  function profileDraftCommand(snapshot, name, base, draft) {
+    const profile = snapshot?.profiles?.find(p => p.name === name);
+    if (!isPlainObject(profile?.config)) throw new Error("找不到配置內容，請重新讀取");
+    const config = mergeConfigChanges(base, draft, profile.config);
+    // Automatic profile switching is shared by the character, outside individual profiles.
+    delete config.profileSwitch;
+    return { type: "profileSave", name, config };
+  }
+
   function buildSaveCommands(snapshot, baseConfig, editedConfig, options = {}) {
     const diff = diffConfigPaths(baseConfig, editedConfig);
     if (diff.dirtyCount === 0) {
@@ -3478,6 +3487,7 @@
     listNumericProfiles,
     recommendSyncMode,
     resolveTargetProfiles,
+    profileDraftCommand,
     buildSaveCommands,
     buildBatchSyncPlan,
     buildDeltaBatchSyncPlan,

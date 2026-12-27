@@ -79,6 +79,7 @@
       snapshot: null,
       baseConfig: null,
       draft: null,
+      editingProfile: "",
       syncMode: "live",
       status: "",
       statusTone: "",
@@ -456,6 +457,7 @@
     }
 
     async function loadCharacter(charId, charNameHint) {
+      qstate.editingProfile = "";
       qstate.loadingChar = true;
       qstate.charId = String(charId || "");
       qstate.charName = String(charNameHint || "");
@@ -564,6 +566,7 @@
         if (afterFn) afterFn();
         setStatus(`✓ ${label}完成`, "ok");
         if (bridge.onToast) bridge.onToast(`「${qstate.charName}」${label}完成`);
+        return true;
       } catch (err) {
         setStatus(`${label}失敗：${err?.message || String(err)}`, "error");
       } finally {
@@ -577,6 +580,7 @@
     }
 
     async function applyChain(draft, manualSize) {
+      if (qstate.editingProfile) return setStatus("串接會啟用 01，請切回即時設定後操作。", "error");
       qstate.busy = true;
       render();
       let saved = 0;
@@ -857,6 +861,10 @@
         return;
       }
 
+      if (qstate.editingProfile && targetIds.some(id => String(id) === String(qstate.charId))) {
+        qstate.batchLog = "套用記憶到本角前，請切回即時設定。";
+        return render();
+      }
       qstate.batchBusy = true;
       qstate.batchLog = `正在套用已記憶設定至 ${targetIds.length} 隻角色…`;
       render();
@@ -972,7 +980,7 @@
       try {
         const results = [];
         // In delta mode with unsaved changes, optionally apply to current character first!
-        if (mode === "delta" && delta.kind === "unsaved" && qstate.batchApplySelf && qstate.snapshot) {
+        if (mode === "delta" && delta.kind === "unsaved" && !qstate.editingProfile && qstate.batchApplySelf && qstate.snapshot) {
           qstate.batchLog = `套用目前角色「${qstate.charName}」設定中…`;
           render();
           const selfPlan = M.buildSaveCommands(qstate.snapshot, qstate.baseConfig, qstate.draft, {
@@ -1080,11 +1088,12 @@
       const names = sectionIds
         .map((id) => M.CLEAR_SECTIONS.find((s) => s.id === id)?.label || id)
         .join("、");
-      qstate.clearLog = `已於草稿清空：${names}（請檢視下方「套用設定」按鈕送出，或按「還原」取消）。`;
+      qstate.clearLog = qstate.editingProfile ? "已清空配置草稿中的所選區塊，請按儲存配置。" : `已於草稿清空：${names}（請檢視下方「套用設定」按鈕送出，或按「還原」取消）。`;
       render();
     }
 
     async function runClearSections() {
+      if (qstate.editingProfile) return applyClearToDraftOnly();
       if (qstate.clearBusy || !qstate.draft) return;
       const sectionIds = [...qstate.clearSections];
       if (!sectionIds.length) {
@@ -1405,6 +1414,45 @@
     // ========================================================================
     // Topbar & Team Ops Drawer (全隊存當前 / 全隊切換)
     // ========================================================================
+    function mayLeaveDraft() {
+      return !qstate.draft || !qstate.baseConfig || !M.diffConfigPaths(qstate.baseConfig, qstate.draft).dirtyCount ||
+        window.confirm("尚有未儲存的修改，確定放棄並切換嗎？");
+    }
+
+    function selectProfileDraft(name) {
+      if (!mayLeaveDraft()) return render();
+      const raw = name ? qstate.snapshot.profiles.find(p => p.name === name)?.config : qstate.snapshot.config;
+      if (!raw || typeof raw !== "object") {
+        setStatus("讀不到配置內容，請重新整理。", "error");
+        return render();
+      }
+      qstate.editingProfile = name;
+      qstate.baseConfig = M.ensureDraftShape(raw);
+      qstate.draft = M.clone(qstate.baseConfig);
+      qstate.mc.mapId = qstate.loot.mapId = qstate.draft.lockMap || "";
+      qstate.mc.query = qstate.loot.query = "";
+      qstate.batchOpen = qstate.clearOpen = qstate.teamOps.open = false;
+      qstate.openDetails = {};
+      qstate.lastSavedChange = null;
+      qstate.status = "";
+      render();
+    }
+
+    async function saveProfileDraft() {
+      if (qstate.busy || !qstate.editingProfile) return;
+      const name = qstate.editingProfile;
+      const edited = M.clone(qstate.draft);
+      const cmd = M.profileDraftCommand(qstate.snapshot, name, qstate.baseConfig, edited);
+      container.inert = true;
+      try {
+        await runInstantCommand(cmd, "儲存配置「" + name + "」", () => {
+          const target = qstate.snapshot.profiles.find(p => p.name === name);
+          target.config = cmd.config;
+          qstate.baseConfig = edited;
+        });
+      } finally { container.inert = false; }
+    }
+
     function buildTopBar() {
       const chars = liveCharacters();
       const charSelect = el("select", {
@@ -1412,6 +1460,7 @@
         "aria-label": "選擇角色",
         disabled: qstate.busy || qstate.loadingChar,
         onChange: (e) => {
+          if (!mayLeaveDraft()) return render();
           const id = e.target.value;
           const ch = chars.find((c) => String(c.id) === String(id));
           loadCharacter(id, ch?.name || "");
@@ -1441,7 +1490,7 @@
         type: "button",
         title: "重新讀取伺服器設定",
         disabled: qstate.busy || qstate.loadingChar,
-        onClick: () => loadCharacter(qstate.charId, qstate.charName),
+        onClick: () => { if (mayLeaveDraft()) loadCharacter(qstate.charId, qstate.charName); },
       }, ["↻"]);
 
       const topRow = el("div", { class: "qc-top-row" }, [
@@ -1454,25 +1503,31 @@
       const profiles = Array.isArray(qstate.snapshot?.profiles) ? qstate.snapshot.profiles : [];
       const profSelect = el("select", {
         class: "qc-profile-select",
-        "aria-label": "快速切換配置檔",
-        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
+        "aria-label": "選擇要編輯的配置檔",
+        onChange: e => selectProfileDraft(e.target.value),
+        disabled: qstate.busy || qstate.loadingChar || qstate.batchBusy || qstate.clearBusy || !profiles.length,
       });
-      if (!profiles.length) profSelect.append(el("option", { value: "" }, ["尚無配置檔"]));
-      else profiles.forEach((p) => {
+      profSelect.append(el("option", { value: "" }, ["即時設定"]));
+      profiles.forEach((p) => {
         const isCur = p.name === qstate.snapshot?.activeProfile;
         const opt = el("option", { value: p.name }, [`${p.name}${isCur ? "（目前）" : ""}`]);
-        if (isCur) opt.selected = true;
+        if (p.name === qstate.editingProfile) opt.selected = true;
         profSelect.append(opt);
       });
 
       const applyProfBtn = el("button", {
         class: "btn tiny",
         type: "button",
-        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
+        disabled: qstate.busy || qstate.loadingChar || !qstate.editingProfile,
         onClick: async () => {
           const name = profSelect.value;
           if (!name) return;
-          await runInstantCommand({ type: "profileApply", name }, `切換配置「${name}」`);
+          if (M.diffConfigPaths(qstate.baseConfig, qstate.draft).dirtyCount) {
+            if (!window.confirm("要先儲存修改，再套用配置「" + name + "」嗎？")) return;
+            await saveProfileDraft();
+            if (M.diffConfigPaths(qstate.baseConfig, qstate.draft).dirtyCount) return;
+          }
+          if (!await runInstantCommand({ type: "profileApply", name }, `切換配置「${name}」`)) return;
           await loadCharacter(qstate.charId, qstate.charName);
         },
       }, ["套用"]);
@@ -1482,7 +1537,7 @@
         type: "button",
         title: "刪除此角色所選配置檔",
         "aria-label": "刪除所選配置檔",
-        disabled: qstate.busy || qstate.loadingChar || !profiles.length,
+        disabled: qstate.busy || qstate.loadingChar || !qstate.editingProfile,
         onClick: async () => {
           const name = profSelect.value;
           if (!name) return;
@@ -1799,11 +1854,11 @@
           modeBody = el("div", { class: "qc-sync-summary" }, [
             el("p", { class: "qc-hint", style: "margin:0;color:var(--title);font-weight:600" }, [sourceHint]),
             el("div", { class: "qc-sync-chips" }, changeBadges.map((txt) => el("span", { class: "qc-pill-tag" }, [txt]))),
-            delta.kind === "unsaved" && others.length > 0
+            delta.kind === "unsaved" && !qstate.editingProfile && others.length > 0
               ? makeCheckboxRow(`連同目前角色「${qstate.charName}」一起套用`, qstate.batchApplySelf, (v) => { qstate.batchApplySelf = v; render(); })
               : null,
           ]);
-          actionBtnLabel = delta.kind === "unsaved" && qstate.batchApplySelf
+          actionBtnLabel = delta.kind === "unsaved" && !qstate.editingProfile && qstate.batchApplySelf
             ? `套用本角並同步給 ${selectedCharCount} 隻角色`
             : `只同步剛改的項目給 ${selectedCharCount} 隻角色`;
           rememberLabel = "📌 記住變更（跨帳號用）";
@@ -1972,7 +2027,7 @@
 
     function buildClearPanel() {
       if (!qstate.clearOpen || !qstate.draft) return null;
-      const allChars = liveCharacters();
+      const allChars = qstate.editingProfile ? [] : liveCharacters();
       const summary = M.summarizeClearSections(qstate.draft);
       const tabOrder = [
         ["map", "地圖與怪控"],
@@ -2108,7 +2163,7 @@
               onClick: applyClearToDraftOnly,
             }, ["先清空草稿"])
           : null,
-        el("button", {
+        !qstate.editingProfile && el("button", {
           class: "btn tiny danger",
           type: "button",
           disabled: qstate.clearBusy || selectedCount === 0 || selectedCharCount === 0,
@@ -2131,7 +2186,7 @@
         quickBar,
         ...groupEls,
         ...batchCharSection,
-        el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["範圍"]), modeSel]),
+        !qstate.editingProfile && el("div", { class: "qc-row" }, [el("span", { style: "font-size:11.5px;color:var(--dim)" }, ["範圍"]), modeSel]),
         actionRow,
         qstate.clearLog
           ? el("p", { class: "qc-hint", style: "color:var(--title);font-weight:600" }, [qstate.clearLog])
@@ -2594,7 +2649,7 @@
       const draft = M.clone(qstate.draft);
       const charId = qstate.charId;
       const rot = M.ensureMapRotation(draft);
-      const fullRoute = M.readChain(qstate.snapshot);
+      const fullRoute = !qstate.editingProfile && M.readChain(qstate.snapshot);
       rot.enabled = true;
       const dialog = el("dialog", { class: "qc-generator", "aria-label": "輪替產生器" });
       const body = el("div", { class: "qc-details-body" });
@@ -2722,6 +2777,7 @@
               segments.map(c => c.config.mapRotation.maps.length - 1).join("、") + " 站），末段回到 01。";
           } catch (err) { message.textContent = err.message; apply.disabled = true; }
         }
+        if (chained && qstate.editingProfile) { apply.disabled = true; message.textContent = "串接會啟用 01，請從即時設定開啟產生器。"; }
         const [controls, picker, ...fields] = rotationFields(draft, change, generator);
         if (!body.contains(picker)) body.append(topControls, picker, rows);
         picker.refreshStops?.(rot.maps.map(s => s.mapId), rot.maps.length >= 110);
@@ -4116,6 +4172,15 @@
       if (!qstate.baseConfig || !qstate.draft || !qstate.snapshot) return null;
       const diff = M.diffConfigPaths(qstate.baseConfig, qstate.draft);
       if (diff.dirtyCount === 0) return null;
+      if (qstate.editingProfile) return el("footer", { class: "qc-savebar" }, [
+        el("div", { class: "qc-savebar-actions" }, [
+          el("span", { class: "qc-dirty-badge" }, ["已改 " + diff.dirtyCount]),
+          el("button", { class: "btn tiny", type: "button", disabled: qstate.busy,
+            onClick: () => { qstate.draft = M.clone(qstate.baseConfig); render(); } }, ["還原"]),
+          el("button", { class: "btn tiny primary", type: "button", disabled: qstate.busy,
+            onClick: saveProfileDraft }, ["儲存配置 " + qstate.editingProfile]),
+        ]),
+      ]);
 
       const profiles = Array.isArray(qstate.snapshot.profiles) ? qstate.snapshot.profiles : [];
       const numeric = M.listNumericProfiles(profiles);
@@ -4179,6 +4244,9 @@
       container.append(buildTabs());
 
       const bodyChildren = [statusBox];
+      if (qstate.editingProfile) bodyChildren.push(el("div", { class: "qc-hint" }, [
+        "編輯配置「" + qstate.editingProfile + "」 · 儲存不會切換掛機設定",
+      ]));
       const teamPanel = buildTeamOpsPanel();
       if (teamPanel) bodyChildren.push(teamPanel);
       const batch = buildBatchPanel();

@@ -1363,7 +1363,7 @@
             const name = newProfInput.value.trim();
             if (!name) return setStatus("請先輸入配置檔名稱", "error");
             if (profiles.length >= 10 && !profNames.includes(name)) return setStatus("已達 10 份配置檔上限，請先刪除舊檔或覆寫同名檔", "error");
-            const merged = M.mergeConfigChanges(qstate.baseConfig, qstate.draft, qstate.snapshot?.config || qstate.draft);
+            const merged = qstate.editingProfile ? M.profileDraftCommand(qstate.snapshot, qstate.editingProfile, qstate.baseConfig, d).config : M.mergeConfigChanges(qstate.baseConfig, d, qstate.snapshot?.config || d);
             await runInstantCommand({ type: "profileSave", name, config: merged }, `另存配置檔「${name}」`);
             await loadCharacter(qstate.charId, qstate.charName);
           },
@@ -1374,7 +1374,7 @@
         return el("div", { class: "qc-sk-bar" }, [
           el("span", { class: "qc-sk-name" }, [`${p.name}${isCur ? "（目前）" : ""}`]),
           el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: async () => { await runInstantCommand({ type: "profileApply", name: p.name }, `套用配置「${p.name}」`); await loadCharacter(qstate.charId, qstate.charName); } }, ["套用"]),
-          el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: async () => { const merged = M.mergeConfigChanges(qstate.baseConfig, qstate.draft, qstate.snapshot?.config || qstate.draft); await runInstantCommand({ type: "profileSave", name: p.name, config: merged }, `覆寫配置「${p.name}」`); await loadCharacter(qstate.charId, qstate.charName); } }, ["覆寫"]),
+          el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: async () => { const merged = qstate.editingProfile ? M.profileDraftCommand(qstate.snapshot, qstate.editingProfile, qstate.baseConfig, d).config : M.mergeConfigChanges(qstate.baseConfig, d, qstate.snapshot?.config || d); await runInstantCommand({ type: "profileSave", name: p.name, config: merged }, `覆寫配置「${p.name}」`); await loadCharacter(qstate.charId, qstate.charName); } }, ["覆寫"]),
           el("button", { class: "qc-ico-btn", type: "button", title: "刪除", disabled: qstate.busy, onClick: async () => { if (!window.confirm(`確定要刪除配置檔「${p.name}」？`)) return; await runInstantCommand({ type: "profileDelete", name: p.name }, `刪除配置「${p.name}」`); await loadCharacter(qstate.charId, qstate.charName); } }, ["×"]),
         ]);
       }),
@@ -1571,7 +1571,7 @@
       });
     }
 
-    return [profCard, psCard, macroCard];
+    return [profCard, qstate.editingProfile ? el("p", { class: "qc-hint" }, ["自動切換規則為角色共用，請在即時設定編輯。"]) : psCard, macroCard];
   }
 
   root.QuickConfigPanels = {

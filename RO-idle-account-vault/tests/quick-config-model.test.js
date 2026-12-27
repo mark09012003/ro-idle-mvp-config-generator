@@ -1036,3 +1036,17 @@ test("cross-account sync clipboard supports both delta and sections modes across
   assert.deepEqual(secPlans[0].commands[0].config.autoDiscard, [7001]);
   assert.equal(secPlans[0].commands[0].config.lockMap, "pay_dun04");
 });
+
+test("editing a saved profile preserves its own fields and leaves live config untouched", () => {
+  const snapshot = { config: { lockMap: "live", lureCount: 3 }, activeProfile: "01",
+    profiles: [{ name: "02", config: { lockMap: "saved", lureCount: 5, macros: [{ name: "handoff" }] } }] };
+  const original = structuredClone(snapshot);
+  const base = M.ensureDraftShape(snapshot.profiles[0].config);
+  const draft = M.clone(base);
+  draft.lureCount = 7;
+  const cmd = M.profileDraftCommand(snapshot, "02", base, draft);
+  assert.deepEqual(cmd, { type: "profileSave", name: "02",
+    config: { lockMap: "saved", lureCount: 7, macros: [{ name: "handoff" }] } });
+  assert.deepEqual(snapshot, original);
+  assert.throws(() => M.profileDraftCommand(snapshot, "missing", base, draft));
+});
