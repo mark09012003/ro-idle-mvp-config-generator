@@ -24,7 +24,7 @@
 
   // The first match determines both the group and the order within it.
   const sections = [
-    ["常用", [/^通用商店$/, /^搜尋本城所有商店$/, /^城鎮商店/]],
+    ["常用", [/^通用商店$/, /^城鎮商店/]],
     ["道具與補給", [/^道具商人/, /魔法道具/, /道具|藥水|卷軸|新手/]],
     ["彈藥與投擲", [/箭矢|彈藥/, /墓地商人|毒刃|投擲/]],
     ["武器", [/^武器商人/, /單手武器/, /雙手武器/, /武器|法杖|Axe Dealer|書商/i]],
@@ -39,7 +39,7 @@
     ["其他 NPC", []],
   ];
   const sortNames = new Intl.Collator("zh-Hant", { numeric: true, sensitivity: "base" });
-  function groupMerchants(entries, needle) {
+  function groupMerchants(entries) {
     const groups = new Map(sections.map(([label]) => [label, []]));
     for (const entry of entries) {
       let category = entry.category === "NPC 服務" ? "其他 NPC" : "其他商店";
@@ -51,10 +51,7 @@
         rank = index;
         break;
       }
-      const alias = entry.label === "通用商店" ? "通用商人" : entry.label === "墓地商人" ? "毒刃" : "";
-      if ([entry.label, category, entry.category, alias].some(s => s.toLowerCase().includes(needle))) {
-        groups.get(category).push({ entry, rank });
-      }
+      groups.get(category).push({ entry, rank });
     }
     return [...groups].filter(([, rows]) => rows.length).map(([label, rows]) => [
       label, rows.sort((a, b) => a.rank - b.rank || sortNames.compare(a.entry.label, b.entry.label)).map(row => row.entry),
@@ -69,7 +66,7 @@
     const stores = [...(selector?.querySelectorAll("button[aria-pressed]") || [])];
     const entries = [];
     const add = (category, label, panel, tab = null) => {
-      if (label) entries.push({ category, label, panel, tab, key: panel === town && !tab ? "town-search" : category + ":" + label + ":" + entries.length });
+      if (label) entries.push({ category, label, panel, tab, key: category + ":" + label + ":" + entries.length });
     };
     if (kind === "square") {
       const nav = root.parentElement.previousElementSibling;
@@ -86,23 +83,9 @@
     }
     if (town) {
       for (const tab of stores) add("城鎮商店", text(tab), town, tab);
-      add("城鎮商店", town.querySelector('input[type="search"]') ? "搜尋本城所有商店" : title(town) || "城鎮商店", town);
+      if (!stores.length) add("城鎮商店", title(town) || "城鎮商店", town);
     }
     return { entries, panels, town, selector };
-  }
-
-  function greeting({ label, category }) {
-    if (/搜尋/.test(label)) return "要找哪樣貨？告訴我品名或編號吧。";
-    if (/精煉|忽克連/.test(label)) return "爐火正旺！要敲哪件裝備？";
-    if (/墓地商人/.test(label)) return "要補充毒刃嗎？出門記得帶足。";
-    if (/武器|弓箭/.test(label)) return "挑把趁手的傢伙，再去城外冒險吧。";
-    if (/防具|裝備/.test(label)) return "走遠路，身上的行頭得挑仔細些。";
-    if (/頭飾/.test(label)) return "帶了什麼材料來？讓我瞧瞧。";
-    if (/飼養|寵物/.test(label)) return "帶小夥伴來了？快進來坐坐。";
-    if (/城鎮商店/.test(label)) return "前面就是商店街，我帶你去逛逛！";
-    if (/NPC 服務/.test(label)) return "找城裡的師傅嗎？往這邊走。";
-    if (/通用|道具|藥/.test(label)) return "冒險者，出發前別忘了補給！";
-    return category === "NPC 服務" ? "遠道而來，有什麼我能幫忙的？" : "剛到了一批好貨，慢慢挑吧！";
   }
 
   function clearTownSearch(town) {
@@ -115,7 +98,7 @@
   function mount(root, kind) {
     const menu = make("fieldset", "", "xp-group pq-store");
     menu.setAttribute("aria-label", "商店導覽");
-    const state = { menu, kind, current: "", original: false, query: "", signature: "", hidden: new Set() };
+    const state = { menu, kind, current: "", original: false, signature: "", hidden: new Set() };
     state.nav = kind === "classic" ? null : root.parentElement.previousElementSibling;
     const container = state.nav?.parentElement || root;
     state.wide = container.clientWidth >= 720;
@@ -174,7 +157,7 @@
     menu.hidden = !entries.length;
     if (!entries.length) return;
     const reset = () => {
-      if (kind === "town" || state.current === "town-search") clearTownSearch(describe(root, kind).town);
+      if (kind === "town" || state.original) clearTownSearch(describe(root, kind).town);
       state.current = "";
       state.browsing = true;
       state.original = false;
@@ -186,7 +169,6 @@
       bar.append(button("返回 NPC 選單", reset));
     } else if (current && !wide) {
       bar.append(button("‹ 選擇其他店家", reset), make("strong", current.label === "通用商店" ? "通用商人" : current.label, "pq-store-title"));
-      menu.append(make("p", "「" + greeting(current) + "」", "pq-store-speech"));
     } else {
       const townName = kind === "classic" && town ? title(town).split("：")[1] :
         kind === "town" ? text(root.querySelector(":scope > p:first-of-type")) : "";
@@ -195,15 +177,6 @@
         state.original = true;
         update(root, kind, true);
       }));
-      const speech = make("p", "", "pq-store-speech");
-      const search = make("input", "", "xp-input pq-store-search");
-      search.type = "search";
-      search.placeholder = "搜尋商人、NPC 或分類";
-      search.setAttribute("aria-label", search.placeholder);
-      if (kind !== "square" && entries.length > 1) {
-        search.value = state.query;
-        bar.insertBefore(search, bar.lastChild);
-      }
       const list = make("div", "", "pq-store-list");
       if (wide && state.nav && kind !== "square") {
         const categories = make("div", "", "pq-store-grid");
@@ -214,7 +187,7 @@
         }
         menu.append(categories);
       }
-      menu.append(speech, list);
+      menu.append(list);
       const enter = entry => {
         const live = describe(root, kind).entries.find(e => e.key === entry.key);
         if (!live) return reset();
@@ -228,14 +201,8 @@
           live.tab.click();
         }
         update(root, kind, true);
-        if (live.key === "town-search") live.panel.querySelector('input[type="search"]')?.focus();
       };
-      function display() {
-        state.query = search.value;
-        const needle = state.query.trim().toLowerCase();
-        list.replaceChildren();
-        speech.textContent = current ? "「" + greeting(current) + "」" : "城鎮嚮導「歡迎！今天想找哪位商人？」";
-        const groups = kind === "square" ? [["市集", entries]] : groupMerchants(entries, needle);
+        const groups = kind === "square" ? [["市集", entries]] : groupMerchants(entries);
         for (const [category, matches] of groups) {
           const grid = make("div", "", "pq-store-grid");
           if (kind !== "square") {
@@ -250,16 +217,9 @@
               merchant.classList.add("primary");
               merchant.setAttribute("aria-current", "page");
             }
-            const speak = () => { speech.textContent = entry.label + "「" + greeting(entry) + "」"; };
-            merchant.addEventListener("pointerenter", speak);
-            merchant.addEventListener("focus", speak);
             grid.append(merchant);
           }
         }
-        if (!list.childElementCount) speech.textContent = "城鎮嚮導「找不到這位商人，換個名字試試？」";
-      }
-      search.addEventListener("input", display);
-      display();
     }
     if (wide) menu.scrollTop = previousScroll;
     if (focus) {

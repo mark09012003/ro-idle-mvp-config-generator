@@ -14,7 +14,7 @@ const header = [
   "// @name         PQ 城鎮商店與 NPC 導覽",
   "// @namespace    https://github.com/" + repo,
   "// @version      " + version,
-  "// @description  選擇商人、搜尋店名及 NPC，保留原生購買流程與原版列表。",
+  "// @description  依分類切換商人與 NPC，支援購買數量加減及商品說明收合。",
   "// @match        https://playpq.com/*",
   "// @run-at       document-idle",
   "// @grant        none",

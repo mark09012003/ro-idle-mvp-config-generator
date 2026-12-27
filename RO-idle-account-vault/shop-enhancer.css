@@ -9,15 +9,6 @@ fieldset.pq-store {
 .pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .pq-store-title { overflow-wrap: anywhere; }
 .pq-store-bar .pq-store-link:last-child { margin-left: auto; }
-.pq-store-search { flex: 1; min-width: 90px; max-width: 260px; }
-.pq-store-speech {
-  margin: 6px 0;
-  padding: 5px 8px;
-  line-height: 1.5;
-  background: var(--face-2, transparent);
-  border-left: 2px solid var(--select, currentColor);
-  overflow-wrap: anywhere;
-}
 .pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }
 .pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }
 .pq-store .pq-store-merchant {
@@ -51,7 +42,6 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 .pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
 .pq-store-wide .pq-store-bar { margin-bottom: 6px; }
-.pq-store-wide .pq-store-search { order: 3; width: 100%; }
 .pq-store-wide .pq-store-merchant[aria-current="page"] { font-weight: bold; }
 
 /* Keep the original balance and active shop caption visible while scrolling. */

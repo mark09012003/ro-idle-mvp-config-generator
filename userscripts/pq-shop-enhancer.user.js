@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PQ 城鎮商店與 NPC 導覽
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.5
-// @description  選擇商人、搜尋店名及 NPC，保留原生購買流程與原版列表。
+// @version      1.44.6
+// @description  依分類切換商人與 NPC，支援購買數量加減及商品說明收合。
 // @match        https://playpq.com/*
 // @run-at       document-idle
 // @grant        none
@@ -14,7 +14,7 @@
 (() => {
   if (document.documentElement.hasAttribute("data-pq-shop-mounted")) return;
   const style = document.createElement("style");
-  style.textContent = "[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }\nfieldset.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px 8px 9px;\n  color: var(--text, inherit);\n  font-size: 12px;\n}\n.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.pq-store-title { overflow-wrap: anywhere; }\n.pq-store-bar .pq-store-link:last-child { margin-left: auto; }\n.pq-store-search { flex: 1; min-width: 90px; max-width: 260px; }\n.pq-store-speech {\n  margin: 6px 0;\n  padding: 5px 8px;\n  line-height: 1.5;\n  background: var(--face-2, transparent);\n  border-left: 2px solid var(--select, currentColor);\n  overflow-wrap: anywhere;\n}\n.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }\n.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }\n.pq-store .pq-store-merchant {\n  min-width: 0;\n  min-height: 30px;\n  height: auto;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n}\n.pq-store-merchant::before { content: \"▸ \"; }\n\nnav.pq-store-native-hidden { display: none !important; }\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 176px minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n  grid-template-rows: repeat(5, max-content) minmax(0, 1fr);\n}\n.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 1 / span 6;\n  position: sticky;\n  top: 4px;\n  max-height: calc(100dvh - 24px);\n  overflow: auto;\n  box-sizing: border-box;\n}\n.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }\n.pq-store-wide .pq-store-bar { margin-bottom: 6px; }\n.pq-store-wide .pq-store-search { order: 3; width: 100%; }\n.pq-store-wide .pq-store-merchant[aria-current=\"page\"] { font-weight: bold; }\n\n/* Keep the original balance and active shop caption visible while scrolling. */\n.pq-shop-balance {\n  position: sticky;\n  top: 0;\n  z-index: 6;\n  background: var(--face, #fff);\n  padding-block: 5px;\n  margin: 0;\n}\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {\n  position: sticky;\n  top: var(--pq-shop-offset, 0px);\n  z-index: 5;\n}\n.pq-shop-layout.pq-store-wide > .pq-store {\n  top: calc(var(--pq-shop-offset, 0px) + 4px);\n  max-height: calc(100dvh - var(--pq-shop-offset, 0px) - 24px);\n}\n.pq-shop-folded { display: none !important; }\n.pq-shop-layout button.pq-shop-detail {\n  vertical-align: middle;\n  margin-inline: 5px;\n  min-height: 23px;\n  width: fit-content;\n  padding-inline: 7px;\n}\n.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 252px; }\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) {\n  white-space: nowrap;\n  vertical-align: middle;\n  text-align: right;\n  padding-block: 4px;\n}\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {\n  white-space: normal;\n  margin-top: 2px;\n  line-height: 1.35;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step,\n.pq-shop-layout input.pq-buy-count,\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  box-sizing: border-box;\n  height: 32px;\n  vertical-align: middle;\n  margin: 0;\n  padding: 0 3px;\n  font-size: 13px;\n  font-variant-numeric: tabular-nums;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step {\n  width: 32px;\n  min-width: 32px;\n  font-size: 18px;\n  line-height: 1;\n}\n.pq-shop-layout input.pq-buy-count {\n  width: 56px;\n  margin-inline: 4px;\n  text-align: center;\n  appearance: textfield;\n}\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  margin-left: 8px;\n  min-width: 78px;\n  padding-inline: 8px;\n  font-weight: bold;\n}\n.pq-buy-count::-webkit-inner-spin-button,\n.pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }\n@media (max-width: 639px) {\n  .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }\n}";
+  style.textContent = "[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }\nfieldset.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px 8px 9px;\n  color: var(--text, inherit);\n  font-size: 12px;\n}\n.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.pq-store-title { overflow-wrap: anywhere; }\n.pq-store-bar .pq-store-link:last-child { margin-left: auto; }\n.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }\n.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }\n.pq-store .pq-store-merchant {\n  min-width: 0;\n  min-height: 30px;\n  height: auto;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n}\n.pq-store-merchant::before { content: \"▸ \"; }\n\nnav.pq-store-native-hidden { display: none !important; }\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 176px minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n  grid-template-rows: repeat(5, max-content) minmax(0, 1fr);\n}\n.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 1 / span 6;\n  position: sticky;\n  top: 4px;\n  max-height: calc(100dvh - 24px);\n  overflow: auto;\n  box-sizing: border-box;\n}\n.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }\n.pq-store-wide .pq-store-bar { margin-bottom: 6px; }\n.pq-store-wide .pq-store-merchant[aria-current=\"page\"] { font-weight: bold; }\n\n/* Keep the original balance and active shop caption visible while scrolling. */\n.pq-shop-balance {\n  position: sticky;\n  top: 0;\n  z-index: 6;\n  background: var(--face, #fff);\n  padding-block: 5px;\n  margin: 0;\n}\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {\n  position: sticky;\n  top: var(--pq-shop-offset, 0px);\n  z-index: 5;\n}\n.pq-shop-layout.pq-store-wide > .pq-store {\n  top: calc(var(--pq-shop-offset, 0px) + 4px);\n  max-height: calc(100dvh - var(--pq-shop-offset, 0px) - 24px);\n}\n.pq-shop-folded { display: none !important; }\n.pq-shop-layout button.pq-shop-detail {\n  vertical-align: middle;\n  margin-inline: 5px;\n  min-height: 23px;\n  width: fit-content;\n  padding-inline: 7px;\n}\n.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 252px; }\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) {\n  white-space: nowrap;\n  vertical-align: middle;\n  text-align: right;\n  padding-block: 4px;\n}\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {\n  white-space: normal;\n  margin-top: 2px;\n  line-height: 1.35;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step,\n.pq-shop-layout input.pq-buy-count,\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  box-sizing: border-box;\n  height: 32px;\n  vertical-align: middle;\n  margin: 0;\n  padding: 0 3px;\n  font-size: 13px;\n  font-variant-numeric: tabular-nums;\n}\n.pq-shop-layout button.xp-btn.pq-buy-step {\n  width: 32px;\n  min-width: 32px;\n  font-size: 18px;\n  line-height: 1;\n}\n.pq-shop-layout input.pq-buy-count {\n  width: 56px;\n  margin-inline: 4px;\n  text-align: center;\n  appearance: textfield;\n}\n.pq-shop-layout .pq-buy-step + button.xp-btn {\n  margin-left: 8px;\n  min-width: 78px;\n  padding-inline: 8px;\n  font-weight: bold;\n}\n.pq-buy-count::-webkit-inner-spin-button,\n.pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }\n@media (max-width: 639px) {\n  .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }\n}";
   document.head.append(style);
 })();
 
@@ -44,7 +44,7 @@
 
   // The first match determines both the group and the order within it.
   const sections = [
-    ["常用", [/^通用商店$/, /^搜尋本城所有商店$/, /^城鎮商店/]],
+    ["常用", [/^通用商店$/, /^城鎮商店/]],
     ["道具與補給", [/^道具商人/, /魔法道具/, /道具|藥水|卷軸|新手/]],
     ["彈藥與投擲", [/箭矢|彈藥/, /墓地商人|毒刃|投擲/]],
     ["武器", [/^武器商人/, /單手武器/, /雙手武器/, /武器|法杖|Axe Dealer|書商/i]],
@@ -59,7 +59,7 @@
     ["其他 NPC", []],
   ];
   const sortNames = new Intl.Collator("zh-Hant", { numeric: true, sensitivity: "base" });
-  function groupMerchants(entries, needle) {
+  function groupMerchants(entries) {
     const groups = new Map(sections.map(([label]) => [label, []]));
     for (const entry of entries) {
       let category = entry.category === "NPC 服務" ? "其他 NPC" : "其他商店";
@@ -71,10 +71,7 @@
         rank = index;
         break;
       }
-      const alias = entry.label === "通用商店" ? "通用商人" : entry.label === "墓地商人" ? "毒刃" : "";
-      if ([entry.label, category, entry.category, alias].some(s => s.toLowerCase().includes(needle))) {
-        groups.get(category).push({ entry, rank });
-      }
+      groups.get(category).push({ entry, rank });
     }
     return [...groups].filter(([, rows]) => rows.length).map(([label, rows]) => [
       label, rows.sort((a, b) => a.rank - b.rank || sortNames.compare(a.entry.label, b.entry.label)).map(row => row.entry),
@@ -89,7 +86,7 @@
     const stores = [...(selector?.querySelectorAll("button[aria-pressed]") || [])];
     const entries = [];
     const add = (category, label, panel, tab = null) => {
-      if (label) entries.push({ category, label, panel, tab, key: panel === town && !tab ? "town-search" : category + ":" + label + ":" + entries.length });
+      if (label) entries.push({ category, label, panel, tab, key: category + ":" + label + ":" + entries.length });
     };
     if (kind === "square") {
       const nav = root.parentElement.previousElementSibling;
@@ -106,23 +103,9 @@
     }
     if (town) {
       for (const tab of stores) add("城鎮商店", text(tab), town, tab);
-      add("城鎮商店", town.querySelector('input[type="search"]') ? "搜尋本城所有商店" : title(town) || "城鎮商店", town);
+      if (!stores.length) add("城鎮商店", title(town) || "城鎮商店", town);
     }
     return { entries, panels, town, selector };
-  }
-
-  function greeting({ label, category }) {
-    if (/搜尋/.test(label)) return "要找哪樣貨？告訴我品名或編號吧。";
-    if (/精煉|忽克連/.test(label)) return "爐火正旺！要敲哪件裝備？";
-    if (/墓地商人/.test(label)) return "要補充毒刃嗎？出門記得帶足。";
-    if (/武器|弓箭/.test(label)) return "挑把趁手的傢伙，再去城外冒險吧。";
-    if (/防具|裝備/.test(label)) return "走遠路，身上的行頭得挑仔細些。";
-    if (/頭飾/.test(label)) return "帶了什麼材料來？讓我瞧瞧。";
-    if (/飼養|寵物/.test(label)) return "帶小夥伴來了？快進來坐坐。";
-    if (/城鎮商店/.test(label)) return "前面就是商店街，我帶你去逛逛！";
-    if (/NPC 服務/.test(label)) return "找城裡的師傅嗎？往這邊走。";
-    if (/通用|道具|藥/.test(label)) return "冒險者，出發前別忘了補給！";
-    return category === "NPC 服務" ? "遠道而來，有什麼我能幫忙的？" : "剛到了一批好貨，慢慢挑吧！";
   }
 
   function clearTownSearch(town) {
@@ -135,7 +118,7 @@
   function mount(root, kind) {
     const menu = make("fieldset", "", "xp-group pq-store");
     menu.setAttribute("aria-label", "商店導覽");
-    const state = { menu, kind, current: "", original: false, query: "", signature: "", hidden: new Set() };
+    const state = { menu, kind, current: "", original: false, signature: "", hidden: new Set() };
     state.nav = kind === "classic" ? null : root.parentElement.previousElementSibling;
     const container = state.nav?.parentElement || root;
     state.wide = container.clientWidth >= 720;
@@ -194,7 +177,7 @@
     menu.hidden = !entries.length;
     if (!entries.length) return;
     const reset = () => {
-      if (kind === "town" || state.current === "town-search") clearTownSearch(describe(root, kind).town);
+      if (kind === "town" || state.original) clearTownSearch(describe(root, kind).town);
       state.current = "";
       state.browsing = true;
       state.original = false;
@@ -206,7 +189,6 @@
       bar.append(button("返回 NPC 選單", reset));
     } else if (current && !wide) {
       bar.append(button("‹ 選擇其他店家", reset), make("strong", current.label === "通用商店" ? "通用商人" : current.label, "pq-store-title"));
-      menu.append(make("p", "「" + greeting(current) + "」", "pq-store-speech"));
     } else {
       const townName = kind === "classic" && town ? title(town).split("：")[1] :
         kind === "town" ? text(root.querySelector(":scope > p:first-of-type")) : "";
@@ -215,15 +197,6 @@
         state.original = true;
         update(root, kind, true);
       }));
-      const speech = make("p", "", "pq-store-speech");
-      const search = make("input", "", "xp-input pq-store-search");
-      search.type = "search";
-      search.placeholder = "搜尋商人、NPC 或分類";
-      search.setAttribute("aria-label", search.placeholder);
-      if (kind !== "square" && entries.length > 1) {
-        search.value = state.query;
-        bar.insertBefore(search, bar.lastChild);
-      }
       const list = make("div", "", "pq-store-list");
       if (wide && state.nav && kind !== "square") {
         const categories = make("div", "", "pq-store-grid");
@@ -234,7 +207,7 @@
         }
         menu.append(categories);
       }
-      menu.append(speech, list);
+      menu.append(list);
       const enter = entry => {
         const live = describe(root, kind).entries.find(e => e.key === entry.key);
         if (!live) return reset();
@@ -248,14 +221,8 @@
           live.tab.click();
         }
         update(root, kind, true);
-        if (live.key === "town-search") live.panel.querySelector('input[type="search"]')?.focus();
       };
-      function display() {
-        state.query = search.value;
-        const needle = state.query.trim().toLowerCase();
-        list.replaceChildren();
-        speech.textContent = current ? "「" + greeting(current) + "」" : "城鎮嚮導「歡迎！今天想找哪位商人？」";
-        const groups = kind === "square" ? [["市集", entries]] : groupMerchants(entries, needle);
+        const groups = kind === "square" ? [["市集", entries]] : groupMerchants(entries);
         for (const [category, matches] of groups) {
           const grid = make("div", "", "pq-store-grid");
           if (kind !== "square") {
@@ -270,16 +237,9 @@
               merchant.classList.add("primary");
               merchant.setAttribute("aria-current", "page");
             }
-            const speak = () => { speech.textContent = entry.label + "「" + greeting(entry) + "」"; };
-            merchant.addEventListener("pointerenter", speak);
-            merchant.addEventListener("focus", speak);
             grid.append(merchant);
           }
         }
-        if (!list.childElementCount) speech.textContent = "城鎮嚮導「找不到這位商人，換個名字試試？」";
-      }
-      search.addEventListener("input", display);
-      display();
     }
     if (wide) menu.scrollTop = previousScroll;
     if (focus) {
