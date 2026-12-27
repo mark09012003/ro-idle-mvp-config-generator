@@ -188,7 +188,11 @@
           } else {
             await root.chrome.storage.local.remove(SYNC_CLIPBOARD_STORAGE_KEY);
           }
-        } catch {}
+        } catch {
+          qstate.syncClipboard = previous;
+          setStatus('無法儲存跨帳號記憶。', 'error');
+          return false;
+        }
       }
       render();
     }
