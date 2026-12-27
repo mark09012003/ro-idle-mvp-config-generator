@@ -143,3 +143,30 @@ test("regenerating a route retains distinct map overrides including an empty pro
   assert.deepEqual(plan.commands.slice(0, 4).map(c => c.config.mapOverrides),
     [rules(501), rules(502), undefined, rules(501)]);
 });
+
+test("leader transfer keeps split points and recipient-specific settings", () => {
+  const cfg = route(23);
+  cfg.skills = [77];
+  cfg.mapRotation.skipMvpDown = true;
+  const profiles = M.rotationPlan(cfg, [], 3).commands.slice(0, -1);
+  profiles[1].config.mapRotation.bossWaitMin = 17;
+  const memory = M.copyLeaderRoute({config: profiles[1].config, profiles, activeProfile: "02"}, "old");
+  assert.equal(memory.count, 23);
+  assert.ok(!JSON.stringify(memory).includes("skills"));
+  const target = {config: {skills:[88]}, profiles: [{name:"01",config:{
+    skills:[99], mapOverrides:[{maps:["map1"],rarePickup:[501]}],
+    macros:[{name:"mine"},profiles[0].config.macros[0]],
+  }}]};
+  const plan = M.leaderTransferPlan(memory, target, 12);
+  const saved = plan.commands.slice(0,-1);
+  assert.deepEqual(M.readChain({profiles:saved,activeProfile:"01"}),cfg.mapRotation.maps);
+  assert.equal(saved[1].config.mapRotation.bossWaitMin,17);
+  assert.deepEqual(saved[0].config.skills,[99]);
+  assert.deepEqual(saved[1].config.skills,[88]);
+  assert.deepEqual(saved[0].config.mapOverrides,target.profiles[0].config.mapOverrides);
+  assert.deepEqual(saved[0].config.macros.slice(1),[{name:"mine"}]);
+  assert.ok(saved.every(p=>p.config.macros[0].cond.partyAtLeast===11));
+  assert.deepEqual(plan.commands.at(-1),{type:"profileApply",name:"01"});
+  assert.throws(()=>M.copyLeaderRoute({config:profiles[0].config,profiles:profiles.slice(0,1),activeProfile:"01"},"bad"));
+  assert.equal(M.copyLeaderRoute({config:route(5)},"short").count,5);
+});

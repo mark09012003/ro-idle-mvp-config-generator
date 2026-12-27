@@ -584,7 +584,38 @@
       return M.rotationPartySize(await bridge.readRotationParty(charId), charId);
     }
 
-    async function applyChain(draft, manualSize) {
+    const leaderRouteKey = "pq_leader_route_v1";
+    let leaderRouteMemory = null;
+
+    async function copyLeaderRotation() {
+      try {
+        const memory = M.copyLeaderRoute(qstate.snapshot, qstate.charName);
+        await root.chrome?.storage?.session?.set({ [leaderRouteKey]: memory });
+        leaderRouteMemory = memory;
+        setStatus("已複製「" + memory.sourceName + "」已套用的輪替，共 " + memory.count + " 站。", "ok");
+      } catch (err) { setStatus(err.message, "error"); }
+    }
+
+    async function pasteLeaderRotation() {
+      const current = qstate.draft;
+      try {
+        const stored = await root.chrome?.storage?.session?.get(leaderRouteKey);
+        const memory = stored?.[leaderRouteKey] || leaderRouteMemory;
+        if (!memory) throw new Error("請先在原隊長複製輪替。");
+        if (qstate.draft !== current || qstate.busy) return;
+        if (M.diffConfigPaths(qstate.baseConfig, current).dirtyCount) throw new Error("請先儲存或還原目前修改。");
+        if (memory.rotations.length > 1) return await applyChain(current, 0, memory);
+        updateDraft(cfg => {
+          cfg.mapRotation = M.clone(memory.rotations[0]);
+          cfg.lockMap = cfg.mapRotation.maps[0].mapId;
+          cfg.macros = cfg.macros.filter(m => !M.isHandoff(m));
+          qstate.syncMode = "live";
+          setStatus("已貼上「" + memory.sourceName + "」的 " + memory.count + " 站輪替，請確認後套用設定。", "ok");
+        }, true);
+      } catch (err) { setStatus(err.message, "error"); }
+    }
+
+    async function applyChain(draft, manualSize, transfer = null) {
       if (qstate.editingProfile) return setStatus("串接會啟用 01，請切回即時設定後操作。", "error");
       qstate.busy = true;
       render();
@@ -598,14 +629,15 @@
         config.mapRotation = M.clone(draft.mapRotation);
         const partySize = manualSize || await detectRotationParty(charId);
         if (charId !== qstate.charId) return;
-        const plan = M.rotationPlan(config, fresh.profiles, partySize);
+        const plan = transfer ? M.leaderTransferPlan(transfer, fresh, partySize) : M.rotationPlan(config, fresh.profiles, partySize);
         if (!M.deepEqual(qstate.baseConfig.mapOverrides, draft.mapOverrides)) {
           const active = plan.commands.find(c => c.type === "profileSave" && c.name === qstate.snapshot.activeProfile);
           if (!active) throw new Error("請先儲存單圖覆寫再串接，以免遺失草稿。");
           active.config.mapOverrides = M.clone(draft.mapOverrides);
         }
         const waitText = partySize > 1 ? "隊伍 " + partySize + " 人，交接時等待 " + (partySize - 1) + " 位隊友同圖。" : "單人巡迴，不等待隊友。";
-        if (!window.confirm(waitText + "\n將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段保留原有單圖覆寫，新檔沿用目前設定，起點為第一站。\n更新配置：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
+        const source = transfer ? "從「" + transfer.sourceName + "」複製 " + transfer.count + " 站到「" + qstate.charName + "」，保留各檔其他設定，並啟用 01。\n" : "";
+        if (!window.confirm(source + waitText + "\n將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段保留原有單圖覆寫，新檔沿用目前設定，起點為第一站。\n更新配置：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
         for (const cmd of plan.commands) {
           setStatus((cmd.type === "profileSave" ? "寫入配置 " : "啟用配置 ") + cmd.name);
           const res = await bridge.sendCommand(charId, cmd);
@@ -2762,6 +2794,7 @@
       const charId = qstate.charId;
       const rot = M.ensureMapRotation(draft);
       const fullRoute = !qstate.editingProfile && M.readChain(qstate.snapshot);
+      if (fullRoute) rot.maps = M.clone(fullRoute);
       rot.enabled = true;
       const dialog = el("dialog", { class: "qc-generator", "aria-label": "輪替產生器" });
       const body = el("div", { class: "qc-details-body" });
@@ -2941,6 +2974,12 @@
         el("div", { class: "qc-details-body" }, [
           el("button", { class: "btn tiny primary", type: "button", disabled: qstate.busy || qstate.batchBusy,
             onClick: openRotationGenerator }, ["輪替產生器（最多 110 站）"]),
+          !qstate.editingProfile && el("div", { class: "qc-row-wrap" }, [
+            el("button", { class: "btn tiny", type: "button", disabled: qstate.busy || qstate.batchBusy,
+              title: "複製目前已套用的完整巡迴，不包含尚未儲存的草稿", onClick: copyLeaderRotation }, ["複製隊長輪替"]),
+            el("button", { class: "btn tiny", type: "button", disabled: qstate.busy || qstate.batchBusy,
+              onClick: pasteLeaderRotation }, ["貼上隊長輪替"]),
+          ]),
           ...(fullRoute && !M.needsChain(d) ? [el("button", {
             class: "btn tiny", type: "button", disabled: qstate.busy || qstate.batchBusy,
             onClick: async () => {

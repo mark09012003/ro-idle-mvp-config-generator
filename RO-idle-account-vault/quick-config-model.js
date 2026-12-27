@@ -2420,6 +2420,14 @@
     return size;
   }
 
+  function leaderHandoff(name, mapId, partySize) {
+    return {
+      name: ("輪替交接_" + name + "_" + mapId).slice(0, 40),
+      cooldownSec: 5, cond: { maps: [mapId], ...(partySize > 1 ? { partyAtLeast: partySize - 1 } : {}) },
+      steps: [{ do: "profile", name }],
+    };
+  }
+
   function rotationPlan(cfg, profiles = [], partySize = 1) {
     if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("隊伍人數須為 1～12 人");
     const stops = cfg.mapRotation.maps;
@@ -2457,11 +2465,7 @@
       }
       config.lockMap = group[0].mapId;
       config.mapRotation.maps = clone([...group, { ...hand, minutes: Math.max(5, hand.minutes || 10) }]);
-      config.macros = [{
-        name: ("輪替交接_" + names[next] + "_" + hand.mapId).slice(0, 40),
-        cooldownSec: 5, cond: { maps: [hand.mapId], ...(partySize > 1 ? { partyAtLeast: partySize - 1 } : {}) },
-        steps: [{ do: "profile", name: names[next] }],
-      }, ...clone(macros)];
+      config.macros = [leaderHandoff(names[next], hand.mapId, partySize), ...clone(macros)];
       return { type: "profileSave", name: names[i], config };
     });
     commands.push({ type: "profileApply", name: names[0] });
@@ -2485,6 +2489,48 @@
       if (profiles.find(p => p.name === name)?.config?.mapRotation?.maps?.[0]?.mapId !== maps.at(-1).mapId) return null;
     }
     return name === "01" && visited.has(snapshot.activeProfile) && visited.size > 1 ? clone(stops) : null;
+  }
+
+  function copyLeaderRoute(snapshot, sourceName) {
+    const segments = [];
+    const full = readChain(snapshot, segments);
+    const live = snapshot.config;
+    if (!full && live?.macros?.some(isHandoff)) throw new Error("無法還原完整路線，請確認來源是隊長且各段配置完整。");
+    const rotations = full ? segments.map((part, i) => {
+      if (part.name !== String(i + 1).padStart(2, "0")) throw new Error("僅支援從 01 依序串接的巡迴。");
+      return snapshot.profiles.find(p => p.name === part.name).config.mapRotation;
+    }) : [live?.mapRotation];
+    if (rotations.some(r => !r?.enabled || !r.maps?.length || r.maps.length > 12))
+      throw new Error("來源沒有啟用中的地圖輪替。");
+    return { sourceName, rotations: clone(rotations), count: full ? full.length : rotations[0].maps.length };
+  }
+
+  function leaderTransferPlan(memory, snapshot, partySize) {
+    const rotations = memory.rotations;
+    if (!Array.isArray(rotations) || rotations.length < 2 || rotations.length > 10 ||
+        !Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("輪替或隊伍資料不完整");
+    const names = rotations.map((_, i) => String(i + 1).padStart(2, "0"));
+    const profiles = snapshot.profiles;
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10) throw new Error("新隊長配置格位不足，最多 10 份。");
+    const commands = rotations.map((rotation, i) => {
+      const next = (i + 1) % names.length;
+      const maps = rotation.maps;
+      const hand = maps?.at(-1)?.mapId;
+      if (!rotation.enabled || !hand || maps.length < 2 || maps.length > 12 ||
+          hand !== rotations[next].maps?.[0]?.mapId) throw new Error("配置 " + names[i] + " 交接地圖不完整");
+      const existing = profiles.find(p => p.name === names[i]);
+      const base = existing ? existing.config : snapshot.config;
+      if (!isPlainObject(base)) throw new Error("無法讀取新隊長配置 " + names[i]);
+      const config = clone(base);
+      const macros = (config.macros || []).filter(m => !isHandoff(m));
+      if (macros.length >= 10) throw new Error("配置 " + names[i] + " 沒有交接巨集空位");
+      config.mapRotation = clone(rotation);
+      config.lockMap = maps[0].mapId;
+      config.macros = [leaderHandoff(names[next], hand, partySize), ...macros];
+      return { type: "profileSave", name: names[i], config };
+    });
+    commands.push({ type: "profileApply", name: "01" });
+    return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
   }
 
   function addRotationStop(cfg, mapId, minutes = 10) {
@@ -3593,6 +3639,8 @@
     addRotationStop,
     addGeneratorStop,
     needsChain,
+    copyLeaderRoute,
+    leaderTransferPlan,
     rotationPartySize,
     rotationPlan,
     readChain,
