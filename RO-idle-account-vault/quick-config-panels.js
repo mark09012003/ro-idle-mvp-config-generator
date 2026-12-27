@@ -1315,7 +1315,7 @@
   // ==========================================================================
   function buildMacrosAndProfilesTab(ctx) {
     const {
-      el, qstate, updateDraft, runInstantCommand, loadCharacter, setStatus,
+      el, catalogs, qstate, updateDraft, runInstantCommand, loadCharacter, setStatus,
       makeNumInput, makeSelect, makeCheckboxRow,
       buildSmartMapPicker, buildSmartSkillPicker, buildSmartItemSinglePicker,
     } = ctx;
