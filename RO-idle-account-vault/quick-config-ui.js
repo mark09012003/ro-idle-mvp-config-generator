@@ -2579,10 +2579,16 @@
               cfg.macros = cfg.macros.filter(m => !M.isHandoff(m));
             }, true),
           }, ["載入完整巡迴（" + fullRoute.length + " 站）"])] : []),
-          buildSmartMapPicker("", (mapId) => { if (mapId) updateDraft((cfg) => { M.addRotationStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= 110, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
+          buildSmartMapPicker("", (mapId) => { if (mapId) updateDraft((cfg) => { M.addRotationStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", repeatLabel: "再加一站", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= 110, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
+          ...(rotStops.length ? [el("small", { class: "qc-hint" }, ["按 ＋ 將同圖和停留時間複製到末站。相鄰站（含首尾）不可同圖。"])] : []),
           ...rotStops.map((st, idx) => el("div", { class: "qc-sk-bar" }, [
             el("span", { class: "qc-sk-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
             el("span", { class: "qc-num-unit" }, [makeNumInput(st.minutes || 10, 1, 1440, (v) => updateDraft((cfg) => { cfg.mapRotation.maps[idx].minutes = v; })), "分"]),
+            el("button", {
+              class: "qc-ico-btn", type: "button", title: "同圖再加一站", "aria-label": "將第 " + (idx + 1) + " 站複製到末站",
+              disabled: rotStops.length >= 110 || st.mapId === rotStops.at(-1).mapId,
+              onClick: () => updateDraft(cfg => { M.addRotationStop(cfg, st.mapId, st.minutes); }, true),
+            }, ["＋"]),
             el("button", { class: "qc-ico-btn", type: "button", disabled: idx === 0, onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx - 1); }, true) }, ["↑"]),
             el("button", { class: "qc-ico-btn", type: "button", disabled: idx === rotStops.length - 1, onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps = M.moveItem(cfg.mapRotation.maps, idx, idx + 1); }, true) }, ["↓"]),
             el("button", { class: "qc-ico-btn", type: "button", onClick: () => updateDraft((cfg) => { cfg.mapRotation.maps.splice(idx, 1); }, true) }, ["×"]),

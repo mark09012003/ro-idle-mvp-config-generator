@@ -780,6 +780,7 @@
       maxShown = 40,
       keepOpenOnSelect = false,
       actionLabel = "", // e.g. "+ 加入" when used as quick-add picker
+      repeatLabel = "",
       activeSet = null, // Set of values already added (for multi-add toggle)
       allowFreeText = false,
       disabled = false,
@@ -933,7 +934,7 @@
         el("span", { class: "qc-combo-opt-right" }, [
           o.reason ? el("span", { class: "qc-combo-reason" }, [o.reason]) : null,
           actionLabel
-            ? el("span", { class: `qc-combo-act${isAdded ? " is-added" : ""}` }, [isAdded ? "已加入" : actionLabel])
+            ? el("span", { class: `qc-combo-act${isAdded && !repeatLabel ? " is-added" : ""}` }, [isAdded ? (repeatLabel || "已加入") : actionLabel])
             : (isSelected ? el("span", { class: "qc-combo-check" }, ["✓"]) : null),
         ]),
       ]);

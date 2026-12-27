@@ -92,3 +92,17 @@ test("skip leader, incomplete memory, full profiles and full macros", () => {
   clip.segments[1].ids[0] = "map0";
   assert.equal(M.validateSyncClipboard(clip), null);
 });
+
+test("repeat a portal between MVP stops and preserve individual times and skip settings", () => {
+  const cfg = {};
+  for (const [id, minutes] of [["portal", 1], ["boss1", 7], ["portal", 2], ["boss2", 8]]) {
+    M.addRotationStop(cfg, id, minutes);
+  }
+  cfg.mapRotation.enabled = cfg.mapRotation.skipMvpDown = true;
+  const profiles = M.rotationPlan(cfg).commands.slice(0, -1);
+  assert.ok(profiles.every(p => p.config.mapRotation.skipMvpDown));
+  const snap = { profiles, activeProfile: "01" };
+  assert.deepEqual(M.readChain(snap), cfg.mapRotation.maps);
+  const clip = M.followerMemory(snap, { id: "a" }, "1", "leader");
+  assert.deepEqual(clip.segments.flatMap(s => s.ids), ["portal", "boss1", "portal", "boss2"]);
+});
