@@ -2294,10 +2294,78 @@
     return cfg.mapRotation;
   }
 
+  function needsChain(cfg) {
+    const maps = cfg?.mapRotation?.maps || [];
+    return maps.length > 12 || new Set(maps.map(s => s.mapId)).size < maps.length;
+  }
+
+  function isHandoff(m) {
+    return m?.name?.startsWith("輪替交接_") && m.steps?.[0]?.do === "profile";
+  }
+
+  function rotationPlan(cfg, profiles = []) {
+    const stops = cfg.mapRotation.maps;
+    const n = stops.length;
+    if (!cfg.mapRotation.enabled) throw new Error("多配置巡迴請先啟用輪替。");
+    if (n > 110) throw new Error("巡迴最多 110 站。");
+    const macros = (cfg.macros || []).filter(m => !isHandoff(m));
+    if (macros.length >= 10) throw new Error("請保留 1 格巨集用於輪替交接。");
+    const groups = [];
+    for (let start = 0; start < n;) {
+      const seen = new Set();
+      let end = start;
+      // The next profile starts on the final (shared) map of this one.
+      while (end < n && end - start < 11) {
+        seen.add(stops[end].mapId);
+        if (seen.has(stops[(end + 1) % n].mapId)) break;
+        end++;
+      }
+      if (end === start) throw new Error("相鄰站點不可同圖（含末站回到首站）。");
+      groups.push(stops.slice(start, end));
+      start = end;
+    }
+    const names = groups.map((_, i) => String(i + 1).padStart(2, "0"));
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10)
+      throw new Error("巡迴需要 " + groups.length + " 份配置，超過 10 格上限，請縮短路線或騰出格位。");
+    const commands = groups.map((group, i) => {
+      const next = (i + 1) % groups.length;
+      const hand = groups[next][0];
+      const config = clone(cfg);
+      config.lockMap = group[0].mapId;
+      config.mapRotation.maps = clone([...group, { ...hand, minutes: Math.max(5, hand.minutes || 10) }]);
+      config.macros = [{
+        name: ("輪替交接_" + names[next] + "_" + hand.mapId).slice(0, 40),
+        cooldownSec: 5, cond: { maps: [hand.mapId] },
+        steps: [{ do: "profile", name: names[next] }],
+      }, ...clone(macros)];
+      return { type: "profileSave", name: names[i], config };
+    });
+    commands.push({ type: "profileApply", name: names[0] });
+    return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
+  }
+
+  function readChain(snapshot) {
+    const profiles = snapshot?.profiles || [];
+    const stops = [];
+    let name = "01";
+    const visited = new Set();
+    while (!visited.has(name)) {
+      visited.add(name);
+      const cfg = profiles.find(p => p.name === name)?.config;
+      const maps = cfg?.mapRotation?.maps;
+      const macro = cfg?.macros?.find(isHandoff);
+      if (!macro || !maps || maps.length < 2 || !macro.cond?.maps?.includes(maps.at(-1).mapId)) return null;
+      stops.push(...maps.slice(0, -1));
+      name = macro.steps[0].name;
+      if (profiles.find(p => p.name === name)?.config?.mapRotation?.maps?.[0]?.mapId !== maps.at(-1).mapId) return null;
+    }
+    return name === "01" && visited.has(snapshot.activeProfile) && visited.size > 1 ? clone(stops) : null;
+  }
+
   function addRotationStop(cfg, mapId, minutes = 10) {
     const rot = ensureMapRotation(cfg);
     const id = String(mapId || "").trim();
-    if (!id || rot.maps.length >= 12) return rot;
+    if (!id || rot.maps.length >= 110) return rot;
     rot.maps.push({ mapId: id, minutes: clampInt(minutes, 1, 1440, 10) });
     return rot;
   }
@@ -3391,6 +3459,10 @@
     stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
+    needsChain,
+    rotationPlan,
+    readChain,
+    isHandoff,
     cleanCondObject,
     statRaiseCost,
     parseStatCommandText,

@@ -569,6 +569,39 @@
 
     async function applyDraftChanges() {
       if (qstate.busy || !qstate.snapshot || !qstate.baseConfig || !qstate.draft) return;
+      if (M.needsChain(qstate.draft)) {
+        qstate.busy = true;
+        render();
+        let saved = 0;
+        try {
+          const charId = qstate.charId;
+          const fresh = await bridge.readCharacter(charId, qstate.charName);
+          if (charId !== qstate.charId) return;
+          if (!fresh?.ok || !Array.isArray(fresh.profiles)) throw new Error("無法確認角色配置格位");
+          const config = M.mergeConfigChanges(qstate.baseConfig, qstate.draft, fresh.config);
+          config.mapRotation = M.clone(qstate.draft.mapRotation);
+          const plan = M.rotationPlan(config, fresh.profiles);
+          if (!window.confirm("將以目前設定建立 " + plan.names.join(" → ") + " → 01 的循環。各段共用目前設定，起點為第一站。\n整份覆寫：" + (plan.overwritten.join("、") || "無") + "。其他配置保留。確定套用？")) return;
+          for (const cmd of plan.commands) {
+            setStatus((cmd.type === "profileSave" ? "寫入配置 " : "啟用配置 ") + cmd.name);
+            const res = await bridge.sendCommand(charId, cmd);
+            if (!res?.ok) throw new Error(res?.error || "配置寫入失敗");
+            if (cmd.type === "profileSave") {
+              saved++;
+              await new Promise(resolve => setTimeout(resolve, 110));
+            }
+          }
+          if (charId !== qstate.charId) return;
+          await loadCharacter(charId, qstate.charName);
+          if (qstate.snapshot) setStatus("已串接 " + saved + " 份配置並啟用 01。", "ok");
+        } catch (err) {
+          setStatus("已寫入 " + saved + " 份。" + err.message, "error");
+        } finally {
+          qstate.busy = false;
+          render();
+        }
+        return;
+      }
       const plan = M.buildSaveCommands(qstate.snapshot, qstate.baseConfig, qstate.draft, {
         syncMode: qstate.syncMode,
       });
@@ -691,6 +724,7 @@
     }
 
     function openBatchPanel(preferredMode = "") {
+      if (M.needsChain(qstate.draft)) return setStatus("多配置巡迴請使用「套用設定」逐一寫入角色。", "error");
       const allChars = liveCharacters();
       const others = allChars.filter((c) => String(c.id) !== String(qstate.charId));
       qstate.batchOpen = true;
@@ -730,6 +764,7 @@
     }
 
     async function rememberCurrentSyncForCrossAccount() {
+      if (M.needsChain(qstate.draft)) return setStatus("多配置巡迴請使用「套用設定」逐一寫入角色。", "error");
       if (!qstate.draft) return;
       const mode = qstate.batchMode || "delta";
       const acct = bridge.getCurrentAccount ? bridge.getCurrentAccount() : { id: "", name: "" };
@@ -872,6 +907,7 @@
     }
 
     async function runBatchSync() {
+      if (M.needsChain(qstate.draft)) return setStatus("多配置巡迴請使用「套用設定」逐一寫入角色。", "error");
       if (qstate.batchBusy || !qstate.draft) return;
       const targetIds = [...qstate.batchChars];
       if (!targetIds.length) { qstate.batchLog = "請先勾選至少 1 隻目標角色。"; render(); return; }
@@ -2474,17 +2510,36 @@
       const rot = d.mapRotation;
       const rotStops = rot?.maps || [];
 
+      const fullRoute = M.readChain(qstate.snapshot);
+      let routeHint = "超過 12 站或重複地圖會自動串接，最多 10 份。";
+      if (M.needsChain(d)) {
+        try {
+          const plan = M.rotationPlan(d, qstate.snapshot.profiles);
+          routeHint = "串接 " + plan.names.length + " 份配置（各段站數 " +
+            plan.commands.slice(0, -1).map(c => c.config.mapRotation.maps.length - 1).join("、") + "），末段回到 01。";
+        } catch (err) { routeHint = err.message; }
+      }
       const rotDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.mapRotation) }, [
         el("summary", { onClick: () => { qstate.openDetails.mapRotation = !rotDet.open; } }, [
-          `官方地圖輪替（${rot?.enabled ? "啟用" : "關閉"} · ${rotStops.length}/12 站）`,
+          `官方地圖輪替（${rot?.enabled ? "啟用" : "關閉"} · ${rotStops.length}/110 站）`,
           el("span", { style: "font-size:11px;color:var(--dim)" }, ["▾"]),
         ]),
         el("div", { class: "qc-details-body" }, [
           el("div", { class: "qc-row" }, [
             makeCheckboxRow("啟用輪替", Boolean(rot?.enabled), (v) => updateDraft((cfg) => { M.ensureMapRotation(cfg).enabled = v; }, true)),
-            el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || rotStops.length >= 12, onClick: () => updateDraft((cfg) => { M.addRotationStop(cfg, d.lockMap, 10); }, true) }, ["+ 加目前圖"]),
+            el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || rotStops.length >= 110, onClick: () => updateDraft((cfg) => { M.addRotationStop(cfg, d.lockMap, 10); }, true) }, ["+ 加目前圖"]),
           ]),
-          buildSmartMapPicker("", (mapId) => { if (mapId) updateDraft((cfg) => { M.addRotationStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= 12, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
+          el("small", {}, [routeHint]),
+          ...(fullRoute && !M.needsChain(d) ? [el("button", {
+            class: "btn tiny", type: "button", disabled: qstate.busy,
+            onClick: () => updateDraft(cfg => {
+              M.ensureMapRotation(cfg).maps = fullRoute;
+              cfg.mapRotation.enabled = true;
+              cfg.lockMap = fullRoute[0].mapId;
+              cfg.macros = cfg.macros.filter(m => !M.isHandoff(m));
+            }, true),
+          }, ["載入完整巡迴（" + fullRoute.length + " 站）"])] : []),
+          buildSmartMapPicker("", (mapId) => { if (mapId) updateDraft((cfg) => { M.addRotationStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= 110, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
           ...rotStops.map((st, idx) => el("div", { class: "qc-sk-bar" }, [
             el("span", { class: "qc-sk-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
             el("span", { class: "qc-num-unit" }, [makeNumInput(st.minutes || 10, 1, 1440, (v) => updateDraft((cfg) => { cfg.mapRotation.maps[idx].minutes = v; })), "分"]),
@@ -3850,7 +3905,7 @@
       return el("footer", { class: "qc-savebar" }, [
         el("div", { class: "qc-savebar-top" }, [
           el("span", { class: "qc-dirty-badge" }, [`已改 ${diff.dirtyCount}`]),
-          makeSelect(syncOptions, qstate.syncMode, (v) => { qstate.syncMode = v; }, "qc-sync-select"),
+          M.needsChain(qstate.draft) ? el("span", {}, ["自動串接巡迴配置"]) : makeSelect(syncOptions, qstate.syncMode, (v) => { qstate.syncMode = v; }, "qc-sync-select"),
         ]),
         el("div", { class: "qc-savebar-actions" }, [
           el("button", { class: "btn tiny", type: "button", disabled: qstate.busy, onClick: () => { qstate.draft = M.clone(qstate.baseConfig); render(); } }, ["還原"]),
