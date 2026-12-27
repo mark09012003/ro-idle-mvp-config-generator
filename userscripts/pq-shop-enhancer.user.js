@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 城鎮商店與 NPC 導覽
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.10
+// @version      1.44.11
 // @description  依分類切換商人與 NPC，支援購買數量加減及商品說明收合。
 // @match        https://playpq.com/*
 // @run-at       document-idle
@@ -169,13 +169,26 @@
     for (const node of state.hidden) if (!hidden.has(node)) node.removeAttribute("data-pq-store-hidden");
     for (const node of hidden) if (!node.hasAttribute("data-pq-store-hidden")) node.setAttribute("data-pq-store-hidden", "");
     state.hidden = hidden;
-    const signature = JSON.stringify([entries.map(e => e.key), state.current, state.original, wide]);
-    if (signature === state.signature) return;
-    state.signature = signature;
+    const signature = JSON.stringify([entries.map(e => e.key), wide ? null : state.current, state.original, wide, town && kind === "classic" ? title(town) : ""]);
+
     if (wide && state.current !== state.lastShop) {
       root.scrollTop = 0;
       if (current?.panel) current.panel.scrollTop = 0;
     }
+    if (signature === state.signature) {
+      if (wide && state.lastShop !== state.current) {
+        const previous = state.links.get(state.lastShop);
+        previous?.classList.remove("primary");
+        previous?.removeAttribute("aria-current");
+        const next = state.links.get(state.current);
+        next?.classList.add("primary");
+        next?.setAttribute("aria-current", "page");
+        state.lastShop = state.current;
+      }
+      return;
+    }
+    state.signature = signature;
+    state.links = new Map();
     state.lastShop = state.current;
     const previousScroll = menu.scrollTop;
     state.action?.remove();
@@ -246,6 +259,7 @@
               merchant.classList.add("primary");
               merchant.setAttribute("aria-current", "page");
             }
+            state.links.set(entry.key, merchant);
             grid.append(merchant);
           }
         }
@@ -461,12 +475,21 @@
     }
     syncQuantities();
   }
-  let timer;
+  // MutationObserver batches a render's edits before paint. A timer here
+  // exposes the game's unstyled rows and expanded descriptions for several frames.
   const observer = new MutationObserver(records => {
-    if (timer || records.every(r => r.target.closest?.(".pq-store"))) return;
-    if (!mounts.size && !records.some(r => r.type === "attributes" || [...r.addedNodes].some(node =>
-      node.nodeType === 1 && (node.matches("nav,fieldset,legend") || node.querySelector("nav,fieldset,legend"))))) return;
-    timer = setTimeout(() => { timer = null; scan(); }, 90);
+    const relevant = records.some(r => {
+      if (r.target.closest?.(".pq-store")) return false;
+      if (r.target.closest?.(".pq-shop-layout") || r.target.closest?.('nav[aria-label="設定分類"]')) return true;
+      if (r.type !== "childList") return false;
+      if (r.target.previousElementSibling?.matches('nav[aria-label="設定分類"]')) return true;
+      if (r.target.closest?.(".pq-shop-balance") && [...r.removedNodes].some(n =>
+          n.matches?.(".pq-shop-original,.pq-shop-view"))) return true;
+      if (mounts.size && [...mounts.keys()].some(root => !root.isConnected)) return true;
+      return [...r.addedNodes].some(node => node.nodeType === 1 &&
+        (node.matches("nav,fieldset,legend") || node.querySelector("nav,fieldset,legend")));
+    });
+    if (relevant) scan();
   });
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-current", "aria-expanded"] });
   scan();
