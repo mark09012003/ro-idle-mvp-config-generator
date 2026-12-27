@@ -344,17 +344,35 @@
     const desc = row ? row.cells[0]?.querySelector("div.whitespace-pre-line") :
       input.parentElement.parentElement?.querySelector(":scope > p.whitespace-pre-line");
     if (!desc || !text(desc)) return null;
-    const toggle = button("詳細", () => {
-      const expanded = toggle.getAttribute("aria-expanded") !== "true";
-      toggle.setAttribute("aria-expanded", String(expanded));
-      toggle.textContent = expanded ? "收合" : "詳細";
-      desc.classList.toggle("pq-shop-folded", !expanded);
-    }, "pq-shop-detail");
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.setAttribute("aria-label", input.getAttribute("aria-label").replace(/購買數量$/, "商品詳細說明"));
+    const name = row ? row.cells[0] : desc.previousElementSibling;
+    if (!name || name.matches("button, a, input, select")) return null;
+    const oldTab = name.getAttribute("tabindex");
+    const oldExpanded = name.getAttribute("aria-expanded");
+    const toggle = event => {
+      if (desc.contains(event.target) || event.target.closest("a, button, input, select, textarea, [role=button]")) return;
+      if (event.type === "keydown") {
+        if (event.target !== name || event.repeat || !["Enter", " "].includes(event.key)) return;
+        event.preventDefault();
+      } else if (!window.getSelection()?.isCollapsed) return;
+      const folded = desc.classList.toggle("pq-shop-folded");
+      name.setAttribute("aria-expanded", String(!folded));
+    };
+    name.tabIndex = 0;
+    name.classList.add("pq-shop-name");
+    name.setAttribute("aria-expanded", "false");
     desc.classList.add("pq-shop-folded");
-    desc.before(toggle);
-    return { desc, toggle };
+    name.addEventListener("click", toggle);
+    name.addEventListener("keydown", toggle);
+    return () => {
+      name.removeEventListener("click", toggle);
+      name.removeEventListener("keydown", toggle);
+      name.classList.remove("pq-shop-name");
+      desc.classList.remove("pq-shop-folded");
+      for (const [attr, value] of [["tabindex", oldTab], ["aria-expanded", oldExpanded]]) {
+        if (value === null) name.removeAttribute(attr);
+        else name.setAttribute(attr, value);
+      }
+    };
   }
 
   function syncQuantities() {
@@ -365,8 +383,7 @@
         continue;
       }
       for (const cell of pair.labels) delete cell.dataset.pqLabel;
-      pair.detail?.toggle.remove();
-      pair.detail?.desc.classList.remove("pq-shop-folded");
+      pair.detail?.();
       pair.minus.remove();
       pair.plus.remove();
       input.removeEventListener("input", pair.refresh);

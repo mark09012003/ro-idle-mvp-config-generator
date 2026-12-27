@@ -85,13 +85,9 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 
 .pq-shop-folded { display: none !important; }
-.pq-shop-layout button.pq-shop-detail {
-  vertical-align: middle;
-  margin-inline: 5px;
-  min-height: 23px;
-  width: fit-content;
-  padding-inline: 7px;
-}
+.pq-shop-layout .pq-shop-name { cursor: pointer; }
+.pq-shop-layout .pq-shop-name:is(:hover, :focus-visible) { text-decoration: underline dotted; text-underline-offset: 3px; }
+.pq-shop-layout .pq-shop-name .whitespace-pre-line { cursor: text; display: flow-root; }
 .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 270px; }
 .pq-shop-layout :is(td, div):has(> .pq-buy-count) {
   white-space: nowrap;
@@ -108,7 +104,9 @@ nav.pq-store-native-hidden { display: none !important; }
 .pq-shop-layout input.pq-buy-count,
 .pq-shop-layout .pq-buy-step + button.xp-btn {
   box-sizing: border-box;
-  height: 32px;
+  height: 24px;
+  min-height: 24px;
+  line-height: 1.2;
   vertical-align: middle;
   margin: 0;
   padding: 0 3px;
@@ -116,24 +114,24 @@ nav.pq-store-native-hidden { display: none !important; }
   font-variant-numeric: tabular-nums;
 }
 .pq-shop-layout button.xp-btn.pq-buy-step {
-  width: 32px;
-  min-width: 32px;
-  font-size: 14px;
+  width: 24px;
+  min-width: 24px;
+  font-size: 13px;
   line-height: 1;
 }
 .pq-shop-layout input.pq-buy-count {
-  width: 56px;
+  width: 48px;
   margin-inline: 4px;
   text-align: center;
   appearance: textfield;
 }
 .pq-shop-layout .pq-buy-step + button.xp-btn {
   margin-left: 8px;
-  min-width: 32px;
+  min-width: 24px;
   width: max-content;
   white-space: nowrap;
-  padding-inline: 8px;
-  font-weight: bold;
+  padding-inline: 5px;
+  font-weight: normal;
 }
 .pq-buy-count::-webkit-inner-spin-button,
 .pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }
@@ -191,7 +189,6 @@ nav.pq-store-native-hidden { display: none !important; }
   font-size: 12px;
   font-weight: bold;
 }
-.pq-shop-layout td:first-child .pq-shop-detail { float: right; margin: 0; }
 .pq-shop-layout td:first-child .whitespace-pre-line {
   clear: both;
   font-size: 12px;
