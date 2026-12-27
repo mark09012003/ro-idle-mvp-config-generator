@@ -3741,3 +3741,19 @@ dialog.qc-generator::backdrop { background: rgb(0 0 0 / 45%); }
 .qc-generator .qc-details-body { overflow: auto; min-height: 0; padding: 2px; }
 .qc-generator .qc-details-body > * { flex-shrink: 0; }
 .qc-generator > .qc-row { justify-content: flex-end; }
+
+.qc-generator-rows { display: flex; flex-direction: column; gap: 5px; }
+.qc-generator-rows .qc-sk-bar { transition: transform 155ms ease-out; }
+.qc-generator .qc-drag-stop { cursor: grab; touch-action: none; user-select: none; }
+.qc-generator .qc-drag-stop::before { content: "⠿ "; color: var(--dim); }
+.qc-generator-rows .qc-sk-bar.is-dragging {
+  position: relative;
+  z-index: 2;
+  border-color: var(--accent);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  transition: none;
+}
+.qc-generator .is-dragging .qc-drag-stop { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) {
+  .qc-generator-rows .qc-sk-bar { transition: none; }
+}

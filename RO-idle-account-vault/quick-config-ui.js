@@ -2540,15 +2540,24 @@
       const rotStops = rot?.maps || [];
       const limit = generator ? 110 : 12;
       const addStop = generator ? M.addGeneratorStop : M.addRotationStop;
+      const picker = generator?.picker || buildSmartMapPicker("", mapId => {
+        if (!generator && rotStops.some(s => s.mapId === mapId)) return setStatus("重複地圖請使用輪替產生器。", "error");
+        if (mapId) change(cfg => { addStop(cfg, mapId, 10); }, true);
+      }, {
+        actionLabel: "+ 加站", repeatLabel: generator ? "再加一站" : "",
+        keepOpenOnSelect: Boolean(generator), emptyLabel: "+ 搜尋新增輪替站點…",
+        disabled: rotStops.length >= limit, activeSet: new Set(rotStops.map(s => s.mapId)),
+      });
+      if (generator) generator.picker = picker;
       return [
           el("div", { class: "qc-row" }, [
             makeCheckboxRow("啟用輪替", Boolean(rot?.enabled), (v) => change((cfg) => { M.ensureMapRotation(cfg).enabled = v; }, true)),
             el("button", { class: "btn tiny", type: "button", disabled: !d.lockMap || (!generator && rotStops.some(s => s.mapId === d.lockMap)) || rotStops.length >= limit, onClick: () => change((cfg) => { addStop(cfg, d.lockMap, 10); }, true) }, ["+ 加目前圖"]),
           ]),
-          buildSmartMapPicker("", (mapId) => { if (!generator && rotStops.some(s => s.mapId === mapId)) return setStatus("重複地圖請使用輪替產生器。", "error"); if (mapId) change((cfg) => { addStop(cfg, mapId, 10); }, true); }, { actionLabel: "+ 加站", repeatLabel: generator ? "再加一站" : "", emptyLabel: "+ 搜尋新增輪替站點…", disabled: rotStops.length >= limit, activeSet: new Set(rotStops.map((s) => s.mapId)) }),
-          ...(generator && rotStops.length ? [el("small", { class: "qc-hint" }, ["按 ＋ 將同圖和停留時間複製到末站。相鄰站（含首尾）不可同圖。"])] : []),
+          picker,
+          ...(generator && rotStops.length ? [el("small", { class: "qc-hint" }, ["可連續選圖，拖曳地圖名稱排序，按 ＋ 複製到末站。相鄰站（含首尾）不可同圖。"])] : []),
           ...rotStops.map((st, idx) => el("div", { class: "qc-sk-bar" }, [
-            el("span", { class: "qc-sk-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
+            el("span", { class: generator ? "qc-sk-name qc-drag-stop" : "qc-sk-name", title: mapLabel(st.mapId) }, [`${idx + 1}. ${catalogs.mapById.get(st.mapId)?.name || st.mapId}`]),
             el("span", { class: "qc-num-unit" }, [makeNumInput(st.minutes || 10, 1, 1440, (v) => change((cfg) => { cfg.mapRotation.maps[idx].minutes = v; })), "分"]),
             generator && el("button", {
               class: "qc-ico-btn", type: "button", title: "同圖再加一站", "aria-label": "將第 " + (idx + 1) + " 站複製到末站",
@@ -2608,6 +2617,63 @@
           body.inert = apply.disabled = cancel.disabled = false;
         }
       } });
+      const generator = {};
+      const rows = el("div", { class: "qc-generator-rows" });
+      rows.addEventListener("pointerdown", event => {
+        const handle = event.target.closest(".qc-drag-stop");
+        if (!handle || event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        const items = [...rows.querySelectorAll(".qc-sk-bar")];
+        const row = handle.closest(".qc-sk-bar");
+        const from = items.indexOf(row);
+        if (items.length < 2 || from < 0) return;
+        const tops = items.map(item => item.getBoundingClientRect().top);
+        const scroll = body.scrollTop;
+        const bounds = body.getBoundingClientRect();
+        const startY = event.clientY;
+        let y = startY, to = from, frame;
+        const events = new AbortController();
+        const options = { signal: events.signal };
+        handle.setPointerCapture(event.pointerId);
+        row.classList.add("is-dragging");
+        function position() {
+          const top = Math.max(tops[0], Math.min(tops.at(-1), tops[from] + y - startY + body.scrollTop - scroll));
+          row.style.transform = "translateY(" + (top - tops[from]) + "px)";
+          let next = 0;
+          while (next + 1 < tops.length && top >= (tops[next] + tops[next + 1]) / 2) next++;
+          if (next === to) return;
+          to = next;
+          items.forEach((item, i) => {
+            if (i === from) return;
+            const slot = i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i;
+            item.style.transform = "translateY(" + (tops[slot] - tops[i]) + "px)";
+          });
+        }
+        function tick() {
+          const speed = Math.max(-14, Math.min(14, y < bounds.top + 40 ? (y - bounds.top - 40) / 3 :
+            y > bounds.bottom - 40 ? (y - bounds.bottom + 40) / 3 : 0));
+          if (speed) { body.scrollTop += speed; position(); }
+          frame = requestAnimationFrame(tick);
+        }
+        function finish(e) {
+          if (e.pointerId !== event.pointerId) return;
+          events.abort();
+          cancelAnimationFrame(frame);
+          if (e.type === "pointerup") {
+            y = e.clientY;
+            position();
+            rot.maps = M.moveItem(rot.maps, from, to);
+          }
+          draw();
+        }
+        handle.addEventListener("pointermove", e => {
+          if (e.pointerId === event.pointerId) { y = e.clientY; position(); }
+        }, options);
+        for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(type, finish, options);
+        dialog.addEventListener("close", () => { events.abort(); cancelAnimationFrame(frame); }, options);
+        frame = requestAnimationFrame(tick);
+      });
+      const topControls = el("div");
       function change(mutator, redraw) {
         mutator(draft);
         if (redraw) draw();
@@ -2626,8 +2692,12 @@
               plan.commands.slice(0, -1).map(c => c.config.mapRotation.maps.length - 1).join("、") + " 站），末段回到 01。";
           } catch (err) { message.textContent = err.message; apply.disabled = true; }
         }
-        body.replaceChildren(...rotationFields(draft, change, true));
-        if (fullRoute) body.prepend(el("button", { class: "btn tiny", type: "button", onClick: () => {
+        const [controls, picker, ...fields] = rotationFields(draft, change, generator);
+        if (!body.contains(picker)) body.append(topControls, picker, rows);
+        picker.refreshStops?.(rot.maps.map(s => s.mapId), rot.maps.length >= 110);
+        topControls.replaceChildren(controls);
+        rows.replaceChildren(...fields);
+        if (fullRoute) topControls.prepend(el("button", { class: "btn tiny", type: "button", onClick: () => {
           rot.maps = M.clone(fullRoute);
           rot.enabled = true;
           draw();

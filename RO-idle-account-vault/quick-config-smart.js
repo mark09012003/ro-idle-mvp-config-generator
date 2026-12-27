@@ -822,7 +822,7 @@
       disabled,
       "aria-expanded": "false",
       onClick: () => {
-        if (disabled) return;
+        if (trigger.disabled) return;
         setOpen(!isOpen);
       },
     }, [
@@ -921,7 +921,7 @@
           }
           if (!keepOpenOnSelect) setOpen(false);
           if (onSelect) onSelect(o.value, o);
-          if (keepOpenOnSelect) renderList();
+          if (keepOpenOnSelect && !repeatLabel) renderList();
         },
       }, [
         el("span", { class: "qc-combo-opt-main" }, [
@@ -938,7 +938,21 @@
             : (isSelected ? el("span", { class: "qc-combo-check" }, ["✓"]) : null),
         ]),
       ]);
+      if (repeatLabel) row.dataset.optionValue = o.value;
       return row;
+    }
+
+    // Update only the buttons so the current query, highlighted item and scroll survive.
+    if (keepOpenOnSelect && repeatLabel) {
+      wrap.refreshStops = (ids, atLimit) => {
+        activeSet.clear();
+        ids.forEach(id => activeSet.add(id));
+        trigger.disabled = atLimit;
+        if (atLimit) setOpen(false);
+        for (const row of listBox.querySelectorAll("[data-option-value]")) {
+          row.querySelector(".qc-combo-act").textContent = activeSet.has(row.dataset.optionValue) ? repeatLabel : actionLabel;
+        }
+      };
     }
 
     function renderList() {
