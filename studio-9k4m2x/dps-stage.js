@@ -386,16 +386,16 @@ function evalRoPopFrame(pop, nowMs) {
   }
   if (pop.style === "miss" || pop.style === "guard") {
     return {
-      dx: (pop.dir || 1) * r * 1.1,
+      dx: 0,
       dy: 3.0 + r * 4.8,
       scale: 1.15,
       alpha: Math.max(0, 1 - r * r),
     };
   }
 
-  // Classic RO Damage.js parabolic arc: pops big, arcs outward left/right, shrinks as it drops
+  // Authentic RO Damage.js parabolic arc: fixed rightward arc with gravity drop
   const arc = Math.sin(-Math.PI / 2 + Math.PI * (0.5 + r * 1.5)) * 4.4;
-  const dir = pop.dir || 1;
+  const dir = pop.dir ?? 1;
   const stackLift = (Number(pop.hitIndex) || 0) * 0.45;
   const baseScale = pop.style === "crit" ? 1.5 : 1.22;
   const scale = Math.max(0.72, (1 - r * 0.52) * baseScale);
@@ -706,6 +706,29 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     return b;
   });
 
+  const SHAKE_LS_KEY = "ro-idle-studio-stage-shake-v1";
+  let shakeEnabled = true;
+  try {
+    const rawShake = localStorage.getItem(SHAKE_LS_KEY);
+    if (rawShake === "0") shakeEnabled = false;
+  } catch {}
+  const shakeLabel = document.createElement("label");
+  shakeLabel.className = "check inline-check";
+  shakeLabel.style.fontSize = "11.5px";
+  shakeLabel.title = "開啟或關閉暴擊、多段終結與擊倒時的畫面晃動";
+  const shakeToggle = document.createElement("input");
+  shakeToggle.type = "checkbox";
+  shakeToggle.checked = shakeEnabled;
+  shakeToggle.addEventListener("change", () => {
+    shakeEnabled = shakeToggle.checked;
+    try { localStorage.setItem(SHAKE_LS_KEY, shakeEnabled ? "1" : "0"); } catch {}
+    if (!shakeEnabled) {
+      shakeUntil = 0;
+      shakeAmp = 0;
+    }
+  });
+  shakeLabel.append(shakeToggle, " 爆擊晃動");
+
   const scrubber = document.createElement("input");
   scrubber.type = "range";
   scrubber.className = "dps-stage-scrubber";
@@ -718,7 +741,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
   timeEl.className = "dps-stage-time";
   timeEl.textContent = "0.0s / 0.0s";
 
-  controls.append(playBtn, replayBtn, speedGroup, scrubber, timeEl);
+  controls.append(playBtn, replayBtn, speedGroup, shakeLabel, scrubber, timeEl);
 
   const tickerEl = document.createElement("div");
   tickerEl.className = "dps-stage-ticker";
@@ -950,7 +973,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       playerAnim = { kind: "attack", startedAt: now, until: now + 260 };
       mobAnim = { kind: "hit", startedAt: now, until: now + 220 };
       const seq = ++popSeq;
-      const baseDir = seq % 2 === 0 ? 1 : -1;
+      const fixedDir = 1;
       const style = ev.crit ? "crit" : "damage";
       const sparkKind = ev.crit ? "crit" : "normal";
       const sid = !ev.isNormal ? (meta.skillNameToId?.get?.(ev.skillName) || "") : "";
@@ -965,7 +988,6 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
           const hitAt = now + idx * stepMs;
           const isFinal = idx === hits - 1;
           running += part;
-          const dir = idx % 2 === 0 ? baseDir : -baseDir;
           pushPop({
             x: MOB_X,
             y: MOB_Y - 18,
@@ -973,7 +995,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
             value: part,
             at: hitAt,
             life: RO_POP_LIFE_MS[style],
-            dir,
+            dir: fixedDir,
             hitIndex: idx,
           });
           // Classic RO iconic yellow running & final combo total floating above monster
@@ -997,7 +1019,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
           value: ev.damage,
           at: now,
           life: RO_POP_LIFE_MS[style],
-          dir: baseDir,
+          dir: fixedDir,
         });
         pushSpark(MOB_X - 6, MOB_Y - 46, sparkKind, now, seq);
       }
@@ -1013,7 +1035,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
           hasPackEffects: sum.hasSkillEffects,
         });
       }
-      if (ev.crit || (parts && parts.length >= 4)) {
+      if (shakeEnabled && (ev.crit || (parts && parts.length >= 4))) {
         shakeUntil = now + 170;
         shakeAmp = ev.crit ? 3.5 : 2.2;
       }
@@ -1022,7 +1044,7 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     if (ev.type === "playerMiss") {
       playerAnim = { kind: "attack", startedAt: now, until: now + 220 };
       const style = ev.label === "BLOCK" ? "guard" : "miss";
-      pushPop({ x: MOB_X, y: MOB_Y - 18, style, value: 0, at: now, life: RO_POP_LIFE_MS[style], dir: (++popSeq % 2 === 0 ? 1 : -1) });
+      pushPop({ x: MOB_X, y: MOB_Y - 18, style, value: 0, at: now, life: RO_POP_LIFE_MS[style], dir: 0 });
       return;
     }
     if (ev.type === "taken") {
@@ -1030,14 +1052,14 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
       mobAnim = { kind: "attack", startedAt: now, until: now + 280 };
       playerAnim = { kind: "hit", startedAt: now, until: now + 200 };
       const seq = ++popSeq;
-      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style: "taken", value: ev.damage, at: now, life: RO_POP_LIFE_MS.taken, dir: -1 });
+      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style: "taken", value: ev.damage, at: now, life: RO_POP_LIFE_MS.taken, dir: 1 });
       pushSpark(PLAYER_X + 6, PLAYER_Y - 44, "taken", now, seq);
       return;
     }
     if (ev.type === "mobMiss") {
       mobAnim = { kind: "attack", startedAt: now, until: now + 240 };
       const style = ev.label === "BLOCK" ? "guard" : "miss";
-      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style, value: 0, at: now, life: RO_POP_LIFE_MS[style], dir: -1 });
+      pushPop({ x: PLAYER_X, y: PLAYER_Y - 18, style, value: 0, at: now, life: RO_POP_LIFE_MS[style], dir: 0 });
       return;
     }
     if (ev.type === "heal") {
@@ -1063,8 +1085,10 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     if (ev.type === "kill") {
       mobCast = null;
       mobAnim = { kind: "dead", startedAt: now, until: now + 450 };
-      shakeUntil = now + 180;
-      shakeAmp = 4;
+      if (shakeEnabled) {
+        shakeUntil = now + 180;
+        shakeAmp = 4;
+      }
       pushPop({ x: MOB_X, y: MOB_Y - 18, style: "banner", label: "擊倒！", color: "#ffd54f", at: now, life: RO_POP_LIFE_MS.banner });
       return;
     }
