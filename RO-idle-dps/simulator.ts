@@ -839,6 +839,21 @@ function setup(snapshot: GameSnapshot, options: Options, seed: number) {
       Math.max(0, Math.min(Math.floor(casterStats[stat] / 2), 99 - totalBefore[stat])),
     ]));
     state.buffs.push({id: MARIONETTE_BUFF_ID, lv: 1, until: options.scenario?.keepAllBuffs ? NEVER : until, bonuses: {stats: bonusStats}});
+  } else {
+    const activeMarionette = state.buffs.find(buff => buff.id === MARIONETTE_BUFF_ID);
+    if (activeMarionette?.bonuses?.stats) {
+      const rawStats = activeMarionette.bonuses.stats;
+      const prevBuffs = state.buffs;
+      state.buffs = prevBuffs.filter(buff => buff !== activeMarionette);
+      const totalBefore = derived(state).total;
+      const bonusStats = Object.fromEntries(MARIONETTE_STATS.map(stat => [
+        stat,
+        Math.max(0, Math.min(Math.min(49, Math.max(0, Math.trunc(rawStats[stat] ?? 0))), 99 - totalBefore[stat])),
+      ]));
+      state.buffs = prevBuffs.map(buff => buff === activeMarionette
+        ? {...activeMarionette, bonuses: {...activeMarionette.bonuses, stats: bonusStats}}
+        : buff);
+    }
   }
   const shield = state.buffs.find(buff => buff.id === "PR_KYRIE" && buff.shield === undefined);
   if (shield) {

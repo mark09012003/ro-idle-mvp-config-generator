@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-2";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-3";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-6a36eff17-2";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-6a36eff17-2";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-6a36eff17-2";
@@ -5739,12 +5739,45 @@ function buffCategoryOf(def) {
   return "skill";
 }
 
+function clampEffectParamInput(input, {commit = false} = {}) {
+  if (!input) return {value: 0, clampedMax: false, clampedMin: false, max: NaN, min: NaN};
+  const min = input.min !== "" ? Number(input.min) : -Infinity;
+  const max = input.max !== "" ? Number(input.max) : Infinity;
+  const fallback = Number.isFinite(Number(input.dataset.default)) ? Number(input.dataset.default) : (Number.isFinite(min) ? min : 0);
+  const raw = String(input.value ?? "").trim();
+  if (raw === "") {
+    if (commit) input.value = String(fallback);
+    return {value: fallback, clampedMax: false, clampedMin: false, max, min};
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num)) {
+    if (commit) input.value = String(fallback);
+    return {value: fallback, clampedMax: false, clampedMin: false, max, min};
+  }
+  let val = Math.trunc(num);
+  let clampedMax = false;
+  let clampedMin = false;
+  if (Number.isFinite(max) && val > max) {
+    val = max;
+    clampedMax = true;
+  }
+  if (Number.isFinite(min) && val < min) {
+    val = min;
+    clampedMin = true;
+  }
+  if (clampedMax || (commit && (clampedMin || String(val) !== raw))) {
+    input.value = String(val);
+  }
+  return {value: val, clampedMax, clampedMin, max, min};
+}
+
 function numberField(text, name, initial, min, max) {
   const label = document.createElement("label");
   label.textContent = text;
   const input = document.createElement("input");
   input.type = "number";
   input.dataset.parameter = name;
+  input.dataset.default = String(initial);
   input.min = String(min);
   input.max = String(max);
   input.value = String(initial);
@@ -6267,7 +6300,10 @@ function readEffects(container) {
     .map(row => {
       const settings = buffSettingsFor(row);
       const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
-        [...(settings?.querySelectorAll("[data-parameter]") ?? [])].map(input => [input.dataset.parameter, Number(input.value)])
+        [...(settings?.querySelectorAll("[data-parameter]") ?? [])].map(input => [
+          input.dataset.parameter,
+          clampEffectParamInput(input).value,
+        ])
       );
       return {id: row.dataset.effect, level, seconds: duration, casterCount, performer};
     });
@@ -8021,7 +8057,10 @@ function applyEffectsRaw(containerId, savedList) {
       fs.disabled = isBuff;
       for (const input of fs.querySelectorAll("[data-parameter]")) {
         const val = savedParams[input.dataset.parameter];
-        if (val !== undefined && val !== null && val !== "") input.value = String(val);
+        if (val !== undefined && val !== null && val !== "") {
+          input.value = String(val);
+          clampEffectParamInput(input, {commit: true});
+        }
       }
     } else {
       cb.checked = false;
@@ -9168,9 +9207,15 @@ $("scenario").addEventListener("input", event => {
   const buffRow = event.target.closest("#extra-buffs .effect-row") ??
     (detailFields ? getBuffRow(detailFields.dataset.buff) : null);
   if (buffRow && event.target.matches("[data-parameter]")) {
+    const clampRes = clampEffectParamInput(event.target, {commit: false});
     updateBuffCard(buffRow);
     if (buffRow.dataset.effect === selectedBuffId) updateBuffDetailSummary(buffRow);
-    showBuffSaveFeedback(buffRow);
+    showBuffSaveFeedback(
+      buffRow,
+      clampRes.clampedMax
+        ? `數值上限為 ${clampRes.max}，已自動限制為 ${clampRes.max}。`
+        : "已即時儲存。"
+    );
     saveDpsSettings();
     scheduleAutoSim(260);
   }
@@ -9181,6 +9226,24 @@ $("scenario").addEventListener("input", event => {
   }
 });
 $("scenario").addEventListener("change", event => {
+  const detailFields = event.target.closest("#buff-detail-fields");
+  const buffRow = event.target.closest("#extra-buffs .effect-row") ??
+    (detailFields ? getBuffRow(detailFields.dataset.buff) : null);
+  if (buffRow && event.target.matches("[data-parameter]")) {
+    const clampRes = clampEffectParamInput(event.target, {commit: true});
+    updateBuffCard(buffRow);
+    if (buffRow.dataset.effect === selectedBuffId) updateBuffDetailSummary(buffRow);
+    if (clampRes.clampedMax || clampRes.clampedMin) {
+      showBuffSaveFeedback(
+        buffRow,
+        clampRes.clampedMax
+          ? `數值上限為 ${clampRes.max}，已自動限制為 ${clampRes.max}。`
+          : `數值下限為 ${clampRes.min}，已自動調整為 ${clampRes.min}。`
+      );
+    }
+    scheduleStats();
+    scheduleAutoSim(160);
+  }
   if (event.target.type !== "search") {
     scheduleSaveDpsSettings();
     saveStudioDraftIfDirty();
@@ -9309,11 +9372,17 @@ $("buff-detail-apply").onclick = () => {
     checkbox.checked = true;
     checkbox.dispatchEvent(new Event("change", {bubbles: true}));
   }
+  const settings = buffSettingsFor(row);
+  let clampedMsg = "";
+  for (const input of settings?.querySelectorAll("[data-parameter]") ?? []) {
+    const res = clampEffectParamInput(input, {commit: true});
+    if (res.clampedMax) clampedMsg = `數值上限為 ${res.max}，已自動限制為 ${res.max} 並套用。`;
+  }
   updateBuffDetailState();
   updateBuffCard(row);
   updateBuffDetailSummary(row);
   updateBuffSelectionUi();
-  showBuffSaveFeedback(row, "參數已即時儲存並套用。");
+  showBuffSaveFeedback(row, clampedMsg || "參數已即時儲存並套用。");
   scheduleStats();
   scheduleSaveDpsSettings();
   saveDpsSettings();

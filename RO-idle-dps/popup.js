@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-2";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-3";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -600,16 +600,42 @@ function buffCategoryOf(def) {
   return "skill";
 }
 
+function clampEffectParamInput(input, {commit = false} = {}) {
+  const min = input.min !== "" ? Number(input.min) : -Infinity;
+  const max = input.max !== "" ? Number(input.max) : Infinity;
+  const fallback = Number.isFinite(Number(input.dataset.default)) ? Number(input.dataset.default) : (Number.isFinite(min) ? min : 0);
+  const raw = String(input.value ?? "").trim();
+  if (raw === "") {
+    if (commit) input.value = String(fallback);
+    return fallback;
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num)) {
+    if (commit) input.value = String(fallback);
+    return fallback;
+  }
+  let val = Math.trunc(num);
+  const clampedMax = Number.isFinite(max) && val > max;
+  if (clampedMax) val = max;
+  const clampedMin = Number.isFinite(min) && val < min;
+  if (clampedMin) val = min;
+  if (clampedMax || (commit && (clampedMin || String(val) !== raw))) input.value = String(val);
+  return val;
+}
+
 function numberField(text, name, initial, min, max) {
   const label = document.createElement("label");
   label.textContent = text;
   const input = document.createElement("input");
   input.type = "number";
   input.dataset.parameter = name;
+  input.dataset.default = String(initial);
   input.min = String(min);
   input.max = String(max);
   input.value = String(initial);
   input.required = true;
+  input.addEventListener("input", () => clampEffectParamInput(input, {commit: false}));
+  input.addEventListener("change", () => clampEffectParamInput(input, {commit: true}));
   label.append(input);
   return label;
 }
@@ -695,7 +721,7 @@ function readEffects(container) {
     .filter(row => row.querySelector(".effect-toggle").checked)
     .map(row => {
       const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
-        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, Number(input.value)])
+        [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, clampEffectParamInput(input)])
       );
       return {id: row.dataset.effect, level, seconds: duration, casterCount, performer};
     });
