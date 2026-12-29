@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-4";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-5";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-6a36eff17-2";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-6a36eff17-2";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-6a36eff17-2";
@@ -5741,6 +5741,9 @@ function buffCategoryOf(def) {
 
 function clampEffectParamInput(input, {commit = false} = {}) {
   if (!input) return {value: 0, clampedMax: false, clampedMin: false, max: NaN, min: NaN};
+  if (input.tagName === "SELECT") {
+    return {value: String(input.value ?? ""), clampedMax: false, clampedMin: false, max: NaN, min: NaN};
+  }
   const min = input.min !== "" ? Number(input.min) : -Infinity;
   const max = input.max !== "" ? Number(input.max) : Infinity;
   const fallback = Number.isFinite(Number(input.dataset.default)) ? Number(input.dataset.default) : (Number.isFinite(min) ? min : 0);
@@ -5754,7 +5757,8 @@ function clampEffectParamInput(input, {commit = false} = {}) {
     if (commit) input.value = String(fallback);
     return {value: fallback, clampedMax: false, clampedMin: false, max, min};
   }
-  let val = Math.trunc(num);
+  const allowDecimal = Boolean(input.step && input.step !== "any" && Number(input.step) > 0 && !Number.isInteger(Number(input.step)));
+  let val = allowDecimal ? Math.round(num * 10) / 10 : Math.trunc(num);
   let clampedMax = false;
   let clampedMin = false;
   if (Number.isFinite(max) && val > max) {
@@ -5765,7 +5769,7 @@ function clampEffectParamInput(input, {commit = false} = {}) {
     val = min;
     clampedMin = true;
   }
-  if (clampedMax || (commit && (clampedMin || String(val) !== raw))) {
+  if (clampedMax || (commit && (clampedMin || (!allowDecimal && String(val) !== raw)))) {
     input.value = String(val);
   }
   return {value: val, clampedMax, clampedMin, max, min};
@@ -5945,6 +5949,33 @@ function effectRow(definition, isBuff = false) {
       settings.append(numberField(definition.lessonName, "lesson", 10, 0, 10));
     }
   }
+  if (definition.aeternaModes?.length) {
+    const modeLabel = document.createElement("label");
+    modeLabel.textContent = "天怒模式";
+    const modeSel = document.createElement("select");
+    modeSel.dataset.parameter = "aeternaMode";
+    for (const opt of definition.aeternaModes) {
+      modeSel.append(new Option(opt.label, opt.value));
+    }
+    modeSel.value = definition.aeternaDefaultMode ?? "every";
+    modeLabel.append(modeSel);
+
+    const intervalLabel = numberField("補放間隔（秒）", "aeternaInterval", definition.aeternaDefaultInterval ?? 3, 0.5, 60);
+    const intervalInput = intervalLabel.querySelector("input");
+    intervalInput.step = "0.5";
+    const syncAeternaFields = () => {
+      const isInterval = modeSel.value === "interval";
+      intervalLabel.hidden = !isInterval;
+      intervalInput.disabled = settings.disabled || !isInterval;
+    };
+    modeSel.addEventListener("change", () => {
+      syncAeternaFields();
+      updateMonsterStatusSummary();
+    });
+    settings.append(modeLabel, intervalLabel);
+    row._syncAeternaFields = syncAeternaFields;
+    syncAeternaFields();
+  }
   if (definition.hint) {
     const hint = document.createElement("p");
     hint.className = "effect-hint";
@@ -5981,6 +6012,7 @@ function effectRow(definition, isBuff = false) {
       scheduleAutoSim(160);
     } else {
       settings.hidden = settings.disabled = !select.checked;
+      row._syncAeternaFields?.();
       filterEffects("status");
     }
     updateBuffTabBadge();
@@ -6299,13 +6331,21 @@ function readEffects(container) {
     .sort((a, b) => Number(a.dataset.buffOrder ?? 0) - Number(b.dataset.buffOrder ?? 0))
     .map(row => {
       const settings = buffSettingsFor(row);
-      const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
+      const {level, seconds: duration, casterCount, aeternaMode, aeternaInterval, ...performer} = Object.fromEntries(
         [...(settings?.querySelectorAll("[data-parameter]") ?? [])].map(input => [
           input.dataset.parameter,
           clampEffectParamInput(input).value,
         ])
       );
-      return {id: row.dataset.effect, level, seconds: duration, casterCount, performer};
+      return {
+        id: row.dataset.effect,
+        level,
+        seconds: duration,
+        casterCount,
+        ...(aeternaMode ? {aeternaMode} : {}),
+        ...(aeternaMode === "interval" && aeternaInterval != null ? {aeternaInterval} : {}),
+        performer,
+      };
     });
 }
 
@@ -6379,7 +6419,17 @@ function updateMonsterStatusSummary() {
   if (!checkedRows.length) {
     summary.textContent = `${label}（未設定）`;
   } else {
-    const names = checkedRows.map(row => row.dataset.name);
+    const names = checkedRows.map(row => {
+      if (row.dataset.effect === "aeterna") {
+        const settings = buffSettingsFor(row);
+        const mode = settings?.querySelector('[data-parameter="aeternaMode"]')?.value ?? "every";
+        const interval = settings?.querySelector('[data-parameter="aeternaInterval"]')?.value ?? "3";
+        if (mode === "every") return `${row.dataset.name}（每下×2）`;
+        if (mode === "interval") return `${row.dataset.name}（每 ${interval} 秒）`;
+        return `${row.dataset.name}（僅首下）`;
+      }
+      return row.dataset.name;
+    });
     summary.textContent = `${label}（已套用 ${checkedRows.length} 項：${names.slice(0, 3).join("、")}${names.length > 3 ? "…" : ""}）`;
   }
   syncDummyQuickStatuses();
@@ -8067,9 +8117,11 @@ function applyEffectsRaw(containerId, savedList) {
           clampEffectParamInput(input, {commit: true});
         }
       }
+      row._syncAeternaFields?.();
     } else {
       cb.checked = false;
       fs.hidden = fs.disabled = true;
+      row._syncAeternaFields?.();
     }
     if (isBuff) updateBuffCard(row);
   }
@@ -9257,16 +9309,24 @@ $("scenario").addEventListener("change", event => {
   }
 });
 $("monster-statuses").addEventListener("input", event => {
+  if (event.target.matches("[data-parameter]")) clampEffectParamInput(event.target, {commit: false});
   if (event.target.type !== "search") {
     scheduleStats();
     scheduleSaveDpsSettings();
-    scheduleAutoSim(260);
+    scheduleAutoSim(360);
   }
   updateMonsterStatusSummary();
   updateMonsterPreview();
 });
 $("monster-statuses").addEventListener("change", event => {
-  if (event.target.type !== "search") scheduleSaveDpsSettings();
+  if (event.target.matches("[data-parameter]")) clampEffectParamInput(event.target, {commit: true});
+  if (event.target.type !== "search") {
+    updateMonsterStatusSummary();
+    updateMonsterPreview();
+    scheduleStats();
+    scheduleSaveDpsSettings();
+    scheduleAutoSim(160);
+  }
 });
 $("quick-active-buffs").onchange = () => { setAllActiveBuffs($("quick-active-buffs").checked); scheduleSaveDpsSettings(); scheduleAutoSim(160); };
 $("keep-active-buffs").onchange = () => { scheduleStats(); scheduleSaveDpsSettings(); };

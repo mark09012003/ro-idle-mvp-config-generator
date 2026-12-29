@@ -452,6 +452,15 @@ export function scenarioCatalog(snapshot: GameSnapshot) {
         : id === "gospelFlee" ? "聖音降迴避（FLEE 歸 0）"
         : STATUS_NAMES[id as MobStatusId],
       max,
+      ...(id === "aeterna" && {
+        aeternaModes: [
+          {value: "every", label: "每一下都有（常駐 ×2）"},
+          {value: "interval", label: "每隔指定秒數補放"},
+          {value: "once", label: "僅第一下（單次消耗）"},
+        ],
+        aeternaDefaultMode: "every",
+        aeternaDefaultInterval: 3,
+      }),
     })),
   };
 }
@@ -562,8 +571,9 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
   };
 }
 
+type AeternaMode = "once" | "every" | "interval";
 type SimOverrides = {critRate?: number | null; aspd?: number | null; hitRate?: number | null; allSkillsCanCrit?: boolean};
-type Effect = {id: string; level: number; seconds: number; casterCount?: number; performer?: Partial<PerformerCtx["stats"]> & {lesson?: number}};
+type Effect = {id: string; level: number; seconds: number; casterCount?: number; aeternaMode?: AeternaMode; aeternaInterval?: number; performer?: Partial<PerformerCtx["stats"]> & {lesson?: number}};
 type Scenario = {includeActive?: number[]; keepActiveBuffs?: boolean; keepAllBuffs?: boolean; infiniteSp?: boolean; simOverrides?: SimOverrides; buffs?: Effect[]; statuses?: Effect[]; autoBuffs?: boolean; ammoItemId?: number; equipOverrides?: EquipOverrides; dummy?: DummyConfig};
 
 function normalizeSimOverrides(raw?: SimOverrides): SimOverrides | null {
@@ -681,6 +691,26 @@ function initialBuffs(snapshot: GameSnapshot, scenario?: Scenario): ActiveBuff[]
   return buffs;
 }
 
+function parseAeternaConfig(effects?: Effect[], startTime = 0) {
+  const eff = (effects ?? []).find(e => e.id === "aeterna");
+  if (!eff) return null;
+  const duration = effectTime(eff, 1);
+  const mode: AeternaMode = eff.aeternaMode === "every" || eff.aeternaMode === "interval" || eff.aeternaMode === "once"
+    ? eff.aeternaMode
+    : "once";
+  const rawInterval = eff.aeternaInterval ?? 3;
+  if (mode === "interval" && (!Number.isFinite(rawInterval) || rawInterval < 0.5 || rawInterval > 60)) {
+    throw new Error("天使之怒補放間隔須為 0.5～60 秒。");
+  }
+  const intervalSec = Math.round(rawInterval * 10) / 10;
+  return {
+    mode,
+    intervalSec,
+    intervalMs: Math.max(500, Math.round(intervalSec * 1000)),
+    until: duration ? startTime + duration : NEVER,
+  };
+}
+
 function initialStatuses(effects: Effect[], time: number): MobStatuses {
   const status: MobStatuses = {};
   for (const effect of effects) {
@@ -690,6 +720,15 @@ function initialStatuses(effects: Effect[], time: number): MobStatuses {
     const duration = effectTime(effect, max);
     if ((id === "stone" && status.freeze) || (id === "freeze" && status.stone)) {
       throw new Error("冰凍與石化請擇一設定。");
+    }
+    if (id === "aeterna") {
+      const cfg = parseAeternaConfig([effect], time)!;
+      status.aeterna = {
+        lv: effect.level,
+        until: cfg.until,
+        ...(cfg.mode === "every" ? {persistent: true} : {}),
+      } as MobStatuses["aeterna"];
+      continue;
     }
     const nextTick = id === "poison" || id === "deadlyPoison" ? POISON_INTERVAL_MS
       : id === "bleeding" ? BLEEDING_TICK_MS : 0;
@@ -2325,6 +2364,10 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
       return Math.max(0, Math.floor(baseMs * (100 + bragiRate("delayRate")) / 100));
     }
     let nextGospelAt = gospelConfig ? state.time : NEVER;
+    const aeternaConfig = parseAeternaConfig(options.scenario?.statuses, state.time);
+    let nextAeternaAt = aeternaConfig?.mode === "interval" && state.time + aeternaConfig.intervalMs < aeternaConfig.until
+      ? state.time + aeternaConfig.intervalMs
+      : NEVER;
     function applyGospelPulse() {
       if (!gospelConfig) return;
       const lv = gospelConfig.lv;
@@ -2439,7 +2482,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
           casterActionAt = Math.max(state.time, casterReadyAt, nextSoulChangeAttemptAt);
         }
       }
-      const next = Math.min(engineTime, pulse?.at ?? NEVER, nextDefenseCheckAt, nextGospelAt, nextSoulChangeAt, casterActionAt, nextCasterHpRegenAt, nextCasterSpRegenAt, nextCasterHealAt, nextPartyBuffAt);
+      const next = Math.min(engineTime, pulse?.at ?? NEVER, nextDefenseCheckAt, nextGospelAt, nextAeternaAt, nextSoulChangeAt, casterActionAt, nextCasterHpRegenAt, nextCasterSpRegenAt, nextCasterHealAt, nextPartyBuffAt);
       if (next > duration || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
       moveTime(state, Math.max(state.time, next));
       if (nextPartyBuffAt === next) {
@@ -2511,6 +2554,18 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         pulse.at += pulse.interval;
         continue;
       }
+      if (aeternaConfig?.mode === "interval" && nextAeternaAt <= next) {
+        const nextAt = state.time + aeternaConfig.intervalMs;
+        nextAeternaAt = nextAt < aeternaConfig.until ? nextAt : NEVER;
+        if (current.hp > 0 && state.monsters.includes(current)) {
+          const st = current.status ?? (current.status = {});
+          if (!st.aeterna && !st.freeze && !st.stone) {
+            st.aeterna = {lv: 1, until: aeternaConfig.until};
+            record(`隊友補放 天使之怒（每 ${aeternaConfig.intervalSec} 秒）`, "player");
+          }
+        }
+        continue;
+      }
       if (gospelConfig && nextGospelAt <= next && nextGospelAt < engineTime) {
         const nextAt = state.time + 10000;
         nextGospelAt = nextAt < gospelConfig.until ? nextAt : NEVER;
@@ -2527,6 +2582,12 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
           record(`下一隻 ${monster.name} 進入戰鬥`, "monster");
           form = monster;
           current = replaceTarget(state, monster, options, logMobDefenseEvent);
+          if (aeternaConfig) {
+            if (state.time >= aeternaConfig.until) delete current.status?.aeterna;
+            else if (current.status?.aeterna) current.status.aeterna.until = aeternaConfig.until;
+            nextAeternaAt = aeternaConfig.mode === "interval" && state.time + aeternaConfig.intervalMs < aeternaConfig.until
+              ? state.time + aeternaConfig.intervalMs : NEVER;
+          }
           summonHp.clear();
           nextDefenseCheckAt = !counterattack && mobDefense ? state.time + defenseTickMs : NEVER;
           credited = 0;
@@ -2685,6 +2746,12 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         record(`下一隻 ${monster.name} 進入戰鬥`, "monster");
         form = monster;
         current = replaceTarget(state, monster, options, logMobDefenseEvent);
+        if (aeternaConfig) {
+          if (state.time >= aeternaConfig.until) delete current.status?.aeterna;
+          else if (current.status?.aeterna) current.status.aeterna.until = aeternaConfig.until;
+          nextAeternaAt = aeternaConfig.mode === "interval" && state.time + aeternaConfig.intervalMs < aeternaConfig.until
+            ? state.time + aeternaConfig.intervalMs : NEVER;
+        }
         summonHp.clear();
         nextDefenseCheckAt = !counterattack && mobDefense ? state.time + defenseTickMs : NEVER;
         credited = 0;
@@ -2936,12 +3003,25 @@ function evalFastDps(snapshot: GameSnapshot, options: Options, seed: number): nu
     let current = state.monsters[0];
     let form = monster;
     if (!current) continue;
+    const fastAeterna = parseAeternaConfig(fastOpts.scenario?.statuses, state.time);
+    let fastNextAeternaAt = fastAeterna?.mode === "interval" && state.time + fastAeterna.intervalMs < fastAeterna.until
+      ? state.time + fastAeterna.intervalMs : NEVER;
     for (let steps = 0; steps < 2500; steps++) {
       if (infiniteSp) state.character.sp = derived(state).maxSp;
       if (lockedBuffs) restoreLockedBuffs(state, lockedBuffs);
-      const next = nextEventTime(state);
+      const engineTime = nextEventTime(state);
+      const next = Math.min(engineTime, fastNextAeternaAt);
       if (next > duration || state.activity.kind === "stopped" || state.activity.kind === "dead") break;
       moveTime(state, Math.max(state.time, next));
+      if (fastAeterna?.mode === "interval" && fastNextAeternaAt <= next) {
+        const nextAt = state.time + fastAeterna.intervalMs;
+        fastNextAeternaAt = nextAt < fastAeterna.until ? nextAt : NEVER;
+        if (current.hp > 0 && state.monsters.includes(current)) {
+          const st = current.status ?? (current.status = {});
+          if (!st.aeterna && !st.freeze && !st.stone) st.aeterna = {lv: 1, until: fastAeterna.until};
+        }
+        continue;
+      }
       processAt(state, () => {});
       const transition = settleForm(current, form);
       if (transition) {
@@ -2953,6 +3033,12 @@ function evalFastDps(snapshot: GameSnapshot, options: Options, seed: number): nu
         if (state.character.hp <= 0) { current.hp = form.hp; break; }
         form = monster;
         current = replaceTarget(state, monster, fastOpts);
+        if (fastAeterna) {
+          if (state.time >= fastAeterna.until) delete current.status?.aeterna;
+          else if (current.status?.aeterna) current.status.aeterna.until = fastAeterna.until;
+          fastNextAeternaAt = fastAeterna.mode === "interval" && state.time + fastAeterna.intervalMs < fastAeterna.until
+            ? state.time + fastAeterna.intervalMs : NEVER;
+        }
       } else if (!state.monsters.includes(current) || current.monsterId !== form.id) {
         break;
       }

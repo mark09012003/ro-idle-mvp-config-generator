@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-4";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-5";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -174,7 +174,7 @@ function applyEffectsRaw(container, entries) {
   const map = new Map(entries.filter(e => e?.id).map(e => [e.id, e.params ?? {}]));
   for (const row of $(container).children) {
     const cb = row.querySelector(".effect-toggle");
-    const fs = row.querySelector(".effect-settings");
+    const fs = row.querySelector(".effect-parameters, .effect-settings");
     if (!cb || !fs) continue;
     const params = map.get(row.dataset.effect);
     if (params) {
@@ -182,11 +182,16 @@ function applyEffectsRaw(container, entries) {
       fs.hidden = fs.disabled = false;
       for (const input of row.querySelectorAll("[data-parameter]")) {
         const val = params[input.dataset.parameter];
-        if (val !== undefined && val !== null && val !== "") input.value = String(val);
+        if (val !== undefined && val !== null && val !== "") {
+          input.value = String(val);
+          clampEffectParamInput(input, {commit: true});
+        }
       }
+      row._syncAeternaFields?.();
     } else {
       cb.checked = false;
       fs.hidden = fs.disabled = true;
+      row._syncAeternaFields?.();
     }
   }
 }
@@ -603,6 +608,7 @@ function buffCategoryOf(def) {
 }
 
 function clampEffectParamInput(input, {commit = false} = {}) {
+  if (input.tagName === "SELECT") return String(input.value ?? "");
   const min = input.min !== "" ? Number(input.min) : -Infinity;
   const max = input.max !== "" ? Number(input.max) : Infinity;
   const fallback = Number.isFinite(Number(input.dataset.default)) ? Number(input.dataset.default) : (Number.isFinite(min) ? min : 0);
@@ -616,12 +622,13 @@ function clampEffectParamInput(input, {commit = false} = {}) {
     if (commit) input.value = String(fallback);
     return fallback;
   }
-  let val = Math.trunc(num);
+  const allowDecimal = Boolean(input.step && input.step !== "any" && Number(input.step) > 0 && !Number.isInteger(Number(input.step)));
+  let val = allowDecimal ? Math.round(num * 10) / 10 : Math.trunc(num);
   const clampedMax = Number.isFinite(max) && val > max;
   if (clampedMax) val = max;
   const clampedMin = Number.isFinite(min) && val < min;
   if (clampedMin) val = min;
-  if (clampedMax || (commit && (clampedMin || String(val) !== raw))) input.value = String(val);
+  if (clampedMax || (commit && (clampedMin || (!allowDecimal && String(val) !== raw)))) input.value = String(val);
   return val;
 }
 
@@ -682,6 +689,33 @@ function effectRow(definition, isBuff = false) {
       settings.append(numberField(definition.lessonName, "lesson", 10, 0, 10));
     }
   }
+  if (definition.aeternaModes?.length) {
+    const modeLabel = document.createElement("label");
+    modeLabel.textContent = "天怒模式";
+    const modeSel = document.createElement("select");
+    modeSel.dataset.parameter = "aeternaMode";
+    for (const opt of definition.aeternaModes) {
+      modeSel.append(new Option(opt.label, opt.value));
+    }
+    modeSel.value = definition.aeternaDefaultMode ?? "every";
+    modeLabel.append(modeSel);
+
+    const intervalLabel = numberField("補放間隔（秒）", "aeternaInterval", definition.aeternaDefaultInterval ?? 3, 0.5, 60);
+    const intervalInput = intervalLabel.querySelector("input");
+    intervalInput.step = "0.5";
+    const syncAeternaFields = () => {
+      const isInterval = modeSel.value === "interval";
+      intervalLabel.hidden = !isInterval;
+      intervalInput.disabled = settings.disabled || !isInterval;
+    };
+    modeSel.addEventListener("change", () => {
+      syncAeternaFields();
+      updateMonsterStatusSummary();
+    });
+    settings.append(modeLabel, intervalLabel);
+    row._syncAeternaFields = syncAeternaFields;
+    syncAeternaFields();
+  }
   if (definition.hint) {
     const hint = document.createElement("p");
     hint.className = "effect-hint";
@@ -690,6 +724,7 @@ function effectRow(definition, isBuff = false) {
   }
   select.onchange = () => {
     settings.hidden = settings.disabled = !select.checked;
+    row._syncAeternaFields?.();
     filterEffects(row.parentElement.id === "extra-buffs" ? "buff" : "status");
     updateBuffTabBadge();
   };
@@ -722,10 +757,18 @@ function readEffects(container) {
   return [...$(container).children]
     .filter(row => row.querySelector(".effect-toggle").checked)
     .map(row => {
-      const {level, seconds: duration, casterCount, ...performer} = Object.fromEntries(
+      const {level, seconds: duration, casterCount, aeternaMode, aeternaInterval, ...performer} = Object.fromEntries(
         [...row.querySelectorAll("[data-parameter]")].map(input => [input.dataset.parameter, clampEffectParamInput(input)])
       );
-      return {id: row.dataset.effect, level, seconds: duration, casterCount, performer};
+      return {
+        id: row.dataset.effect,
+        level,
+        seconds: duration,
+        casterCount,
+        ...(aeternaMode ? {aeternaMode} : {}),
+        ...(aeternaMode === "interval" && aeternaInterval != null ? {aeternaInterval} : {}),
+        performer,
+      };
     });
 }
 
@@ -789,7 +832,16 @@ function updateMonsterStatusSummary() {
   if (!checkedRows.length) {
     summary.textContent = `${label}（未設定）`;
   } else {
-    const names = checkedRows.map(row => row.dataset.name);
+    const names = checkedRows.map(row => {
+      if (row.dataset.effect === "aeterna") {
+        const mode = row.querySelector('[data-parameter="aeternaMode"]')?.value ?? "every";
+        const interval = row.querySelector('[data-parameter="aeternaInterval"]')?.value ?? "3";
+        if (mode === "every") return `${row.dataset.name}（每下×2）`;
+        if (mode === "interval") return `${row.dataset.name}（每 ${interval} 秒）`;
+        return `${row.dataset.name}（僅首下）`;
+      }
+      return row.dataset.name;
+    });
     summary.textContent = `${label}（已套用 ${checkedRows.length} 項：${names.slice(0, 3).join("、")}${names.length > 3 ? "…" : ""}）`;
   }
   syncDummyQuickStatuses();

@@ -377,6 +377,18 @@ replace_once(
       // 雜項傷害有屬性時（強酸火煙瓶投擲：無屬性，battle_calc_misc_attack 的 battle_attr_fix）每段乘屬性倍率；重力原野 IgnoreElement 不乘
       : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; const __rc = rollExtraSkillCrit(s.rng.combat, d, mob); let __per = Math.floor(e.misc(lv, d.total.int, mob) * em / 100); if (__rc.crit && __rc.critAtkRate) __per += Math.floor((__per * __rc.critAtkRate) / 100); return { kind: 'hit' as const, damage: __per * miscHits, elementMod: em, hits: miscHits, ...(__rc.crit ? { crit: true } : {}) }; })()""",
 )
+replace_once(
+    """  // 天使之怒（battle.cpp SC_AETERNA）：下一次受到的傷害 ×2
+  if (st.aeterna && dmg > 0) {
+    dmg *= 2;
+    endMobStatus(m, 'aeterna', emit);
+  }""",
+    """  // 天使之怒（battle.cpp SC_AETERNA）：下一次受到的傷害 ×2；Studio 支援常駐每下天怒（persistent）
+  if (st.aeterna && dmg > 0) {
+    dmg *= 2;
+    if (!(st.aeterna as { persistent?: boolean }).persistent) endMobStatus(m, 'aeterna', emit);
+  }""",
+)
 path.write_text(source)
 
 # Capture remaining HP before the game refills the same monster on transformation.
