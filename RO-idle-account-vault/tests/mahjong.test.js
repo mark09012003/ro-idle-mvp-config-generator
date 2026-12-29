@@ -375,3 +375,64 @@ test("pqTileToMjai maps playpq dragons (31=C, 32=F, 33=P) & red fives accurately
   assert.equal(fb.source, "fallback");
   assert.equal(fb.action.tile, T["9p"]);
 });
+
+test("createMjaiHandTracker emits lossless chronological MJAI stream across draws, discards, and open melds", async () => {
+  const MJ = await import("../tools/mahjong.mjs");
+
+  const tracker = MJ.createMjaiHandTracker();
+  const base13 = parseHand("1m 2m 3m 4p 0p 6p 7s 8s 9s E E S W");
+  const hand14 = [...base13, T["5m"]];
+
+  // Turn 0: Dealer (seat 0) draws 5m
+  const mine0 = {
+    id: 1, rules: "jp", seat: 0,
+    match: {
+      handNo: 1, seq: 0, pot: 0,
+      seats: [{ points: 25000 }, { points: 25000 }, { points: 25000 }, { points: 25000 }],
+      hand: {
+        stage: "discard", turn: 0, roundWind: 0, kyoku: 0, honba: 0, dealer: 0,
+        doraIndicators: [T["1m"]],
+        players: [
+          { hand: hand14, drawn: T["5m"], melds: [], river: [], riichi: false },
+          { hand: [], melds: [], river: [], riichi: false },
+          { hand: [], melds: [], river: [], riichi: false },
+          { hand: [], melds: [], river: [], riichi: false },
+        ],
+      },
+    },
+  };
+  const evs0 = tracker.ingest(mine0);
+  assert.ok(Array.isArray(evs0));
+  assert.equal(evs0[0].type, "start_game");
+  assert.equal(evs0[1].type, "start_kyoku");
+  assert.equal(evs0[1].tehais[0].length, 13);
+  assert.deepEqual(evs0[2], { type: "tsumo", actor: 0, pai: "5m" });
+
+  // Turn 1: Seat 0 discards W (tedashi), Seat 1 discards P (taken by Seat 2 Pon!), Seat 2 discards 9m, Seat 3 discards N, Seat 0 draws 2p
+  const mine1 = {
+    id: 1, rules: "jp", seat: 0,
+    match: {
+      handNo: 1, seq: 5, pot: 0,
+      seats: [{ points: 25000 }, { points: 25000 }, { points: 25000 }, { points: 25000 }],
+      hand: {
+        stage: "discard", turn: 0, roundWind: 0, kyoku: 0, honba: 0, dealer: 0,
+        doraIndicators: [T["1m"]],
+        players: [
+          { hand: [...base13.filter(t => t !== T.W), T["5m"], T["2p"]], drawn: T["2p"], melds: [], river: [{ t: T.W, tsumogiri: false }], riichi: false },
+          { hand: [], melds: [], river: [{ t: T.P, taken: true, tsumogiri: false }], riichi: false },
+          { hand: [], melds: [{ type: "pon", tiles: [T.P, T.P, T.P], claimed: T.P }], river: [{ t: T["9m"], tsumogiri: false }], riichi: false },
+          { hand: [], melds: [], river: [{ t: T.N, tsumogiri: true }], riichi: false },
+        ],
+      },
+    },
+  };
+  const evs1 = tracker.ingest(mine1);
+  assert.ok(Array.isArray(evs1));
+  const ponEv = evs1.find(e => e.type === "pon");
+  assert.deepEqual(ponEv, { type: "pon", actor: 2, target: 1, pai: "P", consumed: ["P", "P"] });
+  assert.deepEqual(evs1[evs1.length - 1], { type: "tsumo", actor: 0, pai: "2p" });
+
+  // Mid-hand resume (already has melds) cleanly returns null -> triggers snapshot reconstruction
+  const midTracker = MJ.createMjaiHandTracker();
+  assert.equal(midTracker.ingest(mine1), null);
+});

@@ -27,6 +27,302 @@ export function pqTileToMjai(t) {
   return "?";
 }
 
+function splitPlaypqMeldForMjai(meld) {
+  const mType = String(meld?.type || "");
+  const raw = Array.isArray(meld?.tiles) ? meld.tiles.map(Number) : [];
+  if (raw.length === 0) return { type: mType, pai: "?", consumed: [] };
+  if (mType === "ankan") {
+    return { type: "ankan", pai: pqTileToMjai(raw[0]), consumed: raw.slice(0, 4).map(pqTileToMjai) };
+  }
+  const copy = raw.slice();
+  let called;
+  if (meld?.claimed != null && copy.includes(Number(meld.claimed))) {
+    called = Number(meld.claimed);
+    copy.splice(copy.indexOf(called), 1);
+  } else {
+    called = copy.shift();
+  }
+  const mjaiType = mType === "minkan" ? "daiminkan" : mType;
+  const want = mjaiType === "daiminkan" || mjaiType === "kakan" ? 3 : 2;
+  return { type: mjaiType, pai: pqTileToMjai(called), calledRaw: called, consumed: copy.slice(0, want).map(pqTileToMjai) };
+}
+
+/**
+ * Tracks a single playpq.com JP Mahjong hand across polls/acts and emits a lossless
+ * chronological MJAI event stream (exact turn-by-turn tedashi/tsumogiri, exact meld
+ * turns & targets, exact kan-dora timing). Returns null when resumed mid-hand so the
+ * Mortal bridge seamlessly falls back to verified snapshot reconstruction.
+ */
+export function createMjaiHandTracker() {
+  let state = null;
+
+  function reset() {
+    state = null;
+  }
+
+  function initFromHand(mine, handKey) {
+    const match = mine?.match;
+    const hand = match?.hand;
+    const mySeat = Number(mine?.seat);
+    const players = hand?.players || [];
+    const me = players[mySeat];
+    if (!me || !Array.isArray(me.hand)) {
+      state = { handKey, valid: false, events: [] };
+      return;
+    }
+
+    // Only build a lossless stream if we caught the very start of the hand (no melds yet, <=1 discard per opp, 0 by us)
+    const anyMelds = players.some(p => (p?.melds?.length || 0) > 0);
+    const myRiverLen = me.river?.length || 0;
+    const maxOppRiver = Math.max(0, ...players.map((p, idx) => (idx === mySeat ? 0 : (p?.river?.length || 0))));
+    if (anyMelds || myRiverLen > 0 || maxOppRiver > 1) {
+      state = { handKey, valid: false, events: [] };
+      return;
+    }
+
+    const baseHand = me.hand.map(Number);
+    let initialDrawn = null;
+    if (hand.stage === "discard" && Number(hand.turn) === mySeat && baseHand.length === 14) {
+      if (me.drawn != null && baseHand.includes(Number(me.drawn))) {
+        initialDrawn = Number(me.drawn);
+        baseHand.splice(baseHand.indexOf(initialDrawn), 1);
+      } else {
+        initialDrawn = baseHand.pop();
+      }
+    }
+    if (baseHand.length !== 13) {
+      state = { handKey, valid: false, events: [] };
+      return;
+    }
+
+    const oya = Number(hand.dealer ?? 0);
+    const doraInds = Array.isArray(hand.doraIndicators) && hand.doraIndicators.length ? hand.doraIndicators : [0];
+    const scores = Array.from({ length: 4 }, (_, i) => Number(match.seats?.[i]?.points ?? 25000));
+    const tehais = Array.from({ length: 4 }, (_, i) => (i === mySeat ? baseHand.map(pqTileToMjai) : Array(13).fill("?")));
+
+    const events = [
+      { type: "start_game" },
+      {
+        type: "start_kyoku",
+        bakaze: MJAI_WINDS[Number(hand.roundWind ?? 0) % 4] || "E",
+        dora_marker: pqTileToMjai(doraInds[0]),
+        kyoku: Number(hand.kyoku ?? 0) + 1,
+        honba: Number(hand.honba ?? 0),
+        kyotaku: Math.max(0, Math.floor(Number(match.pot ?? 0) / 1000)),
+        oya,
+        scores,
+        tehais,
+      },
+    ];
+
+    state = {
+      handKey,
+      mySeat,
+      valid: true,
+      events,
+      seenRiverLen: [0, 0, 0, 0],
+      seenMeldLen: [0, 0, 0, 0],
+      seenDoraLen: 1,
+      riichiSent: [false, false, false, false],
+      pendingReachAccept: [false, false, false, false],
+      skipNextTsumo: [false, false, false, false],
+      myTsumoPending: false,
+      lastActor: (oya + 3) % 4,
+    };
+  }
+
+  function emitDiscard(s, r) {
+    const pai = pqTileToMjai(r.t);
+    const isMe = s === state.mySeat;
+    if (state.skipNextTsumo[s]) {
+      state.skipNextTsumo[s] = false;
+    } else if (isMe) {
+      if (!state.myTsumoPending) {
+        state.events.push({ type: "tsumo", actor: s, pai });
+      }
+      state.myTsumoPending = false;
+    } else {
+      state.events.push({ type: "tsumo", actor: s, pai: "?" });
+    }
+
+    const declRiichi = Boolean(r.riichi) && !state.riichiSent[s];
+    if (declRiichi) {
+      state.events.push({ type: "reach", actor: s });
+      state.riichiSent[s] = true;
+      state.pendingReachAccept[s] = true;
+    }
+    state.events.push({
+      type: "dahai",
+      actor: s,
+      pai,
+      tsumogiri: Boolean(r.tsumogiri),
+    });
+    if (state.pendingReachAccept[s] && !r.taken) {
+      state.events.push({ type: "reach_accepted", actor: s });
+      state.pendingReachAccept[s] = false;
+    }
+    state.seenRiverLen[s] += 1;
+    state.lastActor = s;
+  }
+
+  function ingest(mine) {
+    const match = mine?.match;
+    const hand = match?.hand;
+    if (!match || !hand || mine.rules !== "jp") return null;
+    const handKey = `${mine.id}:${match.handNo}:${hand.roundWind}:${hand.kyoku}:${hand.honba}`;
+    if (!state || state.handKey !== handKey) {
+      initFromHand(mine, handKey);
+    }
+    if (!state?.valid) return null;
+
+    const mySeat = state.mySeat;
+    const players = hand.players || [];
+    let guard = 0;
+
+    while (guard++ < 40) {
+      // Check for any newly appeared meld first (match it to its triggering `taken` river tile!)
+      let meldSeat = -1;
+      for (let off = 1; off <= 4; off++) {
+        const s = (state.lastActor + off) % 4;
+        if ((players[s]?.melds?.length || 0) > state.seenMeldLen[s]) {
+          meldSeat = s;
+          break;
+        }
+      }
+
+      if (meldSeat >= 0) {
+        const meld = players[meldSeat].melds[state.seenMeldLen[meldSeat]];
+        const parsed = splitPlaypqMeldForMjai(meld);
+
+        if (parsed.type === "ankan" || parsed.type === "kakan") {
+          // Flush any pending river tiles before meldSeat's turn
+          let flushes = 0;
+          while (flushes++ < 4) {
+            const nextSeat = (state.lastActor + 1) % 4;
+            if (nextSeat === meldSeat) break;
+            const rv = players[nextSeat]?.river || [];
+            if (rv.length > state.seenRiverLen[nextSeat]) {
+              emitDiscard(nextSeat, rv[state.seenRiverLen[nextSeat]]);
+            } else {
+              break;
+            }
+          }
+          if (meldSeat !== mySeat) {
+            state.events.push({ type: "tsumo", actor: meldSeat, pai: "?" });
+          } else if (!state.myTsumoPending) {
+            state.events.push({ type: "tsumo", actor: meldSeat, pai: parsed.pai });
+          } else {
+            state.myTsumoPending = false;
+          }
+          if (parsed.type === "ankan") {
+            state.events.push({ type: "ankan", actor: meldSeat, consumed: parsed.consumed });
+          } else {
+            state.events.push({ type: "kakan", actor: meldSeat, pai: parsed.pai, consumed: parsed.consumed });
+          }
+          state.seenMeldLen[meldSeat] += 1;
+          state.lastActor = meldSeat;
+          continue;
+        }
+
+        // Open call (chi / pon / daiminkan): find the seat whose next unseen `taken` discard matches `calledRaw`
+        let callerFrom = -1;
+        for (let off = 1; off <= 4; off++) {
+          const s = (state.lastActor + off) % 4;
+          if (s === meldSeat) continue;
+          const rv = players[s]?.river || [];
+          const nextR = rv[state.seenRiverLen[s]];
+          if (nextR && nextR.taken && (parsed.calledRaw == null || Number(nextR.t) === parsed.calledRaw)) {
+            callerFrom = s;
+            break;
+          }
+        }
+        if (callerFrom < 0) {
+          // Could not uniquely identify source discard -> fall back to snapshot reconstruction cleanly
+          state.valid = false;
+          return null;
+        }
+
+        // Flush any turns between lastActor and callerFrom first
+        let flushes = 0;
+        while (flushes++ < 4) {
+          const nextSeat = (state.lastActor + 1) % 4;
+          const rv = players[nextSeat]?.river || [];
+          if (rv.length > state.seenRiverLen[nextSeat]) {
+            emitDiscard(nextSeat, rv[state.seenRiverLen[nextSeat]]);
+            if (nextSeat === callerFrom) break;
+          } else {
+            break;
+          }
+        }
+        if (state.lastActor !== callerFrom) {
+          state.valid = false;
+          return null;
+        }
+
+        state.events.push({
+          type: parsed.type,
+          actor: meldSeat,
+          target: callerFrom,
+          pai: parsed.pai,
+          consumed: parsed.consumed,
+        });
+        if (state.pendingReachAccept[callerFrom]) {
+          state.events.push({ type: "reach_accepted", actor: callerFrom });
+          state.pendingReachAccept[callerFrom] = false;
+        }
+        state.seenMeldLen[meldSeat] += 1;
+        state.lastActor = meldSeat;
+        if (parsed.type === "chi" || parsed.type === "pon") {
+          state.skipNextTsumo[meldSeat] = true;
+        }
+        continue;
+      }
+
+      // Otherwise advance next clockwise river discard
+      let advanced = false;
+      for (let off = 1; off <= 4; off++) {
+        const s = (state.lastActor + off) % 4;
+        const rv = players[s]?.river || [];
+        if (rv.length > state.seenRiverLen[s]) {
+          // Hold back the final claim discard ONLY if we're not supposed to emit reach_accepted yet
+          emitDiscard(s, rv[state.seenRiverLen[s]]);
+          advanced = true;
+          break;
+        }
+      }
+      if (!advanced) break;
+    }
+
+    // Emit any newly flipped kan dora indicators
+    const doraInds = Array.isArray(hand.doraIndicators) ? hand.doraIndicators : [];
+    while (state.seenDoraLen < doraInds.length) {
+      state.events.push({ type: "dora", dora_marker: pqTileToMjai(doraInds[state.seenDoraLen]) });
+      state.seenDoraLen += 1;
+    }
+
+    // Emit our own live draw when it's our discard turn (and we didn't just chi/pon!)
+    const me = players[mySeat];
+    if (
+      hand.stage === "discard" &&
+      Number(hand.turn) === mySeat &&
+      me?.drawn != null &&
+      !state.myTsumoPending &&
+      !state.skipNextTsumo[mySeat]
+    ) {
+      state.events.push({ type: "tsumo", actor: mySeat, pai: pqTileToMjai(me.drawn) });
+      state.myTsumoPending = true;
+    }
+
+    return state.events.slice();
+  }
+
+  function getEvents() {
+    return state?.valid ? state.events.slice() : null;
+  }
+
+  return { reset, ingest, getEvents };
+}
+
 const RED_BASE = [4, 13, 22];
 const NUM_LABELS = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
 const SUIT_LABELS = ["萬", "筒", "索"];

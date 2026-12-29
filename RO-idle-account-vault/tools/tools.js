@@ -79,6 +79,7 @@ import {
   buildCreateJpRoomPayload,
   checkMortalBridge,
   chooseMahjongAction,
+  createMjaiHandTracker,
   decideWithMortalBridge,
   formatTile,
   logMahjongOutcomeToBridge,
@@ -3370,8 +3371,9 @@ async function refreshMortalBridgeStatus() {
   mjBridgeStatusEl.classList.remove("is-online");
   const res = await checkMortalBridge();
   if (res.ok) {
+    const ver = res.data?.version ? `v${res.data.version}` : "v3";
     const avg = res.data?.avgMs ? ` · 平均 ${res.data.avgMs}ms` : "";
-    mjBridgeStatusEl.textContent = `● Mortal v3 已連線${avg}`;
+    mjBridgeStatusEl.textContent = `● Mortal ${ver} 已連線${avg}`;
     mjBridgeStatusEl.classList.add("is-online");
     return true;
   }
@@ -4221,6 +4223,60 @@ async function runMahjongAuto() {
   let stopReason = "";
   const settledMatchKeys = new Set();
   const loggedHandKeys = new Set();
+  const mjaiTracker = createMjaiHandTracker();
+  let lastHandSnap = null; // { roomId, handNo, handKey, kyoku, scores }
+
+  function recordHandIfFinished(mineObj) {
+    const m = mineObj?.match;
+    const h = m?.hand;
+    if (!m || !h) return;
+    const mySeat = mineObj.seat;
+    const wName = ["E", "S", "W", "N"][Number(h.roundWind ?? 0) % 4] || "E";
+    const kyoku = `${wName}${Number(h.kyoku ?? 0) + 1}-${Number(h.honba ?? 0)}`;
+    const handKey = `${mineObj.id}:${m.handNo}:${h.roundWind}:${h.kyoku}:${h.honba}`;
+    const curScores = (m.seats || []).map(s => Number(s?.points ?? s?.stack ?? 25000));
+
+    // If handNo jumped without seeing handOver, infer and log previous hand's score delta!
+    if (lastHandSnap && lastHandSnap.roomId === mineObj.id && lastHandSnap.handKey !== handKey && !loggedHandKeys.has(lastHandSnap.handKey)) {
+      loggedHandKeys.add(lastHandSnap.handKey);
+      const deltas = curScores.map((pt, idx) => pt - (lastHandSnap.scores[idx] ?? 25000));
+      const myDelta = deltas[mySeat] || 0;
+      const maxPos = Math.max(...deltas);
+      const myWon = myDelta > 0 && myDelta === maxPos && myDelta >= 1000;
+      const losers = deltas.filter(d => d < 0).length;
+      const myDealtIn = myDelta < 0 && losers === 1 && myDelta <= -1000;
+      void logMahjongOutcomeToBridge({
+        kind: "hand",
+        inferred: true,
+        roomId: lastHandSnap.roomId,
+        handNo: lastHandSnap.handNo,
+        kyoku: lastHandSnap.kyoku,
+        wallCount: null,
+        mySeat,
+        myDelta,
+        deltas,
+        exhausted: maxPos <= 3000 && deltas.every(d => d === 0 || Math.abs(d) === 1000 || Math.abs(d) === 1500 || Math.abs(d) === 3000),
+        myWon,
+        mySelfDraw: myWon && losers >= 3,
+        myDealtIn,
+        dealInTile: null,
+        winnerYaku: [],
+        wins: [],
+      });
+    }
+
+    if (h.result && !loggedHandKeys.has(handKey)) {
+      loggedHandKeys.add(handKey);
+      const hOut = summarizeJpHandOutcome(h, mySeat, { roomId: mineObj.id, handNo: m.handNo });
+      if (hOut) void logMahjongOutcomeToBridge(hOut);
+    }
+
+    if (m.phase === "playing" && h.stage !== "over") {
+      if (!lastHandSnap || lastHandSnap.roomId !== mineObj.id || lastHandSnap.handKey !== handKey) {
+        lastHandSnap = { roomId: mineObj.id, handNo: m.handNo, handKey, kyoku, scores: curScores };
+      }
+    }
+  }
 
   try {
     await mahjongRequestWithRetry(roleId);
@@ -4249,15 +4305,12 @@ async function runMahjongAuto() {
       if (mine && mine.rules === "jp" && mine.status === "playing" && mine.match) {
         const match = mine.match;
         const mySeat = mine.seat;
-        const matchKey = `${mine.id}:${match.handNo}:${match.seq}:${match.phase}`;
+        recordHandIfFinished(mine);
+        mjaiTracker.ingest(mine);
 
         if (match.phase === "matchOver") {
-          const handKey = `${mine.id}:${match.handNo}:${match.hand?.roundWind}:${match.hand?.kyoku}:${match.hand?.honba}`;
-          if (match.hand?.result && !loggedHandKeys.has(handKey)) {
-            loggedHandKeys.add(handKey);
-            const hOut = summarizeJpHandOutcome(match.hand, mySeat, { roomId: mine.id, handNo: match.handNo });
-            if (hOut) void logMahjongOutcomeToBridge(hOut);
-          }
+          mjaiTracker.reset();
+          lastHandSnap = null;
           const finishKey = `${mine.id}:${match.handNo}:${(match.seats || []).map(s => s?.points ?? s?.stack ?? 0).join(",")}`;
           if (!settledMatchKeys.has(finishKey)) {
             settledMatchKeys.add(finishKey);
@@ -4322,12 +4375,6 @@ async function runMahjongAuto() {
           const myPts = Number(match.seats?.[mySeat]?.points ?? 25000);
 
           if (match.phase === "handOver" || hand.stage === "over") {
-            const handKey = `${mine.id}:${match.handNo}:${hand.roundWind}:${hand.kyoku}:${hand.honba}`;
-            if (hand.result && !loggedHandKeys.has(handKey)) {
-              loggedHandKeys.add(handKey);
-              const hOut = summarizeJpHandOutcome(hand, mySeat, { roomId: mine.id, handNo: match.handNo });
-              if (hOut) void logMahjongOutcomeToBridge(hOut);
-            }
             bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 結算中（${myPts.toLocaleString()} 點），等待下一局…`;
             await sleepInterruptible(650);
             if (bjStopMode === "immediate") break;
@@ -4339,6 +4386,7 @@ async function runMahjongAuto() {
             const decision = mjPrefs.strategy === "mortal"
               ? await decideWithMortalBridge(match, mySeat, {
                   fallbackStrategy: "balanced",
+                  mjaiEvents: mjaiTracker.getEvents(),
                   meta: { roomId: mine.id, handNo: match.handNo, tier: mine.tier, length: mine.length },
                 })
               : chooseMahjongAction(match, mySeat, { strategy: mjPrefs.strategy });
@@ -4348,6 +4396,10 @@ async function runMahjongAuto() {
               if (bjStopMode === "immediate") break;
               try {
                 await mahjongRequestWithRetry(roleId, "act", { seq: match.seq, action: decision.action });
+                if (mahjongState?.mine) {
+                  recordHandIfFinished(mahjongState.mine);
+                  mjaiTracker.ingest(mahjongState.mine);
+                }
               } catch (actErr) {
                 // Stale seq or turn already advanced by server -> refresh state and keep playing
                 await mahjongRequestWithRetry(roleId);

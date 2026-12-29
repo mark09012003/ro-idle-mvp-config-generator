@@ -24,16 +24,35 @@ from typing import Any
 
 import numpy as np
 import onnxruntime as ort
-import mjai.mlibriichi as libriichi
+
+DEFAULT_V4_MODEL = Path.home() / ".pq-mortal-bridge" / "models" / "mortal4-s42.onnx"
+DEFAULT_V3_MODEL = Path.home() / ".pq-mortal-bridge" / "models" / "mortal3.onnx"
+
+# Prefer native libriichi v4 (`import libriichi`) + Mortal-S42 v4 ONNX ([1012, 34] with sp features),
+# falling back automatically to mjai.mlibriichi v3 + mortal3.onnx ([934, 34]).
+try:
+    import libriichi  # type: ignore
+    _HAS_V4_LIB = int(getattr(libriichi.consts, "MAX_VERSION", 3)) >= 4
+except Exception:
+    import mjai.mlibriichi as libriichi  # type: ignore
+    _HAS_V4_LIB = False
 
 HOST = os.environ.get("MORTAL_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MORTAL_BRIDGE_PORT", "8789"))
-DEFAULT_MODEL = Path.home() / ".pq-mortal-bridge" / "models" / "mortal3.onnx"
-MODEL_PATH = Path(os.environ.get("MORTAL_MODEL_PATH", str(DEFAULT_MODEL)))
+
+if os.environ.get("MORTAL_MODEL_PATH"):
+    MODEL_PATH = Path(os.environ["MORTAL_MODEL_PATH"])
+    OBS_VERSION = int(os.environ.get("MORTAL_OBS_VERSION", "4" if (_HAS_V4_LIB and "mortal4" in MODEL_PATH.name or "s42" in MODEL_PATH.name.lower()) else "3"))
+elif _HAS_V4_LIB and DEFAULT_V4_MODEL.exists() and DEFAULT_V4_MODEL.stat().st_size > 1_000_000:
+    MODEL_PATH = DEFAULT_V4_MODEL
+    OBS_VERSION = 4
+else:
+    MODEL_PATH = DEFAULT_V3_MODEL
+    OBS_VERSION = 3
+
 LOG_DIR = Path(os.environ.get("MORTAL_LOG_DIR", str(Path.home() / ".pq-mortal-bridge" / "logs")))
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG_LOCK = threading.Lock()
-OBS_VERSION = 3
 
 
 def _today_tag() -> str:
@@ -639,6 +658,50 @@ def reconstruct_state_from_snapshot(match: dict[str, Any], my_seat: int) -> tupl
     return ps, diag
 
 
+def build_state_from_stream(
+    match: dict[str, Any],
+    my_seat: int,
+    mjai_events: list[dict[str, Any]],
+) -> tuple[libriichi.state.PlayerState | None, dict[str, Any]]:
+    """
+    Replays a lossless chronological MJAI event stream into libriichi PlayerState
+    and strictly verifies `ps.tehai` matches `match.hand.players[my_seat].hand`.
+    """
+    if not isinstance(mjai_events, list) or len(mjai_events) < 2:
+        return None, {"streamError": "empty"}
+    my_seat = int(my_seat)
+    hand = match.get("hand") or {}
+    players = hand.get("players") or []
+    me = players[my_seat] if my_seat < len(players) else {}
+    my_hand_raw = [int(x) for x in (me.get("hand") or [])]
+
+    ps = libriichi.state.PlayerState(my_seat)
+    try:
+        for ev in mjai_events:
+            ps.update(json.dumps(ev, separators=(",", ":")))
+    except Exception as exc:
+        return None, {"streamError": str(exc)}
+
+    expected_counts = [0] * 34
+    for t in my_hand_raw:
+        b = pq_to_libriichi_base34(t)
+        if 0 <= b < 34:
+            expected_counts[b] += 1
+    actual_tehai = list(ps.tehai)
+    if actual_tehai != expected_counts:
+        return None, {"streamError": "tehai_mismatch"}
+
+    diag = {
+        "stateMode": "stream",
+        "handExact": True,
+        "streamLen": len(mjai_events),
+        "shanten": int(ps.shanten),
+        "furiten": bool(ps.at_furiten),
+        "errors": [],
+    }
+    return ps, diag
+
+
 class MortalEngine:
     def __init__(self, model_path: Path):
         self.model_path = model_path
@@ -649,6 +712,8 @@ class MortalEngine:
         self.total_calls = 0
         self.total_ms = 0.0
         self.mismatches = 0
+        self.stream_hits = 0
+        self.reconstructed_hits = 0
         self.load_error: str | None = None
         self._load()
 
@@ -749,22 +814,7 @@ class MortalEngine:
             "claim": {"from": claim.get("from"), "tile": format_tile_zh(claim_tile)} if stage == "claim" and claim_tile is not None else None,
         }
 
-        ps, diag = reconstruct_state_from_snapshot(match, my_seat)
-
-        # NEVER run Mortal on a mismatched hand state! Fall back cleanly instead of throwing random tiles.
-        if not diag["handExact"]:
-            self.mismatches += 1
-            print(f"[mortal-bridge] hand mismatch, falling back: {diag}", flush=True)
-            append_jsonl("decisions", {**log_base, "ok": False, "error": "handExact=False", "diag": diag})
-            return {
-                "ok": False,
-                "error": f"狀態重構不一致（已交由內建AI保護）",
-                "diag": diag,
-            }
-
-        obs, raw_mask = ps.encode_obs(OBS_VERSION, False)
-
-        # Map every playpq.com legal action to Mortal's 46-action space
+        # Map every playpq.com legal action to Mortal's 46-action space FIRST so we can verify stream vs snapshot overlap
         idx_to_legal: dict[int, dict[str, Any]] = {}
         riichi_discards: dict[int, dict[str, Any]] = {}
         kan_actions: dict[int, dict[str, Any]] = {}
@@ -805,19 +855,52 @@ class MortalEngine:
         for idx in idx_to_legal:
             pq_mask[idx] = True
 
-        # Verify raw_mask overlaps with pq_mask (ensures PlayerState is in the exact matching stage!)
-        overlap = pq_mask & raw_mask
-        if not np.any(overlap):
-            self.mismatches += 1
-            print(f"[mortal-bridge] stage/mask mismatch (stage={stage}), falling back: {diag}", flush=True)
-            append_jsonl("decisions", {**log_base, "ok": False, "error": "maskMismatch", "diag": diag})
-            return {
-                "ok": False,
-                "error": "盤面階段不一致（已交由內建AI保護）",
-                "diag": diag,
-            }
+        # Primary: lossless chronological MJAI event stream! Fallback: verified snapshot reconstruction!
+        ps = None
+        diag: dict[str, Any] = {}
+        obs = None
+        overlap = None
 
-        # Feed `overlap` (strictly legal in BOTH playpq.com AND mlibriichi!) so Mortal's mask matches its training distribution!
+        mjai_events = payload.get("mjaiEvents")
+        if isinstance(mjai_events, list) and mjai_events:
+            ps_s, diag_s = build_state_from_stream(match, my_seat, mjai_events)
+            if ps_s is not None:
+                try:
+                    obs_s, raw_s = ps_s.encode_obs(OBS_VERSION, False)
+                    ov_s = pq_mask & raw_s
+                    if np.any(ov_s):
+                        ps, diag, obs, overlap = ps_s, diag_s, obs_s, ov_s
+                        self.stream_hits += 1
+                except Exception:
+                    pass
+
+        if ps is None:
+            ps_r, diag_r = reconstruct_state_from_snapshot(match, my_seat)
+            diag_r["stateMode"] = "reconstructed"
+            if not diag_r["handExact"]:
+                self.mismatches += 1
+                print(f"[mortal-bridge] hand mismatch, falling back: {diag_r}", flush=True)
+                append_jsonl("decisions", {**log_base, "ok": False, "error": "handExact=False", "diag": diag_r})
+                return {
+                    "ok": False,
+                    "error": "狀態重構不一致（已交由內建AI保護）",
+                    "diag": diag_r,
+                }
+            obs_r, raw_r = ps_r.encode_obs(OBS_VERSION, False)
+            ov_r = pq_mask & raw_r
+            if not np.any(ov_r):
+                self.mismatches += 1
+                print(f"[mortal-bridge] stage/mask mismatch (stage={stage}), falling back: {diag_r}", flush=True)
+                append_jsonl("decisions", {**log_base, "ok": False, "error": "maskMismatch", "diag": diag_r})
+                return {
+                    "ok": False,
+                    "error": "盤面階段不一致（已交由內建AI保護）",
+                    "diag": diag_r,
+                }
+            ps, diag, obs, overlap = ps_r, diag_r, obs_r, ov_r
+            self.reconstructed_hits += 1
+
+        # Feed `overlap` (strictly legal in BOTH playpq.com AND libriichi!) so Mortal's mask matches its training distribution!
         q = self.infer_q(obs, overlap)
         masked_q = np.where(overlap, q, -1e9)
         best_idx = int(np.argmax(masked_q))
@@ -947,10 +1030,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 {
                     "ok": ENGINE.ready,
                     "ready": ENGINE.ready,
-                    "engine": "mortal-v3-onnx",
+                    "engine": f"mortal-v{OBS_VERSION}-onnx",
                     "model": MODEL_PATH.name,
                     "version": OBS_VERSION,
+                    "obsShape": list(libriichi.consts.obs_shape(OBS_VERSION)),
                     "calls": ENGINE.total_calls,
+                    "streamHits": ENGINE.stream_hits,
+                    "reconstructedHits": ENGINE.reconstructed_hits,
                     "mismatches": ENGINE.mismatches,
                     "avgMs": round(ENGINE.total_ms / max(1, ENGINE.total_calls), 1),
                     "logDir": str(LOG_DIR),
@@ -993,7 +1079,10 @@ def main() -> None:
     if not ENGINE.ready:
         print(f"[mortal-bridge] WARNING: {ENGINE.load_error}", file=sys.stderr)
     server = ThreadingHTTPServer((HOST, PORT), BridgeHandler)
-    print(f"[mortal-bridge] Mortal v3 ONNX bridge listening on http://{HOST}:{PORT} (ready={ENGINE.ready})", flush=True)
+    print(
+        f"[mortal-bridge] Mortal v{OBS_VERSION} ONNX bridge ({MODEL_PATH.name}) listening on http://{HOST}:{PORT} (ready={ENGINE.ready})",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
