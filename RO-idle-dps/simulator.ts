@@ -21,7 +21,34 @@ import { WORLD_STAGE } from "./src/game/config/contentSwitches";
 import { CONTENT_STAGES } from "./src/game/data/contentStages";
 import { ITEM_COMBOS } from "./src/game/data/itemCombos";
 
+// Studio-only IDs for timed items omitted from the public pack. Innate card
+// bonuses belong to the weapon itself, leaving all four sockets available.
+const timedWeapons = [
+  { id: 990001, name: "趙陽之劍", baseId: 1101, kind: "單手劍" },
+  { id: 990002, name: "趙陽之拳刃", baseId: 1250, kind: "雙手拳刃" },
+];
+for (const {id, name, baseId, kind} of timedWeapons) {
+  const base = getItem(baseId);
+  if (base.category !== "equipment" || ITEMS.has(id)) throw new Error("限時武器資料衝突：" + name);
+  const bonuses = Object.assign({}, ...[4147, 4142, 4305].map(cardId => {
+    const card = getItem(cardId);
+    if (card.category !== "card" || !card.bonuses) throw new Error("缺少內建卡片：" + cardId);
+    return card.bonuses;
+  }));
+  registerItemDefs([{
+    id, key: "StudioTimed_" + id, name, category: "equipment", slots: ["weapon"],
+    weaponType: base.weaponType, jobs: base.jobs, weight: base.weight,
+    equipLevel: 1, cardSlots: 4, refineable: false, weaponLevel: 4, atk: 300,
+    buy: 0, sell: 0, bonuses,
+    desc: kind + "，武器等級 4，攻擊力 300，首次裝備後限時 24 小時。\n" +
+      "內建巴風特、死靈、烏龜將軍卡片效果，另可插 4 張卡片。\n" +
+      "命中 -10，普攻波及附近怪物，攻速 +10%，對所有怪物物理傷害 +20%，物理攻擊時 3% 自動施放怒爆 Lv10。\n" +
+      "模擬假設：職業與重量比照" + base.name + "，等級 1 可用，不可精煉，不計到期時間。",
+  }]);
+}
+
 const PQ_OPEN_ITEM_IDS = new Set<number>([
+  ...timedWeapons.map(w => w.id),
   ...PUBLIC_CATALOG_LISTS.equipment.map(i => i.id),
   ...PUBLIC_CATALOG_LISTS.items.map(i => i.id),
 ]);
