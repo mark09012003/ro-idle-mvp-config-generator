@@ -2,7 +2,7 @@ import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-5";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-6a36eff17-2";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-6a36eff17-6";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-6a36eff17-7";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-6a36eff17-2";
 
 const $ = id => document.getElementById(id);
@@ -6738,9 +6738,21 @@ function updateMonsterPreview() {
   detail.className = "muted";
   if (isDummy) {
     const d = readDummyConfig();
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;align-items:center;gap:10px;";
+    const thumb = document.createElement("img");
+    thumb.src = "./training-dummy.png?v=pq-6a36eff17-7";
+    thumb.alt = "測試用木樁";
+    thumb.width = 34;
+    thumb.height = 44;
+    thumb.style.cssText = "image-rendering:pixelated;flex:0 0 auto;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35));";
+    const infoCol = document.createElement("div");
+    infoCol.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;";
     title.textContent = `${mob.name}（Lv ${d.lv} · #${mob.id}）${d.boss ? " [BOSS]" : ""} · 不會攻擊`;
     detail.textContent = `硬防 DEF ${d.def}／軟防 VIT ${d.vit} · 硬魔防 MDEF ${d.mdef}／軟魔防 INT ${d.int} · AGI ${d.agi}／LUK ${d.luk} · ${element[d.element] ?? d.element} ${d.elementLv} · ${race[d.race] ?? d.race} · ${size[d.size] ?? d.size}`;
-    box.append(title, detail);
+    infoCol.append(title, detail);
+    row.append(thumb, infoCol);
+    box.append(row);
     const pill = $("dummy-summary-pill");
     if (pill) {
       const checkedCount = [...($("monster-statuses")?.children ?? [])].filter(r => r.querySelector(".effect-toggle")?.checked).length;

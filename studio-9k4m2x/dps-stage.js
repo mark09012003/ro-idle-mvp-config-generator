@@ -17,6 +17,21 @@ const PLAYER_X = 178;
 const PLAYER_Y = 176;
 const MOB_X = 462;
 const MOB_Y = 176;
+const DUMMY_MONSTER_ID = 999999;
+const DUMMY_SPRITE_URL = new URL("./training-dummy.png?v=pq-6a36eff17-7", import.meta.url).href;
+let dummySpritePromise = null;
+let dummySpriteImg = null;
+
+function ensureDummySprite() {
+  if (dummySpriteImg) return Promise.resolve(dummySpriteImg);
+  if (!dummySpritePromise) {
+    dummySpritePromise = loadImage(DUMMY_SPRITE_URL).then((img) => {
+      if (img) dummySpriteImg = img;
+      return img;
+    });
+  }
+  return dummySpritePromise;
+}
 
 function parseNum(raw) {
   const n = Number(String(raw || "").replace(/,/g, ""));
@@ -833,16 +848,28 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
   async function reloadAssets() {
     const token = ++assetLoadToken;
     updatePackHint();
+    const isDummyMob = Number(meta.monsterId) === DUMMY_MONSTER_ID;
     const sum = getPackSummary();
     if (!sum.loaded) {
-      assets = { bgImg: null, mobKind: "none", mobSheetImg: null, mobAnims: null, mobPortraitImg: null, avatar: null, numberSprites: null };
+      const builtInDummy = isDummyMob ? await ensureDummySprite() : null;
+      if (token !== assetLoadToken) return;
+      assets = {
+        bgImg: null,
+        mobKind: builtInDummy ? "dummy" : "none",
+        mobSheetImg: null,
+        mobAnims: null,
+        mobPortraitImg: builtInDummy || null,
+        avatar: null,
+        numberSprites: null,
+      };
       drawFrame(performance.now());
       return;
     }
 
-    const [bgUrl, mobBundle, battleAv, numUrls] = await Promise.all([
+    const [bgUrl, mobBundle, builtInDummy, battleAv, numUrls] = await Promise.all([
       getMapBackdropUrl(meta.mapId),
-      loadMobSpriteBundle(meta.monsterId),
+      isDummyMob ? Promise.resolve(null) : loadMobSpriteBundle(meta.monsterId),
+      isDummyMob ? ensureDummySprite() : Promise.resolve(null),
       loadBattleAvatarBundle(meta.jobId, meta.sex, meta.hair, meta.hairColor, meta.weaponId, {
         riding: meta.riding,
         headgear: meta.headgear,
@@ -926,10 +953,10 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
 
     assets = {
       bgImg,
-      mobKind: mobSheetImg ? "sheet" : (mobPortraitImg ? "portrait" : "none"),
+      mobKind: builtInDummy ? "dummy" : (mobSheetImg ? "sheet" : (mobPortraitImg ? "portrait" : "none")),
       mobSheetImg,
       mobAnims: mobBundle?.anims || null,
-      mobPortraitImg,
+      mobPortraitImg: builtInDummy || mobPortraitImg,
       avatar: avatarObj,
       numberSprites,
     };
@@ -1601,6 +1628,30 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
         ctx.scale(scale, scale);
         ctx.drawImage(assets.mobSheetImg, frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[2], frame[3]);
       }
+      ctx.restore();
+    } else if (assets.mobKind === "dummy" && assets.mobPortraitImg) {
+      ctx.save();
+      const alpha = mKind === "dead" ? Math.max(0.2, 1 - mProg * 0.8) : 1;
+      ctx.globalAlpha = alpha;
+      ctx.translate(MOB_X, MOB_Y);
+      ctx.fillStyle = "rgba(0,0,0,0.42)";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 30, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Wooden training dummy pivots from its base when struck (spring-damped wobble)
+      if (mKind === "hit") {
+        const tilt = Math.sin(mProg * Math.PI * 2.2) * (1 - mProg) * 0.26;
+        ctx.rotate(tilt);
+      } else if (mKind === "dead") {
+        ctx.rotate(mProg * 0.65);
+      }
+      const img = assets.mobPortraitImg;
+      const scale = Math.min(1.85, 132 / Math.max(img.width, img.height));
+      const dw = Math.round(img.width * scale);
+      const dh = Math.round(img.height * scale);
+      ctx.imageSmoothingEnabled = false;
+      if (mKind === "hit") ctx.filter = "brightness(1.65)";
+      ctx.drawImage(img, -Math.round(dw / 2), -dh + 4, dw, dh);
       ctx.restore();
     } else if (assets.mobKind === "portrait" && assets.mobPortraitImg) {
       ctx.save();
