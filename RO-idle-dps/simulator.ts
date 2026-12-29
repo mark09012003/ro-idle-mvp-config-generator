@@ -2647,7 +2647,7 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
         }
         if (event.type === "monsterAttack") {
           const name = MONSTERS.get(event.monsterId)?.name ?? "怪物";
-          const outcome = event.damage > 0 ? "命中" : event.result === "blocked" ? "被擋下" : event.result === "miss" ? "未命中" : options.invincible ? "未扣 HP" : "未造成傷害";
+          const outcome = event.damage > 0 ? "命中" : event.result === "blocked" ? "被擋下" : event.result === "perfectDodge" ? "完全迴避" : event.result === "miss" ? "未命中" : options.invincible ? "未扣 HP" : "未造成傷害";
           record(`${name} 普攻 · ${outcome}`, "monster");
         }
         if (event.type === "statusStart" || event.type === "statusEnd") {
@@ -2678,6 +2678,15 @@ export function simulate(snapshot: GameSnapshot, options: Options) {
           const name = attack.doubleAttack ? "二刀連擊" : "角色普攻";
           const outcome = attack.result === "miss" ? "未命中" : attack.result === "guard" ? "被擋下" : "未造成傷害";
           record(`${name} · ${outcome}`, "player");
+        }
+        if (event.type === "skillHit" && event.uid === current.uid && !event.damage) {
+          const name = skillDisplayName(event.skill);
+          const outcome = event.result === "miss" ? "未命中" : (event.result === "guard" || event.result === "blocked") ? "被擋下" : "未造成傷害";
+          record(`${name} · ${outcome}`, "player");
+        }
+        if (event.type === "homunAttack" && event.uid === current.uid && !event.damage) {
+          const outcome = event.result === "miss" ? "未命中" : "未造成傷害";
+          record(`生命體 · ${outcome}`, "player");
         }
         if (event.type === "skillInterrupt") {
           record(`詠唱中斷 · ${skillDisplayName(event.skill)}`);

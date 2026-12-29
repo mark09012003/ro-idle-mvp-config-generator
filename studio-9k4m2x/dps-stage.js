@@ -156,8 +156,8 @@ export function parseSimTimeline(timeline, { monsterHp = 10000, playerMaxHp = 10
       continue;
     }
 
-    // 5. Monster attack miss / blocked
-    if (kind === "monster" && /普攻\s*·\s*(未命中|被擋下)/.test(text)) {
+    // 5. Monster attack / skill miss or blocked
+    if (kind === "monster" && (/普攻\s*·\s*(未命中|被擋下|完全迴避)/.test(text) || /使用\s+.+?（未命中）/.test(text))) {
       events.push({
         at,
         type: "mobMiss",
@@ -586,14 +586,14 @@ function drawRoPop(ctx, x, y, pop, frame, sprites) {
       return;
     }
     const txt = pop.style === "guard" ? "Guard" : "Miss";
-    ctx.font = `900 ${Math.round(13 * sc)}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
+    ctx.font = `900 ${Math.round(15 * sc)}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.4;
     ctx.strokeStyle = "#000000";
     ctx.strokeText(txt, x, y);
-    ctx.fillStyle = pop.style === "guard" ? "#9ee7ff" : "#d8dde6";
+    ctx.fillStyle = pop.style === "guard" ? "#9ee7ff" : "#ff6b6b";
     ctx.fillText(txt, x, y);
     ctx.restore();
     return;
