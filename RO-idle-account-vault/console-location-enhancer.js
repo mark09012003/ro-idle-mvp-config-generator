@@ -2781,7 +2781,7 @@
     buffListEl.className = "pq-loc-buff-list";
     buffCard.append(buffHead, buffListEl);
 
-    rootEl.append(heroCard, memoCard, rotCard, combatCard, buffCard);
+    rootEl.append(combatCard, heroCard, memoCard, rotCard, buffCard);
 
     return {
       rootEl,

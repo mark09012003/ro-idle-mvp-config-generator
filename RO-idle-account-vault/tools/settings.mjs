@@ -11,11 +11,12 @@ export const storageKeys = {
   mailPrefs: "mail-prefs-v1",
   blackjackPrefs: "blackjack-prefs-v1",
   casinoPrefs: "casino-prefs-v1",
+  kachuaPrefs: "kachua-prefs-v1",
   handoffOptions: "handoff-options-v1",
 };
 
 const validThemes = new Set(["", "light", "dark"]);
-const validTabs = new Set(["tab-refine", "tab-market", "tab-mail", "tab-blackjack", "tab-growth", "tab-handoff"]);
+const validTabs = new Set(["tab-refine", "tab-market", "tab-mail", "tab-blackjack", "tab-kachua", "tab-growth", "tab-handoff"]);
 const validLocations = new Set(["", "bag", "worn", "storage"]);
 const validHoles = new Set(["any", "non-equip", "0", "1", "2", "3", "4"]);
 
@@ -59,7 +60,9 @@ export function sanitizeMailPrefs(raw) {
 
 const validBjBets = new Set([10000, 100000, 1000000, 5000000]);
 const validBjStrategies = new Set(["basic", "basic_no_double", "conservative"]);
-const validCasinoGames = new Set(["blackjack", "dice", "slot", "mary", "crown"]);
+const validCasinoGames = new Set(["blackjack", "dice", "slot", "mary", "crown", "mahjong"]);
+const validMahjongLengths = new Set(["east", "south"]);
+const validMahjongStrategies = new Set(["mortal", "balanced", "aggressive", "defensive"]);
 const validDiceStrategies = new Set(["big", "small", "alternate", "follow_last", "reverse_last"]);
 const validSlotBets = new Set([100000, 1000000]);
 const validMaryUnits = new Set([1000, 10000]);
@@ -67,6 +70,32 @@ const validMaryPresets = new Set(["all_max", "all_10", "high_only", "low_steady"
 const validMaryDoubleModes = new Set(["off", "all", "half"]);
 const validMaryDoubleGuesses = new Set(["big", "small", "alternate"]);
 const validCrownBets = new Set([10000, 100000, 1000000]);
+const validKachuaCategories = new Set(["weapon", "armor", "garment", "helmet", "shoes", "shield"]);
+const validKachuaKeepWeights = new Set([0, 500, 2000, 5000, 10000, 1000000]);
+const validKachuaKeepActions = new Set(["bag", "storage"]);
+const validKachuaTrashActions = new Set(["sell", "discard", "none"]);
+
+export function sanitizeKachuaPrefs(raw) {
+  const batchQty = Number(raw?.batchQty);
+  const maxRolls = Number(raw?.maxRolls);
+  const keepMaxWeight = Number(raw?.keepMaxWeight);
+  const delayMs = Number(raw?.delayMs);
+  const keepIds = Array.isArray(raw?.keepIds)
+    ? [...new Set(raw.keepIds.map(Number).filter(id => Number.isInteger(id) && id > 0))].slice(0, 200)
+    : [];
+  return {
+    category: validKachuaCategories.has(raw?.category) ? raw.category : "weapon",
+    batchQty: Number.isInteger(batchQty) && batchQty >= 1 && batchQty <= 100 ? batchQty : 20,
+    maxRolls: Number.isInteger(maxRolls) && maxRolls >= 0 && maxRolls <= 100000 ? maxRolls : 100,
+    keepMaxWeight: validKachuaKeepWeights.has(keepMaxWeight) ? keepMaxWeight : 5000,
+    keepIds,
+    keepAction: validKachuaKeepActions.has(raw?.keepAction) ? raw.keepAction : "storage",
+    trashAction: validKachuaTrashActions.has(raw?.trashAction) ? raw.trashAction : "sell",
+    useStorageDiamonds: raw?.useStorageDiamonds !== false,
+    stopOnTarget: raw?.stopOnTarget === true,
+    delayMs: Number.isFinite(delayMs) ? Math.min(3000, Math.max(200, Math.round(delayMs))) : 400,
+  };
+}
 
 export function sanitizeCasinoPrefs(raw) {
   const activeGame = validCasinoGames.has(raw?.activeGame) ? raw.activeGame : "blackjack";
@@ -82,6 +111,7 @@ export function sanitizeCasinoPrefs(raw) {
     : [50, 50, 50, 50, 50, 50, 50, 50];
   const crownBet = Number(raw?.crown?.bet);
   const crownDelay = Number(raw?.crown?.delayMs);
+  const mjDelay = Number(raw?.mahjong?.delayMs);
   const maxRounds = Number(raw?.maxRounds);
   const stopProfit = Number(raw?.stopProfit);
   const stopLoss = Number(raw?.stopLoss);
@@ -111,6 +141,13 @@ export function sanitizeCasinoPrefs(raw) {
     crown: {
       bet: validCrownBets.has(crownBet) ? crownBet : 1000000,
       delayMs: Number.isFinite(crownDelay) ? Math.min(5000, Math.max(1250, Math.round(crownDelay))) : 1400,
+    },
+    mahjong: {
+      tier: typeof raw?.mahjong?.tier === "string" ? raw.mahjong.tier.slice(0, 32) : "",
+      length: validMahjongLengths.has(raw?.mahjong?.length) ? raw.mahjong.length : "east",
+      strategy: validMahjongStrategies.has(raw?.mahjong?.strategy) ? raw.mahjong.strategy : "mortal",
+      privateRoom: raw?.mahjong?.privateRoom !== false,
+      delayMs: Number.isFinite(mjDelay) ? Math.min(3000, Math.max(250, Math.round(mjDelay))) : 450,
     },
   };
 }
@@ -207,6 +244,7 @@ export function exportAllSettings(store) {
     mailPrefs: sanitizeMailPrefs(readJson(store, storageKeys.mailPrefs)),
     blackjackPrefs: sanitizeBlackjackPrefs(readJson(store, storageKeys.blackjackPrefs)),
     casinoPrefs: sanitizeCasinoPrefs(readJson(store, storageKeys.casinoPrefs)),
+    kachuaPrefs: sanitizeKachuaPrefs(readJson(store, storageKeys.kachuaPrefs)),
     handoffOptions: sanitizeHandoffOptions(readJson(store, storageKeys.handoffOptions)),
   };
 }
@@ -256,6 +294,9 @@ export function importAllSettings(jsonText, store) {
   }
   if (parsed.casinoPrefs) {
     store.setItem(storageKeys.casinoPrefs, JSON.stringify(sanitizeCasinoPrefs(parsed.casinoPrefs)));
+  }
+  if (parsed.kachuaPrefs) {
+    store.setItem(storageKeys.kachuaPrefs, JSON.stringify(sanitizeKachuaPrefs(parsed.kachuaPrefs)));
   }
   store.setItem(storageKeys.handoffOptions, JSON.stringify(sanitizeHandoffOptions(parsed.handoffOptions)));
   return exportAllSettings(store);

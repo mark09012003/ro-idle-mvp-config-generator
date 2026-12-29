@@ -1,4 +1,4 @@
-export const CASINO_GAMES = ["blackjack", "dice", "slot", "mary", "crown"];
+export const CASINO_GAMES = ["blackjack", "dice", "slot", "mary", "crown", "mahjong"];
 
 export const CASINO_GAME_META = {
   blackjack: { id: "blackjack", label: "21點", title: "自動 21 點", minIntervalMs: 300 },
@@ -6,6 +6,7 @@ export const CASINO_GAME_META = {
   slot: { id: "slot", label: "賽特", title: "自動賽特老虎機", minIntervalMs: 1000 },
   mary: { id: "mary", label: "小瑪莉", title: "自動小瑪莉", minIntervalMs: 1500 },
   crown: { id: "crown", label: "王冠", title: "自動幸運王冠", minIntervalMs: 1200 },
+  mahjong: { id: "mahjong", label: "日麻", title: "自動日本麻將", minIntervalMs: 350 },
 };
 
 // --- Dice (骰子比大小) ---

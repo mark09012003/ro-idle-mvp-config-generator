@@ -42,7 +42,8 @@ body.is-embed .tool-header {
 }
 .tool-tabs.tool-tabs-2,
 .tool-tabs.tool-tabs-3,
-.tool-tabs.tool-tabs-4 {
+.tool-tabs.tool-tabs-4,
+.tool-tabs.tool-tabs-5 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
@@ -54,15 +55,23 @@ body.is-embed .tool-header {
 .tool-tabs.tool-tabs-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.tool-tabs.tool-tabs-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .tool-tabs.tool-tabs-2 [role="tab"],
 .tool-tabs.tool-tabs-3 [role="tab"],
-.tool-tabs.tool-tabs-4 [role="tab"] {
+.tool-tabs.tool-tabs-4 [role="tab"],
+.tool-tabs.tool-tabs-5 [role="tab"] {
   min-width: 0;
   padding: 5px 3px;
   font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.tool-tabs.tool-tabs-5 [role="tab"] {
+  padding: 5px 2px;
+  font-size: 10.5px;
 }
 .card {
   padding: 8px;
@@ -265,13 +274,16 @@ body, button, input, select, textarea {
 }
 .casino-subtabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 3px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
   padding: 3px;
   border-radius: 8px;
   background: var(--surface-3, #e5e9f0);
 }
 .casino-subtab {
+  min-width: 0;
+  padding: 5px 2px;
+  font-size: 11px;
   min-width: 0;
   min-height: 30px;
   padding: 4px 2px;
@@ -608,6 +620,103 @@ body, button, input, select, textarea {
 }
 #mail-claim-status {
   margin-block: 6px;
+}
+
+/* ==========================================================================
+   Comodo Kachua Auto-Exchange Panel
+   ========================================================================== */
+.kachua-checks {
+  display: grid;
+  gap: 3px;
+  margin-top: 6px;
+}
+.kachua-target-bar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.kachua-target-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  padding: 4px 6px;
+}
+.kachua-target-list {
+  display: grid;
+  gap: 3px;
+  max-height: 175px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.kachua-target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 6px;
+  background: var(--surface-2, #f7f9fc);
+  font-size: 11.5px;
+  cursor: pointer;
+  min-width: 0;
+}
+.kachua-target-row.is-rare {
+  border-left: 3px solid #d97706;
+}
+.kachua-target-row input {
+  margin: 0;
+  flex: 0 0 auto;
+}
+.kachua-target-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kachua-target-rate {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.kachua-target-row.is-rare .kachua-target-rate {
+  color: #b45309;
+  font-weight: 600;
+}
+[data-theme="dark"] .kachua-target-row.is-rare .kachua-target-rate {
+  color: #fbbf24;
+}
+.kachua-log .is-rare {
+  color: #b45309;
+  font-weight: 700;
+}
+[data-theme="dark"] .kachua-log .is-rare {
+  color: #fbbf24;
+}
+.mj-bridge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.mj-bridge-row .badge-soft {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mj-bridge-row .badge-soft.is-online {
+  color: #166534;
+  background: #dcfce7;
+}
+[data-theme="dark"] .mj-bridge-row .badge-soft.is-online {
+  color: #86efac;
+  background: rgba(22, 101, 52, 0.35);
 }
 
 

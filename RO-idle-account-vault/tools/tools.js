@@ -57,7 +57,35 @@ import {
 } from "./mail.mjs";
 import {diffPurchasedBatch, groupVendorOrders, isOverHalfWeight, isSkippableVendorError, marketPlan, planAutoDeposit, takeVendorBatch, verifyDeposited} from "./market.mjs";
 import {applyRefineToResult, associateWithdrawnEquipment, batchPlan, equipmentLocation, equipmentPlan, groupWaveForRefineTo, guardedCommand, matchesEquipment, nextRefineCommand, nextRefineToCommand, planNextRefineWave, refineOutcome, restoreEquipment, skillLevel} from "./refine.mjs";
-import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeBlackjackPrefs, sanitizeCasinoPrefs, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
+import {
+  buildKachuaStoreItems,
+  buildKachuaTrashCommands,
+  classifyKachuaDrops,
+  computeKachuaBatchQty,
+  countBagDiamonds,
+  countStorageDiamonds,
+  diffNewKachuaItems,
+  formatKachuaRate,
+  getFreeInventorySlots,
+  getFreeWeight,
+  getKachuaPoolEntries,
+  KACHUA_CATEGORY_LABELS,
+  KACHUA_DIAMOND_ID,
+  KACHUA_MAP_ID,
+  KACHUA_MIN_FREE_WEIGHT,
+  planDiamondWithdrawal,
+} from "./kachua.mjs";
+import {
+  buildCreateJpRoomPayload,
+  checkMortalBridge,
+  chooseMahjongAction,
+  decideWithMortalBridge,
+  formatTile,
+  logMahjongOutcomeToBridge,
+  summarizeJpHandOutcome,
+  summarizeJpMatchNet,
+} from "./mahjong.mjs";
+import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeBlackjackPrefs, sanitizeCasinoPrefs, sanitizeKachuaPrefs, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
 const host = "https://playpq.com";
@@ -167,6 +195,36 @@ const maryCostNoteEl = $("mary-cost-note");
 const crownBetSelect = $("crown-bet");
 const crownDelayInput = $("crown-delay");
 const crownJpNoteEl = $("crown-jp-note");
+const mjTierSelect = $("mj-tier");
+const mjLengthSelect = $("mj-length");
+const mjStrategySelect = $("mj-strategy");
+const mjDelayInput = $("mj-delay");
+const mjPrivateCheck = $("mj-private");
+const mjBridgeStatusEl = $("mj-bridge-status");
+const mjBridgeCheckBtn = $("mj-bridge-check");
+const mjTierNoteEl = $("mj-tier-note");
+const kachuaFields = $("kachua-fields");
+const kachuaDiamondBadge = $("kachua-diamond-badge");
+const kachuaCategory = $("kachua-category");
+const kachuaBatch = $("kachua-batch");
+const kachuaMaxRolls = $("kachua-max-rolls");
+const kachuaKeepTier = $("kachua-keep-tier");
+const kachuaKeepAction = $("kachua-keep-action");
+const kachuaTrashAction = $("kachua-trash-action");
+const kachuaUseStorage = $("kachua-use-storage");
+const kachuaStopTarget = $("kachua-stop-target");
+const kachuaTargetsSummary = $("kachua-targets-summary");
+const kachuaTargetQuery = $("kachua-target-query");
+const kachuaTargetClear = $("kachua-target-clear");
+const kachuaTargetList = $("kachua-target-list");
+const kachuaResetStats = $("kachua-reset-stats");
+const kachuaStatRolls = $("kachua-stat-rolls");
+const kachuaStatKept = $("kachua-stat-kept");
+const kachuaStatZeny = $("kachua-stat-zeny");
+const kachuaStateBanner = $("kachua-state-banner");
+const kachuaLogEl = $("kachua-log");
+const kachuaStart = $("kachua-start");
+const kachuaStop = $("kachua-stop");
 const results = $("results");
 function status(message, scope = "global") {
   const line = $("status");
@@ -193,6 +251,8 @@ let diceState = null;
 let slotState = null;
 let maryState = null;
 let crownState = null;
+let mahjongState = null;
+let mjPreferredTier = "";
 let activeCasinoGame = "blackjack";
 let bjBalance = null;
 let bjPoints = null;
@@ -202,6 +262,11 @@ let bjStopMode = ""; // "" | "after_round" | "immediate"
 let bjStats = {rounds: 0, wins: 0, blackjacks: 0, pushes: 0, losses: 0, net: 0, won: 0, startedAt: 0};
 let bjLogs = [];
 const BJ_MAX_LOG_ROWS = 12;
+let kachuaKeepIds = new Set();
+let kachuaCancelled = false;
+let kachuaStats = {rolls: 0, kept: 0, zenyEarned: 0};
+let kachuaLogs = [];
+const KACHUA_MAX_LOG_ROWS = 30;
 const marketAutoStoreKey = storageKeys.marketAutoStore;
 const marketStoreAfterKey = storageKeys.marketStoreAfter;
 const refineSupplyKey = storageKeys.refineSupply;
@@ -321,20 +386,20 @@ function applyOwnerVisibility() {
   if (tabMarket) tabMarket.hidden = !ownerUnlocked;
   if (tabCasino) tabCasino.hidden = !ownerUnlocked;
   if (nav) {
-    nav.classList.toggle("tool-tabs-4", ownerUnlocked);
-    nav.classList.toggle("tool-tabs-2", !ownerUnlocked);
+    nav.classList.remove("tool-tabs-2", "tool-tabs-3", "tool-tabs-4", "tool-tabs-5");
+    nav.classList.add(ownerUnlocked ? "tool-tabs-5" : "tool-tabs-3");
   }
   if (buyMatRow) buyMatRow.hidden = !ownerUnlocked;
   if (!ownerUnlocked) {
     if (refineBuyMaterials) refineBuyMaterials.checked = false;
     if (refineBuyOptions) refineBuyOptions.hidden = true;
-    document.title = "PQ小助手 · 實用工具（精練・寄信）";
+    document.title = "PQ小助手 · 實用工具（精練・寄信・克魔島）";
     const curSelected = tabs.find(t => t.getAttribute("aria-selected") === "true");
     if (!curSelected || curSelected.hidden) {
       activateToolTab($("tab-refine"));
     }
   } else {
-    document.title = "PQ小助手 · 實用工具（精練・攤位・寄信・娛樂場）";
+    document.title = "PQ小助手 · 實用工具（精練・攤位・寄信・娛樂場・克魔島）";
   }
   updateRefineSupplyVisibility();
 }
@@ -729,7 +794,7 @@ async function gameRequest(path, payload) {
         const casinoName = document.querySelector(".cz-brand-sub")?.textContent?.trim() || "";
         const name = classicName || modernName || casinoName;
         const casinoCmds = ["blackjackDeal", "blackjackAct", "diceBet", "slotSpin", "marySpin", "maryDouble", "crownSpin"];
-        const isCasinoCmd = Boolean(body?.command?.type && casinoCmds.includes(body.command.type));
+        const isCasinoCmd = Boolean(body?.command?.type && casinoCmds.includes(body.command.type)) || /\/mahjong(\/|$)/.test(requestPath);
         if (body && (!expectedName || (name && name !== expectedName) || (!name && !isCasinoCmd))) {
           return {error: "遊戲分頁已切換角色。", status: 409};
         }
@@ -883,6 +948,8 @@ function updateRefineSupplyVisibility() {
     input.closest("label").hidden = !relevant;
   }
   updateRefineOptionsSummary();
+  renderKachuaTargetList();
+  renderKachuaPanel();
 }
 
 function setRefineSupplyDisabled(disabled) {
@@ -1170,7 +1237,8 @@ async function loadGear(preserve = false, quiet = false) {
     character.textContent = "讀取目前角色中…";
     status("正在確認遊戲分頁的角色…");
   }
-  const showStorage = storageMaterials.checked || storageWeapons.checked || mailIncludeStorage.checked;
+  const showStorage = storageMaterials.checked || storageWeapons.checked || mailIncludeStorage.checked ||
+    Boolean($("panel-kachua") && !$("panel-kachua").hidden && (kachuaUseStorage?.checked || kachuaKeepAction?.value === "storage"));
   try {
     const {characters, activeName} = await gameRequest("/api/characters");
     if (version !== loadVersion || busy) return;
@@ -1184,11 +1252,14 @@ async function loadGear(preserve = false, quiet = false) {
         casinoReady = true;
         lastChecked = Date.now();
         mode.disabled = target.disabled = gear.disabled = start.disabled = mailGear.disabled = mailStart.disabled = $("market-fields").disabled = true;
+        if (kachuaFields) kachuaFields.disabled = true;
+        if (kachuaStart) kachuaStart.disabled = true;
         if (bjFields) bjFields.disabled = false;
         if (bjStart) bjStart.disabled = false;
         character.textContent = ownerUnlocked ? `目前角色（娛樂場）：${fallbackRole.name}` : `目前角色：${fallbackRole.name}`;
         renderEquipment();
         renderMailItems(false);
+        renderKachuaPanel();
         status(
           ownerUnlocked
             ? "目前在選角／娛樂城畫面：娛樂場工具可直接使用；精練／攤位／寄信請先進入角色。"
@@ -1225,6 +1296,7 @@ async function loadGear(preserve = false, quiet = false) {
         renderRoleMeta();
         updatePlan();
         updateMailPlan();
+        renderKachuaPanel();
         return;
       }
       if (document.activeElement?.matches(".mail-qty-input")) {
@@ -1258,6 +1330,7 @@ async function loadGear(preserve = false, quiet = false) {
     casinoReady = true;
     updateMode(preserve);
     renderMailItems(preserve);
+    renderKachuaPanel();
     if (preserve) {
       selection.scrollTop = scroll[0];
       mailItemsEl.scrollTop = scroll[1];
@@ -1269,6 +1342,8 @@ async function loadGear(preserve = false, quiet = false) {
     needsRefresh = true;
     casinoReady = false;
     mode.disabled = target.disabled = $("market-fields").disabled = start.disabled = mailStart.disabled = true;
+    if (kachuaFields) kachuaFields.disabled = true;
+    if (kachuaStart) kachuaStart.disabled = true;
     if (bjFields) bjFields.disabled = true;
     if (bjStart) bjStart.disabled = true;
     clearToolPreview();
@@ -1282,6 +1357,7 @@ async function loadGear(preserve = false, quiet = false) {
     character.textContent = "尚未辨識目前角色";
     renderEquipment();
     renderMailItems(false);
+    renderKachuaPanel();
     status(error.message);
   } finally {
     if (version === loadVersion) loadingGear = false;
@@ -3226,6 +3302,12 @@ function activateToolTab(active, focus = false) {
   if (active.id === "tab-mail" && !busy && !needsRefresh) {
     void ensureMailMeta();
   }
+  if (active.id === "tab-kachua") {
+    renderKachuaPanel();
+    if (!busy && !needsRefresh && !storage && (kachuaUseStorage?.checked || kachuaKeepAction?.value === "storage")) {
+      void loadGear(true, true);
+    }
+  }
   if (active.id === "tab-blackjack" && ownerUnlocked && !busy && casinoReady) {
     void ensureActiveCasinoState();
   }
@@ -3272,7 +3354,52 @@ function readCasinoPrefsFromUi() {
       bet: Number(crownBetSelect?.value),
       delayMs: Number(crownDelayInput?.value),
     },
+    mahjong: {
+      tier: mjTierSelect?.value || mjPreferredTier || "",
+      length: mjLengthSelect?.value,
+      strategy: mjStrategySelect?.value,
+      privateRoom: mjPrivateCheck?.checked !== false,
+      delayMs: Number(mjDelayInput?.value),
+    },
   });
+}
+
+async function refreshMortalBridgeStatus() {
+  if (!mjBridgeStatusEl) return false;
+  mjBridgeStatusEl.textContent = "Mortal 連線檢查中…";
+  mjBridgeStatusEl.classList.remove("is-online");
+  const res = await checkMortalBridge();
+  if (res.ok) {
+    const avg = res.data?.avgMs ? ` · 平均 ${res.data.avgMs}ms` : "";
+    mjBridgeStatusEl.textContent = `● Mortal v3 已連線${avg}`;
+    mjBridgeStatusEl.classList.add("is-online");
+    return true;
+  }
+  mjBridgeStatusEl.textContent = `○ Mortal 本機未連線（將自動用內建 AI）`;
+  mjBridgeStatusEl.classList.remove("is-online");
+  return false;
+}
+
+if (mjBridgeCheckBtn) {
+  mjBridgeCheckBtn.onclick = () => { void refreshMortalBridgeStatus(); };
+}
+
+function populateMahjongTiers(jpTiers = []) {
+  if (!mjTierSelect) return;
+  const list = Array.isArray(jpTiers) ? jpTiers : [];
+  if (list.length === 0) return;
+  const want = mjTierSelect.value || mjPreferredTier || list[0].id;
+  const frag = document.createDocumentFragment();
+  for (const t of list) {
+    const opt = document.createElement("option");
+    opt.value = t.id;
+    opt.textContent = `${t.name}（每點 ${formatChipsShort(t.perPoint)} · 帶入 ${formatChipsShort(t.buyIn)}）`;
+    frag.append(opt);
+  }
+  mjTierSelect.replaceChildren(frag);
+  const hasWant = list.some(t => t.id === want);
+  mjTierSelect.value = hasWant ? want : list[0].id;
+  mjPreferredTier = mjTierSelect.value;
 }
 
 function updateCasinoConfigHelpers() {
@@ -3299,6 +3426,13 @@ function updateCasinoConfigHelpers() {
     crownJpNoteEl.textContent = Number.isFinite(jp) && jp > 0
       ? `目前王冠彩金池：${formatChipsShort(jp)}（${jp.toLocaleString()}）｜冷卻 1.2 秒，中線三王冠拉彩金。`
       : "三軸五線，伺服器冷卻 1.2 秒，中線三王冠拉彩金（200×～500×）。";
+  }
+  if (mjTierNoteEl) {
+    const tiers = mahjongState?.jpTiers || [];
+    const curTier = tiers.find(t => t.id === (mjTierSelect?.value || mjPreferredTier)) || tiers[0];
+    if (curTier) {
+      mjTierNoteEl.textContent = `每點 ${formatChipsShort(curTier.perPoint)} · 帶入 ${formatChipsShort(curTier.buyIn)}（無順位馬，點數直接換算籌碼）。內建精確向聽＋剩餘進張＋役種估值＋現物/筋/壁棄和 AI。`;
+    }
   }
 }
 
@@ -3336,6 +3470,14 @@ function loadCasinoPrefs() {
   if (maryDelayInput) maryDelayInput.value = String(prefs.mary.delayMs);
   if (crownBetSelect) crownBetSelect.value = String(prefs.crown.bet);
   if (crownDelayInput) crownDelayInput.value = String(prefs.crown.delayMs);
+  mjPreferredTier = prefs.mahjong.tier || "";
+  if (mjTierSelect && mjPreferredTier && [...mjTierSelect.options].some(o => o.value === mjPreferredTier)) {
+    mjTierSelect.value = mjPreferredTier;
+  }
+  if (mjLengthSelect) mjLengthSelect.value = prefs.mahjong.length;
+  if (mjStrategySelect) mjStrategySelect.value = prefs.mahjong.strategy;
+  if (mjDelayInput) mjDelayInput.value = String(prefs.mahjong.delayMs);
+  if (mjPrivateCheck) mjPrivateCheck.checked = prefs.mahjong.privateRoom;
   selectCasinoGame(prefs.activeGame, false);
   updateCasinoConfigHelpers();
 }
@@ -3566,6 +3708,25 @@ async function ensureActiveCasinoState() {
           ? `幸運王冠就緒｜目前彩金池 ${formatChipsShort(jp)}，點擊下方「開始自動幸運王冠」開始。`
           : "幸運王冠就緒，點擊下方「開始自動幸運王冠」開始。";
       }
+    } else if (activeCasinoGame === "mahjong") {
+      mahjongState = data?.mahjong || null;
+      if (mahjongState?.jpTiers) populateMahjongTiers(mahjongState.jpTiers);
+      updateCasinoConfigHelpers();
+      void refreshMortalBridgeStatus();
+      if (!busy) {
+        const mine = mahjongState?.mine;
+        if (mahjongState?.jpEnabled === false) {
+          bjTableEl.textContent = "伺服器目前尚未開放日本麻將。";
+        } else if (mine?.status === "playing" && mine.rules === "jp" && mine.match?.phase !== "matchOver") {
+          const h = mine.match.hand || {};
+          const wName = ["東", "南", "西", "北"][h.roundWind ?? 0] || "東";
+          bjTableEl.textContent = `偵測到進行中的日麻桌（#${mine.id} ${wName}${(h.kyoku ?? 0) + 1}局），點擊「開始自動日本麻將」將自動接續打完。`;
+        } else if (mine?.status === "waiting" && mine.rules === "jp") {
+          bjTableEl.textContent = `偵測到等待中的日麻桌（#${mine.id}），點擊「開始自動日本麻將」將自動補電腦並開打。`;
+        } else {
+          bjTableEl.textContent = "日本麻將就緒，點擊下方「開始自動日本麻將」自動開桌、補滿電腦並以高勝率 AI 開打。";
+        }
+      }
     }
     renderBlackjackStats();
     return data;
@@ -3665,6 +3826,7 @@ function endCasinoSessionUi(roleId) {
   if (!needsRefresh && view) {
     updateMode(true);
     renderMailItems(true);
+    renderKachuaPanel(true);
   }
   if (casinoReady) void syncBlackjackChips(roleId);
   updateCasinoConfigHelpers();
@@ -4022,11 +4184,284 @@ async function runCrownAuto() {
   }
 }
 
+async function mahjongRequestWithRetry(roleId, subPath = "", body = null) {
+  const path = `/api/characters/${roleId}/mahjong${subPath ? `/${subPath}` : ""}`;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const reply = body === null ? await gameRequest(path) : await gameRequest(path, body);
+      if (reply?.mahjong) {
+        mahjongState = reply.mahjong;
+        if (mahjongState.jpTiers) populateMahjongTiers(mahjongState.jpTiers);
+      }
+      if (typeof reply?.chipBalance === "number") bjBalance = reply.chipBalance;
+      return reply;
+    } catch (error) {
+      const msg = String(error?.message || "");
+      const retryable = [429, 502, 503, 504].includes(error?.status) ||
+        /忙碌|稍後|RATE_LIMITED|SERVER_BUSY|BUSY/i.test(msg);
+      if (attempt < 3 && retryable && bjStopMode !== "immediate") {
+        await sleepInterruptible(700 * (attempt + 1));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error("伺服器忙碌，重試後仍未成功。");
+}
+
+async function runMahjongAuto() {
+  if (busy || !activeRole || !casinoReady) return;
+  saveCasinoPrefs();
+  const prefs = readCasinoPrefsFromUi();
+  const mjPrefs = prefs.mahjong;
+  const roleId = activeRole.id;
+  beginCasinoSessionUi("自動日本麻將");
+  if (bjStop) bjStop.textContent = "本場結束後停止";
+
+  let stopReason = "";
+  const settledMatchKeys = new Set();
+  const loggedHandKeys = new Set();
+
+  try {
+    await mahjongRequestWithRetry(roleId);
+    await syncBlackjackChips(roleId);
+    if (mjPrefs.strategy === "mortal") {
+      await refreshMortalBridgeStatus();
+    }
+    if (!mahjongState) throw new Error("無法讀取麻將大廳狀態。");
+    if (mahjongState.jpEnabled === false) throw new Error("目前伺服器尚未開放日本麻將。");
+
+    const jpTiers = Array.isArray(mahjongState.jpTiers) ? mahjongState.jpTiers : [];
+    const selectedTierId = mjTierSelect?.value || mjPrefs.tier || jpTiers[0]?.id || "";
+    const tierObj = jpTiers.find(t => t.id === selectedTierId) || jpTiers[0];
+    if (!tierObj) throw new Error("找不到可用的日麻級距設定。");
+
+    while (bjStopMode !== "immediate") {
+      const mine = mahjongState?.mine || null;
+
+      // 1. Guard against being stuck in a Taiwanese Mahjong room
+      if (mine && mine.rules === "tw" && mine.match?.phase !== "matchOver") {
+        stopReason = "目前身處台灣麻將牌桌，請先結束或離開該房間再啟動自動日麻。";
+        break;
+      }
+
+      // 2. Active JP Mahjong match
+      if (mine && mine.rules === "jp" && mine.status === "playing" && mine.match) {
+        const match = mine.match;
+        const mySeat = mine.seat;
+        const matchKey = `${mine.id}:${match.handNo}:${match.seq}:${match.phase}`;
+
+        if (match.phase === "matchOver") {
+          const handKey = `${mine.id}:${match.handNo}:${match.hand?.roundWind}:${match.hand?.kyoku}:${match.hand?.honba}`;
+          if (match.hand?.result && !loggedHandKeys.has(handKey)) {
+            loggedHandKeys.add(handKey);
+            const hOut = summarizeJpHandOutcome(match.hand, mySeat, { roomId: mine.id, handNo: match.handNo });
+            if (hOut) void logMahjongOutcomeToBridge(hOut);
+          }
+          const finishKey = `${mine.id}:${match.handNo}:${(match.seats || []).map(s => s?.points ?? s?.stack ?? 0).join(",")}`;
+          if (!settledMatchKeys.has(finishKey)) {
+            settledMatchKeys.add(finishKey);
+            const sum = summarizeJpMatchNet(match, mySeat, mahjongState.jpTiers, mine.tier);
+            void logMahjongOutcomeToBridge({
+              kind: "match",
+              roomId: mine.id,
+              tier: mine.tier,
+              length: mine.length,
+              strategy: mjPrefs.strategy,
+              mySeat,
+              ...sum,
+              seatPoints: (match.seats || []).map(s => Number(s?.points ?? s?.stack ?? 0)),
+            });
+            bjStats.rounds += 1;
+            if (sum.rank === 1) bjStats.blackjacks += 1;
+            if (sum.pointDelta > 0) bjStats.wins += 1;
+            else if (sum.pointDelta === 0) bjStats.pushes += 1;
+            else bjStats.losses += 1;
+            bjStats.net += sum.chipDelta;
+            const wonGain = Math.max(0, sum.chipDelta);
+            bjStats.won = (bjStats.won || 0) + wonGain;
+            if (wonGain > 0) bjAddedWonSinceSync += wonGain;
+            const ptSign = sum.pointDelta > 0 ? "+" : "";
+            const chipSign = sum.chipDelta > 0 ? "+" : "";
+            pushBlackjackLog(
+              `#${bjStats.rounds} [日麻] 第${sum.rank}位 ${sum.finalPoints.toLocaleString()}點(${ptSign}${sum.pointDelta.toLocaleString()}) → ${chipSign}${formatChipsShort(sum.chipDelta)}`,
+              sum.chipDelta,
+            );
+            await syncBlackjackChips(roleId);
+          }
+
+          if (bjStopMode === "after_round") {
+            stopReason = "已於本場日麻結束後停止。";
+            break;
+          }
+          const guardCheck = checkAutoStop({
+            roundsPlayed: bjStats.rounds,
+            maxRounds: prefs.maxRounds,
+            netChips: bjStats.net,
+            stopProfit: prefs.stopProfit,
+            stopLoss: prefs.stopLoss,
+            balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+            neededBet: tierObj.buyIn,
+          });
+          if (guardCheck.stop) {
+            stopReason = guardCheck.reason;
+            break;
+          }
+          // Fall through below to create the next match!
+        } else {
+          // Match is still playing or handOver
+          if (mine.seats?.[mySeat]?.away) {
+            bjTableEl.textContent = "偵測到託管狀態，正在接手牌局…";
+            await mahjongRequestWithRetry(roleId, "back", {});
+            continue;
+          }
+
+          const hand = match.hand || {};
+          const wName = ["東", "南", "西", "北"][hand.roundWind ?? 0] || "東";
+          const kyokuLabel = `${wName}${(hand.kyoku ?? 0) + 1}局${hand.honba > 0 ? ` ${hand.honba}本場` : ""}`;
+          const myPts = Number(match.seats?.[mySeat]?.points ?? 25000);
+
+          if (match.phase === "handOver" || hand.stage === "over") {
+            const handKey = `${mine.id}:${match.handNo}:${hand.roundWind}:${hand.kyoku}:${hand.honba}`;
+            if (hand.result && !loggedHandKeys.has(handKey)) {
+              loggedHandKeys.add(handKey);
+              const hOut = summarizeJpHandOutcome(hand, mySeat, { roomId: mine.id, handNo: match.handNo });
+              if (hOut) void logMahjongOutcomeToBridge(hOut);
+            }
+            bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 結算中（${myPts.toLocaleString()} 點），等待下一局…`;
+            await sleepInterruptible(650);
+            if (bjStopMode === "immediate") break;
+            await mahjongRequestWithRetry(roleId);
+            continue;
+          }
+
+          if (Array.isArray(match.legal) && match.legal.length > 0) {
+            const decision = mjPrefs.strategy === "mortal"
+              ? await decideWithMortalBridge(match, mySeat, {
+                  fallbackStrategy: "balanced",
+                  meta: { roomId: mine.id, handNo: match.handNo, tier: mine.tier, length: mine.length },
+                })
+              : chooseMahjongAction(match, mySeat, { strategy: mjPrefs.strategy });
+            if (decision?.action) {
+              bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 剩${hand.wallCount ?? "?"}張｜${myPts.toLocaleString()}點｜${decision.reason}`;
+              await sleepInterruptible(mjPrefs.delayMs);
+              if (bjStopMode === "immediate") break;
+              try {
+                await mahjongRequestWithRetry(roleId, "act", { seq: match.seq, action: decision.action });
+              } catch (actErr) {
+                // Stale seq or turn already advanced by server -> refresh state and keep playing
+                await mahjongRequestWithRetry(roleId);
+                if (mahjongState?.mine?.match?.seq === match.seq && !/seq|序|過期|STALE|CONFLICT/i.test(String(actErr?.message || ""))) {
+                  throw actErr;
+                }
+              }
+              continue;
+            }
+          }
+
+          // Waiting for opponents / bots to act
+          const turnSeat = hand.stage === "claim" ? null : hand.turn;
+          const turnName = turnSeat != null ? (mine.seats?.[turnSeat]?.name || `座位${turnSeat + 1}`) : "各家表態";
+          bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 剩${hand.wallCount ?? "?"}張｜${myPts.toLocaleString()}點｜等 ${turnName}…`;
+          await sleepInterruptible(420);
+          if (bjStopMode === "immediate") break;
+          await mahjongRequestWithRetry(roleId);
+          continue;
+        }
+      }
+
+      // 3. Waiting room (JP): fill bots and start!
+      if (mine && mine.rules === "jp" && mine.status === "waiting") {
+        const isOwner = Boolean(mine.seats?.[mine.seat]?.owner);
+        const full = Array.isArray(mine.seats) && mine.seats.length === 4 && mine.seats.every(Boolean);
+        if (isOwner) {
+          if (!full) {
+            if (!mine.bots) {
+              bjTableEl.textContent = `日麻 #${mine.id} 等待中（此桌未開放補電腦），等待其他玩家加入…`;
+              await sleepInterruptible(1200);
+              if (bjStopMode === "immediate") break;
+              await mahjongRequestWithRetry(roleId);
+              continue;
+            }
+            const curCount = (mine.seats || []).filter(Boolean).length;
+            bjTableEl.textContent = `日麻 #${mine.id} 補電腦中（${curCount}/4）…`;
+            await mahjongRequestWithRetry(roleId, "bot", { add: true });
+            await sleepInterruptible(220);
+            continue;
+          }
+          bjTableEl.textContent = `日麻 #${mine.id} 人數已滿（4/4），自動開打！`;
+          await mahjongRequestWithRetry(roleId, "start", {});
+          await sleepInterruptible(350);
+          continue;
+        } else {
+          bjTableEl.textContent = `日麻 #${mine.id} 等待房主開打…`;
+          await sleepInterruptible(1000);
+          if (bjStopMode === "immediate") break;
+          await mahjongRequestWithRetry(roleId);
+          continue;
+        }
+      }
+
+      // 4. No active room (or previous matchOver) -> check stop guards and create new JP room!
+      if (bjStopMode === "after_round") {
+        stopReason = "已於本場日麻結束後停止。";
+        break;
+      }
+      const guardCheck = checkAutoStop({
+        roundsPlayed: bjStats.rounds,
+        maxRounds: prefs.maxRounds,
+        netChips: bjStats.net,
+        stopProfit: prefs.stopProfit,
+        stopLoss: prefs.stopLoss,
+        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
+        neededBet: tierObj.buyIn,
+      });
+      if (guardCheck.stop) {
+        stopReason = guardCheck.reason;
+        break;
+      }
+
+      const lenLabel = mjPrefs.length === "south" ? "半莊" : "東風戰";
+      bjTableEl.textContent = `正在開新桌：日麻・${tierObj.name}・${lenLabel}（帶入 ${formatChipsShort(tierObj.buyIn)}）…`;
+      const payload = buildCreateJpRoomPayload({
+        tier: tierObj.id,
+        length: mjPrefs.length,
+        privateRoom: mjPrefs.privateRoom,
+      });
+      try {
+        await mahjongRequestWithRetry(roleId, "create", payload);
+      } catch (createErr) {
+        // If server requires leaving finished room before creating a new one, leave once and retry
+        if (mine?.match?.phase === "matchOver") {
+          try { await mahjongRequestWithRetry(roleId, "leave", {}); } catch {}
+          await mahjongRequestWithRetry(roleId, "create", payload);
+        } else {
+          throw createErr;
+        }
+      }
+      await sleepInterruptible(250);
+    }
+
+    if (!stopReason && bjStopMode === "immediate") {
+      stopReason = "已立即停止自動日麻（未主動退桌以免扣逃跑罰分，可隨時再按開始接續打完）。";
+    }
+    bjTableEl.textContent = stopReason || "自動日本麻將已結束。";
+    status(stopReason || "自動日本麻將已結束。", "blackjack");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    bjTableEl.textContent = `已停止：${msg}`;
+    status(`自動日本麻將中斷：${msg}`, "blackjack");
+  } finally {
+    endCasinoSessionUi(roleId);
+  }
+}
+
 function runActiveCasinoAuto() {
   if (activeCasinoGame === "dice") return runDiceAuto();
   if (activeCasinoGame === "slot") return runSlotAuto();
   if (activeCasinoGame === "mary") return runMaryAuto();
   if (activeCasinoGame === "crown") return runCrownAuto();
+  if (activeCasinoGame === "mahjong") return runMahjongAuto();
   return runBlackjackAuto();
 }
 
@@ -4181,6 +4616,479 @@ if (bjResetStats) {
 loadCasinoPrefs();
 renderBlackjackStats();
 
+// ============================================================================
+// Comodo Kachua (3-carat diamond equipment exchange) Auto-Runner
+// ============================================================================
+
+function kachuaItemDisplayName(itemId) {
+  const id = Number(itemId);
+  const name = mailItems?.names?.[id] || `#${id}`;
+  const slots = marketSlots?.[id];
+  return Number.isInteger(slots) && slots > 0 ? `${name} [${slots}]` : name;
+}
+
+function readKachuaPrefsFromUi() {
+  return sanitizeKachuaPrefs({
+    category: kachuaCategory?.value,
+    batchQty: Number(kachuaBatch?.value),
+    maxRolls: Number(kachuaMaxRolls?.value),
+    keepMaxWeight: Number(kachuaKeepTier?.value),
+    keepIds: [...kachuaKeepIds],
+    keepAction: kachuaKeepAction?.value,
+    trashAction: kachuaTrashAction?.value,
+    useStorageDiamonds: kachuaUseStorage?.checked,
+    stopOnTarget: kachuaStopTarget?.checked,
+  });
+}
+
+function saveKachuaPrefs() {
+  if (!kachuaCategory) return;
+  try {
+    localStorage.setItem(storageKeys.kachuaPrefs, JSON.stringify(readKachuaPrefsFromUi()));
+  } catch {}
+}
+
+function loadKachuaPrefs() {
+  if (!kachuaCategory) return;
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKeys.kachuaPrefs) || "{}") || {};
+  } catch {}
+  const p = sanitizeKachuaPrefs(saved);
+  kachuaCategory.value = p.category;
+  if (kachuaBatch) kachuaBatch.value = String(p.batchQty);
+  if (kachuaMaxRolls) kachuaMaxRolls.value = String(p.maxRolls);
+  if (kachuaKeepTier) kachuaKeepTier.value = String(p.keepMaxWeight);
+  if (kachuaKeepAction) kachuaKeepAction.value = p.keepAction;
+  if (kachuaTrashAction) kachuaTrashAction.value = p.trashAction;
+  if (kachuaUseStorage) kachuaUseStorage.checked = p.useStorageDiamonds;
+  if (kachuaStopTarget) kachuaStopTarget.checked = p.stopOnTarget;
+  kachuaKeepIds = new Set(p.keepIds);
+  renderKachuaTargetList();
+}
+
+function updateKachuaTargetsSummary() {
+  if (!kachuaTargetsSummary || !kachuaCategory) return;
+  const cat = kachuaCategory.value || "weapon";
+  const entries = getKachuaPoolEntries(cat);
+  const selectedInCat = entries.filter(e => kachuaKeepIds.has(e.itemId)).length;
+  const rareCount = entries.filter(e => e.isRare).length;
+  kachuaTargetsSummary.textContent = `自選必留目標與獎池機率（本類已選 ${selectedInCat} 件 · 稀有 ${rareCount} / 共 ${entries.length} 件）`;
+}
+
+function renderKachuaTargetList() {
+  if (!kachuaTargetList || !kachuaCategory) return;
+  const cat = kachuaCategory.value || "weapon";
+  const q = (kachuaTargetQuery?.value || "").trim().toLowerCase();
+  const entries = getKachuaPoolEntries(cat);
+  const frag = document.createDocumentFragment();
+  const iconIds = [];
+  for (const entry of entries) {
+    const label = kachuaItemDisplayName(entry.itemId);
+    if (q && !label.toLowerCase().includes(q) && !String(entry.itemId).includes(q)) continue;
+    const row = document.createElement("label");
+    row.className = "kachua-target-row" + (entry.isRare ? " is-rare" : "");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = kachuaKeepIds.has(entry.itemId);
+    cb.onchange = () => {
+      if (cb.checked) kachuaKeepIds.add(entry.itemId);
+      else kachuaKeepIds.delete(entry.itemId);
+      saveKachuaPrefs();
+      updateKachuaTargetsSummary();
+    };
+    const icon = makeItemIconEl(entry.itemId);
+    iconIds.push(entry.itemId);
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "kachua-target-name";
+    nameSpan.textContent = label;
+    nameSpan.title = `${label} (#${entry.itemId})`;
+    const rateSpan = document.createElement("span");
+    rateSpan.className = "kachua-target-rate";
+    rateSpan.textContent = formatKachuaRate(entry.ratePct);
+    row.append(cb, icon, nameSpan, rateSpan);
+    frag.append(row);
+  }
+  if (!frag.childNodes.length) {
+    const empty = document.createElement("p");
+    empty.className = "helper-text";
+    empty.textContent = "沒有符合搜尋條件的裝備。";
+    frag.append(empty);
+  }
+  kachuaTargetList.replaceChildren(frag);
+  updateKachuaTargetsSummary();
+  void hydrateItemIcons(iconIds);
+}
+
+function renderKachuaStats() {
+  if (kachuaStatRolls) kachuaStatRolls.textContent = kachuaStats.rolls.toLocaleString();
+  if (kachuaStatKept) kachuaStatKept.textContent = kachuaStats.kept.toLocaleString();
+  if (kachuaStatZeny) kachuaStatZeny.textContent = `${kachuaStats.zenyEarned.toLocaleString()}z`;
+  if (kachuaLogEl) {
+    const frag = document.createDocumentFragment();
+    for (const entry of kachuaLogs) {
+      const p = document.createElement("p");
+      p.className = entry.cls || "";
+      p.textContent = entry.text;
+      frag.append(p);
+    }
+    kachuaLogEl.replaceChildren(frag);
+  }
+}
+
+function pushKachuaLog(text, cls = "") {
+  kachuaLogs.unshift({text, cls});
+  if (kachuaLogs.length > KACHUA_MAX_LOG_ROWS) kachuaLogs.length = KACHUA_MAX_LOG_ROWS;
+  renderKachuaStats();
+}
+
+function renderKachuaPanel(preserveBanner = false) {
+  if (!kachuaFields) return;
+  const diamondLabel = mailItems?.names?.[KACHUA_DIAMOND_ID] || `#${KACHUA_DIAMOND_ID}`;
+  const hasView = Boolean(view && !needsRefresh);
+  const bagD = hasView ? countBagDiamonds(view.snapshot) : 0;
+  const storD = storage ? countStorageDiamonds(storage) : null;
+  if (kachuaDiamondBadge) {
+    kachuaDiamondBadge.textContent = hasView
+      ? `${diamondLabel}：包 ${bagD}${storD !== null ? ` / 倉 ${storD}` : ""}`
+      : `${diamondLabel}：—`;
+  }
+  const inComodo = hasView && view.snapshot.mapId === KACHUA_MAP_ID;
+  const canStart = hasView && !busy && !view.running && inComodo && (bagD > 0 || (kachuaUseStorage?.checked && (storD === null || storD > 0)));
+  kachuaFields.disabled = busy || !hasView;
+  if (kachuaStart) kachuaStart.disabled = !canStart;
+  if (!busy && !preserveBanner && kachuaStateBanner) {
+    if (!hasView) {
+      kachuaStateBanner.textContent = "請先在遊戲分頁進入角色後再使用克魔島自動換裝。";
+    } else if (view.running) {
+      kachuaStateBanner.textContent = "角色目前正在掛機，請先停止掛機再找 Kachua 換裝。";
+    } else if (!inComodo) {
+      const curTownName = marketTowns?.[view.snapshot.mapId] || view.snapshot.mapId;
+      const comodoName = marketTowns?.[KACHUA_MAP_ID] || KACHUA_MAP_ID;
+      kachuaStateBanner.textContent = `目前位於「${curTownName}」，請先移動到「${comodoName}」才能找 Kachua 換裝。`;
+    } else {
+      const freeSlots = getFreeInventorySlots(view.snapshot);
+      const freeWeight = getFreeWeight(view.snapshot);
+      const freeWeightText = Number.isFinite(freeWeight) ? String(Math.round(freeWeight)) : "—";
+      if (bagD <= 0 && (!kachuaUseStorage?.checked || storD === 0)) {
+        kachuaStateBanner.textContent = `身上${kachuaUseStorage?.checked ? "與倉庫" : ""}皆無 ${diamondLabel}（#${KACHUA_DIAMOND_ID}）。`;
+      } else if (freeSlots <= 0 || freeWeight < KACHUA_MIN_FREE_WEIGHT) {
+        kachuaStateBanner.textContent = `背包剩餘 ${freeSlots} 格、剩餘負重 ${freeWeightText}（Kachua 需 ≥ ${KACHUA_MIN_FREE_WEIGHT} 負重與空格）。`;
+      } else {
+        const catLabel = KACHUA_CATEGORY_LABELS[kachuaCategory?.value] || "裝備";
+        kachuaStateBanner.textContent = `就緒（${catLabel}）：剩餘 ${freeSlots} 格 / 負重 ${freeWeightText}，點擊下方開始自動換裝。`;
+      }
+    }
+  }
+  renderKachuaStats();
+}
+
+async function sendKachuaCommandWithRetry(roleId, command) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const reply = await gameRequest(
+        `/api/characters/${roleId}/commands`,
+        guardedCommand(view, command),
+      );
+      if (reply?.view) view = checkView(reply.view, roleId);
+      if (Array.isArray(reply?.storage?.items)) storage = reply.storage;
+      renderRoleMeta(view);
+      return reply;
+    } catch (error) {
+      const msg = String(error?.message || "");
+      const revisionConflict = error?.status === 409 && /revision|版本|CONFLICT/i.test(msg);
+      if (attempt < 2 && revisionConflict && !kachuaCancelled) {
+        view = checkView(await gameRequest(`/api/characters/${roleId}?deferCatchup=1`), roleId);
+        renderRoleMeta(view);
+        continue;
+      }
+      const retryable = [429, 502, 503, 504].includes(error?.status) ||
+        /忙碌|稍後|catchup|RATE_LIMITED|SERVER_BUSY|BUSY/i.test(msg);
+      if (attempt < 3 && retryable && !kachuaCancelled) {
+        await bjSleep(700 * (attempt + 1));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error("伺服器忙碌，重試後仍未成功。");
+}
+
+async function runKachuaAuto() {
+  if (busy || needsRefresh || !view || !activeRole) return;
+  saveKachuaPrefs();
+  const prefs = readKachuaPrefsFromUi();
+  const roleId = activeRole.id;
+  const catLabel = KACHUA_CATEGORY_LABELS[prefs.category] || prefs.category;
+  const diamondLabel = mailItems?.names?.[KACHUA_DIAMOND_ID] || `#${KACHUA_DIAMOND_ID}`;
+
+  if (view.running) {
+    status("請先停止角色掛機再執行自動賭克魔島。", "kachua");
+    return;
+  }
+  if (view.snapshot.mapId !== KACHUA_MAP_ID) {
+    status("請先移動到克魔島才能找 Kachua 換裝。", "kachua");
+    return;
+  }
+
+  busy = true;
+  kachuaCancelled = false;
+  if (kachuaStart) kachuaStart.disabled = true;
+  if (kachuaStop) {
+    kachuaStop.disabled = false;
+    kachuaStop.textContent = "本批後停止";
+  }
+  if (kachuaFields) kachuaFields.disabled = true;
+  mode.disabled = target.disabled = gear.disabled = start.disabled = mailStart.disabled = $("market-fields").disabled = true;
+  if (bjFields) bjFields.disabled = true;
+  if (bjStart) bjStart.disabled = true;
+  refresh.disabled = true;
+  status(`自動賭克魔島（${catLabel}）執行中…`, "kachua");
+
+  let stopReason = "";
+  let sessionRolls = 0;
+
+  try {
+    // Load account protection list (fav/lock) so protected items are always kept
+    const protectedIds = new Set();
+    try {
+      const guardRes = await gameRequest("/api/account/item-guard");
+      const guard = guardRes?.guard || guardRes || {};
+      for (const id of [...(guard.fav || []), ...(guard.lock || [])]) {
+        const n = Number(id);
+        if (Number.isInteger(n) && n > 0) protectedIds.add(n);
+      }
+    } catch {}
+
+    if (prefs.useStorageDiamonds || prefs.keepAction === "storage") {
+      try {
+        storage = await getStorage();
+      } catch (err) {
+        if (prefs.useStorageDiamonds && countBagDiamonds(view.snapshot) === 0) {
+          throw err;
+        }
+      }
+    }
+
+    const keepIdsSet = new Set(prefs.keepIds);
+
+    while (!kachuaCancelled) {
+      if (prefs.maxRolls > 0 && sessionRolls >= prefs.maxRolls) {
+        stopReason = `已達成目標 ${prefs.maxRolls} 次換裝！`;
+        break;
+      }
+      if (view.running) {
+        stopReason = "偵測到角色已開始掛機，自動停止。";
+        break;
+      }
+      if (view.snapshot.mapId !== KACHUA_MAP_ID) {
+        stopReason = "角色已離開克魔島，自動停止。";
+        break;
+      }
+
+      const remainingTarget = prefs.maxRolls > 0 ? (prefs.maxRolls - sessionRolls) : Infinity;
+      const desiredBag = Math.min(prefs.batchQty, remainingTarget);
+
+      // 1. Auto-withdraw diamonds from storage if needed
+      if (prefs.useStorageDiamonds && countBagDiamonds(view.snapshot) < desiredBag) {
+        if (!storage) storage = await getStorage();
+        const withdrawal = planDiamondWithdrawal(view.snapshot, storage, desiredBag);
+        if (withdrawal.totalQty > 0) {
+          if (kachuaStateBanner) kachuaStateBanner.textContent = `正在從倉庫補領 ${diamondLabel} ×${withdrawal.totalQty}…`;
+          const wReply = await sendKachuaCommandWithRetry(roleId, {type: "storageWithdraw", items: withdrawal.items});
+          if (!Array.isArray(wReply?.storage?.items)) storage = await getStorage();
+          renderKachuaPanel();
+        }
+      }
+
+      // 2. Compute safe batch size
+      const qty = computeKachuaBatchQty(view.snapshot, prefs.batchQty, remainingTarget);
+      if (qty <= 0) {
+        const bagD = countBagDiamonds(view.snapshot);
+        const freeSlots = getFreeInventorySlots(view.snapshot);
+        const freeWeight = getFreeWeight(view.snapshot);
+        const freeWeightText = Number.isFinite(freeWeight) ? String(Math.round(freeWeight)) : "—";
+        if (bagD <= 0) {
+          stopReason = `${diamondLabel} 已全部用完。`;
+        } else if (freeSlots <= 0 || freeWeight < KACHUA_MIN_FREE_WEIGHT) {
+          stopReason = `背包空間或負重不足（剩 ${freeSlots} 格 / 負重 ${freeWeightText}），無法繼續換裝。`;
+        } else {
+          stopReason = "無法計算下一批換裝數量，已停止。";
+        }
+        break;
+      }
+
+      // 3. Execute Kachua exchange
+      if (kachuaStateBanner) {
+        kachuaStateBanner.textContent = `向 Kachua 兌換 ${catLabel} ×${qty}（本輪累計 ${sessionRolls} 次）…`;
+      }
+      const beforeInv = view.snapshot.inventory;
+      const bagBefore = countBagDiamonds(view.snapshot);
+      await sendKachuaCommandWithRetry(roleId, {type: "kachua", category: prefs.category, qty});
+      const bagAfter = countBagDiamonds(view.snapshot);
+      const newItems = diffNewKachuaItems(beforeInv, view.snapshot.inventory);
+      const actualRolled = Math.max(newItems.length, bagBefore - bagAfter);
+
+      if (actualRolled <= 0) {
+        stopReason = "本次未換出裝備（可能背包已滿或剩餘負重不足 550），已停止。";
+        break;
+      }
+
+      sessionRolls += actualRolled;
+      kachuaStats.rolls += actualRolled;
+
+      // 4. Classify drops into keep vs trash
+      const {keep, trash, hitTargets} = classifyKachuaDrops(newItems, prefs.category, {
+        keepMaxWeight: prefs.keepMaxWeight,
+        keepIds: keepIdsSet,
+        protectedIds,
+      });
+      kachuaStats.kept += keep.length;
+
+      for (const rec of keep) {
+        const name = kachuaItemDisplayName(rec.itemId);
+        const rateTxt = formatKachuaRate(rec.ratePct);
+        const badge = rec.reason === "target" ? "★ 目標" : rec.reason === "protected" ? "🔒 保護" : "◆ 稀有";
+        pushKachuaLog(`#${kachuaStats.rolls} ${badge} ${name}（${rateTxt}）`, rec.reason === "target" || rec.weight <= 2000 ? "is-rare" : "is-win");
+      }
+
+      // 5. Auto-clean trash (sell / discard)
+      if (trash.length > 0 && prefs.trashAction !== "none") {
+        const verb = prefs.trashAction === "discard" ? "丟棄" : "賣出";
+        if (kachuaStateBanner) kachuaStateBanner.textContent = `正在自動${verb} ${trash.length} 件常見裝備…`;
+        const cmds = buildKachuaTrashCommands(trash, prefs.trashAction);
+        const zenyBefore = Number(view.snapshot.character?.zeny) || 0;
+        for (const cmd of cmds) {
+          await sendKachuaCommandWithRetry(roleId, cmd);
+        }
+        if (prefs.trashAction === "sell") {
+          const zenyAfter = Number(view.snapshot.character?.zeny) || 0;
+          kachuaStats.zenyEarned += Math.max(0, zenyAfter - zenyBefore);
+        }
+      }
+
+      // 6. Auto-deposit kept rare gear to storage
+      if (keep.length > 0 && prefs.keepAction === "storage") {
+        if (!storage) storage = await getStorage();
+        const storeItems = buildKachuaStoreItems(keep, storage);
+        if (storeItems.length > 0) {
+          if (kachuaStateBanner) kachuaStateBanner.textContent = `正在將 ${storeItems.length} 件保留裝備存入倉庫…`;
+          const dReply = await sendKachuaCommandWithRetry(roleId, {type: "storageDeposit", items: storeItems});
+          if (!Array.isArray(dReply?.storage?.items)) {
+            try { storage = await getStorage(); } catch {}
+          }
+        }
+        if (storeItems.length < keep.length) {
+          pushKachuaLog(`⚠ 倉庫空間不足，${keep.length - storeItems.length} 件保留裝備已留在背包。`, "is-lose");
+        }
+      }
+
+      if (keep.length === 0) {
+        pushKachuaLog(`#${kachuaStats.rolls} 本批 ${actualRolled} 件皆為常見裝（已${prefs.trashAction === "sell" ? "賣出" : prefs.trashAction === "discard" ? "丟棄" : "留背包"}）`, "is-push");
+      }
+      renderKachuaStats();
+
+      if (prefs.stopOnTarget && hitTargets.length > 0) {
+        const names = hitTargets.map(r => kachuaItemDisplayName(r.itemId)).join("、");
+        stopReason = `★ 抽到目標裝備：${names}！已依設定停止。`;
+        break;
+      }
+
+      if (actualRolled < qty && prefs.trashAction === "none") {
+        stopReason = `本批僅換出 ${actualRolled}/${qty} 件（背包或負重已滿），已停止。`;
+        break;
+      }
+
+      if (!kachuaCancelled && prefs.delayMs > 0) {
+        await bjSleep(prefs.delayMs);
+      }
+    }
+
+    if (!stopReason && kachuaCancelled) {
+      stopReason = `已手動停止（本輪共換 ${sessionRolls} 次）。`;
+    }
+    const finalMsg = stopReason || "自動賭克魔島已完成。";
+    if (kachuaStateBanner) kachuaStateBanner.textContent = finalMsg;
+    if (sessionRolls === 0) pushKachuaLog(`ℹ ${finalMsg}`, "is-push");
+    status(finalMsg, "kachua");
+  } catch (error) {
+    const msg = error?.message || String(error);
+    if (kachuaStateBanner) kachuaStateBanner.textContent = `已中斷：${msg}`;
+    pushKachuaLog(`⚠ 中斷：${msg}`, "is-lose");
+    status(`自動賭克魔島中斷：${msg}`, "kachua");
+  } finally {
+    busy = false;
+    kachuaCancelled = false;
+    if (kachuaStop) {
+      kachuaStop.disabled = true;
+      kachuaStop.textContent = "本批後停止";
+    }
+    refresh.disabled = false;
+    if (!needsRefresh) {
+      mode.disabled = $("market-fields").disabled = false;
+      if (bjFields) bjFields.disabled = false;
+      if (bjStart) bjStart.disabled = false;
+      updateMode(true);
+      renderMailItems(true);
+    }
+    renderKachuaPanel(true);
+  }
+}
+
+if (kachuaCategory) {
+  kachuaCategory.onchange = () => {
+    saveKachuaPrefs();
+    renderKachuaTargetList();
+    renderKachuaPanel();
+  };
+}
+if (kachuaFields) {
+  kachuaFields.oninput = event => {
+    if (event.target === kachuaTargetQuery) {
+      renderKachuaTargetList();
+      return;
+    }
+    if (event.target?.closest?.("#kachua-target-list")) return;
+    saveKachuaPrefs();
+    renderKachuaPanel();
+  };
+  kachuaFields.onchange = event => {
+    if (event.target === kachuaCategory || event.target === kachuaTargetQuery || event.target?.closest?.("#kachua-target-list")) return;
+    saveKachuaPrefs();
+    renderKachuaPanel();
+    if (!busy && !needsRefresh && !storage && (kachuaUseStorage?.checked || kachuaKeepAction?.value === "storage")) {
+      void loadGear(true, true);
+    }
+  };
+}
+if (kachuaTargetClear) {
+  kachuaTargetClear.onclick = () => {
+    const entries = getKachuaPoolEntries(kachuaCategory?.value || "weapon");
+    for (const e of entries) kachuaKeepIds.delete(e.itemId);
+    saveKachuaPrefs();
+    renderKachuaTargetList();
+  };
+}
+if (kachuaStart) kachuaStart.onclick = runKachuaAuto;
+if (kachuaStop) {
+  kachuaStop.onclick = () => {
+    if (!busy) return;
+    kachuaCancelled = true;
+    kachuaStop.disabled = true;
+    kachuaStop.textContent = "停止中…";
+    status("已排程於本批處理完後停止…", "kachua");
+  };
+}
+if (kachuaResetStats) {
+  kachuaResetStats.onclick = () => {
+    kachuaStats = {rolls: 0, kept: 0, zenyEarned: 0};
+    kachuaLogs = [];
+    renderKachuaStats();
+  };
+}
+loadKachuaPrefs();
+renderKachuaPanel();
+
 // Initial saved tab is restored in initialize() after detectOwnerAccess() completes.
 
 for (const tab of tabs) {
@@ -4259,6 +5167,7 @@ $("settings-import").onclick = async () => {
     loadMarketPrefs();
     loadMailPrefs();
     loadCasinoPrefs();
+    loadKachuaPrefs();
     const savedTab = visibleTabs().find(tab => tab.id === imported.activeTab);
     if (savedTab) activateToolTab(savedTab);
     $("settings-status").textContent = "已匯入並套用所有設定。";
@@ -4298,6 +5207,8 @@ async function syncTools(force = false) {
       mailStart.disabled = $("market-fields").disabled = true;
     if (bjFields) bjFields.disabled = true;
     if (bjStart) bjStart.disabled = true;
+    if (kachuaFields) kachuaFields.disabled = true;
+    if (kachuaStart) kachuaStart.disabled = true;
     character.textContent = "等待遊戲分頁…";
     status("請開啟遊戲並進入角色，工具將自動同步。");
   } finally {
@@ -4334,6 +5245,8 @@ function applyDynamicToolLabels() {
     lblEl.textContent = `${dyn || fallback}上限`;
   }
   updateRefineOptionsSummary();
+  renderKachuaTargetList();
+  renderKachuaPanel();
 }
 
 async function initialize(preserve = false) {

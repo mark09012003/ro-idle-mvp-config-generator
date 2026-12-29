@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com http://127.0.0.1:8789 http://localhost:8789; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>PQ小助手 · 實用工具（精練・寄信）</title>
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="tools.css">
@@ -36,11 +36,12 @@
       </div>
     </div>
 
-    <nav id="tool-tabs" class="tool-tabs tool-tabs-2" role="tablist" aria-label="工具分類">
+    <nav id="tool-tabs" class="tool-tabs tool-tabs-3" role="tablist" aria-label="工具分類">
       <button id="tab-refine" type="button" role="tab" aria-controls="panel-refine" aria-selected="true">🔨 精練</button>
       <button id="tab-market" type="button" role="tab" aria-controls="panel-market" aria-selected="false" tabindex="-1" hidden>🛒 攤位</button>
       <button id="tab-mail" type="button" role="tab" aria-controls="panel-mail" aria-selected="false" tabindex="-1">✉ 寄信</button>
       <button id="tab-blackjack" type="button" role="tab" aria-controls="panel-blackjack" aria-selected="false" tabindex="-1" hidden>🎰 娛樂場</button>
+      <button id="tab-kachua" type="button" role="tab" aria-controls="panel-kachua" aria-selected="false" tabindex="-1">💎 克魔島</button>
     </nav>
 
     <main class="app-main">
@@ -253,6 +254,7 @@
           <button type="button" class="casino-subtab" data-casino-game="slot" role="tab" aria-selected="false">賽特</button>
           <button type="button" class="casino-subtab" data-casino-game="mary" role="tab" aria-selected="false">小瑪莉</button>
           <button type="button" class="casino-subtab" data-casino-game="crown" role="tab" aria-selected="false">王冠</button>
+          <button type="button" class="casino-subtab" data-casino-game="mahjong" role="tab" aria-selected="false">日麻</button>
         </nav>
 
         <div class="card">
@@ -435,6 +437,45 @@
               <p id="crown-jp-note" class="helper-text">三軸五線，伺服器冷卻 1.2 秒，中線三王冠拉彩金（200×～500×）。</p>
             </div>
 
+            <div id="casino-cfg-mahjong" class="casino-cfg-pane" hidden>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">牌桌級距</span>
+                  <select id="mj-tier">
+                    <option value="">讀取級距中…</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">對局長度</span>
+                  <select id="mj-length">
+                    <option value="east">東風戰（東一～東四）</option>
+                    <option value="south">半莊戰（東＋南）</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-grid-2">
+                <label class="field">
+                  <span class="field-label">AI 打法策略</span>
+                  <select id="mj-strategy">
+                    <option value="mortal">🧠 Mortal v3（本機 AI・最強）</option>
+                    <option value="balanced">攻守平衡（內建 JS AI）</option>
+                    <option value="aggressive">快攻速和（積極食斷／役牌）</option>
+                    <option value="defensive">穩健防守（優先棄和降放銃）</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">出牌間隔（毫秒）</span>
+                  <input id="mj-delay" type="number" min="250" max="3000" step="50" value="450">
+                </label>
+              </div>
+              <label class="check-row"><input id="mj-private" type="checkbox" checked><span>設私密密碼（自動補滿 3 名電腦並開打）</span></label>
+              <div class="mj-bridge-row">
+                <span id="mj-bridge-status" class="badge-soft">Mortal 檢查中…</span>
+                <button id="mj-bridge-check" class="btn-ghost btn-sm" type="button">重測連線</button>
+              </div>
+              <p id="mj-tier-note" class="helper-text">選「Mortal v3」時會即時連線本機 127.0.0.1:8789 推理（鳳凰卓水準）；若本機橋接未開則自動降級內建 AI 繼續打完。</p>
+            </div>
+
             <div class="bj-guards">
               <label class="field">
                 <span class="field-label">最多局數（0=不限）</span>
@@ -513,6 +554,103 @@
         <div class="actions actions-split">
           <button id="bj-start" class="btn-primary" type="button" disabled>開始自動 21 點</button>
           <button id="bj-stop" class="btn-danger" type="button" disabled>本局後停止</button>
+        </div>
+      </section>
+
+      <section id="panel-kachua" class="tool-panel" role="tabpanel" aria-labelledby="tab-kachua" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>💎 自動賭克魔島（Kachua）</h2>
+            <span id="kachua-diamond-badge" class="badge-soft">鑽石：—</span>
+          </div>
+          <fieldset id="kachua-fields" class="bare-fieldset" disabled>
+            <div class="field-grid-2">
+              <label class="field">
+                <span class="field-label">換裝分類</span>
+                <select id="kachua-category">
+                  <option value="weapon">武器</option>
+                  <option value="armor">鎧甲</option>
+                  <option value="garment">披肩</option>
+                  <option value="helmet">頭盔</option>
+                  <option value="shoes">鞋子</option>
+                  <option value="shield">盾牌</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">單批數量（1～100）</span>
+                <input id="kachua-batch" type="number" min="1" max="100" step="1" value="20">
+              </label>
+            </div>
+            <div class="field-grid-2">
+              <label class="field">
+                <span class="field-label">目標次數（0=賭完）</span>
+                <input id="kachua-max-rolls" type="number" min="0" max="100000" step="10" value="100">
+              </label>
+              <label class="field">
+                <span class="field-label">自動保留門檻</span>
+                <select id="kachua-keep-tier">
+                  <option value="500">≤ 0.05%（極稀有）</option>
+                  <option value="2000">≤ 0.2%（超稀有）</option>
+                  <option value="5000" selected>≤ 0.5%（稀有，推薦）</option>
+                  <option value="10000">≤ 1%（含次稀有）</option>
+                  <option value="0">僅保留自選目標</option>
+                  <option value="1000000">全部保留（不賣）</option>
+                </select>
+              </label>
+            </div>
+            <div class="field-grid-2">
+              <label class="field">
+                <span class="field-label">保留品處理</span>
+                <select id="kachua-keep-action">
+                  <option value="storage">自動存入倉庫</option>
+                  <option value="bag">留在背包</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">常見裝處理</span>
+                <select id="kachua-trash-action">
+                  <option value="sell">自動賣商店（回血）</option>
+                  <option value="discard">自動丟棄</option>
+                  <option value="none">不處理（滿包即停）</option>
+                </select>
+              </label>
+            </div>
+            <div class="kachua-checks">
+              <label class="check-row"><input id="kachua-use-storage" type="checkbox" checked><span>背包不足時自動從倉庫補領鑽石</span></label>
+              <label class="check-row"><input id="kachua-stop-target" type="checkbox"><span>抽到下方「自選目標」裝備時立即停止</span></label>
+            </div>
+
+            <details id="kachua-targets-box" class="accordion">
+              <summary id="kachua-targets-summary">自選必留目標與獎池機率（已選 0 件）</summary>
+              <div class="accordion-body">
+                <div class="kachua-target-bar">
+                  <input id="kachua-target-query" type="search" placeholder="搜尋裝備名稱或 ID…" aria-label="搜尋克魔島獎池裝備">
+                  <button id="kachua-target-clear" class="btn-ghost btn-sm" type="button">清空本類</button>
+                </div>
+                <div id="kachua-target-list" class="kachua-target-list"></div>
+              </div>
+            </details>
+            <p class="helper-text">僅處理本次新換出的裝備，絕不動背包原有裝備；已加入帳號「最愛／鎖定」的品項亦一律自動保留。</p>
+          </fieldset>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>執行進度與戰利品</h2>
+            <button id="kachua-reset-stats" class="btn-ghost btn-sm" type="button">歸零統計</button>
+          </div>
+          <div class="bj-stats">
+            <span class="bj-stat">已換：<b id="kachua-stat-rolls">0</b> 次</span>
+            <span class="bj-stat">保留：<b id="kachua-stat-kept">0</b> 件</span>
+            <span class="bj-stat">賣裝回收：<b id="kachua-stat-zeny">0</b></span>
+          </div>
+          <p id="kachua-state-banner" class="callout callout-info">尚未開始，請確認角色位於克魔島且已停止掛機。</p>
+          <div id="kachua-log" class="bj-log kachua-log" aria-live="polite"></div>
+        </div>
+
+        <div class="actions actions-split">
+          <button id="kachua-start" class="btn-primary" type="button" disabled>開始自動賭克魔島</button>
+          <button id="kachua-stop" class="btn-danger" type="button" disabled>本批後停止</button>
         </div>
       </section>
     </main>
