@@ -142,10 +142,10 @@ replace_once("""    c.hp = Math.max(hpFloor(s), c.hp - dmg);
 replace_once("function autoEquipFor(", "export function autoEquipFor(")
 replace_once("function monsterAttack(", "export function monsterAttack(")
 
-# Apply optional simulation overrides (__simOverrides: aspd up to 193, critRate, hitRate) cleanly inside derived() and damage.ts.
+# Apply optional simulation overrides (__simOverrides: aspd up to 193, critRate, hitRate, allSkillsCanCrit) cleanly inside derived() and damage.ts.
 sim_override_helper = """
 function applySimOverrides(s: GameState, d: DerivedStats): DerivedStats {
-  const ov = (s as unknown as { __simOverrides?: { critRate?: number | null; aspd?: number | null; hitRate?: number | null } }).__simOverrides;
+  const ov = (s as unknown as { __simOverrides?: { critRate?: number | null; aspd?: number | null; hitRate?: number | null; allSkillsCanCrit?: boolean } }).__simOverrides;
   if (!ov) return d;
   let out = d;
   if (typeof ov.aspd === 'number' && Number.isFinite(ov.aspd)) {
@@ -161,6 +161,9 @@ function applySimOverrides(s: GameState, d: DerivedStats): DerivedStats {
   if (typeof ov.hitRate === 'number' && Number.isFinite(ov.hitRate)) {
     const hitRate = Math.max(0, Math.min(100, ov.hitRate));
     out = { ...out, __hitRateOverride: hitRate } as DerivedStats;
+  }
+  if (ov.allSkillsCanCrit) {
+    out = { ...out, __allSkillsCanCrit: true } as DerivedStats;
   }
   return out;
 }
@@ -193,6 +196,132 @@ for old_d, new_d in [
     (
         "  if (!critical && !o.ignoreFlee && !chancePercent(rng, Math.min(100, clampHitRate(base + Math.floor((base * o.hitBonus) / 100), t.hitCap) + (o.hitAfterCap ?? 0)))) {",
         "  const __hitOv = (d as unknown as { __hitRateOverride?: number }).__hitRateOverride;\n  const __skillHit = typeof __hitOv === 'number' ? __hitOv : Math.min(100, clampHitRate(base + Math.floor((base * o.hitBonus) / 100), t.hitCap) + (o.hitAfterCap ?? 0));\n  if (!critical && !o.ignoreFlee && !chancePercent(rng, __skillHit)) {",
+    ),
+    # Optional override: allow non-crittable skills (weapon, special weapon, magic, grand cross, misc) to crit.
+    (
+        """  if (o.sacrificeBase !== undefined) {
+    // 捨命以 MaxHP 算基底、無視 DEF／FLEE；仍是無屬性武器傷害，吃物理卡片及目標防護。
+    const fixed = attrFix(d, 'neutral', mob, withSkillAtk(Math.floor(o.sacrificeBase * o.ratio / 100)));
+    return { kind: 'hit', damage: applyCardRates(fixed.dmg, d, mob), elementMod: fixed.elementMod, hits: 1 };
+  }
+  const critical = o.critBonus !== undefined && chancePercent(rng, critRateVs(d, mob.race, t.luk, o.critBonus));""",
+        """  const __allowAllCrit = Boolean((d as unknown as { __allSkillsCanCrit?: boolean }).__allSkillsCanCrit);
+  const critical = (o.critBonus !== undefined || __allowAllCrit) && chancePercent(rng, critRateVs(d, mob.race, t.luk, o.critBonus ?? 0));
+  if (o.sacrificeBase !== undefined) {
+    // 捨命以 MaxHP 算基底、無視 DEF／FLEE；仍是無屬性武器傷害，吃物理卡片及目標防護。
+    let sac = withSkillAtk(Math.floor(o.sacrificeBase * o.ratio / 100));
+    if (critical && d.bonuses.critAtkRate) sac += Math.floor((sac * d.bonuses.critAtkRate) / 100);
+    const fixed = attrFix(d, 'neutral', mob, sac);
+    return { kind: 'hit', damage: applyCardRates(fixed.dmg, d, mob), elementMod: fixed.elementMod, hits: 1, crit: critical };
+  }""",
+    ),
+    (
+        """    damage = withSkillAtk(damage);
+    damage = Math.max(1, damage + (SPIRAL_REFINE_ATK[d.weaponLevel] ?? 0) * d.weaponRefine);
+    const fixed = attrFix(d, d.attackElement, mob, damage);
+    // 星星的角：螺旋擊刺只吃精煉 ATK 與星星的角（battle.cpp 3409–3411），屬性之後加上（3709–3712；p6.55）
+    return { kind: 'hit', damage: applyCardRates(fixed.dmg + d.passive.starAtk, d, mob) * o.hits, elementMod: fixed.elementMod, hits: o.hits };""",
+        """    damage = withSkillAtk(damage);
+    if (critical && d.bonuses.critAtkRate) damage += Math.floor((damage * d.bonuses.critAtkRate) / 100);
+    damage = Math.max(1, damage + (SPIRAL_REFINE_ATK[d.weaponLevel] ?? 0) * d.weaponRefine);
+    const fixed = attrFix(d, d.attackElement, mob, damage);
+    // 星星的角：螺旋擊刺只吃精煉 ATK 與星星的角（battle.cpp 3409–3411），屬性之後加上（3709–3712；p6.55）
+    return { kind: 'hit', damage: applyCardRates(fixed.dmg + d.passive.starAtk, d, mob) * o.hits, elementMod: fixed.elementMod, hits: o.hits, crit: critical };""",
+    ),
+    (
+        """    sd = t.reduce(rng, d, sd, o.skill === 'PA_SHIELDCHAIN' || o.shieldChainAdd ? 'noPierce' : undefined);""",
+        """    sd = t.reduce(rng, d, sd, critical ? 'ignore' : o.skill === 'PA_SHIELDCHAIN' || o.shieldChainAdd ? 'noPierce' : undefined);""",
+    ),
+    (
+        """    sd = withSkillAtk(sd);
+    const ele = !o.element || o.element === 'weapon' ? d.attackElement : o.element;
+    const fx = attrFix(d, ele, mob, sd);
+    const em = fx.elementMod;
+    sd = fx.dmg;
+    sd = applyCardRates(sd, d, mob);
+    return { kind: 'hit', damage: sd * o.hits, elementMod: em, hits: o.hits };""",
+        """    sd = withSkillAtk(sd);
+    if (critical && d.bonuses.critAtkRate) sd += Math.floor((sd * d.bonuses.critAtkRate) / 100);
+    const ele = !o.element || o.element === 'weapon' ? d.attackElement : o.element;
+    const fx = attrFix(d, ele, mob, sd);
+    const em = fx.elementMod;
+    sd = fx.dmg;
+    sd = applyCardRates(sd, d, mob);
+    return { kind: 'hit', damage: sd * o.hits, elementMod: em, hits: o.hits, crit: critical };""",
+    ),
+    (
+        """  if (o.matkBase && !o.matkPreRe) {
+    // 魔擊術：MATK 擲骰取代武器基底；仍走物理 DEF、精煉與物理卡片，不吃武器體型。
+    let damage = Math.max(1, t.reduce(rng, d, withSkillAtk(matkRoll(rng, d))) + d.refineAtk);
+    const fixed = attrFix(d, 'neutral', mob, damage);
+    damage = o.noCards ? fixed.dmg : applyCardRates(fixed.dmg, d, mob);
+    return { kind: 'hit', damage, elementMod: fixed.elementMod, hits: 1 };
+  }""",
+        """  if (o.matkBase && !o.matkPreRe) {
+    // 魔擊術：MATK 擲骰取代武器基底；仍走物理 DEF、精煉與物理卡片，不吃武器體型。
+    let baseMatk = withSkillAtk(critical ? d.matkMax : matkRoll(rng, d));
+    if (critical && d.bonuses.critAtkRate) baseMatk += Math.floor((baseMatk * d.bonuses.critAtkRate) / 100);
+    let damage = Math.max(1, t.reduce(rng, d, baseMatk, critical ? 'ignore' : undefined) + d.refineAtk);
+    const fixed = attrFix(d, 'neutral', mob, damage);
+    damage = o.noCards ? fixed.dmg : applyCardRates(fixed.dmg, d, mob);
+    return { kind: 'hit', damage, elementMod: fixed.elementMod, hits: 1, crit: critical };
+  }""",
+    ),
+    (
+        """export function grandCrossDamage(rng: RngState, d: DerivedStats, mob: MonsterDef, lv: number): SkillHit {
+  const atk = Math.max(1, reduceByMonsterDef(rng, d, mob, grandCrossAtk(rng, d, mob.size)) + d.refineAtk);
+  let dmg = Math.max(1, atk + matkRoll(rng, d));
+  dmg = Math.floor((dmg * (100 + 40 * lv)) / 100);
+  dmg = Math.max(1, Math.floor((dmg * (100 - mob.mdef)) / 100) - monsterSoftMdef(mob));
+  const em = attackerElementMod(d, 'holy', mob.element, mob.elementLv);
+  dmg = Math.max(em > 0 ? 1 : 0, Math.floor((dmg * em) / 100));
+  dmg = Math.max(em > 0 ? 1 : 0, Math.floor((dmg * em) / 100));
+  return plantSkill(mob, { kind: 'hit', damage: dmg, elementMod: em, hits: 1 });
+}""",
+        """export function grandCrossDamage(rng: RngState, d: DerivedStats, mob: MonsterDef, lv: number): SkillHit {
+  const critical = Boolean((d as unknown as { __allSkillsCanCrit?: boolean }).__allSkillsCanCrit) && chancePercent(rng, critRateVs(d, mob.race, mob.stats.luk, 0));
+  const atk = Math.max(1, reduceByMonsterDef(rng, d, mob, grandCrossAtk(rng, d, mob.size), critical ? 'ignore' : undefined) + d.refineAtk);
+  let dmg = Math.max(1, atk + (critical ? d.matkMax : matkRoll(rng, d)));
+  dmg = Math.floor((dmg * (100 + 40 * lv)) / 100);
+  if (critical && d.bonuses.critAtkRate) dmg += Math.floor((dmg * d.bonuses.critAtkRate) / 100);
+  if (!critical) dmg = Math.max(1, Math.floor((dmg * (100 - mob.mdef)) / 100) - monsterSoftMdef(mob));
+  const em = attackerElementMod(d, 'holy', mob.element, mob.elementLv);
+  dmg = Math.max(em > 0 ? 1 : 0, Math.floor((dmg * em) / 100));
+  dmg = Math.max(em > 0 ? 1 : 0, Math.floor((dmg * em) / 100));
+  return plantSkill(mob, { kind: 'hit', damage: dmg, elementMod: em, hits: 1, crit: critical });
+}""",
+    ),
+    (
+        """export function magicSkillHit(rng: RngState, d: DerivedStats, t: Defender, o: MagicSkillOpts): SkillHit {
+  const mob = t.profile;
+  const matk = o.fixedBase !== undefined ? 0 : d.matkMax > d.matkMin ? randInt(rng, d.matkMin, d.matkMax - 1) : d.matkMin;""",
+        """export function magicSkillHit(rng: RngState, d: DerivedStats, t: Defender, o: MagicSkillOpts): SkillHit {
+  const mob = t.profile;
+  const critical = Boolean((d as unknown as { __allSkillsCanCrit?: boolean }).__allSkillsCanCrit) && chancePercent(rng, critRateVs(d, mob.race, t.luk, 0));
+  const matk = o.fixedBase !== undefined ? 0 : (critical ? d.matkMax : d.matkMax > d.matkMin ? randInt(rng, d.matkMin, d.matkMax - 1) : d.matkMin);""",
+    ),
+    (
+        """  const skillAtk = o.skill ? d.bonuses.skillAtk?.[o.skill] ?? 0 : 0;
+  if (skillAtk) dmg += Math.trunc((dmg * skillAtk) / 100);
+  if (!o.ignoreMdef) {""",
+        """  const skillAtk = o.skill ? d.bonuses.skillAtk?.[o.skill] ?? 0 : 0;
+  if (skillAtk) dmg += Math.trunc((dmg * skillAtk) / 100);
+  if (critical && d.bonuses.critAtkRate) dmg += Math.floor((dmg * d.bonuses.critAtkRate) / 100);
+  if (!o.ignoreMdef && !critical) {""",
+    ),
+    (
+        """  if (race && !o.noCards) dmg = Math.floor((dmg * (100 + race)) / 100);
+  return { kind: 'hit', damage: dmg * o.hits, elementMod, hits: o.hits };
+}""",
+        """  if (race && !o.noCards) dmg = Math.floor((dmg * (100 + race)) / 100);
+  return { kind: 'hit', damage: dmg * o.hits, elementMod, hits: o.hits, crit: critical };
+}
+
+export function rollExtraSkillCrit(rng: RngState, d: DerivedStats, mob: MonsterDef): { crit: boolean; critAtkRate: number } {
+  if (!(d as unknown as { __allSkillsCanCrit?: boolean }).__allSkillsCanCrit) return { crit: false, critAtkRate: 0 };
+  const crit = chancePercent(rng, critRateVs(d, mob.race, mob.stats.luk, 0));
+  return { crit, critAtkRate: crit ? (d.bonuses.critAtkRate ?? 0) : 0 };
+}""",
     ),
 ]:
     assert damage_source.count(old_d) == 1, f"damage.ts anchor changed: {old_d}"
@@ -236,6 +365,18 @@ replace_once("""    const damage = plantCap(m.monsterId, prot.damage + (id === '
 replace_once("""      ...(out.kind === 'hit' && 'crit' in out && out.crit && !guarded && !prot.blocked && damage > 0 ? { crit: true } : {}),""",
     """      ...(out.kind === 'hit' && 'crit' in out && out.crit && !guarded && !prot.blocked && damage > 0 ? { crit: true } : {}),
       ...(id === 'ASC_BREAKER' ? { breaker: { physical: prot.damage, intelligence: breakerInt, missed: breakerPhysicalMiss } } : {}),""")
+replace_once(
+    "import { attackerElementMod, grandCrossDamage, grandCrossSelfDamage, stacksMasteries, monsterAttackPlayer, monsterMagicAttackPlayer, monsterSkillAttackPlayer, playerAttackMonster, skillMagicDamage, skillWeaponDamage, summonAttackMonster, homunAttackMonster, monsterAttackHomun, monsterSoftMdef } from '../combat/damage';",
+    "import { attackerElementMod, grandCrossDamage, grandCrossSelfDamage, stacksMasteries, monsterAttackPlayer, monsterMagicAttackPlayer, monsterSkillAttackPlayer, playerAttackMonster, skillMagicDamage, skillWeaponDamage, summonAttackMonster, homunAttackMonster, monsterAttackHomun, monsterSoftMdef, rollExtraSkillCrit } from '../combat/damage';",
+)
+replace_once(
+    """    let out = id === 'PA_PRESSURE' ? { kind: 'hit' as const, damage: 500 + 300 * lv, elementMod: 100, hits: 1 }
+      // 雜項傷害有屬性時（強酸火煙瓶投擲：無屬性，battle_calc_misc_attack 的 battle_attr_fix）每段乘屬性倍率；重力原野 IgnoreElement 不乘
+      : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; return { kind: 'hit' as const, damage: Math.floor(e.misc(lv, d.total.int, mob) * em / 100) * miscHits, elementMod: em, hits: miscHits }; })()""",
+    """    let out = id === 'PA_PRESSURE' ? (() => { const __rc = rollExtraSkillCrit(s.rng.combat, d, mob); let __dmg = 500 + 300 * lv; if (__rc.crit && __rc.critAtkRate) __dmg += Math.floor((__dmg * __rc.critAtkRate) / 100); return { kind: 'hit' as const, damage: __dmg, elementMod: 100, hits: 1, ...(__rc.crit ? { crit: true } : {}) }; })()
+      // 雜項傷害有屬性時（強酸火煙瓶投擲：無屬性，battle_calc_misc_attack 的 battle_attr_fix）每段乘屬性倍率；重力原野 IgnoreElement 不乘
+      : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; const __rc = rollExtraSkillCrit(s.rng.combat, d, mob); let __per = Math.floor(e.misc(lv, d.total.int, mob) * em / 100); if (__rc.crit && __rc.critAtkRate) __per += Math.floor((__per * __rc.critAtkRate) / 100); return { kind: 'hit' as const, damage: __per * miscHits, elementMod: em, hits: miscHits, ...(__rc.crit ? { crit: true } : {}) }; })()""",
+)
 path.write_text(source)
 
 # Capture remaining HP before the game refills the same monster on transformation.

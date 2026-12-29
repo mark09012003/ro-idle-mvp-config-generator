@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-3";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-4";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -211,6 +211,7 @@ function collectDpsSettings() {
     overrideCrit: $("override-crit")?.value ?? "",
     overrideAspd: $("override-aspd")?.value ?? "",
     overrideHit: $("override-hit")?.value ?? "",
+    overrideAllSkillsCrit: Boolean($("override-all-skills-crit")?.checked),
     keepActiveBuffs: Boolean($("keep-active-buffs")?.checked),
     autoBuffs: Boolean($("auto-buffs")?.checked),
     quickActiveBuffs: Boolean($("quick-active-buffs")?.checked),
@@ -274,6 +275,7 @@ function restoreDpsSettings(saved) {
   if (saved.overrideCrit !== undefined && $("override-crit")) $("override-crit").value = String(saved.overrideCrit);
   if (saved.overrideAspd !== undefined && $("override-aspd")) $("override-aspd").value = String(saved.overrideAspd);
   if (saved.overrideHit !== undefined && $("override-hit")) $("override-hit").value = String(saved.overrideHit);
+  if (typeof saved.overrideAllSkillsCrit === "boolean" && $("override-all-skills-crit")) $("override-all-skills-crit").checked = saved.overrideAllSkillsCrit;
   if (typeof saved.invincible === "boolean" && $("invincible")) {
     $("invincible").checked = saved.invincible;
     if (saved.invincible && $("counterattack")) $("counterattack").checked = true;
@@ -898,7 +900,10 @@ function readSimOverrides() {
   const critRate = parseVal("override-crit", 0, 100);
   const aspd = parseVal("override-aspd", 100, 193);
   const hitRate = parseVal("override-hit", 0, 100);
-  return critRate === null && aspd === null && hitRate === null ? undefined : {critRate, aspd, hitRate};
+  const allSkillsCanCrit = Boolean($("override-all-skills-crit")?.checked);
+  return critRate === null && aspd === null && hitRate === null && !allSkillsCanCrit
+    ? undefined
+    : {critRate, aspd, hitRate, ...(allSkillsCanCrit ? {allSkillsCanCrit: true} : {})};
 }
 
 function readScenario() {
@@ -1057,6 +1062,7 @@ function updateAdvancedSimBadge() {
   if (ov?.critRate != null) tags.push(`爆擊 ${ov.critRate}%`);
   if (ov?.aspd != null) tags.push(`ASPD ${ov.aspd}`);
   if (ov?.hitRate != null) tags.push(`命中 ${ov.hitRate}%`);
+  if (ov?.allSkillsCanCrit) tags.push("全技能可爆擊");
   badge.textContent = tags.length ? tags.join(" · ") : "預設";
   badge.classList.toggle("is-active", tags.length > 0);
 }
@@ -1425,7 +1431,7 @@ async function runSingleHitTest() {
 
 if ($("single-hit-skill")) $("single-hit-skill").onchange = fillSingleHitLevels;
 if ($("single-hit-run")) $("single-hit-run").onclick = () => { void runSingleHitTest(); };
-for (const id of ["infinite-sp", "keep-all-buffs", "override-crit", "override-aspd", "override-hit"]) {
+for (const id of ["infinite-sp", "keep-all-buffs", "override-crit", "override-aspd", "override-hit", "override-all-skills-crit"]) {
   const el = $(id);
   if (!el) continue;
   el.addEventListener("input", () => { updateAdvancedSimBadge(); scheduleStats(); scheduleAutoSim(360); });
@@ -1436,6 +1442,7 @@ if ($("clear-sim-overrides")) {
     for (const id of ["override-crit", "override-aspd", "override-hit"]) {
       if ($(id)) $(id).value = "";
     }
+    if ($("override-all-skills-crit")) $("override-all-skills-crit").checked = false;
     updateAdvancedSimBadge();
     scheduleStats();
     scheduleAutoSim(120);
@@ -2045,6 +2052,7 @@ function applyCompareRecord(rec) {
   if ($("override-crit")) $("override-crit").value = rec.simOverrides?.critRate != null ? String(rec.simOverrides.critRate) : "";
   if ($("override-aspd")) $("override-aspd").value = rec.simOverrides?.aspd != null ? String(rec.simOverrides.aspd) : "";
   if ($("override-hit")) $("override-hit").value = rec.simOverrides?.hitRate != null ? String(rec.simOverrides.hitRate) : "";
+  if ($("override-all-skills-crit")) $("override-all-skills-crit").checked = Boolean(rec.simOverrides?.allSkillsCanCrit);
 
   updateMonsterPreview();
   updateSkillPrereqHint();

@@ -562,7 +562,7 @@ export function equipmentCatalog(snapshot: GameSnapshot) {
   };
 }
 
-type SimOverrides = {critRate?: number | null; aspd?: number | null; hitRate?: number | null};
+type SimOverrides = {critRate?: number | null; aspd?: number | null; hitRate?: number | null; allSkillsCanCrit?: boolean};
 type Effect = {id: string; level: number; seconds: number; casterCount?: number; performer?: Partial<PerformerCtx["stats"]> & {lesson?: number}};
 type Scenario = {includeActive?: number[]; keepActiveBuffs?: boolean; keepAllBuffs?: boolean; infiniteSp?: boolean; simOverrides?: SimOverrides; buffs?: Effect[]; statuses?: Effect[]; autoBuffs?: boolean; ammoItemId?: number; equipOverrides?: EquipOverrides; dummy?: DummyConfig};
 
@@ -576,7 +576,10 @@ function normalizeSimOverrides(raw?: SimOverrides): SimOverrides | null {
   const critRate = parse(raw.critRate, 0, 100);
   const aspd = parse(raw.aspd, 100, 193);
   const hitRate = parse(raw.hitRate, 0, 100);
-  return critRate === null && aspd === null && hitRate === null ? null : {critRate, aspd, hitRate};
+  const allSkillsCanCrit = Boolean(raw.allSkillsCanCrit);
+  return critRate === null && aspd === null && hitRate === null && !allSkillsCanCrit
+    ? null
+    : {critRate, aspd, hitRate, ...(allSkillsCanCrit ? {allSkillsCanCrit: true} : {})};
 }
 
 function effectTime(effect: Effect, max: number) {

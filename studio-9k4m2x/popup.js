@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-3";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-4";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-6a36eff17-2";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-6a36eff17-2";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-6a36eff17-2";
@@ -6499,7 +6499,10 @@ function readSimOverrides() {
   const critRate = parseVal("override-crit", 0, 100);
   const aspd = parseVal("override-aspd", 100, 193);
   const hitRate = parseVal("override-hit", 0, 100);
-  return critRate === null && aspd === null && hitRate === null ? undefined : {critRate, aspd, hitRate};
+  const allSkillsCanCrit = Boolean($("override-all-skills-crit")?.checked);
+  return critRate === null && aspd === null && hitRate === null && !allSkillsCanCrit
+    ? undefined
+    : {critRate, aspd, hitRate, ...(allSkillsCanCrit ? {allSkillsCanCrit: true} : {})};
 }
 
 function readScenario(overrideEquip) {
@@ -6530,6 +6533,7 @@ function updateAdvancedSimBadge() {
   if (ov?.critRate != null) tags.push(`爆擊 ${ov.critRate}%`);
   if (ov?.aspd != null) tags.push(`ASPD ${ov.aspd}`);
   if (ov?.hitRate != null) tags.push(`命中 ${ov.hitRate}%`);
+  if (ov?.allSkillsCanCrit) tags.push("全技能可爆擊");
   badge.textContent = tags.length ? tags.join(" · ") : "預設";
   badge.classList.toggle("is-active", tags.length > 0);
 }
@@ -7068,7 +7072,7 @@ for (const id of ["single-hit-level", "monster"]) {
   $(id).addEventListener("change", resetHitResult);
 }
 if ($("single-hit-run")) $("single-hit-run").onclick = () => { void runSingleHitTest(); };
-for (const id of ["infinite-sp", "keep-all-buffs", "override-crit", "override-aspd", "override-hit"]) {
+for (const id of ["infinite-sp", "keep-all-buffs", "override-crit", "override-aspd", "override-hit", "override-all-skills-crit"]) {
   const el = $(id);
   if (!el) continue;
   el.addEventListener("input", () => { updateAdvancedSimBadge(); scheduleStats(); scheduleSaveDpsSettings(); scheduleAutoSim(360); });
@@ -7079,6 +7083,7 @@ if ($("clear-sim-overrides")) {
     for (const id of ["override-crit", "override-aspd", "override-hit"]) {
       if ($(id)) $(id).value = "";
     }
+    if ($("override-all-skills-crit")) $("override-all-skills-crit").checked = false;
     updateAdvancedSimBadge();
     scheduleStats();
     scheduleSaveDpsSettings();
@@ -8090,6 +8095,7 @@ function collectDpsSettings() {
     overrideCrit: $("override-crit")?.value ?? "",
     overrideAspd: $("override-aspd")?.value ?? "",
     overrideHit: $("override-hit")?.value ?? "",
+    overrideAllSkillsCrit: Boolean($("override-all-skills-crit")?.checked),
     keepActiveBuffs: Boolean($("keep-active-buffs")?.checked),
     autoBuffs: Boolean($("auto-buffs")?.checked),
     quickActiveBuffs: Boolean($("quick-active-buffs")?.checked),
@@ -8173,6 +8179,7 @@ function restoreDpsSettings(saved) {
     if (saved.overrideCrit !== undefined && $("override-crit")) $("override-crit").value = String(saved.overrideCrit);
     if (saved.overrideAspd !== undefined && $("override-aspd")) $("override-aspd").value = String(saved.overrideAspd);
     if (saved.overrideHit !== undefined && $("override-hit")) $("override-hit").value = String(saved.overrideHit);
+    if (typeof saved.overrideAllSkillsCrit === "boolean" && $("override-all-skills-crit")) $("override-all-skills-crit").checked = saved.overrideAllSkillsCrit;
     if (typeof saved.invincible === "boolean") {
       $("invincible").checked = saved.invincible;
       if (saved.invincible) $("counterattack").checked = true;
