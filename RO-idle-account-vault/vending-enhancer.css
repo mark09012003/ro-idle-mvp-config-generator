@@ -245,6 +245,7 @@ html.night .pq-vd-shell {
   gap: 5px;
   overflow: hidden;
   container-type: inline-size;
+  container-name: vd-body;
 }
 
 /* Common Controls */
@@ -403,7 +404,6 @@ html.night .pq-vd-shell {
   border-radius: 3px;
   background: var(--pq-vd-bg);
   overflow: hidden;
-  container-type: inline-size;
 }
 
 .pq-vd-card.is-grow {
@@ -951,7 +951,7 @@ html.night .pq-vd-price-val.is-tier-yi {
   min-width: 0;
 }
 
-@container (min-width: 960px) {
+@container vd-body (min-width: 960px) {
   .pq-vd-stall-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1293,7 +1293,7 @@ html.night .pq-vd-price-val.is-tier-yi {
   display: flex;
 }
 
-@container (min-width: 900px) {
+@container vd-body (min-width: 900px) {
   .pq-vd-wide-only {
     display: flex !important;
   }
