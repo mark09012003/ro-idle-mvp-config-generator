@@ -719,84 +719,234 @@ html.night .pq-bag-cfg-box {
   animation: pq-bag-focus-flash 2.5s ease-out;
 }
 
-/* Inventory only. Count from the right so the optional sale checkbox stays intact. */
+/* Both inventory layouts have this search field directly in the toolbar. */
 div:has(> div > input[aria-label="搜尋物品"]) {
-  --pq-inv-edge: var(--edge-mid, #aca899);
-  --pq-inv-selected: color-mix(in srgb, var(--accent, #2b5b9e) 14%, var(--face, #fff));
+  --inv-bg: var(--face, #fff);
+  --inv-bar: var(--face-2, #f4f6fb);
+  --inv-line: var(--edge-mid, #b4c0da);
+  --inv-accent: var(--select, #397abb);
+  --inv-active: color-mix(in srgb, var(--inv-accent) 16%, var(--inv-bg));
   min-width: 0;
+  gap: 6px;
   font-size: 12px;
-}
-div:has(> div > input[aria-label="搜尋物品"]) > :is([role="tablist"],div:has(>input[aria-label="搜尋物品"])) :is(button,select,input) {
-  font-size: 11.5px;
-  border-radius: 3px;
-  min-height: 24px;
-  max-width: 100%;
-}
-div:has(> div > input[aria-label="搜尋物品"]) > .xp-sunken:has(> table.xp-table) {
-  min-width: 0;
-  border: 1px solid var(--pq-inv-edge);
-  border-radius: 3px;
-  box-shadow: none;
-  container-type: inline-size;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table {
-  width: 100%;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  border-collapse: separate;
-  border-spacing: 0 2px;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th) {
-  padding: 4px 6px;
-  line-height: 1.35;
-  border: none;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table th {
-  background: var(--face-2, #f5f3ea);
-  font-size: 11.5px;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected] td {
-  background: var(--face, #fff);
-  color: var(--text, inherit);
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected="true"] td,
-div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] [role="option"][aria-selected="true"] {
-  background: var(--pq-inv-selected);
-  color: var(--text, inherit);
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected="true"] td:first-child {
-  box-shadow: inset 3px 0 var(--accent, #2b5b9e);
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected] td:nth-last-child(6) {
-  width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th):nth-last-child(2),
-div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] [role="option"] > span > .tabular-nums:last-child {
-  display: none;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th):nth-last-child(3),
-div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] .tabular-nums {
-  text-align: right;
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table td:nth-last-child(3)::before { content: "×"; }
-div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] [role="option"] {
-  padding: 4px 6px;
-  border-radius: 3px;
-}
-@container (max-width: 480px) {
-  div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(tr[aria-selected] td,th):last-child { display: none; }
-  div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th) { padding-inline: 3px; }
-}
-@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
-  div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected="false"]:hover td {
-    background: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));
+
+  & > div > div:has(> [role="tablist"]) {
+    background: transparent;
+    padding: 0;
+    border: 0;
   }
+  & > div.px-2:empty { display: none; }
+  & > div.px-2 { padding-inline: 0; }
+  & > [aria-label="多選販售"] {
+    margin: 0;
+    padding: 6px;
+    border-radius: 4px;
+    gap: 5px;
+  }
+  & > [role="tablist"], & > div > div > [role="tablist"] {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    gap: 3px;
+    padding: 3px;
+    background: var(--inv-bar);
+    border: 1px solid var(--inv-line);
+    border-radius: 5px;
+
+    & > button {
+      flex: 1 0 auto;
+      white-space: nowrap;
+      padding: 4px 8px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      box-shadow: none;
+      color: var(--text);
+      font-size: 12px;
+    }
+    & > button:is([aria-selected="true"],[aria-pressed="true"]) {
+      background: var(--inv-active);
+      border-color: var(--inv-accent);
+      font-weight: 700;
+    }
+  }
+
+  & > div:has(> input[aria-label="搜尋物品"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    padding: 6px;
+    background: var(--inv-bar);
+    border: 1px solid var(--inv-line);
+    border-radius: 4px;
+    & > input { flex: 1 1 124px; min-width: 80px; }
+    & > label { margin-inline-end: auto; }
+    & :is(input.xp-input,select.xp-input,button.xp-btn) {
+      min-height: 26px;
+      padding: 3px 7px;
+      border-radius: 3px;
+      font-size: 12px;
+      box-shadow: none;
+    }
+    & button[aria-pressed="true"] {
+      background: var(--inv-active);
+      border-color: var(--inv-accent);
+      color: var(--text);
+    }
+  }
+
+  & > .xp-sunken:has(> table.xp-table),
+  & :is([role="listbox"],[role="group"])[aria-label="道具"],
+  & [role="region"][aria-label="道具詳情"] {
+    min-width: 0;
+    padding: 4px;
+    background: var(--inv-bar);
+    border: 1px solid var(--inv-line);
+    border-radius: 4px;
+    box-shadow: none;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    overflow: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Classic inventory. Count backwards to accommodate the optional checkbox. */
+  & > .xp-sunken:has(> table.xp-table) { container-type: inline-size; }
+  & > .xp-sunken > table.xp-table {
+    display: block;
+    width: 100%;
+    font-size: 12px;
+    & thead, & tbody { display: grid; gap: 3px; }
+    & thead {
+      position: sticky;
+      top: -4px;
+      z-index: 1;
+      background: var(--inv-bar);
+      color: var(--text-dim);
+    }
+    & tr {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) 44px 54px 54px 64px;
+      align-items: center;
+      padding: 3px 5px;
+      border: 1px solid transparent;
+    }
+    & tr:has(> :nth-child(7)) {
+      grid-template-columns: 22px minmax(0,1fr) 44px 54px 54px 64px;
+    }
+    & :is(td,th) {
+      width: auto;
+      min-width: 0;
+      padding: 2px;
+      background: transparent;
+      color: inherit;
+      border: 0;
+      box-shadow: none;
+      text-align: center;
+      line-height: 1.4;
+      font-size: 11px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    & :is(td,th):nth-last-child(6) { text-align: left; font-size: 12px; }
+    & td:nth-last-child(6) {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      & > :not(button) { flex: none; }
+      & > img { width: 24px; height: 24px; object-fit: contain; }
+      & > button { min-width: 0; text-align: left; white-space: normal; }
+    }
+    & :is(td,th):nth-last-child(3) { text-align: right; font-size: 12px; }
+    & td:nth-last-child(3)::before { content: "×"; }
+    & :is(td,th):nth-last-child(2) { display: none; }
+    & td:last-child { color: var(--text-dim); }
+    & td[colspan] { grid-column: 1/-1; padding: 18px; }
+    @container (max-width: 480px) {
+      & tr { grid-template-columns: minmax(0,1fr) 38px 44px 48px; padding-inline: 2px; }
+      & tr:has(> :nth-child(7)) { grid-template-columns: 20px minmax(0,1fr) 38px 44px 48px; }
+      & :is(tr[aria-selected] td,th):last-child { display: none; }
+    }
+  }
+
+  /* UI2 keeps the item pane and detail pane independently scrollable. */
+  & div.grid:has(> [aria-label="道具"] + [aria-label="道具詳情"]) {
+    align-items: start;
+    gap: 6px;
+    @container (min-width: 560px) {
+      grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
+    }
+    @container (max-width: 559px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  & [aria-label="道具"]:is([role="listbox"],[role="group"]) {
+    max-height: 56dvh;
+    gap: 4px;
+    @container (max-width: 559px) { max-height: 43dvh; }
+  }
+  & [role="region"][aria-label="道具詳情"] {
+    background: var(--inv-bg);
+    padding: 8px;
+    @container (min-width: 560px) { max-height: 56dvh; }
+  }
+  & [role="listbox"][aria-label="道具"] {
+    & > [role="option"] + [role="option"] { margin-top: 3px; }
+    & .truncate { white-space: normal; overflow-wrap: anywhere; }
+    & .tabular-nums:last-child { display: none; }
+    & .tabular-nums:nth-last-child(2) { margin-left: auto; font-size: 12px; }
+  }
+  & [role="group"][aria-label="道具"] {
+    grid-template-columns: repeat(auto-fill,minmax(min(100%,108px),1fr)) !important;
+    & > [aria-hidden="true"] { display: none; }
+    & > button {
+      padding: 4px;
+      & .ui2-cell-labeled {
+        display: flex;
+        width: 100%;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 2px 0 16px;
+      }
+      & .ui2-cell-label {
+        display: block;
+        font-size: 12px;
+        line-height: 1.35;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        max-height: none;
+        color: var(--text);
+      }
+      & .absolute.right-0.bottom-0 {
+        background: transparent;
+        right: 4px;
+        bottom: 2px;
+        font-size: 11px;
+        &::before { content: "×"; }
+      }
+    }
+  }
+
+  & > .xp-sunken > table.xp-table tr[aria-selected],
+  & [aria-label="道具"] > :is([role="option"],button) {
+    min-height: 36px;
+    cursor: pointer;
+    background: var(--inv-bg);
+    color: var(--text);
+    border: 1px solid color-mix(in srgb, var(--inv-line) 65%, transparent);
+    border-radius: 4px;
+    &[aria-selected="true"], &:has(input:checked, .ui2-row-check.on, .ui2-cell-check.on) {
+      background: var(--inv-active);
+      border-color: var(--inv-accent);
+      box-shadow: inset 3px 0 var(--inv-accent);
+    }
+    @media (hover:hover) and (pointer:fine) and (min-width:781px) {
+      &:hover { border-color: var(--inv-accent); }
+    }
+  }
+  & [role="listbox"][aria-label="道具"] > [role="option"] { padding: 4px 7px; }
 }
