@@ -495,7 +495,9 @@
 .pq-sk-tooltip {
   position: fixed;
   z-index: 2147483635;
-  max-width: 310px;
+  max-width: min(310px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   min-width: 210px;
   padding: 8px 10px;
   border-radius: 7px;
@@ -605,6 +607,16 @@ div[role="region"][aria-label="技能點預覽"] {
   bottom: 8px;
   z-index: 20;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+}
+
+/* 手機／短螢幕最佳化：解除過多 sticky 區塊佔用高度 */
+@media (max-height: 580px), (max-width: 680px) {
+  .pq-sk-col-head {
+    position: static;
+  }
+  div[role="region"][aria-label="技能點預覽"] {
+    bottom: 2px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {

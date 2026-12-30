@@ -199,6 +199,15 @@
   display: block;
 }
 
+@media (max-height: 620px), (max-width: 680px) {
+  .pq-char-radar-box {
+    padding: 4px;
+  }
+  .pq-char-radar-svg {
+    max-width: 145px;
+  }
+}
+
 .pq-radar-ring {
   fill: none;
   stroke: var(--edge-mid, rgba(148, 163, 184, 0.28));

@@ -1272,6 +1272,63 @@ html.night .pq-st-shell {
   padding-top: 4px;
 }
 
+@media (max-width: 780px), (max-height: 620px) {
+  .pq-st-shell,
+  .pq-st-shell.is-mail-mode,
+  .pq-st-shell.is-compact-scroll {
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
+    gap: 4px;
+  }
+
+  .pq-st-header,
+  .pq-st-zeny-bar,
+  .pq-st-filter-card {
+    padding: 4px 6px;
+  }
+
+  .pq-st-dual,
+  .pq-st-pane,
+  .pq-st-mail-send-card {
+    flex: none;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .pq-st-list,
+  .pq-st-mail-picker-list {
+    flex: none;
+    min-height: 170px;
+    max-height: clamp(200px, 50dvh, 400px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pq-st-cats,
+  .pq-st-quick-filters,
+  .pq-st-recents {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .pq-st-pane-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+  }
+
+  .pq-st-modal {
+    max-height: 92dvh;
+    padding: 7px 9px;
+  }
+}
+
 @media (max-width: 780px) {
   .pq-st-mobile-switch {
     display: grid;

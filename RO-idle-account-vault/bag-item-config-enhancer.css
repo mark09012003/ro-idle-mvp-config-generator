@@ -678,6 +678,21 @@ html.night .pq-bag-cfg-box {
   }
 }
 
+/* 手機／短螢幕最佳化：縮小插圖與內距，讓操作按鈕與快速補給設定不必狂捲 */
+@media (max-height: 620px), (max-width: 680px) {
+  .pq-bi-hero,
+  .pq-bag-cfg-box {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .pq-bi-art-img {
+    max-height: min(110px, 22dvh);
+  }
+  .pq-bi-art-btn.is-zoomed .pq-bi-art-img {
+    max-height: 46dvh;
+  }
+}
+
 /* 從背包「進階設定」跳轉至道具設定時的高亮動畫 */
 @keyframes pq-bag-focus-flash {
   0% {

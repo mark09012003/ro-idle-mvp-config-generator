@@ -139,6 +139,29 @@ nav.pq-store-native-hidden { display: none !important; }
   .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }
 }
 
+/* 手機短螢幕／橫向模式：解除固定視窗高度鎖定，避免商單區被壓扁 */
+@media (max-height: 560px), (max-width: 639px) {
+  .pq-store-wide,
+  .pq-store-wide:has(> .pq-shop-balance) {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .pq-store-wide > .pq-store,
+  .pq-store-wide:has(> .pq-shop-balance) > :is(.pq-store, fieldset.xp-group) {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .pq-shop-balance {
+    padding-block: 3px;
+  }
+  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
+    padding: 7px 8px;
+    gap: 4px 8px;
+  }
+}
+
 /* Keep native item and checkout nodes so React owns all prices and actions. */
 .pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
   /* The native legend floats. Its clearing sibling is hidden in town shops. */

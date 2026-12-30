@@ -4267,6 +4267,13 @@
   function syncShellMaxHeight(shell) {
     if (!shell || !shell.isConnected) return;
     if (shell.classList.contains("is-native-mode")) {
+      shell.classList.remove("is-compact-scroll");
+      shell.style.removeProperty("--pq-st-max-h");
+      return;
+    }
+    const isShortOrMobile = window.innerWidth <= 780 || window.innerHeight <= 620;
+    shell.classList.toggle("is-compact-scroll", isShortOrMobile);
+    if (isShortOrMobile) {
       shell.style.removeProperty("--pq-st-max-h");
       return;
     }

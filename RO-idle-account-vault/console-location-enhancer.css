@@ -1721,3 +1721,52 @@ html.night .pq-map-modal-backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 短螢幕／手機橫向或鍵盤彈出（Y 軸空間有限）最佳化 */
+@media (max-height: 600px), (max-width: 680px) {
+  .pq-loc-mvp-list {
+    max-height: min(190px, 34dvh);
+  }
+
+  .pq-loc-buff-list {
+    max-height: min(130px, 24dvh);
+  }
+
+  .pq-map-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .pq-map-hero {
+    max-height: min(115px, 24dvh);
+  }
+}
+
+@media (max-height: 540px) {
+  .pq-map-modal-backdrop {
+    padding: 4px;
+    align-items: stretch;
+  }
+
+  .pq-map-modal {
+    max-height: calc(100dvh - 8px);
+    height: calc(100dvh - 8px);
+  }
+
+  .pq-map-modal-head,
+  .pq-map-modal-controls,
+  .pq-map-modal-foot {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+
+  .pq-map-foot-info {
+    display: none;
+  }
+
+  .pq-map-hero {
+    max-height: 88px;
+  }
+}
