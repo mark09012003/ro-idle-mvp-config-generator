@@ -1422,7 +1422,23 @@ html.night .pq-vd-price-val.is-tier-yi {
   z-index: 6;
 }
 
-/* Narrow Pane Layout (applies both on narrow viewport and narrow split-pane container) */
+/* Narrow Pane Layout (applies both on narrow viewport and narrow split-pane container — horizontal only, never caps tall Y height) */
+.pq-vd-shell.is-narrow .pq-vd-chip-strip {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.pq-vd-shell.is-narrow .pq-vd-chip-strip > * {
+  flex: 0 0 auto;
+}
+
 .pq-vd-shell.is-narrow .pq-vd-mobile-switch {
   display: grid;
 }
@@ -1541,8 +1557,8 @@ html.night .pq-vd-price-val.is-tier-yi {
   justify-content: flex-end;
 }
 
-/* Mobile & Short Y-Axis Responsive Rules */
-@media (max-width: 780px), (max-height: 620px) {
+/* Short Y-Axis Responsive Rules (height-only: never caps tall narrow desktop windows) */
+@media (max-height: 620px) {
   .pq-vd-shell {
     height: auto;
     max-height: none;
@@ -1603,6 +1619,27 @@ html.night .pq-vd-price-val.is-tier-yi {
 }
 
 @media (max-width: 780px) {
+  .pq-vd-chip-strip {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .pq-vd-chip-strip > * {
+    flex: 0 0 auto;
+  }
+
+  .pq-vd-modal {
+    max-height: 92dvh;
+    padding: 7px 9px;
+  }
+
   .pq-vd-mobile-switch {
     display: grid;
   }

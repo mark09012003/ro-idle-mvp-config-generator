@@ -2219,7 +2219,8 @@
       if (node) fixedChromeH += node.getBoundingClientRect().height + 6;
     }
     const cramped = availH - fixedChromeH < 240;
-    const isCompact = isNarrow || window.innerHeight <= 620 || cramped;
+    // Only drop fixed-height fill when vertical height itself is short/cramped — tall narrow windows still fill full Y height!
+    const isCompact = window.innerHeight <= 620 || availH < 420 || cramped;
 
     shell.classList.toggle("is-compact-scroll", isCompact);
     if (isCompact) {
