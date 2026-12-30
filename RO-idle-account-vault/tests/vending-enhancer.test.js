@@ -264,3 +264,11 @@ test("extractApiError unwraps nested { error: { code, message } } and buildBuyin
     ],
   );
 });
+
+test("resolveBrowseTownMapId allows remote town browsing when outside town", () => {
+  assert.equal(V.resolveBrowseTownMapId({ curMapId: "payon" }), "payon");
+  assert.equal(V.resolveBrowseTownMapId({ curMapId: "gl_chyard" }), "prontera");
+  assert.equal(V.resolveBrowseTownMapId({ curMapId: "gl_chyard", savedTown: "geffen" }), "geffen");
+  assert.equal(V.resolveBrowseTownMapId({ curMapId: "payon", overrideTown: "prontera" }), "prontera");
+  assert.equal(V.resolveBrowseTownMapId({ curMapId: "gl_chyard", overrideTown: "morocc", savedTown: "geffen" }), "morocc");
+});

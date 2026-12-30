@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.46
+// @version      1.44.47
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -1684,6 +1684,45 @@
     yuno: 800,
   };
 
+  const FALLBACK_TOWNS = [
+    ["prontera", "普隆德拉"],
+    ["geffen", "吉芬"],
+    ["morocc", "夢羅克"],
+    ["payon", "斐揚"],
+    ["alberta", "艾爾貝塔"],
+    ["izlude", "依斯魯得"],
+    ["aldebaran", "艾爾帕蘭"],
+    ["comodo", "克魔島"],
+    ["yuno", "朱諾"],
+    ["amatsu", "天津"],
+    ["gonryun", "崑崙"],
+    ["louyang", "洛陽"],
+    ["ayothaya", "哎喲泰雅"],
+    ["einbroch", "艾音布羅克"],
+    ["einbech", "艾音貝赫"],
+    ["lighthalzen", "里希塔樂鎮"],
+    ["hugel", "毀葛"],
+    ["rachel", "拉赫"],
+    ["veins", "菲音斯"],
+    ["umbala", "汶巴拉"],
+    ["niflheim", "尼芙菲姆"],
+    ["moscovia", "莫斯科比亞"],
+    ["xmas", "薑餅城"],
+    ["jawaii", "爪哇夷"],
+  ];
+
+  const FALLBACK_TOWN_MAP = Object.fromEntries(FALLBACK_TOWNS);
+
+  function resolveBrowseTownMapId({ overrideTown = "", curMapId = "", savedTown = "", isTownFn = null } = {}) {
+    const check = typeof isTownFn === "function"
+      ? isTownFn
+      : (id) => Boolean(id && Object.prototype.hasOwnProperty.call(FALLBACK_TOWN_MAP, String(id)));
+    if (overrideTown && check(overrideTown)) return String(overrideTown);
+    if (curMapId && check(curMapId)) return String(curMapId);
+    if (savedTown && check(savedTown)) return String(savedTown);
+    return "prontera";
+  }
+
   function getCartRentFee(mapId) {
     const fee = CART_RENT_FEES[String(mapId || "")];
     return Number.isFinite(fee) && fee > 0 ? fee : 0;
@@ -2617,6 +2656,7 @@
     VEND_TAX_BPS,
     getCartRentFee,
     getReturnCartBlocker,
+    resolveBrowseTownMapId,
     toAssetBlob,
     collectPackAssets,
     mergeHeldItemsIntoMap,
@@ -2674,6 +2714,7 @@
   const LS_CART_SORT = "pq_vd_cart_sort_v1";
   const LS_BUYING_INC_STORAGE = "pq_vd_buying_inc_st_v1";
   const LS_PRICE_MODE = "pq_vd_price_mode_v1";
+  const LS_BROWSE_TOWN = "pq_vd_browse_town_v1";
 
   function readLs(key, fallback) {
     try {
@@ -2738,6 +2779,8 @@
     townStallsCut: null,
     townStallsMapId: "",
     townStallsLoading: false,
+    browseTownOverride: "",
+    savedBrowseTown: readLs(LS_BROWSE_TOWN, "prontera"),
     townLocalFilter: "",
     townStallQty: {}, // "vendorId:cartUid" -> qty
     bookmarks: readJsonLs(LS_BOOKMARKS, []),
@@ -2780,6 +2823,7 @@
     buyingTownCut: null,
     buyingTownMapId: "",
     buyingTownLoading: false,
+    buyingTownOverride: "",
     buyingSearchQ: "",
     buyingSearchKind: "",
     buyingSearchLoading: false,
@@ -2829,7 +2873,15 @@
 
   function townLabel(mapId) {
     if (!mapId) return "未知地點";
-    return state.catalogs?.marketTowns?.[mapId] || String(mapId);
+    return state.catalogs?.marketTowns?.[mapId] || FALLBACK_TOWN_MAP[String(mapId)] || String(mapId);
+  }
+
+  function shortTownLabel(mapId) {
+    const full = townLabel(mapId);
+    if (full.length <= 6) return full;
+    const parts = full.trim().split(/\s+/);
+    const last = parts[parts.length - 1] || full;
+    return last.replace(/^首都/, "");
   }
 
   function isInTown(mapId) {
@@ -2837,7 +2889,56 @@
     if (state.catalogs?.marketTowns && Object.prototype.hasOwnProperty.call(state.catalogs.marketTowns, mapId)) {
       return true;
     }
-    return /^(prontera|geffen|morocc|payon|alberta|izlude|aldebaran|comodo|yuno|amatsu|gonryun|umbala|niflheim|louyang|ayothaya|einbroch|lighthalzen|einbech|hugel|rachel|veins|moscovia|xmas|jawaii)$/i.test(String(mapId));
+    return Object.prototype.hasOwnProperty.call(FALLBACK_TOWN_MAP, String(mapId));
+  }
+
+  function getSelectableTowns() {
+    const seen = new Set();
+    const list = [];
+    for (const [id, fallbackName] of FALLBACK_TOWNS) {
+      seen.add(id);
+      list.push({ id, name: state.catalogs?.marketTowns?.[id] || fallbackName });
+    }
+    const mt = state.catalogs?.marketTowns;
+    if (mt && typeof mt === "object") {
+      for (const [id, name] of Object.entries(mt)) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        list.push({ id, name: String(name || id) });
+      }
+    }
+    return list;
+  }
+
+  function getActiveBrowseTown() {
+    return resolveBrowseTownMapId({
+      overrideTown: state.browseTownOverride,
+      curMapId: state.snapshot?.mapId || "",
+      savedTown: state.savedBrowseTown,
+      isTownFn: isInTown,
+    });
+  }
+
+  function getActiveBuyingTown() {
+    return resolveBrowseTownMapId({
+      overrideTown: state.buyingTownOverride,
+      curMapId: state.snapshot?.mapId || "",
+      savedTown: state.savedBrowseTown,
+      isTownFn: isInTown,
+    });
+  }
+
+  function makeTownPickerSelect(selectedTown, curMapId, onPick) {
+    const sel = document.createElement("select");
+    sel.className = "pq-vd-in pq-vd-sel";
+    sel.title = "切換要瀏覽的城鎮（不在城鎮也能跨城查看攤位與收購）";
+    for (const t of getSelectableTowns()) {
+      const label = t.id === curMapId ? `${shortTownLabel(t.id)}（目前所在）` : shortTownLabel(t.id);
+      sel.append(new Option(label, t.id));
+    }
+    sel.value = selectedTown;
+    sel.addEventListener("change", () => onPick(sel.value));
+    return sel;
   }
 
   // ── Catalog & Resource Pack Icons + Detail Art ────────────────────────────
@@ -3235,15 +3336,9 @@
   }
 
   async function fetchTownStalls(force = false) {
-    const mapId = state.snapshot?.mapId;
-    if (!mapId || !isInTown(mapId)) {
-      state.townStalls = [];
-      state.townStallsCut = null;
-      state.townStallsMapId = mapId || "";
-      renderShell();
-      return;
-    }
-    if (!force && state.townStallsLoading) return;
+    const mapId = getActiveBrowseTown();
+    if (!mapId) return;
+    if (!force && state.townStallsLoading && state.townStallsMapId === mapId) return;
     state.townStallsLoading = true;
     renderShell();
     try {
@@ -3261,7 +3356,7 @@
         : null;
       state.townStallsMapId = mapId;
     } catch (err) {
-      setStatus(`讀取本城攤位失敗：${err?.message || String(err)}`, "error");
+      setStatus(`讀取城鎮攤位失敗：${err?.message || String(err)}`, "error");
     } finally {
       state.townStallsLoading = false;
       renderShell();
@@ -3368,15 +3463,9 @@
   }
 
   async function fetchTownBuyingShops(force = false) {
-    const mapId = state.snapshot?.mapId;
-    if (!mapId || !isInTown(mapId)) {
-      state.buyingTownShops = [];
-      state.buyingTownCut = null;
-      state.buyingTownMapId = mapId || "";
-      renderShell();
-      return;
-    }
-    if (!force && state.buyingTownLoading) return;
+    const mapId = getActiveBuyingTown();
+    if (!mapId) return;
+    if (!force && state.buyingTownLoading && state.buyingTownMapId === mapId) return;
     state.buyingTownLoading = true;
     renderShell();
     try {
@@ -3394,7 +3483,7 @@
         : null;
       state.buyingTownMapId = mapId;
     } catch (err) {
-      setStatus(`讀取本城收購商店失敗：${err?.message || String(err)}`, "error");
+      setStatus(`讀取城鎮收購商店失敗：${err?.message || String(err)}`, "error");
     } finally {
       state.buyingTownLoading = false;
       renderShell();
@@ -4229,13 +4318,17 @@
     const subTabs = document.createElement("div");
     subTabs.className = "pq-vd-card-tools";
 
+    const viewTown = getActiveBrowseTown();
+    const viewingCurrentTown = Boolean(curMapId && viewTown === curMapId);
+
     const townBtn = document.createElement("button");
     townBtn.type = "button";
     townBtn.className = `pq-vd-pill${state.browseSub === "town" ? " is-active" : ""}`;
-    townBtn.textContent = `本城攤位（${state.townStalls.length}）`;
+    townBtn.textContent = `${viewingCurrentTown ? "本城" : shortTownLabel(viewTown)}攤位（${state.townStalls.length}）`;
     townBtn.addEventListener("click", () => {
       state.browseSub = "town";
-      renderShell();
+      if (state.townStallsMapId !== viewTown) void fetchTownStalls(true);
+      else renderShell();
     });
 
     const searchResCount = state.searchResult
@@ -4254,10 +4347,17 @@
     const rightTools = document.createElement("div");
     rightTools.className = "pq-vd-card-tools";
     if (state.browseSub === "town") {
+      const townSel = makeTownPickerSelect(viewTown, curMapId, (pickedId) => {
+        state.browseTownOverride = pickedId === curMapId ? "" : pickedId;
+        state.savedBrowseTown = pickedId;
+        writeLs(LS_BROWSE_TOWN, pickedId);
+        state.townStallQty = {};
+        void fetchTownStalls(true);
+      });
       const localIn = document.createElement("input");
       localIn.type = "search";
       localIn.className = "pq-vd-in";
-      localIn.placeholder = "篩選本城攤名／店主／品名…";
+      localIn.placeholder = "篩選攤名／店主／品名…";
       localIn.value = state.townLocalFilter;
       localIn.dataset.pqFocusKey = "vd-town-filter";
       localIn.addEventListener("input", () => {
@@ -4270,7 +4370,7 @@
       refBtn.disabled = state.townStallsLoading;
       refBtn.textContent = state.townStallsLoading ? "讀取中…" : "重新整理";
       refBtn.addEventListener("click", () => void fetchTownStalls(true));
-      rightTools.append(localIn, refBtn);
+      rightTools.append(townSel, localIn, refBtn);
     } else if (state.searchResult) {
       const refBtn = document.createElement("button");
       refBtn.type = "button";
@@ -4289,7 +4389,7 @@
     if (state.browseSub === "search") {
       renderVendingSearchResults(mainCard, scroll, curMapId);
     } else {
-      renderTownStallsList(scroll, curMapId, inTown);
+      renderTownStallsList(scroll, curMapId, viewTown);
     }
 
     mainCard.append(scroll);
@@ -4469,19 +4569,23 @@
     }
   }
 
-  function renderTownStallsList(scroll, curMapId, inTown) {
-    if (!inTown) {
-      scroll.innerHTML = '<div class="pq-vd-empty">本城攤位只在城鎮顯示；可直接使用上方「搜尋全服」查詢各城鎮攤位。</div>';
+  function renderTownStallsList(scroll, curMapId, viewTown) {
+    if (state.townStallsLoading && !state.townStalls.length) {
+      scroll.innerHTML = `<div class="pq-vd-empty">正在讀取「${townLabel(viewTown)}」攤位…</div>`;
       return;
     }
-    if (state.townStallsLoading && !state.townStalls.length) {
-      scroll.innerHTML = '<div class="pq-vd-empty">正在讀取本城攤位…</div>';
-      return;
+    const viewingRemote = Boolean(viewTown && viewTown !== curMapId);
+    if (viewingRemote) {
+      const remoteNote = document.createElement("div");
+      remoteNote.className = "pq-vd-dim";
+      remoteNote.style.padding = "2px 0 4px";
+      remoteNote.textContent = `遠端瀏覽「${townLabel(viewTown)}」（目前人在 ${townLabel(curMapId)}；可隨時查價與看裝備，回到該城即可購買）。`;
+      scroll.append(remoteNote);
     }
     if (state.townStallsCut) {
       const note = document.createElement("div");
       note.className = "pq-vd-danger-txt";
-      note.textContent = `本城共有 ${state.townStallsCut.total.toLocaleString()} 個攤位，僅顯示最新 ${state.townStallsCut.limit.toLocaleString()} 個；找特定道具請用上方全服搜尋。`;
+      note.textContent = `「${shortTownLabel(viewTown)}」共有 ${state.townStallsCut.total.toLocaleString()} 個攤位，僅顯示最新 ${state.townStallsCut.limit.toLocaleString()} 個；找特定道具請用上方全服搜尋。`;
       scroll.append(note);
     }
 
@@ -4495,7 +4599,7 @@
       : state.townStalls;
 
     if (!stalls.length) {
-      scroll.innerHTML = `<div class="pq-vd-empty">${kw ? "本城沒有符合篩選的攤位。" : "這座城鎮目前沒有其他人的攤位。"}</div>`;
+      scroll.innerHTML = `<div class="pq-vd-empty">${kw ? "此城鎮沒有符合篩選的攤位。" : `「${townLabel(viewTown)}」目前沒有其他人的攤位，可切換上方城鎮選單瀏覽其他城鎮。`}</div>`;
       return;
     }
 
@@ -4503,6 +4607,8 @@
     grid.className = "pq-vd-stall-grid";
     const frag = document.createDocumentFragment();
     for (const shop of stalls) {
+      const shopMapId = shop.mapId || viewTown;
+      const sameTown = String(shopMapId) === String(curMapId || "");
       const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
       const card = document.createElement("div");
       card.className = "pq-vd-stall-card";
@@ -4530,7 +4636,7 @@
         { label: "道具", cls: "is-col-item" },
         { label: "單價", cls: "is-col-price" },
         { label: "剩餘", cls: "is-col-qty" },
-        { label: "購買數量", cls: "is-col-act" },
+        { label: sameTown ? "購買數量" : "資訊", cls: "is-col-act" },
       ]);
       tbl.classList.add("is-nested");
       let stallTotal = 0;
@@ -4538,7 +4644,7 @@
 
       for (const item of shop.items || []) {
         const key = `${shop.vendorId}:${item.cartUid}`;
-        const pickedQ = Math.max(0, Math.min(item.qty, Math.floor(Number(state.townStallQty[key]) || 0)));
+        const pickedQ = sameTown ? Math.max(0, Math.min(item.qty, Math.floor(Number(state.townStallQty[key]) || 0))) : 0;
         if (pickedQ > 0) {
           stallTotal += pickedQ * Number(item.price);
           orders.push({ cartUid: item.cartUid, qty: pickedQ, price: item.price });
@@ -4553,7 +4659,7 @@
         const nm = document.createElement("span");
         nm.className = "pq-vd-item-name";
         nm.textContent = formatItemLabel(item, state.catalogs);
-        nm.addEventListener("click", () => openDetailModal(item, { price: item.price, vendorName: shop.vendorName, mapId: shop.mapId }));
+        nm.addEventListener("click", () => openDetailModal(item, { price: item.price, vendorName: shop.vendorName, mapId: shopMapId }));
         top.append(nm);
         const cards = resolveCardNames(item, state.catalogs);
         if (cards.length > 0) {
@@ -4584,31 +4690,35 @@
         infoBtn.className = "pq-vd-icon-btn";
         infoBtn.textContent = "i";
         infoBtn.title = "檢視物品資訊與大圖";
-        infoBtn.addEventListener("click", () => openDetailModal(item, { price: item.price, vendorName: shop.vendorName, mapId: shop.mapId }));
+        infoBtn.addEventListener("click", () => openDetailModal(item, { price: item.price, vendorName: shop.vendorName, mapId: shopMapId }));
+        actWrap.append(infoBtn);
 
-        const qIn = document.createElement("input");
-        qIn.type = "number";
-        qIn.className = "pq-vd-in pq-vd-qty-in";
-        qIn.min = "0";
-        qIn.max = String(item.qty);
-        qIn.value = String(pickedQ);
-        qIn.disabled = state.busy || cooling;
-        qIn.addEventListener("input", () => {
-          state.townStallQty[key] = Math.max(0, Math.min(item.qty, Math.floor(Number(qIn.value) || 0)));
-          renderShell();
-        });
+        if (sameTown) {
+          const qIn = document.createElement("input");
+          qIn.type = "number";
+          qIn.className = "pq-vd-in pq-vd-qty-in";
+          qIn.min = "0";
+          qIn.max = String(item.qty);
+          qIn.value = String(pickedQ);
+          qIn.disabled = state.busy || cooling;
+          qIn.addEventListener("input", () => {
+            state.townStallQty[key] = Math.max(0, Math.min(item.qty, Math.floor(Number(qIn.value) || 0)));
+            renderShell();
+          });
 
-        const allBtn = document.createElement("button");
-        allBtn.type = "button";
-        allBtn.className = "pq-vd-pill";
-        allBtn.textContent = pickedQ === item.qty ? "歸零" : "全";
-        allBtn.disabled = state.busy || cooling;
-        allBtn.addEventListener("click", () => {
-          state.townStallQty[key] = pickedQ === item.qty ? 0 : item.qty;
-          renderShell();
-        });
+          const allBtn = document.createElement("button");
+          allBtn.type = "button";
+          allBtn.className = "pq-vd-pill";
+          allBtn.textContent = pickedQ === item.qty ? "歸零" : "全";
+          allBtn.disabled = state.busy || cooling;
+          allBtn.addEventListener("click", () => {
+            state.townStallQty[key] = pickedQ === item.qty ? 0 : item.qty;
+            renderShell();
+          });
 
-        actWrap.append(infoBtn, qIn, allBtn);
+          actWrap.append(qIn, allBtn);
+        }
+
         tdAct.append(actWrap);
         tr.append(tdItem, tdPrice, tdQty, tdAct);
         tbody.append(tr);
@@ -4617,20 +4727,27 @@
 
       const ft = document.createElement("div");
       ft.className = "pq-vd-stall-ft";
-      const sumEl = document.createElement("span");
-      sumEl.textContent = stallTotal > 0 ? `小計 ${formatPriceByMode(stallTotal, state.priceMode)}` : "填寫欲購數量後結帳";
-      const buyBtn = document.createElement("button");
-      buyBtn.type = "button";
-      buyBtn.className = "pq-vd-btn is-ok";
-      buyBtn.disabled = state.busy || cooling || !orders.length;
-      buyBtn.textContent = stallTotal > 0 ? `購買（${formatPriceByMode(stallTotal, state.priceMode)}）` : "購買";
-      buyBtn.addEventListener("click", () => {
-        if (stallTotal >= 1000000 && !window.confirm(`確定向「${shop.title}」購買 ${orders.length} 項商品，共花費 ${stallTotal.toLocaleString()} Zeny？`)) {
-          return;
-        }
-        void buyFromVendor(shop.vendorId, orders);
-      });
-      ft.append(sumEl, buyBtn);
+      if (sameTown) {
+        const sumEl = document.createElement("span");
+        sumEl.textContent = stallTotal > 0 ? `小計 ${formatPriceByMode(stallTotal, state.priceMode)}` : "填寫欲購數量後結帳";
+        const buyBtn = document.createElement("button");
+        buyBtn.type = "button";
+        buyBtn.className = "pq-vd-btn is-ok";
+        buyBtn.disabled = state.busy || cooling || !orders.length;
+        buyBtn.textContent = stallTotal > 0 ? `購買（${formatPriceByMode(stallTotal, state.priceMode)}）` : "購買";
+        buyBtn.addEventListener("click", () => {
+          if (stallTotal >= 1000000 && !window.confirm(`確定向「${shop.title}」購買 ${orders.length} 項商品，共花費 ${stallTotal.toLocaleString()} Zeny？`)) {
+            return;
+          }
+          void buyFromVendor(shop.vendorId, orders);
+        });
+        ft.append(sumEl, buyBtn);
+      } else {
+        const tipEl = document.createElement("span");
+        tipEl.className = "pq-vd-dim";
+        tipEl.textContent = `需回到「${shortTownLabel(shopMapId)}」才能向此攤購買`;
+        ft.append(tipEl);
+      }
       card.append(ft);
       frag.append(card);
     }
@@ -6088,6 +6205,8 @@
 
     const curMapId = snap.mapId || "";
     const inTown = isInTown(curMapId);
+    const viewBuyTown = getActiveBuyingTown();
+    const viewingCurrentBuyTown = Boolean(curMapId && viewBuyTown === curMapId);
 
     // Top sub-tab switch: 逛收購商店 / 我的收購商店
     const topStrip = document.createElement("div");
@@ -6097,7 +6216,7 @@
     const bBrowse = document.createElement("button");
     bBrowse.type = "button";
     bBrowse.className = `pq-vd-pill${state.buyingSub === "browse" ? " is-active" : ""}`;
-    bBrowse.textContent = `逛收購商店／賣出（本城 ${state.buyingTownShops.length}）`;
+    bBrowse.textContent = `逛收購商店／賣出（${viewingCurrentBuyTown ? "本城" : shortTownLabel(viewBuyTown)} ${state.buyingTownShops.length}）`;
     bBrowse.addEventListener("click", () => { state.buyingSub = "browse"; renderShell(); });
 
     const bMine = document.createElement("button");
@@ -6110,6 +6229,13 @@
     const subR = document.createElement("div");
     subR.className = "pq-vd-card-tools";
     if (state.buyingSub === "browse") {
+      const buyTownSel = makeTownPickerSelect(viewBuyTown, curMapId, (pickedId) => {
+        state.buyingTownOverride = pickedId === curMapId ? "" : pickedId;
+        state.savedBrowseTown = pickedId;
+        writeLs(LS_BROWSE_TOWN, pickedId);
+        state.buyingSearchResult = null;
+        void fetchTownBuyingShops(true);
+      });
       const incStLbl = document.createElement("label");
       incStLbl.className = "pq-vd-check-lbl";
       const incStCb = document.createElement("input");
@@ -6133,7 +6259,7 @@
         void fetchTownBuyingShops(true);
         if (state.buyingIncludeStorage) void fetchStorage(true);
       });
-      subR.append(incStLbl, refBtn);
+      subR.append(buyTownSel, incStLbl, refBtn);
     }
     topStrip.append(subL, subR);
     body.append(topStrip);
@@ -6227,7 +6353,7 @@
       const clrBtn = document.createElement("button");
       clrBtn.type = "button";
       clrBtn.className = "pq-vd-pill";
-      clrBtn.textContent = "回本城列表";
+      clrBtn.textContent = `回${viewingCurrentBuyTown ? "本城" : shortTownLabel(viewBuyTown)}列表`;
       clrBtn.addEventListener("click", () => {
         state.buyingSearchQ = "";
         state.buyingSearchKind = "";
@@ -6254,7 +6380,8 @@
         const storageQty = stStacks.reduce((s, it) => s + (Number(it.qty) || 0), 0);
         const maxSellBag = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
         const maxSellTotal = computeMaxSellToBuyingStore(bagQty + (canUseStorageHere ? storageQty : 0), line, shop.limit);
-        if (state.buyingOnlyMatch && maxSellTotal <= 0) continue;
+        const remoteMatchable = bagQty + (state.buyingIncludeStorage ? storageQty : 0);
+        if (state.buyingOnlyMatch && (shop.mapId === curMapId ? maxSellTotal <= 0 : remoteMatchable <= 0)) continue;
         lines.push({ shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown: shop.mapId === curMapId });
       }
     }
@@ -6262,7 +6389,7 @@
     lines.sort((a, b) => Number(b.maxSellTotal > 0 && b.sameTown) - Number(a.maxSellTotal > 0 && a.sameTown) || (b.line.price - a.line.price));
 
     if (!lines.length) {
-      scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包或倉庫剛好可賣出的道具。" : (inTown || state.buyingSearchResult ? "目前沒有符合條件的收購商店。" : "本城收購商店只在城鎮顯示；可用上方搜尋全服。")}</div>`;
+      scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包或倉庫剛好可賣出的道具。" : `「${townLabel(viewBuyTown)}」目前沒有符合條件的收購商店，可切換上方城鎮選單或搜尋全服。`}</div>`;
     } else {
       const buyingHeaders = [
         { label: "收購道具／店家", cls: "is-col-item" },
@@ -6827,9 +6954,9 @@
         }
         b.addEventListener("click", () => {
           state.mode = id;
-          if (id === "browse" && state.townStallsMapId !== curMapId) void fetchTownStalls(true);
+          if (id === "browse" && state.townStallsMapId !== getActiveBrowseTown()) void fetchTownStalls(true);
           if (id === "buying") {
-            if (state.buyingTownMapId !== curMapId) void fetchTownBuyingShops(true);
+            if (state.buyingTownMapId !== getActiveBuyingTown()) void fetchTownBuyingShops(true);
             if (state.buyingIncludeStorage && !state.storage) void fetchStorage(true);
           }
           renderShell();
