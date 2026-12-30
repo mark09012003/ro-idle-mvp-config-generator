@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 卡普拉倉庫與好友寄送增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.18
+// @version      1.44.19
 // @description  全面重製 playpq.com 個人卡普拉倉庫與好友寄送介面：同名裝備分組折疊、強大搜尋／分類／篩選／排序、雙欄快捷存取與即時負重格數計算、自動縮減至可拿上限、安全倉庫賣出模式，並整合工具級一鍵收信進倉與跨背包＋倉庫自動分批寄信。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -88,7 +88,7 @@
     if (!document.getElementById("pq-tm-storage-enhancer-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-storage-enhancer-style";
-      style.textContent = "/* PQ小助手：卡普拉倉庫與好友寄送頁面強化樣式（淺色／夜間高對比＋雙欄 RWD＋零閃爍） */\n\n.pq-st-native-hidden {\n  display: none !important;\n}\n\nbody.pq-st-dragging,\nbody.pq-st-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-st-shell {\n  --pq-st-bg: var(--face, #ffffff);\n  --pq-st-bg2: var(--face-2, #f4f6fb);\n  --pq-st-inset: #edf2fb;\n  --pq-st-border: var(--edge-mid, #b4c0da);\n  --pq-st-border-soft: rgba(127, 143, 181, 0.38);\n  --pq-st-text: var(--text, #1b1b1b);\n  --pq-st-dim: #4a5366;\n  --pq-st-accent: #1d4ed8;\n  --pq-st-accent-bg: #dbeafe;\n  --pq-st-accent-bd: #60a5fa;\n  --pq-st-ok: #047857;\n  --pq-st-ok-bg: #d1fae5;\n  --pq-st-ok-bd: #10b981;\n  --pq-st-warn: #9a3412;\n  --pq-st-warn-bg: #fef3c7;\n  --pq-st-warn-bd: #d97706;\n  --pq-st-danger: #b91c1c;\n  --pq-st-danger-bg: #fee2e2;\n  --pq-st-danger-bd: #ef4444;\n  --pq-st-card: #6d28d9;\n  --pq-st-card-bg: #ede9fe;\n  --pq-st-card-bd: #8b5cf6;\n  --pq-st-hover: #e4eeff;\n  --pq-st-picked: #d4e4ff;\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  color: var(--pq-st-text);\n  font-size: 12px;\n  line-height: 1.4;\n}\n\nhtml.night .pq-st-shell {\n  --pq-st-bg: var(--face, #1e222b);\n  --pq-st-bg2: var(--face-2, #252a35);\n  --pq-st-inset: rgba(10, 14, 24, 0.56);\n  --pq-st-border: var(--edge-mid, #444d63);\n  --pq-st-border-soft: rgba(148, 163, 184, 0.22);\n  --pq-st-text: var(--text, #dde2ec);\n  --pq-st-dim: var(--text-dim, #98a0b3);\n  --pq-st-accent: #93c5fd;\n  --pq-st-accent-bg: rgba(59, 130, 246, 0.18);\n  --pq-st-accent-bd: rgba(96, 165, 250, 0.52);\n  --pq-st-ok: #34d399;\n  --pq-st-ok-bg: rgba(16, 185, 129, 0.16);\n  --pq-st-ok-bd: rgba(52, 211, 153, 0.48);\n  --pq-st-warn: #fbbf24;\n  --pq-st-warn-bg: rgba(245, 158, 11, 0.16);\n  --pq-st-warn-bd: rgba(251, 191, 36, 0.48);\n  --pq-st-danger: #f87171;\n  --pq-st-danger-bg: rgba(239, 68, 68, 0.18);\n  --pq-st-danger-bd: rgba(248, 113, 113, 0.54);\n  --pq-st-card: #d8b4fe;\n  --pq-st-card-bg: rgba(168, 85, 247, 0.18);\n  --pq-st-card-bd: rgba(192, 132, 252, 0.5);\n  --pq-st-hover: rgba(59, 130, 246, 0.14);\n  --pq-st-picked: rgba(59, 130, 246, 0.22);\n}\n\n.pq-st-shell,\n.pq-st-shell * {\n  box-sizing: border-box;\n}\n\n/* Header & Meters */\n.pq-st-header,\n.pq-st-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px 10px;\n  padding: 7px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-head-l,\n.pq-st-head-r,\n.pq-st-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-title {\n  font-size: 13.5px;\n  font-weight: 800;\n}\n\n.pq-st-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 7px;\n  height: 20px;\n  border-radius: 999px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-st-pill-badge.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-pill-badge.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 148px;\n}\n\n.pq-st-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-bar {\n  width: 100%;\n  height: 6px;\n  border-radius: 999px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n  overflow: hidden;\n}\n\n.pq-st-bar-fill {\n  height: 100%;\n  background: var(--pq-st-accent);\n  transition: width 150ms ease;\n}\n\n.pq-st-bar-fill.is-warn {\n  background: var(--pq-st-warn-bd);\n}\n\n.pq-st-bar-fill.is-danger {\n  background: var(--pq-st-danger-bd);\n}\n\n/* Mode Tabs */\n.pq-st-mode-tabs {\n  display: flex;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n\n.pq-st-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 5px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-mode-tab:hover {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mode-tab.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--pq-st-danger-bd);\n  color: #ffffff;\n  font-size: 10.5px;\n  font-weight: 800;\n}\n\n/* Status Banner */\n.pq-st-status {\n  padding: 6px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-st-status.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-status.is-error {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Zeny Bar */\n.pq-st-zeny-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px 10px;\n  padding: 6px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-zeny-info {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-zeny-lbl,\n.pq-st-zeny-sep {\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n.pq-st-zeny-ctrls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-zeny-in {\n  width: 122px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Inputs & Buttons */\n.pq-st-in {\n  height: 26px;\n  padding: 2px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-st-in:focus {\n  outline: 2px solid var(--pq-st-accent-bd);\n  outline-offset: -1px;\n}\n\n.pq-st-sel {\n  cursor: pointer;\n}\n\n.pq-st-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 27px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-btn:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-btn.is-primary {\n  border-color: #1d4ed8;\n  background: linear-gradient(180deg, #2563eb, #1d4ed8);\n  color: #ffffff;\n}\n\n.pq-st-btn.is-primary:hover:not(:disabled) {\n  background: linear-gradient(180deg, #3b82f6, #2563eb);\n  color: #ffffff;\n}\n\n.pq-st-btn.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-btn.is-danger:hover:not(:disabled) {\n  background: #dc2626;\n  color: #ffffff;\n}\n\n.pq-st-btn.is-warn-on {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-btn:disabled,\n.pq-st-mini-pill:disabled,\n.pq-st-quick-move:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-st-mini-pill,\n.pq-st-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 22px;\n  padding: 0 7px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-mini-pill:hover:not(:disabled),\n.pq-st-chip:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-mini-pill.is-active,\n.pq-st-chip.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-weight: 700;\n}\n\n.pq-st-mini-pill.is-danger,\n.pq-st-mini-pill.is-danger-on {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Filter Card */\n.pq-st-filter-card {\n  display: grid;\n  gap: 6px;\n  padding: 7px 9px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-filter-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-search-wrap {\n  position: relative;\n  flex: 1 1 210px;\n  min-width: 160px;\n  display: flex;\n}\n\n.pq-st-search {\n  width: 100%;\n  padding-right: 24px;\n}\n\n.pq-st-search-clr {\n  position: absolute;\n  right: 4px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-st-quick-filters,\n.pq-st-cats {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n/* Dual Pane */\n.pq-st-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px;\n}\n\n.pq-st-mob-btn {\n  padding: 6px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-mob-btn.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-dual {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n}\n\n.pq-st-pane,\n.pq-st-mail-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-pane.is-sell-mode {\n  border-color: var(--pq-st-danger-bd);\n}\n\n.pq-st-pane-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 7px 9px;\n  border-bottom: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-pane-title {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-st-count {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-pane-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-sell-banner {\n  padding: 5px 9px;\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  border-bottom: 1px solid var(--pq-st-danger-bd);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n/* Item List */\n.pq-st-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 5px;\n  max-height: 440px;\n  min-height: 180px;\n  overflow-y: auto;\n  background: var(--pq-st-inset);\n}\n\n.pq-st-mail-picker-list {\n  max-height: 320px;\n  min-height: 120px;\n  margin: 0 9px;\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 6px;\n}\n\n.pq-st-empty {\n  padding: 20px 10px;\n  text-align: center;\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n/* Group */\n.pq-st-group {\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 5px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  text-align: left;\n  cursor: pointer;\n  padding: 1px 0;\n}\n\n.pq-st-chev {\n  color: var(--pq-st-dim);\n  width: 11px;\n  text-align: center;\n  flex-shrink: 0;\n}\n\n.pq-st-group-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-st-group-body {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  padding: 3px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n}\n\n/* Item Row */\n.pq-st-row {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 5px 6px;\n  padding: 4px 6px;\n  border-radius: 5px;\n  border: 1px solid transparent;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-row:hover {\n  border-color: var(--pq-st-border-soft);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-row.is-picked {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-picked);\n}\n\n.pq-st-row.is-muted {\n  opacity: 0.62;\n}\n\n.pq-st-cb {\n  margin: 0;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-st-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-st-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-st-ico.is-placeholder {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--pq-st-border);\n  opacity: 0.55;\n}\n\n.pq-st-row-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  cursor: pointer;\n}\n\n.pq-st-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-row-name {\n  font-weight: 600;\n  font-size: 11.5px;\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-st-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  font-size: 10.5px;\n}\n\n.pq-st-card-chip {\n  padding: 0 5px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n  font-weight: 600;\n}\n\n.pq-st-sell-gain {\n  color: var(--pq-st-ok);\n  font-weight: 700;\n}\n\n.pq-st-sell-block {\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag {\n  display: inline-flex;\n  align-items: center;\n  height: 16px;\n  padding: 0 4px;\n  border-radius: 3px;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n}\n\n.pq-st-tag.is-accent {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tag.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-tag.is-warn {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-tag.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag.is-card {\n  border-color: var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n}\n\n.pq-st-row-right {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-shrink: 0;\n}\n\n.pq-st-qty-meta {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-qty {\n  font-weight: 700;\n  font-size: 11.5px;\n}\n\n.pq-st-wt {\n  font-size: 10px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-row-acts {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-icon-btn {\n  width: 21px;\n  height: 21px;\n  padding: 0;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.pq-st-icon-btn:hover {\n  border-color: var(--pq-st-accent-bd);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-quick-move {\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-family: inherit;\n  font-size: 10.5px;\n  font-weight: 700;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-quick-move:hover:not(:disabled) {\n  background: #2563eb;\n  color: #ffffff;\n}\n\n/* Inline Qty Editor */\n.pq-st-qty-editor {\n  grid-column: 1 / -1;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding-top: 4px;\n  margin-top: 2px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-num-in {\n  width: 68px;\n  height: 22px;\n  padding: 1px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Sticky Pane Footer */\n.pq-st-pane-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 7px 9px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-foot-meta {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  flex: 1 1 160px;\n}\n\n.pq-st-foot-meta.is-danger {\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-foot-acts {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n/* Utility Strips (Ore / Buyback / Sent) */\n.pq-st-util-strip {\n  display: grid;\n  gap: 5px;\n  padding: 7px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11.5px;\n}\n\n/* Mail Cards */\n.pq-st-mail-card {\n  gap: 7px;\n  padding-bottom: 0;\n}\n\n.pq-st-check-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0 9px;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-mail-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 0 9px 9px;\n}\n\n.pq-st-mail-row {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  padding: 7px 8px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-mail-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px;\n}\n\n.pq-st-mail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-mail-note {\n  color: var(--pq-st-accent);\n  font-size: 11.5px;\n}\n\n.pq-st-mail-items {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-st-mail-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg);\n  font-size: 11px;\n}\n\n.pq-st-partial-box {\n  display: grid;\n  gap: 4px;\n  padding-top: 6px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n}\n\n.pq-st-partial-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 11.5px;\n}\n\n.pq-st-partial-row > span:first-child {\n  flex: 1 1 auto;\n}\n\n.pq-st-mail-form {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n  padding: 0 9px;\n}\n\n.pq-st-field {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-recents {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 9px;\n}\n\n.pq-st-mail-filters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding: 0 9px;\n}\n\n.pq-st-mail-filters > input {\n  flex: 1 1 160px;\n}\n\n/* Modals */\n.pq-st-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(15, 23, 42, 0.55);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-st-modal {\n  width: min(440px, 100%);\n  max-height: 85vh;\n  overflow-y: auto;\n  display: grid;\n  gap: 8px;\n  padding: 10px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.35);\n}\n\n.pq-st-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 6px;\n  border-bottom: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-st-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 7px;\n  border-radius: 4px;\n  background: var(--pq-st-bg2);\n  border: 1px solid var(--pq-st-border-soft);\n  font-size: 11px;\n}\n\n.pq-st-spec-cell span {\n  color: var(--pq-st-dim);\n}\n\n.pq-st-desc-box {\n  padding: 6px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-st-guard-rules {\n  display: grid;\n  gap: 5px;\n}\n\n.pq-st-confirm-list {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  max-height: 240px;\n  overflow-y: auto;\n  padding: 5px;\n  border-radius: 5px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-confirm-row {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n}\n\n.pq-st-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 6px;\n  padding-top: 4px;\n}\n\n@media (max-width: 780px) {\n  .pq-st-mobile-switch {\n    display: grid;\n  }\n  .pq-st-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .pq-st-dual.is-mob-bag .pq-st-pane.is-storage {\n    display: none;\n  }\n  .pq-st-dual.is-mob-storage .pq-st-pane.is-bag {\n    display: none;\n  }\n  .pq-st-mail-form {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}";
+      style.textContent = "/* PQ小助手：卡普拉倉庫與好友寄送頁面強化樣式（貼近遊戲原生 XP / UI2 質感與色票，無視覺跳脫） */\n\n.pq-st-native-hidden {\n  display: none !important;\n}\n\nbody.pq-st-dragging,\nbody.pq-st-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-st-shell {\n  --pq-st-bg: var(--face, #ece9d8);\n  --pq-st-bg2: var(--face-2, #f5f3ea);\n  --pq-st-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-st-border: var(--edge-mid, #aca899);\n  --pq-st-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-st-text: var(--text, #1b1b1b);\n  --pq-st-dim: var(--text-dim, #575757);\n  --pq-st-accent: var(--accent, #2b5b9e);\n  --pq-st-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-st-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-st-tab-on: var(--tab-on, #d4d0c8);\n  --pq-st-ok: #1f6f43;\n  --pq-st-ok-bg: rgba(31, 111, 67, 0.1);\n  --pq-st-ok-bd: rgba(31, 111, 67, 0.42);\n  --pq-st-warn: #8a5300;\n  --pq-st-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-st-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-st-danger: var(--danger, #a61d1d);\n  --pq-st-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-st-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-st-card: #5b3b8c;\n  --pq-st-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-st-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-st-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-st-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n  color: var(--pq-st-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\nhtml.night .pq-st-shell {\n  --pq-st-bg: var(--face, #1e222b);\n  --pq-st-bg2: var(--face-2, #252a35);\n  --pq-st-inset: rgba(8, 11, 18, 0.42);\n  --pq-st-border: var(--edge-mid, #444d63);\n  --pq-st-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-st-text: var(--text, #dde2ec);\n  --pq-st-dim: var(--text-dim, #98a0b3);\n  --pq-st-accent: var(--accent, #8ab4f8);\n  --pq-st-tab-on: var(--tab-on, #313847);\n  --pq-st-ok: #5ec28f;\n  --pq-st-ok-bg: rgba(94, 194, 143, 0.12);\n  --pq-st-ok-bd: rgba(94, 194, 143, 0.38);\n  --pq-st-warn: #e2b053;\n  --pq-st-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-st-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-st-danger: var(--danger, #e57373);\n  --pq-st-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-st-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-st-card: #c4a7f5;\n  --pq-st-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-st-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-st-hover: rgba(255, 255, 255, 0.05);\n  --pq-st-picked: rgba(138, 180, 248, 0.16);\n}\n\n.pq-st-shell,\n.pq-st-shell * {\n  box-sizing: border-box;\n}\n\n/* Header & Meters */\n.pq-st-header,\n.pq-st-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-head-l,\n.pq-st-head-r,\n.pq-st-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-st-title {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-st-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  height: 19px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-st-pill-badge.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-pill-badge.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 140px;\n}\n\n.pq-st-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-bar {\n  width: 100%;\n  height: 5px;\n  border-radius: 2px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border);\n  overflow: hidden;\n}\n\n.pq-st-bar-fill {\n  height: 100%;\n  background: var(--pq-st-accent);\n  transition: width 120ms ease;\n}\n\n.pq-st-bar-fill.is-warn {\n  background: var(--pq-st-warn);\n}\n\n.pq-st-bar-fill.is-danger {\n  background: var(--pq-st-danger);\n}\n\n/* Mode Tabs (classic flat game tab bar) */\n.pq-st-mode-tabs {\n  display: flex;\n  gap: 4px;\n  flex-wrap: wrap;\n  border-bottom: 1px solid var(--pq-st-border);\n  padding-bottom: 5px;\n}\n\n.pq-st-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 3px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-st-mode-tab:hover {\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mode-tab.is-active {\n  background: var(--pq-st-tab-on);\n  border-color: var(--pq-st-accent-bd);\n  font-weight: 700;\n}\n\n.pq-st-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 16px;\n  height: 16px;\n  padding: 0 4px;\n  border-radius: 2px;\n  background: var(--pq-st-danger);\n  color: #ffffff;\n  font-size: 10px;\n  font-weight: 700;\n}\n\n/* Status Banner */\n.pq-st-status {\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-st-status.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-status.is-error {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Zeny Bar */\n.pq-st-zeny-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-zeny-info {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-zeny-lbl,\n.pq-st-zeny-sep {\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n.pq-st-zeny-ctrls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-zeny-in {\n  width: 116px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Inputs & Buttons (native flat game feel) */\n.pq-st-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-st-in:focus {\n  outline: 1px solid var(--pq-st-accent);\n  outline-offset: -1px;\n}\n\n.pq-st-sel {\n  cursor: pointer;\n}\n\n.pq-st-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-btn:hover:not(:disabled) {\n  background: var(--pq-st-hover);\n  border-color: var(--pq-st-accent-bd);\n}\n\n.pq-st-btn.is-primary {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-weight: 700;\n}\n\n.pq-st-btn.is-primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--pq-st-accent) 22%, var(--pq-st-bg2));\n}\n\n.pq-st-btn.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-btn.is-danger:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--pq-st-danger) 20%, var(--pq-st-bg2));\n}\n\n.pq-st-btn.is-warn-on {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-btn:disabled,\n.pq-st-mini-pill:disabled,\n.pq-st-quick-move:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-st-mini-pill,\n.pq-st-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-mini-pill:hover:not(:disabled),\n.pq-st-chip:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mini-pill.is-active,\n.pq-st-chip.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-tab-on);\n  color: var(--pq-st-text);\n  font-weight: 700;\n}\n\n.pq-st-mini-pill.is-danger,\n.pq-st-mini-pill.is-danger-on {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n/* Filter Card */\n.pq-st-filter-card {\n  display: grid;\n  gap: 5px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-filter-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-st-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 150px;\n  display: flex;\n}\n\n.pq-st-search {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-st-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-st-quick-filters,\n.pq-st-cats {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 3px;\n}\n\n/* Dual Pane */\n.pq-st-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n}\n\n.pq-st-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-st-mob-btn.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-tab-on);\n  font-weight: 700;\n}\n\n.pq-st-dual {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: start;\n}\n\n.pq-st-pane,\n.pq-st-mail-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-pane.is-sell-mode {\n  border-color: var(--pq-st-danger-bd);\n}\n\n.pq-st-pane-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-pane-title {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-st-count {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-pane-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-sell-banner {\n  padding: 4px 8px;\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  border-bottom: 1px solid var(--pq-st-danger-bd);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n/* Item List */\n.pq-st-list {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  padding: 4px;\n  max-height: 440px;\n  min-height: 180px;\n  overflow-y: auto;\n  background: var(--pq-st-inset);\n}\n\n.pq-st-mail-picker-list {\n  max-height: 320px;\n  min-height: 120px;\n  margin: 0 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 2px;\n}\n\n.pq-st-empty {\n  padding: 18px 10px;\n  text-align: center;\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n/* Group */\n.pq-st-group {\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 2px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 3px 6px;\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  text-align: left;\n  cursor: pointer;\n  padding: 1px 0;\n}\n\n.pq-st-chev {\n  color: var(--pq-st-dim);\n  width: 11px;\n  text-align: center;\n  flex-shrink: 0;\n}\n\n.pq-st-group-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-st-group-body {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  padding: 2px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n}\n\n/* Item Row */\n.pq-st-row {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  border: 1px solid transparent;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-row:hover {\n  border-color: var(--pq-st-border-soft);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-row.is-picked {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-picked);\n}\n\n.pq-st-row.is-muted {\n  opacity: 0.6;\n}\n\n.pq-st-cb {\n  margin: 0;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-st-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-st-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-st-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-st-border);\n  opacity: 0.45;\n}\n\n.pq-st-row-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  cursor: pointer;\n}\n\n.pq-st-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-row-name {\n  font-weight: 500;\n  font-size: 11.5px;\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-st-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  font-size: 10.5px;\n}\n\n.pq-st-card-chip {\n  padding: 0 4px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n  font-weight: 600;\n}\n\n.pq-st-sell-gain {\n  color: var(--pq-st-ok);\n  font-weight: 600;\n}\n\n.pq-st-sell-block {\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag {\n  display: inline-flex;\n  align-items: center;\n  height: 15px;\n  padding: 0 4px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  line-height: 1;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n}\n\n.pq-st-tag.is-accent {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tag.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-tag.is-warn {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-tag.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag.is-card {\n  border-color: var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n}\n\n.pq-st-row-right {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-shrink: 0;\n}\n\n.pq-st-qty-meta {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-qty {\n  font-weight: 600;\n  font-size: 11.5px;\n}\n\n.pq-st-wt {\n  font-size: 10px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-row-acts {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.pq-st-icon-btn:hover {\n  border-color: var(--pq-st-accent-bd);\n  color: var(--pq-st-text);\n}\n\n.pq-st-quick-move {\n  height: 20px;\n  padding: 0 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 10.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-quick-move:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n/* Inline Qty Editor */\n.pq-st-qty-editor {\n  grid-column: 1 / -1;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding-top: 3px;\n  margin-top: 2px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-num-in {\n  width: 64px;\n  height: 21px;\n  padding: 1px 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Sticky Pane Footer */\n.pq-st-pane-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-top: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-foot-meta {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  flex: 1 1 150px;\n}\n\n.pq-st-foot-meta.is-danger {\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-foot-acts {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n/* Utility Strips (Ore / Buyback / Sent) */\n.pq-st-util-strip {\n  display: grid;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11.5px;\n}\n\n/* Mail Cards */\n.pq-st-mail-card {\n  gap: 6px;\n  padding-bottom: 0;\n}\n\n.pq-st-check-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0 8px;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-mail-list {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  padding: 0 8px 8px;\n}\n\n.pq-st-mail-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-mail-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px;\n}\n\n.pq-st-mail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-mail-note {\n  color: var(--pq-st-accent);\n  font-size: 11.5px;\n}\n\n.pq-st-mail-items {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-st-mail-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 1px 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg);\n  font-size: 11px;\n}\n\n.pq-st-partial-box {\n  display: grid;\n  gap: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n}\n\n.pq-st-partial-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 11.5px;\n}\n\n.pq-st-partial-row > span:first-child {\n  flex: 1 1 auto;\n}\n\n.pq-st-mail-form {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding: 0 8px;\n}\n\n.pq-st-field {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-recents {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 8px;\n}\n\n.pq-st-mail-filters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 8px;\n}\n\n.pq-st-mail-filters > input {\n  flex: 1 1 150px;\n}\n\n/* Modals */\n.pq-st-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-st-modal {\n  width: min(420px, 100%);\n  max-height: 85vh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-st-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-st-border);\n}\n\n.pq-st-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-st-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-st-bg2);\n  border: 1px solid var(--pq-st-border-soft);\n  font-size: 11px;\n}\n\n.pq-st-spec-cell span {\n  color: var(--pq-st-dim);\n}\n\n.pq-st-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-st-guard-rules {\n  display: grid;\n  gap: 4px;\n}\n\n.pq-st-confirm-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n  padding: 4px;\n  border-radius: 2px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-confirm-row {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n}\n\n.pq-st-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n@media (max-width: 780px) {\n  .pq-st-mobile-switch {\n    display: grid;\n  }\n  .pq-st-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .pq-st-dual.is-mob-bag .pq-st-pane.is-storage {\n    display: none;\n  }\n  .pq-st-dual.is-mob-storage .pq-st-pane.is-bag {\n    display: none;\n  }\n  .pq-st-mail-form {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
@@ -3223,7 +3223,7 @@
         fetchGuard(true),
         fetchMail(true),
       ]);
-      setStatus("✓ 已重新整理倉庫、背包與信箱資料", "ok", 2500);
+      setStatus("已重新整理倉庫、背包與信箱資料", "ok", 2500);
     } catch (err) {
       setStatus(`整理失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3264,8 +3264,8 @@
       const totalQty = items.reduce((s, x) => s + x.qty, 0);
       setStatus(
         direction === "deposit"
-          ? `✓ 已存入 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`
-          : `✓ 已取出 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`,
+          ? `已存入 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`
+          : `已取出 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`,
         "ok"
       );
     } catch (err) {
@@ -3289,7 +3289,7 @@
       const body = await sendCommand({ type: "storageZeny", action, amount }, { maxAttempts: 1 });
       if (!body?.storage) await fetchStorage(true);
       state.zenyInput = "";
-      setStatus(`✓ 已${action === "deposit" ? "存入" : "取出"} ${amount.toLocaleString()} Zeny`, "ok");
+      setStatus(`已${action === "deposit" ? "存入" : "取出"} ${amount.toLocaleString()} Zeny`, "ok");
     } catch (err) {
       setStatus(`Zeny ${action === "deposit" ? "存入" : "取出"}失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3336,7 +3336,7 @@
       if (typeIds.size > 0) {
         await postGuardUpdate({ op: "lock", ids: [...typeIds], on: locked });
       }
-      setStatus(`✓ 已${locked ? "上鎖" : "解鎖"} ${total} 項道具`, "ok");
+      setStatus(`已${locked ? "上鎖" : "解鎖"} ${total} 項道具`, "ok");
     } catch (err) {
       setStatus(`批次${locked ? "上鎖" : "解鎖"}失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3353,7 +3353,7 @@
       const body = await sendCommand({ type: "purifyOre", itemId: toId, qty, where: "storage" }, { maxAttempts: 1 });
       if (!body?.storage) await fetchStorage(true);
       const m = getItemMetaFromCatalog(toId, state.catalogs);
-      setStatus(`✓ 已在倉庫合成 ${m.name} ×${qty}`, "ok");
+      setStatus(`已在倉庫合成 ${m.name} ×${qty}`, "ok");
     } catch (err) {
       setStatus(`原石合成失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3369,7 +3369,7 @@
     try {
       const body = await sendCommand({ type: "storageSellUndo", id }, { maxAttempts: 1 });
       if (!body?.storage) await fetchStorage(true);
-      setStatus("✓ 已買回倉庫", "ok");
+      setStatus("已買回倉庫", "ok");
     } catch (err) {
       setStatus(`買回失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3393,7 +3393,7 @@
       if (!body?.storage && opts.toStorage) await fetchStorage(true);
       if (!body?.mail) await fetchMail(true);
       state.mailPartialOpenId = null;
-      setStatus(opts.toStorage ? "✓ 已領進倉庫" : "✓ 已領到背包", "ok");
+      setStatus(opts.toStorage ? "已領進倉庫" : "已領到背包", "ok");
     } catch (err) {
       setStatus(`領取失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3410,7 +3410,7 @@
     try {
       const body = await sendCommand({ type: "mailReturn", id: mailId }, { maxAttempts: 1 });
       if (!body?.mail) await fetchMail(true);
-      setStatus(`✓ 已退回給 ${fromName}`, "ok");
+      setStatus(`已退回給 ${fromName}`, "ok");
     } catch (err) {
       setStatus(`退回失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -3441,7 +3441,7 @@
       setStatus(
         state.mailCancelled
           ? `已停止收信（共收進倉庫 ${claimed} 封）`
-          : `✓ 已全部收進倉庫（共 ${claimed} 封）`,
+          : `已全部收進倉庫（共 ${claimed} 封）`,
         "ok"
       );
     } catch (err) {
@@ -3573,7 +3573,7 @@
       setStatus(
         state.mailCancelled
           ? `已停止寄信（已寄出 ${sentMails} 封）`
-          : `✓ 已寄出全部 ${sentMails} 封信給「${plan.recipient}」`,
+          : `已寄出全部 ${sentMails} 封信給「${plan.recipient}」`,
         "ok",
         6000
       );
@@ -3768,7 +3768,7 @@
     if (entry.isStrongLocked) {
       const b = document.createElement("span");
       b.className = "pq-st-tag is-danger";
-      b.textContent = "🔒";
+      b.textContent = "鎖";
       b.title = entry.guardHit?.label || "已上鎖";
       topLine.append(b);
     }
@@ -3781,7 +3781,7 @@
     } else if (entry.guardHit && !entry.isStrongLocked) {
       const b = document.createElement("span");
       b.className = "pq-st-tag is-soft";
-      b.textContent = "🛡";
+      b.textContent = "護";
       b.title = entry.guardHit.label;
       topLine.append(b);
     }
@@ -3807,7 +3807,7 @@
       if (entry.hasCards) {
         const cTag = document.createElement("span");
         cTag.className = "pq-st-card-chip";
-        cTag.textContent = `🃏 ${entry.cardNames.join("、")}`;
+        cTag.textContent = `插卡：${entry.cardNames.join("、")}`;
         sub.append(cTag);
       }
       if (where === "storage" && sellMode && sellCheck) {
@@ -4057,7 +4057,7 @@
       if (g.anyLocked) {
         const lb = document.createElement("span");
         lb.className = "pq-st-tag is-danger";
-        lb.textContent = "🔒";
+        lb.textContent = "鎖";
         toggleBtn.append(lb);
       }
       if (pickedCount > 0) {
@@ -4126,7 +4126,7 @@
     zInfo.className = "pq-st-zeny-info";
     const stZ = Number(st?.zeny ?? 0);
     const bgZ = Number(snap?.character?.zeny ?? 0);
-    zInfo.innerHTML = `<span class="pq-st-zeny-lbl">🏦 倉庫 Zeny</span><b>${stZ.toLocaleString()}</b><span class="pq-st-zeny-sep">／</span><span class="pq-st-zeny-lbl">💰 身上</span><b>${bgZ.toLocaleString()}</b>`;
+    zInfo.innerHTML = `<span class="pq-st-zeny-lbl">倉庫 Zeny</span><b>${stZ.toLocaleString()}</b><span class="pq-st-zeny-sep">／</span><span class="pq-st-zeny-lbl">身上</span><b>${bgZ.toLocaleString()}</b>`;
 
     const zControls = document.createElement("div");
     zControls.className = "pq-st-zeny-ctrls";
@@ -4247,7 +4247,7 @@
     quickFilters.append(
       mkFilterChip("★ 收藏", state.favOnly, () => { state.favOnly = !state.favOnly; renderMountedShells(); }),
       mkFilterChip(
-        state.lockFilter === "locked" ? "🔒 只看已鎖" : state.lockFilter === "unlocked" ? "🔓 只看未鎖" : "🔒 鎖定狀態",
+        state.lockFilter === "locked" ? "只看已鎖" : state.lockFilter === "unlocked" ? "只看未鎖" : "鎖定：全部",
         state.lockFilter !== "all",
         () => {
           state.lockFilter = state.lockFilter === "all" ? "unlocked" : state.lockFilter === "unlocked" ? "locked" : "all";
@@ -4255,15 +4255,15 @@
         },
         "點擊循環切換：全部 → 只看未鎖 → 只看已鎖"
       ),
-      mkFilterChip("🃏 已插卡", state.traitFilter === "carded", () => {
+      mkFilterChip("已插卡", state.traitFilter === "carded", () => {
         state.traitFilter = state.traitFilter === "carded" ? "all" : "carded";
         renderMountedShells();
       }),
-      mkFilterChip("✨ 已精煉", state.traitFilter === "refined", () => {
+      mkFilterChip("已精煉", state.traitFilter === "refined", () => {
         state.traitFilter = state.traitFilter === "refined" ? "all" : "refined";
         renderMountedShells();
       }),
-      mkFilterChip("🗂 同名分組", state.groupByName, () => {
+      mkFilterChip("同名分組", state.groupByName, () => {
         state.groupByName = !state.groupByName;
         writeLs(LS_GROUP_BY_NAME, state.groupByName ? "1" : "0");
         renderMountedShells();
@@ -4296,8 +4296,8 @@
       return b;
     };
     mobileSwitch.append(
-      mkMobBtn("bag", `🎒 背包 (${bagEntries.length})`),
-      mkMobBtn("storage", `🏦 倉庫 (${stEntries.length})`)
+      mkMobBtn("bag", `背包 (${bagEntries.length})`),
+      mkMobBtn("storage", `倉庫 (${stEntries.length})`)
     );
     parent.append(mobileSwitch);
 
@@ -4312,7 +4312,7 @@
     bagHead.className = "pq-st-pane-head";
     const bagTitle = document.createElement("div");
     bagTitle.className = "pq-st-pane-title";
-    bagTitle.innerHTML = `<b>🎒 背包</b><span class="pq-st-count">${bagEntries.length} 項${bagRaw.length !== bagEntries.length ? ` / 共 ${bagRaw.length}` : ""}</span>`;
+    bagTitle.innerHTML = `<b>背包</b><span class="pq-st-count">${bagEntries.length} 項${bagRaw.length !== bagEntries.length ? ` / 共 ${bagRaw.length}` : ""}</span>`;
     const bagTools = document.createElement("div");
     bagTools.className = "pq-st-pane-tools";
 
@@ -4402,7 +4402,7 @@
     const stTitle = document.createElement("div");
     stTitle.className = "pq-st-pane-title";
     const stCap = Number(st?.capacity ?? 600);
-    stTitle.innerHTML = `<b>🏦 倉庫</b><span class="pq-st-count">${stEntries.length} 項（${stRaw.length}/${stCap} 格）</span>`;
+    stTitle.innerHTML = `<b>倉庫</b><span class="pq-st-count">${stEntries.length} 項（${stRaw.length}/${stCap} 格）</span>`;
 
     const stTools = document.createElement("div");
     stTools.className = "pq-st-pane-tools";
@@ -4482,7 +4482,7 @@
     const sellModeBtn = document.createElement("button");
     sellModeBtn.type = "button";
     sellModeBtn.className = `pq-st-mini-pill${state.sellMode ? " is-danger-on" : ""}`;
-    sellModeBtn.textContent = state.sellMode ? "✕ 離開賣出" : "💰 賣出模式";
+    sellModeBtn.textContent = state.sellMode ? "離開賣出" : "賣出模式";
     sellModeBtn.disabled = !canAct || state.busy;
     sellModeBtn.addEventListener("click", () => {
       state.sellMode = !state.sellMode;
@@ -4496,7 +4496,7 @@
     if (state.sellMode) {
       const banner = document.createElement("div");
       banner.className = "pq-st-sell-banner";
-      banner.textContent = "💰 倉庫直接賣出模式：直接賣給 NPC（含高價賣出加成、不看負重），自動略過上鎖與受保護物品，賣前會再次確認。";
+      banner.textContent = "倉庫直接賣出模式：直接賣給 NPC（含高價賣出加成、不看負重），自動略過上鎖與受保護物品，賣前會再次確認。";
       stPane.append(stHead, banner);
     } else {
       stPane.append(stHead);
@@ -4533,7 +4533,7 @@
         const trimBtn = document.createElement("button");
         trimBtn.type = "button";
         trimBtn.className = "pq-st-btn";
-        trimBtn.textContent = "⚖️ 縮至可拿上限";
+        trimBtn.textContent = "縮至可拿上限";
         trimBtn.addEventListener("click", () => {
           state.wdPicked = trimWithdrawSelectionToFitWeight(snap, st, state.wdPicked, state.catalogs);
           renderMountedShells();
@@ -4602,7 +4602,7 @@
       oreCard.className = "pq-st-util-strip";
       const hd = document.createElement("span");
       hd.className = "pq-st-util-title";
-      hd.textContent = "⛏️ 原石合成（每 5 顆換 1 顆，免手續費）";
+      hd.textContent = "原石合成（每 5 顆換 1 顆，免手續費）";
       oreCard.append(hd);
       for (const o of ores) {
         const row = document.createElement("div");
@@ -4638,7 +4638,7 @@
       sbDetails.className = "pq-st-util-strip";
       const sum = document.createElement("summary");
       sum.className = "pq-st-util-title";
-      sum.textContent = `↩️ 最近從倉庫賣出（可買回 ${sellBacks.length} 筆）`;
+      sum.textContent = `最近從倉庫賣出（可買回 ${sellBacks.length} 筆）`;
       sbDetails.append(sum);
       for (const sb of sellBacks) {
         const row = document.createElement("div");
@@ -4682,7 +4682,7 @@
     const claimInfo = listClaimableMails(mail, { includeReturnable: state.mailClaimReturnable });
     const inboxTitle = document.createElement("div");
     inboxTitle.className = "pq-st-pane-title";
-    inboxTitle.innerHTML = `<b>📥 收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
+    inboxTitle.innerHTML = `<b>收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
 
     const inboxTools = document.createElement("div");
     inboxTools.className = "pq-st-pane-tools";
@@ -4697,8 +4697,8 @@
     claimAllBtn.type = "button";
     claimAllBtn.className = "pq-st-btn is-primary";
     claimAllBtn.textContent = claimInfo.mails.length > 0
-      ? `📥 全部收進倉庫（${claimInfo.mails.length} 封）`
-      : "📥 全部收進倉庫";
+      ? `全部收進倉庫（${claimInfo.mails.length} 封）`
+      : "全部收進倉庫";
     claimAllBtn.disabled = !canAct || state.busy || state.mailRunning || claimInfo.mails.length === 0;
     claimAllBtn.addEventListener("click", () => void runClaimAllToStorage());
 
@@ -4880,7 +4880,7 @@
     const sendTitle = document.createElement("div");
     sendTitle.className = "pq-st-pane-title";
     const maxPerMail = Number(mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS);
-    sendTitle.innerHTML = `<b>✉️ 快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
+    sendTitle.innerHTML = `<b>快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
     sendHead.append(sendTitle);
     sendCard.append(sendHead);
 
@@ -5060,7 +5060,7 @@
     const mGrpBtn = document.createElement("button");
     mGrpBtn.type = "button";
     mGrpBtn.className = `pq-st-mini-pill${state.mailGroupByName ? " is-active" : ""}`;
-    mGrpBtn.textContent = "🗂 分組";
+    mGrpBtn.textContent = "同名分組";
     mGrpBtn.title = "同名裝備／道具折疊成同組，勾一次選整組";
     mGrpBtn.addEventListener("click", () => {
       state.mailGroupByName = !state.mailGroupByName;
@@ -5137,7 +5137,7 @@
         sub.className = "pq-st-row-sub";
         const ct = document.createElement("span");
         ct.className = "pq-st-card-chip";
-        ct.textContent = `🃏 ${e.cardNames.join("、")}`;
+        ct.textContent = `插卡：${e.cardNames.join("、")}`;
         sub.append(ct);
         main.append(sub);
       }
@@ -5300,8 +5300,8 @@
     sendBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
     sendBtn.disabled = !canAct || state.busy || state.mailRunning || !plan?.ok;
     sendBtn.textContent = plan?.ok
-      ? `✉️ 寄出 ${plan.mailCount} 封信（${plan.totalFee.toLocaleString()} z）`
-      : "✉️ 寄出已選物品";
+      ? `寄出 ${plan.mailCount} 封信（${plan.totalFee.toLocaleString()} z）`
+      : "寄出已選物品";
     sendBtn.addEventListener("click", () => void runBatchMailSend());
     sendActs.append(sendBtn);
 
@@ -5325,7 +5325,7 @@
       det.className = "pq-st-util-strip";
       const sum = document.createElement("summary");
       sum.className = "pq-st-util-title";
-      sum.textContent = `📤 寄出還沒被領的（${sentList.length} 封${claimInfo.returnableCount ? ` · 可取回 ${claimInfo.returnableCount} 封` : ""}）`;
+      sum.textContent = `寄出還沒被領的（${sentList.length} 封${claimInfo.returnableCount ? ` · 可取回 ${claimInfo.returnableCount} 封` : ""}）`;
       det.append(sum);
       for (const s of sentList) {
         const row = document.createElement("div");
@@ -5446,8 +5446,8 @@
       lockBtn.type = "button";
       lockBtn.className = `pq-st-btn${isLocked ? " is-danger" : ""}`;
       lockBtn.textContent = indivLockable
-        ? (isLocked ? "🔓 解鎖這一件" : "🔒 鎖住這一件")
-        : (isLocked ? "🔓 解除此類上鎖" : "🔒 上鎖此類道具");
+        ? (isLocked ? "解鎖這一件" : "鎖住這一件")
+        : (isLocked ? "解除此類上鎖" : "上鎖此類道具");
       lockBtn.disabled = state.busy;
       lockBtn.addEventListener("click", async () => {
         state.busy = true; renderMountedShells();
@@ -5462,7 +5462,7 @@
           } else {
             await postGuardUpdate({ op: "lock", ids: [Number(item.itemId)], on: !isLocked });
           }
-          setStatus(isLocked ? "🔓 已解鎖" : "🔒 已上鎖", "ok", 2500);
+          setStatus(isLocked ? "已解鎖" : "已上鎖", "ok", 2500);
         } catch (err) { setStatus(`操作失敗：${err?.message || String(err)}`, "error"); }
         finally { state.busy = false; renderMountedShells(); }
       });
@@ -5481,7 +5481,7 @@
       dlg.className = "pq-st-modal";
       const hd = document.createElement("div");
       hd.className = "pq-st-modal-hd";
-      hd.innerHTML = "<b>🛡 帳號物品保護設定（背包與倉庫共用）</b>";
+      hd.innerHTML = "<b>帳號物品保護設定（背包與倉庫共用）</b>";
       const cls = document.createElement("button");
       cls.type = "button";
       cls.className = "pq-st-mini-pill";
@@ -5532,7 +5532,7 @@
         state.busy = true; renderMountedShells();
         try {
           await postGuardUpdate({ op: "words", words });
-          setStatus("✓ 已更新保護關鍵字", "ok", 2500);
+          setStatus("已更新保護關鍵字", "ok", 2500);
         } catch (err) { setStatus(`儲存失敗：${err?.message || String(err)}`, "error"); }
         finally { state.busy = false; renderMountedShells(); }
       });
@@ -5552,7 +5552,7 @@
       dlg.className = "pq-st-modal";
       const hd = document.createElement("div");
       hd.className = "pq-st-modal-hd";
-      hd.innerHTML = `<b>💰 確認從倉庫直接賣掉（${lines.length} 項）</b>`;
+      hd.innerHTML = `<b>確認從倉庫直接賣掉（${lines.length} 項）</b>`;
       const cls = document.createElement("button");
       cls.type = "button";
       cls.className = "pq-st-mini-pill";
@@ -5598,7 +5598,7 @@
           }, { maxAttempts: 1 });
           if (!body?.storage) await fetchStorage(true);
           state.wdPicked = {};
-          setStatus(`✓ 已從倉庫賣出 ${lines.length} 項（+${total.toLocaleString()} Zeny）`, "ok", 5000);
+          setStatus(`已從倉庫賣出 ${lines.length} 項（+${total.toLocaleString()} Zeny）`, "ok", 5000);
         } catch (err) {
           setStatus(`賣出失敗：${err?.message || String(err)}`, "error");
         } finally {
@@ -5629,7 +5629,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pq-st-btn is-primary";
-      btn.textContent = "✨ 切回強化倉庫介面";
+      btn.textContent = "切回強化倉庫介面";
       btn.addEventListener("click", () => {
         state.useNativeView = false;
         syncNativeVisibility();
@@ -5660,7 +5660,7 @@
     headL.className = "pq-st-head-l";
     const title = document.createElement("strong");
     title.className = "pq-st-title";
-    title.textContent = "🏦 卡普拉倉庫";
+    title.textContent = "卡普拉倉庫";
     const locPill = document.createElement("span");
     locPill.className = `pq-st-pill-badge${dead || fee === null ? " is-danger" : " is-ok"}`;
     locPill.textContent = dead
@@ -5696,7 +5696,7 @@
     const guardBtn = document.createElement("button");
     guardBtn.type = "button";
     guardBtn.className = "pq-st-mini-pill";
-    guardBtn.textContent = "🛡 保護設定";
+    guardBtn.textContent = "保護設定";
     guardBtn.addEventListener("click", () => {
       state.guardModalOpen = true;
       void fetchGuard();
@@ -5740,8 +5740,8 @@
       return b;
     };
     tabs.append(
-      mkTab("storage", "📦 存取與倉庫管理"),
-      mkTab("mail", hasInlineMail ? "✉️ 好友寄送與收信" : "✉️ 好友寄送（整合工具）", inboxCount)
+      mkTab("storage", "存取與管理"),
+      mkTab("mail", hasInlineMail ? "好友寄送與收信" : "好友寄送", inboxCount)
     );
     shell.append(tabs);
 
@@ -5780,7 +5780,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pq-st-btn is-primary";
-      btn.textContent = "✨ 切回強化信箱介面";
+      btn.textContent = "切回強化信箱介面";
       btn.addEventListener("click", () => {
         state.useNativeView = false;
         syncNativeVisibility();
@@ -5795,7 +5795,7 @@
     head.className = "pq-st-header";
     const hL = document.createElement("div");
     hL.className = "pq-st-head-l";
-    hL.innerHTML = '<strong class="pq-st-title">✉️ 好友寄送與收信</strong>';
+    hL.innerHTML = '<strong class="pq-st-title">好友寄送與收信</strong>';
     const hR = document.createElement("div");
     hR.className = "pq-st-head-r";
     const refBtn = document.createElement("button");

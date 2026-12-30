@@ -1568,7 +1568,7 @@
         fetchGuard(true),
         fetchMail(true),
       ]);
-      setStatus("✓ 已重新整理倉庫、背包與信箱資料", "ok", 2500);
+      setStatus("已重新整理倉庫、背包與信箱資料", "ok", 2500);
     } catch (err) {
       setStatus(`整理失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1609,8 +1609,8 @@
       const totalQty = items.reduce((s, x) => s + x.qty, 0);
       setStatus(
         direction === "deposit"
-          ? `✓ 已存入 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`
-          : `✓ 已取出 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`,
+          ? `已存入 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`
+          : `已取出 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`,
         "ok"
       );
     } catch (err) {
@@ -1634,7 +1634,7 @@
       const body = await sendCommand({ type: "storageZeny", action, amount }, { maxAttempts: 1 });
       if (!body?.storage) await fetchStorage(true);
       state.zenyInput = "";
-      setStatus(`✓ 已${action === "deposit" ? "存入" : "取出"} ${amount.toLocaleString()} Zeny`, "ok");
+      setStatus(`已${action === "deposit" ? "存入" : "取出"} ${amount.toLocaleString()} Zeny`, "ok");
     } catch (err) {
       setStatus(`Zeny ${action === "deposit" ? "存入" : "取出"}失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1681,7 +1681,7 @@
       if (typeIds.size > 0) {
         await postGuardUpdate({ op: "lock", ids: [...typeIds], on: locked });
       }
-      setStatus(`✓ 已${locked ? "上鎖" : "解鎖"} ${total} 項道具`, "ok");
+      setStatus(`已${locked ? "上鎖" : "解鎖"} ${total} 項道具`, "ok");
     } catch (err) {
       setStatus(`批次${locked ? "上鎖" : "解鎖"}失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1698,7 +1698,7 @@
       const body = await sendCommand({ type: "purifyOre", itemId: toId, qty, where: "storage" }, { maxAttempts: 1 });
       if (!body?.storage) await fetchStorage(true);
       const m = getItemMetaFromCatalog(toId, state.catalogs);
-      setStatus(`✓ 已在倉庫合成 ${m.name} ×${qty}`, "ok");
+      setStatus(`已在倉庫合成 ${m.name} ×${qty}`, "ok");
     } catch (err) {
       setStatus(`原石合成失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1714,7 +1714,7 @@
     try {
       const body = await sendCommand({ type: "storageSellUndo", id }, { maxAttempts: 1 });
       if (!body?.storage) await fetchStorage(true);
-      setStatus("✓ 已買回倉庫", "ok");
+      setStatus("已買回倉庫", "ok");
     } catch (err) {
       setStatus(`買回失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1738,7 +1738,7 @@
       if (!body?.storage && opts.toStorage) await fetchStorage(true);
       if (!body?.mail) await fetchMail(true);
       state.mailPartialOpenId = null;
-      setStatus(opts.toStorage ? "✓ 已領進倉庫" : "✓ 已領到背包", "ok");
+      setStatus(opts.toStorage ? "已領進倉庫" : "已領到背包", "ok");
     } catch (err) {
       setStatus(`領取失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1755,7 +1755,7 @@
     try {
       const body = await sendCommand({ type: "mailReturn", id: mailId }, { maxAttempts: 1 });
       if (!body?.mail) await fetchMail(true);
-      setStatus(`✓ 已退回給 ${fromName}`, "ok");
+      setStatus(`已退回給 ${fromName}`, "ok");
     } catch (err) {
       setStatus(`退回失敗：${err?.message || String(err)}`, "error");
     } finally {
@@ -1786,7 +1786,7 @@
       setStatus(
         state.mailCancelled
           ? `已停止收信（共收進倉庫 ${claimed} 封）`
-          : `✓ 已全部收進倉庫（共 ${claimed} 封）`,
+          : `已全部收進倉庫（共 ${claimed} 封）`,
         "ok"
       );
     } catch (err) {
@@ -1918,7 +1918,7 @@
       setStatus(
         state.mailCancelled
           ? `已停止寄信（已寄出 ${sentMails} 封）`
-          : `✓ 已寄出全部 ${sentMails} 封信給「${plan.recipient}」`,
+          : `已寄出全部 ${sentMails} 封信給「${plan.recipient}」`,
         "ok",
         6000
       );
@@ -2113,7 +2113,7 @@
     if (entry.isStrongLocked) {
       const b = document.createElement("span");
       b.className = "pq-st-tag is-danger";
-      b.textContent = "🔒";
+      b.textContent = "鎖";
       b.title = entry.guardHit?.label || "已上鎖";
       topLine.append(b);
     }
@@ -2126,7 +2126,7 @@
     } else if (entry.guardHit && !entry.isStrongLocked) {
       const b = document.createElement("span");
       b.className = "pq-st-tag is-soft";
-      b.textContent = "🛡";
+      b.textContent = "護";
       b.title = entry.guardHit.label;
       topLine.append(b);
     }
@@ -2152,7 +2152,7 @@
       if (entry.hasCards) {
         const cTag = document.createElement("span");
         cTag.className = "pq-st-card-chip";
-        cTag.textContent = `🃏 ${entry.cardNames.join("、")}`;
+        cTag.textContent = `插卡：${entry.cardNames.join("、")}`;
         sub.append(cTag);
       }
       if (where === "storage" && sellMode && sellCheck) {
@@ -2402,7 +2402,7 @@
       if (g.anyLocked) {
         const lb = document.createElement("span");
         lb.className = "pq-st-tag is-danger";
-        lb.textContent = "🔒";
+        lb.textContent = "鎖";
         toggleBtn.append(lb);
       }
       if (pickedCount > 0) {
@@ -2471,7 +2471,7 @@
     zInfo.className = "pq-st-zeny-info";
     const stZ = Number(st?.zeny ?? 0);
     const bgZ = Number(snap?.character?.zeny ?? 0);
-    zInfo.innerHTML = `<span class="pq-st-zeny-lbl">🏦 倉庫 Zeny</span><b>${stZ.toLocaleString()}</b><span class="pq-st-zeny-sep">／</span><span class="pq-st-zeny-lbl">💰 身上</span><b>${bgZ.toLocaleString()}</b>`;
+    zInfo.innerHTML = `<span class="pq-st-zeny-lbl">倉庫 Zeny</span><b>${stZ.toLocaleString()}</b><span class="pq-st-zeny-sep">／</span><span class="pq-st-zeny-lbl">身上</span><b>${bgZ.toLocaleString()}</b>`;
 
     const zControls = document.createElement("div");
     zControls.className = "pq-st-zeny-ctrls";
@@ -2592,7 +2592,7 @@
     quickFilters.append(
       mkFilterChip("★ 收藏", state.favOnly, () => { state.favOnly = !state.favOnly; renderMountedShells(); }),
       mkFilterChip(
-        state.lockFilter === "locked" ? "🔒 只看已鎖" : state.lockFilter === "unlocked" ? "🔓 只看未鎖" : "🔒 鎖定狀態",
+        state.lockFilter === "locked" ? "只看已鎖" : state.lockFilter === "unlocked" ? "只看未鎖" : "鎖定：全部",
         state.lockFilter !== "all",
         () => {
           state.lockFilter = state.lockFilter === "all" ? "unlocked" : state.lockFilter === "unlocked" ? "locked" : "all";
@@ -2600,15 +2600,15 @@
         },
         "點擊循環切換：全部 → 只看未鎖 → 只看已鎖"
       ),
-      mkFilterChip("🃏 已插卡", state.traitFilter === "carded", () => {
+      mkFilterChip("已插卡", state.traitFilter === "carded", () => {
         state.traitFilter = state.traitFilter === "carded" ? "all" : "carded";
         renderMountedShells();
       }),
-      mkFilterChip("✨ 已精煉", state.traitFilter === "refined", () => {
+      mkFilterChip("已精煉", state.traitFilter === "refined", () => {
         state.traitFilter = state.traitFilter === "refined" ? "all" : "refined";
         renderMountedShells();
       }),
-      mkFilterChip("🗂 同名分組", state.groupByName, () => {
+      mkFilterChip("同名分組", state.groupByName, () => {
         state.groupByName = !state.groupByName;
         writeLs(LS_GROUP_BY_NAME, state.groupByName ? "1" : "0");
         renderMountedShells();
@@ -2641,8 +2641,8 @@
       return b;
     };
     mobileSwitch.append(
-      mkMobBtn("bag", `🎒 背包 (${bagEntries.length})`),
-      mkMobBtn("storage", `🏦 倉庫 (${stEntries.length})`)
+      mkMobBtn("bag", `背包 (${bagEntries.length})`),
+      mkMobBtn("storage", `倉庫 (${stEntries.length})`)
     );
     parent.append(mobileSwitch);
 
@@ -2657,7 +2657,7 @@
     bagHead.className = "pq-st-pane-head";
     const bagTitle = document.createElement("div");
     bagTitle.className = "pq-st-pane-title";
-    bagTitle.innerHTML = `<b>🎒 背包</b><span class="pq-st-count">${bagEntries.length} 項${bagRaw.length !== bagEntries.length ? ` / 共 ${bagRaw.length}` : ""}</span>`;
+    bagTitle.innerHTML = `<b>背包</b><span class="pq-st-count">${bagEntries.length} 項${bagRaw.length !== bagEntries.length ? ` / 共 ${bagRaw.length}` : ""}</span>`;
     const bagTools = document.createElement("div");
     bagTools.className = "pq-st-pane-tools";
 
@@ -2747,7 +2747,7 @@
     const stTitle = document.createElement("div");
     stTitle.className = "pq-st-pane-title";
     const stCap = Number(st?.capacity ?? 600);
-    stTitle.innerHTML = `<b>🏦 倉庫</b><span class="pq-st-count">${stEntries.length} 項（${stRaw.length}/${stCap} 格）</span>`;
+    stTitle.innerHTML = `<b>倉庫</b><span class="pq-st-count">${stEntries.length} 項（${stRaw.length}/${stCap} 格）</span>`;
 
     const stTools = document.createElement("div");
     stTools.className = "pq-st-pane-tools";
@@ -2827,7 +2827,7 @@
     const sellModeBtn = document.createElement("button");
     sellModeBtn.type = "button";
     sellModeBtn.className = `pq-st-mini-pill${state.sellMode ? " is-danger-on" : ""}`;
-    sellModeBtn.textContent = state.sellMode ? "✕ 離開賣出" : "💰 賣出模式";
+    sellModeBtn.textContent = state.sellMode ? "離開賣出" : "賣出模式";
     sellModeBtn.disabled = !canAct || state.busy;
     sellModeBtn.addEventListener("click", () => {
       state.sellMode = !state.sellMode;
@@ -2841,7 +2841,7 @@
     if (state.sellMode) {
       const banner = document.createElement("div");
       banner.className = "pq-st-sell-banner";
-      banner.textContent = "💰 倉庫直接賣出模式：直接賣給 NPC（含高價賣出加成、不看負重），自動略過上鎖與受保護物品，賣前會再次確認。";
+      banner.textContent = "倉庫直接賣出模式：直接賣給 NPC（含高價賣出加成、不看負重），自動略過上鎖與受保護物品，賣前會再次確認。";
       stPane.append(stHead, banner);
     } else {
       stPane.append(stHead);
@@ -2878,7 +2878,7 @@
         const trimBtn = document.createElement("button");
         trimBtn.type = "button";
         trimBtn.className = "pq-st-btn";
-        trimBtn.textContent = "⚖️ 縮至可拿上限";
+        trimBtn.textContent = "縮至可拿上限";
         trimBtn.addEventListener("click", () => {
           state.wdPicked = trimWithdrawSelectionToFitWeight(snap, st, state.wdPicked, state.catalogs);
           renderMountedShells();
@@ -2947,7 +2947,7 @@
       oreCard.className = "pq-st-util-strip";
       const hd = document.createElement("span");
       hd.className = "pq-st-util-title";
-      hd.textContent = "⛏️ 原石合成（每 5 顆換 1 顆，免手續費）";
+      hd.textContent = "原石合成（每 5 顆換 1 顆，免手續費）";
       oreCard.append(hd);
       for (const o of ores) {
         const row = document.createElement("div");
@@ -2983,7 +2983,7 @@
       sbDetails.className = "pq-st-util-strip";
       const sum = document.createElement("summary");
       sum.className = "pq-st-util-title";
-      sum.textContent = `↩️ 最近從倉庫賣出（可買回 ${sellBacks.length} 筆）`;
+      sum.textContent = `最近從倉庫賣出（可買回 ${sellBacks.length} 筆）`;
       sbDetails.append(sum);
       for (const sb of sellBacks) {
         const row = document.createElement("div");
@@ -3027,7 +3027,7 @@
     const claimInfo = listClaimableMails(mail, { includeReturnable: state.mailClaimReturnable });
     const inboxTitle = document.createElement("div");
     inboxTitle.className = "pq-st-pane-title";
-    inboxTitle.innerHTML = `<b>📥 收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
+    inboxTitle.innerHTML = `<b>收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
 
     const inboxTools = document.createElement("div");
     inboxTools.className = "pq-st-pane-tools";
@@ -3042,8 +3042,8 @@
     claimAllBtn.type = "button";
     claimAllBtn.className = "pq-st-btn is-primary";
     claimAllBtn.textContent = claimInfo.mails.length > 0
-      ? `📥 全部收進倉庫（${claimInfo.mails.length} 封）`
-      : "📥 全部收進倉庫";
+      ? `全部收進倉庫（${claimInfo.mails.length} 封）`
+      : "全部收進倉庫";
     claimAllBtn.disabled = !canAct || state.busy || state.mailRunning || claimInfo.mails.length === 0;
     claimAllBtn.addEventListener("click", () => void runClaimAllToStorage());
 
@@ -3225,7 +3225,7 @@
     const sendTitle = document.createElement("div");
     sendTitle.className = "pq-st-pane-title";
     const maxPerMail = Number(mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS);
-    sendTitle.innerHTML = `<b>✉️ 快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
+    sendTitle.innerHTML = `<b>快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
     sendHead.append(sendTitle);
     sendCard.append(sendHead);
 
@@ -3405,7 +3405,7 @@
     const mGrpBtn = document.createElement("button");
     mGrpBtn.type = "button";
     mGrpBtn.className = `pq-st-mini-pill${state.mailGroupByName ? " is-active" : ""}`;
-    mGrpBtn.textContent = "🗂 分組";
+    mGrpBtn.textContent = "同名分組";
     mGrpBtn.title = "同名裝備／道具折疊成同組，勾一次選整組";
     mGrpBtn.addEventListener("click", () => {
       state.mailGroupByName = !state.mailGroupByName;
@@ -3482,7 +3482,7 @@
         sub.className = "pq-st-row-sub";
         const ct = document.createElement("span");
         ct.className = "pq-st-card-chip";
-        ct.textContent = `🃏 ${e.cardNames.join("、")}`;
+        ct.textContent = `插卡：${e.cardNames.join("、")}`;
         sub.append(ct);
         main.append(sub);
       }
@@ -3645,8 +3645,8 @@
     sendBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
     sendBtn.disabled = !canAct || state.busy || state.mailRunning || !plan?.ok;
     sendBtn.textContent = plan?.ok
-      ? `✉️ 寄出 ${plan.mailCount} 封信（${plan.totalFee.toLocaleString()} z）`
-      : "✉️ 寄出已選物品";
+      ? `寄出 ${plan.mailCount} 封信（${plan.totalFee.toLocaleString()} z）`
+      : "寄出已選物品";
     sendBtn.addEventListener("click", () => void runBatchMailSend());
     sendActs.append(sendBtn);
 
@@ -3670,7 +3670,7 @@
       det.className = "pq-st-util-strip";
       const sum = document.createElement("summary");
       sum.className = "pq-st-util-title";
-      sum.textContent = `📤 寄出還沒被領的（${sentList.length} 封${claimInfo.returnableCount ? ` · 可取回 ${claimInfo.returnableCount} 封` : ""}）`;
+      sum.textContent = `寄出還沒被領的（${sentList.length} 封${claimInfo.returnableCount ? ` · 可取回 ${claimInfo.returnableCount} 封` : ""}）`;
       det.append(sum);
       for (const s of sentList) {
         const row = document.createElement("div");
@@ -3791,8 +3791,8 @@
       lockBtn.type = "button";
       lockBtn.className = `pq-st-btn${isLocked ? " is-danger" : ""}`;
       lockBtn.textContent = indivLockable
-        ? (isLocked ? "🔓 解鎖這一件" : "🔒 鎖住這一件")
-        : (isLocked ? "🔓 解除此類上鎖" : "🔒 上鎖此類道具");
+        ? (isLocked ? "解鎖這一件" : "鎖住這一件")
+        : (isLocked ? "解除此類上鎖" : "上鎖此類道具");
       lockBtn.disabled = state.busy;
       lockBtn.addEventListener("click", async () => {
         state.busy = true; renderMountedShells();
@@ -3807,7 +3807,7 @@
           } else {
             await postGuardUpdate({ op: "lock", ids: [Number(item.itemId)], on: !isLocked });
           }
-          setStatus(isLocked ? "🔓 已解鎖" : "🔒 已上鎖", "ok", 2500);
+          setStatus(isLocked ? "已解鎖" : "已上鎖", "ok", 2500);
         } catch (err) { setStatus(`操作失敗：${err?.message || String(err)}`, "error"); }
         finally { state.busy = false; renderMountedShells(); }
       });
@@ -3826,7 +3826,7 @@
       dlg.className = "pq-st-modal";
       const hd = document.createElement("div");
       hd.className = "pq-st-modal-hd";
-      hd.innerHTML = "<b>🛡 帳號物品保護設定（背包與倉庫共用）</b>";
+      hd.innerHTML = "<b>帳號物品保護設定（背包與倉庫共用）</b>";
       const cls = document.createElement("button");
       cls.type = "button";
       cls.className = "pq-st-mini-pill";
@@ -3877,7 +3877,7 @@
         state.busy = true; renderMountedShells();
         try {
           await postGuardUpdate({ op: "words", words });
-          setStatus("✓ 已更新保護關鍵字", "ok", 2500);
+          setStatus("已更新保護關鍵字", "ok", 2500);
         } catch (err) { setStatus(`儲存失敗：${err?.message || String(err)}`, "error"); }
         finally { state.busy = false; renderMountedShells(); }
       });
@@ -3897,7 +3897,7 @@
       dlg.className = "pq-st-modal";
       const hd = document.createElement("div");
       hd.className = "pq-st-modal-hd";
-      hd.innerHTML = `<b>💰 確認從倉庫直接賣掉（${lines.length} 項）</b>`;
+      hd.innerHTML = `<b>確認從倉庫直接賣掉（${lines.length} 項）</b>`;
       const cls = document.createElement("button");
       cls.type = "button";
       cls.className = "pq-st-mini-pill";
@@ -3943,7 +3943,7 @@
           }, { maxAttempts: 1 });
           if (!body?.storage) await fetchStorage(true);
           state.wdPicked = {};
-          setStatus(`✓ 已從倉庫賣出 ${lines.length} 項（+${total.toLocaleString()} Zeny）`, "ok", 5000);
+          setStatus(`已從倉庫賣出 ${lines.length} 項（+${total.toLocaleString()} Zeny）`, "ok", 5000);
         } catch (err) {
           setStatus(`賣出失敗：${err?.message || String(err)}`, "error");
         } finally {
@@ -3974,7 +3974,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pq-st-btn is-primary";
-      btn.textContent = "✨ 切回強化倉庫介面";
+      btn.textContent = "切回強化倉庫介面";
       btn.addEventListener("click", () => {
         state.useNativeView = false;
         syncNativeVisibility();
@@ -4005,7 +4005,7 @@
     headL.className = "pq-st-head-l";
     const title = document.createElement("strong");
     title.className = "pq-st-title";
-    title.textContent = "🏦 卡普拉倉庫";
+    title.textContent = "卡普拉倉庫";
     const locPill = document.createElement("span");
     locPill.className = `pq-st-pill-badge${dead || fee === null ? " is-danger" : " is-ok"}`;
     locPill.textContent = dead
@@ -4041,7 +4041,7 @@
     const guardBtn = document.createElement("button");
     guardBtn.type = "button";
     guardBtn.className = "pq-st-mini-pill";
-    guardBtn.textContent = "🛡 保護設定";
+    guardBtn.textContent = "保護設定";
     guardBtn.addEventListener("click", () => {
       state.guardModalOpen = true;
       void fetchGuard();
@@ -4085,8 +4085,8 @@
       return b;
     };
     tabs.append(
-      mkTab("storage", "📦 存取與倉庫管理"),
-      mkTab("mail", hasInlineMail ? "✉️ 好友寄送與收信" : "✉️ 好友寄送（整合工具）", inboxCount)
+      mkTab("storage", "存取與管理"),
+      mkTab("mail", hasInlineMail ? "好友寄送與收信" : "好友寄送", inboxCount)
     );
     shell.append(tabs);
 
@@ -4125,7 +4125,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pq-st-btn is-primary";
-      btn.textContent = "✨ 切回強化信箱介面";
+      btn.textContent = "切回強化信箱介面";
       btn.addEventListener("click", () => {
         state.useNativeView = false;
         syncNativeVisibility();
@@ -4140,7 +4140,7 @@
     head.className = "pq-st-header";
     const hL = document.createElement("div");
     hL.className = "pq-st-head-l";
-    hL.innerHTML = '<strong class="pq-st-title">✉️ 好友寄送與收信</strong>';
+    hL.innerHTML = '<strong class="pq-st-title">好友寄送與收信</strong>';
     const hR = document.createElement("div");
     hR.className = "pq-st-head-r";
     const refBtn = document.createElement("button");
