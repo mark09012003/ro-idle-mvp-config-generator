@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 卡普拉倉庫與好友寄送增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.57
+// @version      1.44.58
 // @description  全面重製 playpq.com 個人卡普拉倉庫與好友寄送介面：同名裝備分組折疊、強大搜尋／分類／篩選／排序、雙欄快捷存取與即時負重格數計算、自動縮減至可拿上限、安全倉庫賣出模式，並整合工具級一鍵收信進倉與跨背包＋倉庫自動分批寄信。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -4320,7 +4320,7 @@
     inGroup = false,
   }) {
     const key = entry.key;
-    const isPicked = Object.prototype.hasOwnProperty.call(pickedMap, key);
+    let isPicked = Object.prototype.hasOwnProperty.call(pickedMap, key);
     const defaultPickQty = defaultPickQtyForStorage(where, sellMode, entry.item);
     const pickedQty = isPicked ? pickedMap[key] : defaultPickQty;
     const sellCheck = where === "storage" && sellMode
@@ -4456,7 +4456,8 @@
     const right = document.createElement("div");
     right.className = "pq-st-row-right";
 
-    if (isPicked && entry.item.qty > 1) {
+    const direct = where === "storage" && !sellMode;
+    if ((direct || isPicked) && entry.item.qty > 1) {
       const qWrap = document.createElement("div");
       qWrap.className = "pq-st-inline-qty";
       const inp = document.createElement("input");
@@ -4464,26 +4465,55 @@
       inp.className = "pq-st-num-in";
       inp.min = "1";
       inp.max = String(entry.item.qty);
-      inp.value = String(pickedQty);
-      inp.disabled = state.busy;
+      inp.value = direct && !isPicked ? "" : String(pickedQty);
+      inp.disabled = rowDisabled || state.busy;
+      if (direct) {
+        inp.inputMode = "numeric";
+        inp.placeholder = "數量";
+        inp.addEventListener("focus", () => inp.select());
+        inp.addEventListener("keydown", e => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          const fields = [...row.closest(".pq-st-list")?.querySelectorAll(".pq-st-num-in:enabled") || []];
+          const next = fields[fields.indexOf(inp) + 1];
+          if (next) next.focus();
+          else inp.blur();
+        });
+      }
       inp.setAttribute("aria-label", `${where === "bag" ? "存入" : (sellMode ? "賣出" : "取出")}數量（1～${entry.item.qty}）`);
       inp.title = `輸入數量（1～${entry.item.qty}）`;
       inp.addEventListener("pointerdown", (e) => e.stopPropagation());
       inp.addEventListener("click", (e) => e.stopPropagation());
-      inp.addEventListener("input", () => {
+      const updateQty = () => {
+        if (state.busy || rowDisabled) return;
         const raw = Math.floor(Number(inp.value));
-        if (Number.isFinite(raw) && raw >= 1) {
-          pickedMap[key] = Math.max(1, Math.min(entry.item.qty, raw));
-          if (where === "storage" && !sellMode && state.mountedStorageShell?.isConnected) {
-            const footNow = computeWithdrawFootprint(state.snapshot, state.storage, state.wdPicked, state.catalogs);
-            const wdBtnEl = state.mountedStorageShell.querySelector("[data-pq-wd-btn]");
-            if (wdBtnEl) {
-              wdBtnEl.disabled = !canUseKafraNow() || state.busy || footNow.itemCount === 0 || footNow.itemCount > MAX_BATCH_ITEMS || !footNow.fits;
-            }
-          }
+        const qty = Number.isFinite(raw) ? Math.min(entry.item.qty, Math.max(0, raw)) : 0;
+        if (!direct) {
+          if (qty) pickedMap[key] = qty;
+          return;
         }
-      });
+        if (qty && !isPicked && Object.keys(pickedMap).length >= MAX_BATCH_ITEMS) {
+          inp.value = "";
+          setStatus(`一次最多勾選 ${MAX_BATCH_ITEMS} 項`, "error", 2500);
+          return;
+        }
+        if (qty) pickedMap[key] = qty;
+        else delete pickedMap[key];
+        inp.value = qty ? String(qty) : "";
+        isPicked = qty > 0;
+        cb.checked = isPicked;
+        row.classList.toggle("is-picked", isPicked);
+        allQtyBtn.classList.toggle("is-active", qty === entry.item.qty);
+        const move = right.querySelector(".pq-st-quick-move");
+        if (move) {
+          move.textContent = qty ? "←取" : "←取1";
+          move.title = "立即取出 " + (qty || 1) + " 個";
+        }
+        row.dispatchEvent(new CustomEvent("pq-withdraw-change", { bubbles: true }));
+      };
+      inp.addEventListener("input", updateQty);
       inp.addEventListener("change", () => {
+        if (direct) return;
         const v = Math.max(1, Math.min(entry.item.qty, Math.floor(Number(inp.value) || 1)));
         pickedMap[key] = v;
         inp.value = String(v);
@@ -4497,10 +4527,15 @@
       allQtyBtn.className = `pq-st-qty-all-btn${pickedQty === entry.item.qty ? " is-active" : ""}`;
       allQtyBtn.textContent = "全部";
       allQtyBtn.title = `設為全部數量（${entry.item.qty.toLocaleString()} 個）`;
-      allQtyBtn.disabled = state.busy;
+      allQtyBtn.disabled = rowDisabled || state.busy;
       allQtyBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
       allQtyBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (direct) {
+          inp.value = String(entry.item.qty);
+          updateQty();
+          return;
+        }
         pickedMap[key] = entry.item.qty;
         renderMountedShells();
       });
@@ -4564,12 +4599,12 @@
           void runStorageTransfer("deposit", [{ uid: entry.item.uid, qty: liveQty }]);
         });
         quickActs.append(moveBtn);
-      } else if (isPicked || entry.item.qty <= 1) {
+      } else {
         const moveBtn = document.createElement("button");
         moveBtn.type = "button";
         moveBtn.className = "pq-st-quick-move";
         moveBtn.disabled = !canAct || state.busy;
-        moveBtn.textContent = "←取";
+        moveBtn.textContent = !isPicked && entry.item.qty > 1 ? "←取1" : "←取";
         moveBtn.title = isPicked
           ? `立即取出已選數量（${pickedQty.toLocaleString()} 個）`
           : "一鍵取出 1 件";
@@ -4580,37 +4615,7 @@
           void runStorageTransfer("withdraw", [{ sid: entry.item.sid, qty: qtyToTake }]);
         });
         quickActs.append(moveBtn);
-      } else {
-        const takeOneBtn = document.createElement("button");
-        takeOneBtn.type = "button";
-        takeOneBtn.className = "pq-st-quick-move";
-        takeOneBtn.disabled = !canAct || state.busy;
-        takeOneBtn.textContent = "←取1";
-        takeOneBtn.title = "一鍵取出 1 個";
-        takeOneBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          void runStorageTransfer("withdraw", [{ sid: entry.item.sid, qty: 1 }]);
-        });
 
-        const takeAllBtn = document.createElement("button");
-        takeAllBtn.type = "button";
-        takeAllBtn.className = "pq-st-quick-move is-all";
-        takeAllBtn.disabled = !canAct || state.busy;
-        takeAllBtn.textContent = "全部";
-        takeAllBtn.title = `一鍵取出全部（共 ${entry.item.qty.toLocaleString()} 個，自動依負重上限計算）`;
-        takeAllBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          let qtyToTake = entry.item.qty;
-          const fitted = trimWithdrawSelectionToFitWeight(
-            state.snapshot,
-            state.storage,
-            { [entry.item.sid]: entry.item.qty },
-            state.catalogs
-          );
-          if (fitted[entry.item.sid] > 0) qtyToTake = fitted[entry.item.sid];
-          void runStorageTransfer("withdraw", [{ sid: entry.item.sid, qty: qtyToTake }]);
-        });
-        quickActs.append(takeOneBtn, takeAllBtn);
       }
     }
 
@@ -4764,6 +4769,11 @@
       wrap.append(head);
 
       if (isOpen) {
+        wrap.addEventListener("pq-withdraw-change", () => {
+          const count = selectableEntries.filter(e => Object.hasOwn(pickedMap, e.key)).length;
+          gCb.checked = count > 0 && count === selectableEntries.length;
+          gCb.indeterminate = count > 0 && count < selectableEntries.length;
+        });
         const body = document.createElement("div");
         body.className = "pq-st-group-body";
         for (const e of g.entries) {
@@ -5311,47 +5321,52 @@
     stFoot.className = "pq-st-pane-foot";
 
     if (!state.sellMode) {
-      const foot = computeWithdrawFootprint(snap, st, state.wdPicked, state.catalogs);
-      const stSummary = document.createElement("div");
-      stSummary.className = `pq-st-foot-meta${foot.itemCount > 0 && !foot.fits ? " is-danger" : ""}`;
-      if (foot.itemCount > 0) {
-        const parts = [
-          `重量 ${formatWeight(foot.addWeight10)} / 剩 ${formatWeight(foot.freeWeight10)}`,
-          `格數 ${foot.needSlots} / 空 ${foot.freeSlots}`,
-        ];
-        if (foot.overWeight10 > 0) parts.push(`超重 ${formatWeight(foot.overWeight10)}`);
-        if (foot.shortSlots > 0) parts.push(`少 ${foot.shortSlots} 格`);
-        if (foot.stackOverflow) parts.push("單格超過 30,000 上限");
-        stSummary.textContent = parts.join(" · ");
-      } else {
-        stSummary.textContent = "勾選預設取出 1 個（可點「全部」或自訂數量），也可直接按「←取1／全部」單項領出";
-      }
+      const refreshWithdraw = () => {
+        const foot = computeWithdrawFootprint(snap, st, state.wdPicked, state.catalogs);
+        const stSummary = document.createElement("div");
+        stSummary.className = `pq-st-foot-meta${foot.itemCount > 0 && !foot.fits ? " is-danger" : ""}`;
+        if (foot.itemCount > 0) {
+          const parts = [
+            `重量 ${formatWeight(foot.addWeight10)} / 剩 ${formatWeight(foot.freeWeight10)}`,
+            `格數 ${foot.needSlots} / 空 ${foot.freeSlots}`,
+          ];
+          if (foot.overWeight10 > 0) parts.push(`超重 ${formatWeight(foot.overWeight10)}`);
+          if (foot.shortSlots > 0) parts.push(`少 ${foot.shortSlots} 格`);
+          if (foot.stackOverflow) parts.push("單格超過 30,000 上限");
+          stSummary.textContent = parts.join(" · ");
+        } else {
+          stSummary.textContent = "輸入數量自動勾選，清空取消。「全部」填滿數量，「←取」立即領出單項。";
+        }
 
-      const footActs = document.createElement("div");
-      footActs.className = "pq-st-foot-acts";
-      if (foot.itemCount > 0 && !foot.fits) {
-        const trimBtn = document.createElement("button");
-        trimBtn.type = "button";
-        trimBtn.className = "pq-st-btn";
-        trimBtn.textContent = "縮至可拿上限";
-        trimBtn.addEventListener("click", () => {
-          state.wdPicked = trimWithdrawSelectionToFitWeight(snap, st, state.wdPicked, state.catalogs);
-          renderMountedShells();
-        });
-        footActs.append(trimBtn);
-      }
+        const footActs = document.createElement("div");
+        footActs.className = "pq-st-foot-acts";
+        if (foot.itemCount > 0 && !foot.fits) {
+          const trimBtn = document.createElement("button");
+          trimBtn.type = "button";
+          trimBtn.className = "pq-st-btn";
+          trimBtn.textContent = "縮至可拿上限";
+          trimBtn.addEventListener("click", () => {
+            state.wdPicked = trimWithdrawSelectionToFitWeight(snap, st, state.wdPicked, state.catalogs);
+            renderMountedShells();
+          });
+          footActs.append(trimBtn);
+        }
 
-      const wdBtn = document.createElement("button");
-      wdBtn.type = "button";
-      wdBtn.dataset.pqWdBtn = "1";
-      wdBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
-      wdBtn.disabled = !canAct || state.busy || foot.itemCount === 0 || foot.itemCount > MAX_BATCH_ITEMS || !foot.fits;
-      wdBtn.textContent = foot.itemCount > 0
-        ? `取出 ${foot.itemCount} 項${fee != null ? `（${fee} z）` : ""}`
-        : "從倉庫取出";
-      wdBtn.addEventListener("click", () => void runStorageTransfer("withdraw"));
-      footActs.append(wdBtn);
-      stFoot.append(stSummary, footActs);
+        const wdBtn = document.createElement("button");
+        wdBtn.type = "button";
+        wdBtn.dataset.pqWdBtn = "1";
+        wdBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
+        wdBtn.disabled = !canAct || state.busy || foot.itemCount === 0 || foot.itemCount > MAX_BATCH_ITEMS || !foot.fits;
+        wdBtn.textContent = foot.itemCount > 0
+          ? `取出 ${foot.itemCount} 項${fee != null ? `（${fee} z）` : ""}`
+          : "從倉庫取出";
+        wdBtn.addEventListener("click", () => void runStorageTransfer("withdraw"));
+        footActs.append(wdBtn);
+        clearStBtn.disabled = !foot.itemCount || state.busy;
+        stFoot.replaceChildren(stSummary, footActs);
+      };
+      stList.addEventListener("pq-withdraw-change", refreshWithdraw);
+      refreshWithdraw();
     } else {
       const stBySid = new Map(stRaw.map((i) => [Number(i.sid), i]));
       const sellLines = [];
