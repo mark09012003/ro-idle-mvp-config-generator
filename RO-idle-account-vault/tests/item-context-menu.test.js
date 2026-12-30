@@ -534,3 +534,37 @@ test("findNativeGuardTarget detects Classic Backpack, UI2 Backpack Grid/List, St
   assert.equal(storageHit.infoBtn, storageInfoBtn);
   assert.equal(storageHit.pageRoot, storageRoot);
 });
+
+test("summarizeVendingListings filters exact itemId and computes min/median/town/refine stats", () => {
+  const shops = [
+    {
+      vendorName: "賣家A",
+      title: "便宜賣",
+      mapId: "prontera",
+      items: [
+        { itemId: 1370, price: 3000000, qty: 1, refine: 0 },
+        { itemId: 1371, price: 9999999, qty: 1, refine: 7 }, // different slot variant -> ignored for #1370
+      ],
+    },
+    {
+      vendorName: "賣家B",
+      title: "強化屋",
+      mapId: "geffen",
+      items: [
+        { itemId: 1370, price: 1500000, qty: 2, refine: 7 },
+        { itemId: 1370, price: 5000000, qty: 1, refine: 8, cards: [4001] },
+      ],
+    },
+  ];
+  const stats = Ctx.summarizeVendingListings(shops, 1370, { curMapId: "prontera", refine: 7 });
+  assert.equal(stats.count, 3);
+  assert.equal(stats.totalQty, 4);
+  assert.equal(stats.min, 1500000);
+  assert.equal(stats.median, 3000000);
+  assert.equal(stats.townMin, 3000000);
+  assert.equal(stats.sameRefineCount, 2);
+  assert.equal(stats.sameRefineMin, 1500000);
+  assert.equal(Ctx.formatMarketPrice(1500000), "150萬 z");
+  assert.equal(Ctx.formatMarketPrice(125000000), "1億2,500萬 z");
+  assert.equal(Ctx.formatMarketPrice(8500), "8,500 z");
+});

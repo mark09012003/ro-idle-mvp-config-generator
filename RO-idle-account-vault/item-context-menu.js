@@ -250,13 +250,15 @@
   function extractRowContextHint(target) {
     const el = target && target.nodeType === 1 ? target : target?.parentElement;
     if (!el) return {};
-    const row = el.closest?.("tr, li, .border-b, [role='row']") || el.closest?.("button") || el;
+    const pqRow = el.closest?.("[data-pq-item-id], [data-pq-item-name], .pq-st-row, .pq-st-group-head");
+    const row = pqRow || el.closest?.("tr, li, [role='row'], [role='option'], button[aria-selected], .border-b") || el.closest?.("button") || el;
     const text = (row.textContent || "").trim();
     const unequipBtn = row.querySelector?.('button[aria-label^="卸下"]');
     const hasUnequipText = [...(row.querySelectorAll?.("button") || [])].some((b) => b.textContent.trim() === "卸下");
     const isEquippedRow = /\[E\]/i.test(text) || Boolean(unequipBtn) || hasUnequipText;
+    const dataRefine = Number(pqRow?.dataset?.pqItemRefine);
     const refMatch = text.match(/(?:^|\s)\+(\d{1,2})\s/);
-    const refine = refMatch ? Number(refMatch[1]) : null;
+    const refine = Number.isInteger(dataRefine) && dataRefine > 0 ? dataRefine : (refMatch ? Number(refMatch[1]) : null);
     let slotHint = null;
     const aria = unequipBtn?.getAttribute?.("aria-label") || text;
     for (const [slot, label] of Object.entries(EQUIP_SLOT_LABELS)) {
@@ -275,8 +277,71 @@
     const cbAria = rowCheckbox?.getAttribute?.("aria-label") || "";
     const isClassicStorageRow = !isGuildStorage && /^(?:取出|賣掉)\s/.test(cbAria);
     const isUi2StorageRow = !isGuildStorage && (groupLabel === "倉庫" || groupLabel === "倉庫物品資訊");
-    const isStorageRow = Boolean(isClassicStorageRow || isUi2StorageRow);
+    const isEnhancedStorageRow = !isGuildStorage && (pqRow?.dataset?.pqItemWhere === "storage" || pqRow?.dataset?.pqSelList === "storage");
+    const isStorageRow = Boolean(isClassicStorageRow || isUi2StorageRow || isEnhancedStorageRow);
     return { isEquippedRow, refine, slotHint, isStorageRow };
+  }
+
+  function formatMarketPrice(price) {
+    const n = Math.max(0, Math.floor(Number(price) || 0));
+    if (n >= 100000000) {
+      const yi = Math.floor(n / 100000000);
+      const wan = Math.floor((n % 100000000) / 10000);
+      return wan > 0 ? `${yi}億${wan.toLocaleString()}萬 z` : `${yi}億 z`;
+    }
+    if (n >= 10000) {
+      const wan = Math.floor(n / 10000);
+      const rem = n % 10000;
+      return rem > 0 ? `${wan.toLocaleString()}萬${rem.toLocaleString()} z` : `${wan.toLocaleString()}萬 z`;
+    }
+    return `${n.toLocaleString()} z`;
+  }
+
+  function summarizeVendingListings(shops, itemId, { curMapId = "", refine = null } = {}) {
+    const id = Number(itemId);
+    const listings = [];
+    for (const shop of Array.isArray(shops) ? shops : []) {
+      for (const it of Array.isArray(shop?.items) ? shop.items : []) {
+        if (Number(it?.itemId) !== id) continue;
+        const price = Number(it.price) || 0;
+        const qty = Math.max(1, Math.floor(Number(it.qty) || 1));
+        if (price <= 0) continue;
+        listings.push({
+          price,
+          qty,
+          refine: Number(it.refine) || 0,
+          cards: Array.isArray(it.cards) ? it.cards.filter((c) => Number(c) > 0) : [],
+          vendorName: String(shop.vendorName || ""),
+          title: String(shop.title || ""),
+          mapId: String(shop.mapId || ""),
+        });
+      }
+    }
+    listings.sort((a, b) => a.price - b.price || b.refine - a.refine);
+    if (!listings.length) {
+      return {
+        count: 0, totalQty: 0, min: null, median: null, max: null,
+        townMin: null, sameRefineCount: 0, sameRefineMin: null, topListings: [],
+      };
+    }
+    const prices = listings.map((l) => l.price);
+    const mid = Math.floor(prices.length / 2);
+    const median = prices.length % 2 === 1 ? prices[mid] : Math.round((prices[mid - 1] + prices[mid]) / 2);
+    const totalQty = listings.reduce((s, l) => s + l.qty, 0);
+    const townHits = curMapId ? listings.filter((l) => l.mapId === curMapId) : [];
+    const wantRef = Number.isInteger(refine) && refine > 0 ? refine : 0;
+    const sameRefHits = wantRef > 0 ? listings.filter((l) => l.refine >= wantRef) : [];
+    return {
+      count: listings.length,
+      totalQty,
+      min: prices[0],
+      median,
+      max: prices[prices.length - 1],
+      townMin: townHits.length ? townHits[0].price : null,
+      sameRefineCount: sameRefHits.length,
+      sameRefineMin: sameRefHits.length ? sameRefHits[0].price : null,
+      topListings: listings.slice(0, 6),
+    };
   }
 
   const MAX_STORAGE_WITHDRAW_ITEMS = 100;
@@ -808,6 +873,8 @@
     matchGuardActionButton,
     findNativeGuardTarget,
     extractRowContextHint,
+    formatMarketPrice,
+    summarizeVendingListings,
     planStorageWithdrawAll,
     formatStorageWithdrawLabel,
     planInventoryBulkAction,
@@ -844,6 +911,8 @@
   let dropCatalogCache = null;
   let equipReqCache = null;
   let marketWeightsCache = null;
+  let marketTownsCache = null;
+  const vendingPriceCache = new Map(); // itemId -> { at, shops, truncated, total }
   let catalogLoading = null;
   let menuEl = null;
   let toastEl = null;
@@ -977,6 +1046,7 @@
       const weights = data.marketWeights && typeof data.marketWeights === "object" ? data.marketWeights : null;
       if (data.marketTowns && typeof data.marketTowns === "object") {
         setTownMapIds(data.marketTowns);
+        marketTownsCache = data.marketTowns;
       }
       dropCatalogCache = dc;
       equipReqCache = eqReq;
@@ -1019,24 +1089,82 @@
     return document.querySelector(".cz-brand-sub")?.textContent?.trim() || "";
   }
 
+  function findItemRowContainer(el) {
+    if (!el) return null;
+    const direct = el.closest(
+      "[data-pq-item-id], [data-pq-item-name], .pq-st-row, .pq-st-group-head, .pq-vd-item-row, .pq-vd-setup-row, .pq-vd-group-head, li, tr, [role='row'], [role='option'], button[aria-selected], .border-b, .chat-item-link"
+    );
+    if (direct) return direct;
+
+    // UI2 Backpack / Storage list & grid: direct child of [role="group"], [role="listbox"], [role="grid"]
+    const listGroup = el.closest('[role="group"][aria-label], [role="listbox"], [role="grid"]');
+    if (listGroup && listGroup !== el) {
+      let cur = el;
+      while (cur && cur.parentElement && cur.parentElement !== listGroup) {
+        cur = cur.parentElement;
+      }
+      if (cur && cur.parentElement === listGroup) return cur;
+    }
+
+    // Fallback: walk up at most 3 ancestors to find a single-item row wrapper (e.g. Classic/UI2 flex div)
+    const infoSelector = 'button[aria-label$="的物品資訊"]';
+    const iconSelector = 'img[src*="/item/"], img[src*="/card/"], img[src*="/collection/"]';
+    let cur = el;
+    for (let depth = 0; cur && depth < 4; depth += 1, cur = cur.parentElement) {
+      if (cur === document.body || cur === document.documentElement) break;
+      if (cur.matches?.("tbody, ul, ol, main, section, [role='group'], [role='listbox'], [role='grid']")) break;
+      const infos = cur.querySelectorAll?.(infoSelector);
+      if (infos && infos.length === 1) return cur;
+      const icons = cur.querySelectorAll?.(iconSelector);
+      if (icons && icons.length === 1 && (cur.textContent || "").trim().length <= 180) return cur;
+    }
+    return null;
+  }
+
   function detectItemAtTarget(target, index) {
     if (!target || !index) return null;
     const el = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
     if (!el || el.closest("#pq-ctx-menu, #pq-ctx-toast")) return null;
-    if (el.closest("input, textarea, select, [contenteditable='true']")) return null;
+    if (el.closest("input:not([type='checkbox']):not([type='radio']), textarea, select, [contenteditable='true']")) return null;
 
-    // Storage renders the icon and the item-info button as siblings.
-    const container = el.closest("li, tr, [role='row'], .border-b, .chat-item-link");
+    // 1. Explicit data-pq-item-id / data-pq-item-name from our Storage / Vending / Mail rows (exact ID, full-row hit area!)
+    const pqRow = el.closest("[data-pq-item-id], [data-pq-item-name]");
+    if (pqRow) {
+      const rawId = Number(pqRow.dataset.pqItemId);
+      if (Number.isInteger(rawId) && rawId > 0) {
+        const hit = index.byId.get(rawId);
+        if (hit) return hit;
+        return {
+          id: rawId,
+          name: pqRow.dataset.pqItemName || `道具 #${rawId}`,
+          cat: "etc",
+          cardSlots: 0,
+          isCard: rawId >= 4001 && rawId <= 4600,
+        };
+      }
+      if (pqRow.dataset.pqItemName) {
+        const nameHit = matchItemNameFromText(pqRow.dataset.pqItemName, index);
+        if (nameHit) return nameHit;
+      }
+    }
+
+    // 2. Native Backpack / Storage / Chat rows (Classic + UI2 list/grid)
+    const container = findItemRowContainer(el);
     const infoSelector = 'button[aria-label$="的物品資訊"]';
     const row = container || el.closest("button");
-    const labels = container?.querySelectorAll(infoSelector);
+    const labels = container?.querySelectorAll?.(infoSelector);
     const info = el.closest(infoSelector) || (labels?.length === 1 ? labels[0] : null);
     if (info) {
-      const label = (info.textContent || info.getAttribute("aria-label") || "").trim();
-      const hit = matchItemNameFromText(label, index);
+      const aria = (info.getAttribute("aria-label") || "").trim();
+      const label = (info.textContent || "").trim();
+      // In UI2, info button text is just "ⓘ", so fall back to aria-label ("傑勒比結晶 的物品資訊")
+      const candidate = label && label !== "ⓘ" && label !== "i" ? label : aria;
+      const hit = matchItemNameFromText(candidate, index) || (candidate !== aria ? matchItemNameFromText(aria, index) : null);
       if (hit) {
-        const aria = info.getAttribute("aria-label") || "";
         if (hit.variants && slotsAfterName(aria, hit.name) != null) return resolveVariant(index, hit.name, aria);
+        if (hit.variants && row?.textContent && slotsAfterName(row.textContent, hit.name) != null) {
+          return resolveVariant(index, hit.name, row.textContent);
+        }
         return hit;
       }
     }
@@ -1050,18 +1178,18 @@
     const texts = [];
     for (let node = el, depth = 0; node && depth < 4; node = node.parentElement, depth++) {
       if (node === document.body) break;
-      for (const value of [node.textContent, node.title, node.getAttribute("aria-label"), node.alt]) {
+      for (const value of [node.textContent, node.title, node.getAttribute?.("aria-label"), node.alt]) {
         const text = value?.trim();
-        if (text && text.length <= 180) texts.push(text);
+        if (text && text.length <= 200) texts.push(text);
       }
       if (node === row) break;
     }
-    if (row && row.textContent.length <= 180) texts.push(row.textContent.trim());
+    if (row && (row.textContent || "").length <= 200) texts.push(row.textContent.trim());
     if (icon) {
       if (index.exactByName.get(icon.name)?.size > 1) {
         // Shared sprites and their alt text cannot identify the selected variant.
         const visible = [el.textContent, row?.textContent, el.parentElement?.textContent]
-          .find(t => t && t.length <= 180 && slotsAfterName(t, icon.name) != null);
+          .find(t => t && t.length <= 200 && slotsAfterName(t, icon.name) != null);
         return resolveVariant(index, icon.name, visible || "");
       }
       return icon;
@@ -1912,6 +2040,144 @@
     protection.className = "pq-ctx-protection";
     protection.textContent = "讀取收藏與鎖定…";
     menu.append(protection);
+
+    // Quick live Vending price check right inside the right-click menu
+    const marketWrap = document.createElement("div");
+    const marketBox = document.createElement("div");
+    marketBox.className = "pq-ctx-market";
+    marketBox.hidden = true;
+    let marketLoading = false;
+
+    const shortTown = (mapId) => {
+      const full = marketTownsCache?.[mapId] || String(mapId || "");
+      if (full.length <= 6) return full;
+      const parts = full.trim().split(/\s+/);
+      return (parts[parts.length - 1] || full).replace(/^首都/, "");
+    };
+
+    const renderVendingPriceBox = (entry) => {
+      if (menuEl !== menu) return;
+      marketBox.hidden = false;
+      marketBox.replaceChildren();
+      const hd = document.createElement("div");
+      hd.className = "pq-ctx-market-head";
+      const hdTxt = document.createElement("span");
+      hdTxt.textContent = `擺攤市價（#${item.id}）`;
+      const refBtn = document.createElement("button");
+      refBtn.type = "button";
+      refBtn.className = "pq-ctx-market-ref";
+      refBtn.textContent = "重查";
+      refBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void runVendingPriceCheck(true);
+      });
+      hd.append(hdTxt, refBtn);
+      marketBox.append(hd);
+
+      if (entry.error) {
+        const errEl = document.createElement("div");
+        errEl.className = "pq-ctx-market-empty";
+        errEl.textContent = entry.error;
+        marketBox.append(errEl);
+        clampMenu();
+        return;
+      }
+
+      const stats = summarizeVendingListings(entry.shops, item.id, {
+        curMapId: hydratedSnap?.mapId || "",
+        refine: contextHint?.refine ?? null,
+      });
+      if (!stats.count) {
+        const emp = document.createElement("div");
+        emp.className = "pq-ctx-market-empty";
+        emp.textContent = "目前全服無人擺攤販售此物品";
+        marketBox.append(emp);
+        clampMenu();
+        return;
+      }
+
+      const sumEl = document.createElement("div");
+      sumEl.className = "pq-ctx-market-sum";
+      sumEl.innerHTML = `<span>在售 <b>${stats.count}</b> 筆（共 ${stats.totalQty.toLocaleString()} 件）</span>`
+        + `<span>最低 <b>${formatMarketPrice(stats.min)}</b></span>`
+        + `<span>中位 ${formatMarketPrice(stats.median)}</span>`
+        + (stats.townMin != null ? `<span>本城最低 <b>${formatMarketPrice(stats.townMin)}</b></span>` : "")
+        + (stats.sameRefineCount > 0 ? `<span>+${contextHint.refine}↑ ${stats.sameRefineCount} 筆（最低 <b>${formatMarketPrice(stats.sameRefineMin)}</b>）</span>` : "");
+      marketBox.append(sumEl);
+
+      const listEl = document.createElement("div");
+      listEl.className = "pq-ctx-market-list";
+      for (const l of stats.topListings) {
+        const rEl = document.createElement("div");
+        rEl.className = "pq-ctx-market-row";
+        const cardTxt = l.cards.length ? ` · 插${l.cards.length}卡` : "";
+        rEl.title = `${l.price.toLocaleString()} Zeny ×${l.qty}${l.refine > 0 ? ` (+${l.refine})` : ""}${cardTxt}\n「${l.title}」— ${l.vendorName}（${shortTown(l.mapId)}）`;
+        const pEl = document.createElement("span");
+        pEl.className = "pq-ctx-market-price";
+        pEl.textContent = `${l.refine > 0 ? `+${l.refine} ` : ""}${formatMarketPrice(l.price)}`;
+        const mEl = document.createElement("span");
+        mEl.className = "pq-ctx-market-meta";
+        mEl.textContent = `×${l.qty}${cardTxt} · ${shortTown(l.mapId)} ${l.vendorName}`;
+        rEl.append(pEl, mEl);
+        listEl.append(rEl);
+      }
+      marketBox.append(listEl);
+      clampMenu();
+    };
+
+    const runVendingPriceCheck = async (force = false) => {
+      if (marketLoading) return;
+      const cacheKey = Number(item.id);
+      const cached = !force ? vendingPriceCache.get(cacheKey) : null;
+      if (cached && Date.now() - cached.at < 15000) {
+        renderVendingPriceBox(cached);
+        return;
+      }
+      marketLoading = true;
+      marketBox.hidden = false;
+      marketBox.innerHTML = `<div class="pq-ctx-market-empty">正在查詢「${item.name}」擺攤價格…</div>`;
+      clampMenu();
+      try {
+        const q = String(item.name || "").replace(/\s*\[\d+\]\s*$/, "").trim();
+        const url = `/api/vending?q=${encodeURIComponent(q)}&order=asc`;
+        const res = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(12000) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = (typeof data?.error === "object" ? data.error?.message : data?.error) || data?.message || `查詢失敗 (HTTP ${res.status})`;
+          renderVendingPriceBox({ error: msg, shops: [] });
+          return;
+        }
+        const entry = {
+          at: Date.now(),
+          shops: Array.isArray(data?.shops) ? data.shops : [],
+          truncated: Boolean(data?.truncated),
+          total: data?.total ?? null,
+        };
+        vendingPriceCache.set(cacheKey, entry);
+        renderVendingPriceBox(entry);
+      } catch (err) {
+        renderVendingPriceBox({ error: `查詢失敗：${err?.message || String(err)}`, shops: [] });
+      } finally {
+        marketLoading = false;
+      }
+    };
+
+    const marketBtn = addBtn({
+      icon: "🏷",
+      label: "查擺攤中價格",
+      parent: marketWrap,
+      onClick: () => {
+        if (!marketBox.hidden && !marketLoading) {
+          marketBox.hidden = true;
+          clampMenu();
+        } else {
+          void runVendingPriceCheck(false);
+        }
+      },
+    });
+    marketBtn.title = "立即查詢全服玩家目前擺攤販售此物品的價格與最低價";
+    marketWrap.append(marketBox);
+    menu.append(marketWrap);
     const renderProtection = (guard, snap = null) => {
       protection.replaceChildren();
       if (!guard) {

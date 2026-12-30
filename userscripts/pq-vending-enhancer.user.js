@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.50
+// @version      1.44.51
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -5141,6 +5141,10 @@
         const isPicked = e.key in pickedMap;
         const row = document.createElement("div");
         row.className = `pq-vd-item-row${isPicked ? " is-picked" : ""}`;
+        row.dataset.pqItemId = String(it.itemId);
+        row.dataset.pqItemName = e.meta.name;
+        row.dataset.pqItemWhere = isPut ? "bag" : "cart";
+        if (e.refine > 0) row.dataset.pqItemRefine = String(e.refine);
 
         const cb = document.createElement("input");
         cb.type = "checkbox";
@@ -5912,6 +5916,10 @@
 
       const row = document.createElement("div");
       row.className = `pq-vd-setup-row${isPicked ? " is-picked" : ""}`;
+      row.dataset.pqItemId = String(it.itemId);
+      row.dataset.pqItemName = e.meta.name;
+      row.dataset.pqItemWhere = "cart";
+      if (e.refine > 0) row.dataset.pqItemRefine = String(e.refine);
 
       const top = document.createElement("div");
       top.className = "pq-vd-setup-top";
@@ -6059,6 +6067,10 @@
 
         const row = document.createElement("div");
         row.className = `pq-vd-setup-row${selCnt > 0 ? " is-picked" : ""}`;
+        row.dataset.pqItemId = String(g.itemId);
+        row.dataset.pqItemName = sample.meta.name;
+        row.dataset.pqItemWhere = "cart";
+        if (sample.refine > 0) row.dataset.pqItemRefine = String(sample.refine);
 
         const top = document.createElement("div");
         top.className = "pq-vd-setup-top";

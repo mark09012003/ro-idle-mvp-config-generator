@@ -3496,6 +3496,10 @@
         const isPicked = e.key in pickedMap;
         const row = document.createElement("div");
         row.className = `pq-vd-item-row${isPicked ? " is-picked" : ""}`;
+        row.dataset.pqItemId = String(it.itemId);
+        row.dataset.pqItemName = e.meta.name;
+        row.dataset.pqItemWhere = isPut ? "bag" : "cart";
+        if (e.refine > 0) row.dataset.pqItemRefine = String(e.refine);
 
         const cb = document.createElement("input");
         cb.type = "checkbox";
@@ -4267,6 +4271,10 @@
 
       const row = document.createElement("div");
       row.className = `pq-vd-setup-row${isPicked ? " is-picked" : ""}`;
+      row.dataset.pqItemId = String(it.itemId);
+      row.dataset.pqItemName = e.meta.name;
+      row.dataset.pqItemWhere = "cart";
+      if (e.refine > 0) row.dataset.pqItemRefine = String(e.refine);
 
       const top = document.createElement("div");
       top.className = "pq-vd-setup-top";
@@ -4414,6 +4422,10 @@
 
         const row = document.createElement("div");
         row.className = `pq-vd-setup-row${selCnt > 0 ? " is-picked" : ""}`;
+        row.dataset.pqItemId = String(g.itemId);
+        row.dataset.pqItemName = sample.meta.name;
+        row.dataset.pqItemWhere = "cart";
+        if (sample.refine > 0) row.dataset.pqItemRefine = String(sample.refine);
 
         const top = document.createElement("div");
         top.className = "pq-vd-setup-top";

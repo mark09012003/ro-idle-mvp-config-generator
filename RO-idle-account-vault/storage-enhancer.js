@@ -2556,6 +2556,10 @@
     row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}${sellBlocked ? " is-muted" : ""}`;
     row.dataset.pqSelList = where;
     row.dataset.pqSelKey = String(key);
+    row.dataset.pqItemId = String(entry.item.itemId);
+    row.dataset.pqItemName = entry.meta.name;
+    row.dataset.pqItemWhere = where;
+    if (entry.refine > 0) row.dataset.pqItemRefine = String(entry.refine);
     if (rowDisabled) row.dataset.pqSelDisabled = "1";
 
     const cb = document.createElement("input");
@@ -2842,6 +2846,10 @@
 
       const head = document.createElement("div");
       head.className = "pq-st-group-head";
+      const grpIds = [...new Set(g.entries.map((e) => Number(e.item.itemId)).filter((n) => n > 0))];
+      if (grpIds.length === 1) head.dataset.pqItemId = String(grpIds[0]);
+      head.dataset.pqItemName = g.baseName;
+      head.dataset.pqItemWhere = where;
 
       const gCb = document.createElement("input");
       gCb.type = "checkbox";
@@ -4120,6 +4128,10 @@
       row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}`;
       row.dataset.pqSelList = "mail";
       row.dataset.pqSelKey = String(e.key);
+      row.dataset.pqItemId = String(e.item.itemId);
+      row.dataset.pqItemName = e.meta.name;
+      row.dataset.pqItemWhere = e.source || "bag";
+      if (e.refine > 0) row.dataset.pqItemRefine = String(e.refine);
 
       const cb = document.createElement("input");
       cb.type = "checkbox";
@@ -4232,6 +4244,10 @@
         wrap.className = `pq-st-group${isOpen ? " is-open" : ""}`;
         const head = document.createElement("div");
         head.className = "pq-st-group-head";
+        const mGrpIds = [...new Set(g.entries.map((e) => Number(e.item.itemId)).filter((n) => n > 0))];
+        if (mGrpIds.length === 1) head.dataset.pqItemId = String(mGrpIds[0]);
+        head.dataset.pqItemName = g.baseName;
+        head.dataset.pqItemWhere = "mail";
 
         const gCb = document.createElement("input");
         gCb.type = "checkbox";
