@@ -1,0 +1,145 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const V = require("../vending-enhancer.js");
+
+const mockCatalogs = {
+  dropCatalog: {
+    items: {
+      504: ["白色藥水", "consumable", 600, 15, 0],
+      756: ["神之金屬原石", "material", 500, 20, 0],
+      984: ["神之金屬", "material", 1000, 20, 0],
+      909: ["傑勒比結晶", "etc", 3, 1, 0],
+      1201: ["短劍", "equipment", 25, 40, 3],
+      4001: ["波利卡片", "card", 10, 1, 0],
+      4054: ["天使波利卡片", "card", 10, 1, 0],
+    },
+  },
+  itemDetails: {
+    1201: { slots: ["weapon"], atk: 17, wLv: 1, refineable: true },
+    4001: { slotType: "armor" },
+    4054: { slotType: "armor" },
+  },
+  marketWeights: { 504: 15, 756: 20, 984: 20, 909: 1, 1201: 40, 4001: 1, 4054: 1 },
+  marketSlots: { 1201: 3 },
+  marketTowns: { prontera: "普隆德拉", payon: "斐揚" },
+};
+
+test("computeVendTax applies 3% tax only on lines with unit price >= 1,000,000 Zeny", () => {
+  const res = V.computeVendTax([
+    { qty: 10, price: 999999 },  // below threshold -> 0 tax
+    { qty: 2, price: 1500000 },  // 3,000,000 taxable -> 90,000 tax
+  ]);
+  assert.equal(res.total, 9999990 + 3000000);
+  assert.equal(res.tax, 90000);
+  assert.equal(res.received, res.total - 90000);
+});
+
+test("buildVendingSearchUrl and suggestItemNames build exact API queries and autocomplete", () => {
+  const url = V.buildVendingSearchUrl({
+    q: "短劍",
+    kind: "weapon",
+    part: "weapon:dagger",
+    refine: 7,
+    order: "desc",
+    cards: true,
+  }, 50);
+  assert.equal(
+    url,
+    "/api/vending?q=%E7%9F%AD%E5%8A%8D&kind=weapon&part=weapon%3Adagger&order=desc&cards=1&refine=7&offset=50",
+  );
+
+  // Refine ignored for non-weapon/armor kind
+  const cardUrl = V.buildVendingSearchUrl({ q: "波利", kind: "card", refine: 7, order: "asc" });
+  assert.equal(cardUrl.includes("refine="), false);
+
+  const hits = V.suggestItemNames("波利", mockCatalogs, 5);
+  assert.deepEqual(hits.map((h) => h.name), ["波利卡片", "天使波利卡片"]);
+});
+
+test("summarizeMarketPrices filters out self and computes min/median/max/townMin accurately", () => {
+  const shops = [
+    { vendorId: 99, mapId: "prontera", items: [{ itemId: 984, price: 1000, qty: 50 }] }, // self -> excluded
+    { vendorId: 1, mapId: "payon", items: [{ itemId: 984, price: 25000, qty: 10 }] },
+    { vendorId: 2, mapId: "prontera", items: [{ itemId: 984, price: 28000, qty: 20 }] },
+    { vendorId: 3, mapId: "prontera", items: [{ itemId: 984, price: 32000, qty: 5 }] },
+  ];
+  const stats = V.summarizeMarketPrices(shops, { selfVendorId: 99, itemId: 984, refine: 0, cardCount: 0, townMapId: "prontera" });
+  assert.deepEqual(stats, {
+    min: 25000,
+    median: 28000,
+    max: 32000,
+    townMin: 28000,
+    totalQty: 35,
+    listingCount: 3,
+  });
+});
+
+test("isCleanBuyStoreStack and listBuyingStoreMatches detect sellable bag items accurately", () => {
+  assert.equal(V.isCleanBuyStoreStack({ uid: 1, itemId: 909, qty: 50 }), true);
+  assert.equal(V.isCleanBuyStoreStack({ uid: 2, itemId: 909, qty: 50, locked: true }), false);
+  assert.equal(V.isCleanBuyStoreStack({ uid: 3, itemId: 1201, qty: 1, refine: 4 }), false);
+  assert.equal(V.isCleanBuyStoreStack({ uid: 4, itemId: 1201, qty: 1, cards: [4001] }), false);
+
+  const snapshot = {
+    mapId: "prontera",
+    equipment: { weapon: 99 },
+    inventory: [
+      { uid: 1, itemId: 909, qty: 200 },
+      { uid: 2, itemId: 909, qty: 50, locked: true },
+      { uid: 99, itemId: 1201, qty: 1 }, // equipped
+    ],
+  };
+  const buyingShops = [
+    {
+      ownerId: 10,
+      ownerName: "買家A",
+      mapId: "prontera",
+      title: "高價收傑勒比",
+      limit: 5000, // at 50z each -> max 100
+      items: [{ itemId: 909, qty: 300, price: 50 }],
+    },
+    {
+      ownerId: 11,
+      ownerName: "買家B",
+      mapId: "payon",
+      title: "收白水",
+      limit: 100000,
+      items: [{ itemId: 504, qty: 100, price: 800 }],
+    },
+  ];
+  const matches = V.listBuyingStoreMatches(snapshot, buyingShops);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].shop.ownerId, 10);
+  assert.equal(matches[0].bagQty, 200);
+  assert.equal(matches[0].maxSell, 100); // capped by shop.limit / price
+  assert.equal(matches[0].sameTown, true);
+});
+
+test("computeCartRemainingTakeQty, listPurifiableOresInCart, and collectPackAssets work cleanly", async () => {
+  const snap = { weight: 900, derived: { weightMax: 1000 } }; // 100w left
+  assert.equal(V.computeCartRemainingTakeQty(snap, 756, 10, mockCatalogs), 5); // 20w each -> 5 max
+
+  const ores = V.listPurifiableOresInCart([
+    { uid: 1, itemId: 756, qty: 17 },
+    { uid: 2, itemId: 756, qty: 5, locked: true }, // locked excluded
+  ], mockCatalogs);
+  assert.equal(ores.length, 1);
+  assert.equal(ores[0].maxMake, 3);
+
+  const pngA = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+  const pngB = new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8]);
+  const assets = V.collectPackAssets({
+    baseRecord: {
+      enabled: true,
+      data: new Map([
+        ["client/item/504.png", { type: "image/png", bytes: pngA.buffer }],
+        ["client/card/4001.png", new Blob([pngB], { type: "image/png" })],
+      ]),
+    },
+  });
+  assert.equal(assets.icons.has(504), true);
+  assert.equal(assets.detailArt.has("card:4001"), true);
+  assert.deepEqual(new Uint8Array(await assets.icons.get(504)().arrayBuffer()), pngA);
+  assert.deepEqual(new Uint8Array(await assets.detailArt.get("card:4001")().arrayBuffer()), pngB);
+});
