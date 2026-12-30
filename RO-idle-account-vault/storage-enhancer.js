@@ -1860,6 +1860,23 @@
     }
   }
 
+  function makeGuardName(name, fav, locked, title) {
+    const wrap = document.createElement("span");
+    wrap.className = "pq-st-guard-name";
+    for (const [on, icon, label] of [[fav, "★", "已收藏"], [locked, "🔒", title || "已上鎖"]]) {
+      const slot = document.createElement("span");
+      if (on) {
+        slot.textContent = icon;
+        slot.title = label;
+        slot.setAttribute("role", "img");
+        slot.setAttribute("aria-label", label);
+      }
+      wrap.append(slot);
+    }
+    wrap.append(name);
+    return wrap;
+  }
+
   function makeItemIconEl(itemId, _alt = "") {
     const meta = getItemMetaFromCatalog(itemId, state.catalogs);
     const iconId = meta.iconId || Number(itemId);
@@ -1960,15 +1977,22 @@
     return state.storageFetching;
   }
 
+  // The context menu and storage share the extension's isolated world.
+  root.pqStorageGuardUpdated = (guard) => {
+    state.guard = guard;
+    renderMountedShells();
+  };
+
   async function fetchGuard(force = false) {
     if (!force && state.guard && Object.keys(state.guard).length > 0) return state.guard;
     if (state.guardFetching) return state.guardFetching;
+    const previous = state.guard;
     state.guardFetching = (async () => {
       try {
         const res = await fetch("/api/account/item-guard", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
         if (!res.ok) return state.guard;
         const data = await res.json().catch(() => ({}));
-        if (data?.guard && typeof data.guard === "object") {
+        if (state.guard === previous && data?.guard && typeof data.guard === "object") {
           state.guard = data.guard;
           renderMountedShells();
         }
@@ -2742,22 +2766,9 @@
     nameEl.className = "pq-st-row-name";
     nameEl.textContent = entry.label;
     nameEl.title = `${entry.label} (#${entry.item.itemId})`;
-    topLine.append(nameEl);
+    topLine.append(makeGuardName(nameEl, entry.isFav, entry.isStrongLocked, entry.guardHit?.label));
 
-    if (entry.isStrongLocked) {
-      const b = document.createElement("span");
-      b.className = "pq-st-tag is-danger";
-      b.textContent = "鎖";
-      b.title = entry.guardHit?.label || "已上鎖";
-      topLine.append(b);
-    }
-    if (entry.isFav) {
-      const b = document.createElement("span");
-      b.className = "pq-st-tag is-warn";
-      b.textContent = "★";
-      b.title = "已收藏";
-      topLine.append(b);
-    } else if (entry.guardHit && !entry.isStrongLocked) {
+    if (!entry.isFav && entry.guardHit && !entry.isStrongLocked) {
       const b = document.createElement("span");
       b.className = "pq-st-tag is-soft";
       b.textContent = "護";
@@ -3065,7 +3076,7 @@
       const cnt = document.createElement("span");
       cnt.className = "pq-st-tag is-accent";
       cnt.textContent = `${g.entries.length} 件`;
-      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), nm, cnt);
+      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), makeGuardName(nm, g.anyFav, g.anyLocked), cnt);
 
       if (g.maxRefine > 0) {
         const rb = document.createElement("span");
@@ -3078,12 +3089,6 @@
         cb2.className = "pq-st-tag is-card";
         cb2.textContent = "含卡";
         toggleBtn.append(cb2);
-      }
-      if (g.anyLocked) {
-        const lb = document.createElement("span");
-        lb.className = "pq-st-tag is-danger";
-        lb.textContent = "鎖";
-        toggleBtn.append(lb);
       }
       if (pickedCount > 0) {
         const pb = document.createElement("span");

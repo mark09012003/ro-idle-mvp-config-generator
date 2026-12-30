@@ -787,6 +787,19 @@ html.night .pq-st-shell {
   min-width: 0;
 }
 
+.pq-st-guard-name {
+  display: inline-grid;
+  grid-template-columns: 13px 14px minmax(0, 1fr);
+  min-width: 0;
+  align-items: start;
+}
+
+.pq-st-guard-name > span:nth-child(-n+2) {
+  color: #efbd50;
+  font-size: 11px;
+  text-align: center;
+}
+
 .pq-st-row-name {
   font-weight: 500;
   font-size: 11.5px;
