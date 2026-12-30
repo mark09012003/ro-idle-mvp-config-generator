@@ -232,3 +232,35 @@ test("describePriceDisplay and formatPriceByMode support both exact digits and C
   assert.equal(V.formatPriceByMode(999999, "zh"), "99萬9,999 z");
   assert.equal(V.formatPriceByMode(999999, "num"), "999,999 z");
 });
+
+test("extractApiError unwraps nested { error: { code, message } } and buildBuyingSellOrdersFromBag attaches real uid", () => {
+  assert.deepEqual(
+    V.extractApiError({ error: { code: "INVALID_ORDER", message: "收購訂單格式錯誤" } }, "賣出失敗"),
+    { code: "INVALID_ORDER", message: "收購訂單格式錯誤" },
+  );
+  assert.deepEqual(
+    V.extractApiError({ error: "單純錯誤字串" }, "fallback"),
+    { code: "", message: "單純錯誤字串" },
+  );
+  assert.deepEqual(
+    V.extractApiError({}, "賣出失敗 (HTTP 400)"),
+    { code: "", message: "賣出失敗 (HTTP 400)" },
+  );
+
+  const snap = {
+    equipment: { weapon: 50 },
+    inventory: [
+      { uid: 50, itemId: 909, qty: 1 }, // equipped -> skip
+      { uid: 51, itemId: 909, qty: 5, locked: true }, // locked -> skip
+      { uid: 52, itemId: 909, qty: 10 },
+      { uid: 53, itemId: 909, qty: 25 },
+    ],
+  };
+  assert.deepEqual(
+    V.buildBuyingSellOrdersFromBag(snap, 909, 1500, 30),
+    [
+      { uid: 53, itemId: 909, qty: 25, price: 1500 },
+      { uid: 52, itemId: 909, qty: 5, price: 1500 },
+    ],
+  );
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.41
+// @version      1.44.42
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -2197,13 +2197,50 @@
     return true;
   }
 
-  function findSellableBagStack(snapshot, itemId) {
-    if (!snapshot || !Array.isArray(snapshot.inventory)) return null;
+  function extractApiError(body, fallback = "操作失敗") {
+    const errObj = body && typeof body.error === "object" && body.error !== null ? body.error : null;
+    const code = String(errObj?.code || body?.code || "").trim();
+    const candidates = [
+      errObj?.message,
+      errObj?.detail,
+      body?.message,
+      typeof body?.error === "string" ? body.error : "",
+      body?.detail,
+      code,
+    ];
+    for (const c of candidates) {
+      if (typeof c === "string" && c.trim()) return { code, message: c.trim() };
+    }
+    return { code, message: fallback };
+  }
+
+  function findSellableBagStacks(snapshot, itemId) {
+    if (!snapshot || !Array.isArray(snapshot.inventory)) return [];
     const eqUids = new Set(Object.values(snapshot.equipment || {}).filter((u) => u != null));
-    const matches = snapshot.inventory
+    return snapshot.inventory
       .filter((it) => Number(it.itemId) === Number(itemId) && !eqUids.has(it.uid) && isCleanBuyStoreStack(it) && (Number(it.qty) || 0) > 0)
       .sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0));
-    return matches[0] || null;
+  }
+
+  function findSellableBagStack(snapshot, itemId) {
+    return findSellableBagStacks(snapshot, itemId)[0] || null;
+  }
+
+  function buildBuyingSellOrdersFromBag(snapshot, itemId, price, needQty) {
+    let rem = Math.max(0, Math.floor(Number(needQty) || 0));
+    const p = Math.max(0, Math.floor(Number(price) || 0));
+    const id = Number(itemId);
+    const orders = [];
+    if (rem <= 0) return orders;
+    for (const st of findSellableBagStacks(snapshot, id)) {
+      if (rem <= 0) break;
+      const avail = Math.floor(Number(st.qty) || 0);
+      if (avail <= 0) continue;
+      const take = Math.min(avail, rem);
+      orders.push({ uid: st.uid, itemId: id, qty: take, price: p });
+      rem -= take;
+    }
+    return orders;
   }
 
   function findSellableStorageStacks(storage, itemId) {
@@ -2594,7 +2631,10 @@
     suggestItemNames,
     summarizeMarketPrices,
     isCleanBuyStoreStack,
+    extractApiError,
+    findSellableBagStacks,
     findSellableBagStack,
+    buildBuyingSellOrdersFromBag,
     findSellableStorageStacks,
     getKafraStorageFee,
     computeMaxSellToBuyingStore,
@@ -3178,13 +3218,16 @@
         if (body?.storage && typeof body.storage === "object") state.storage = body.storage;
         return body;
       }
-      const code = String(body?.code || "");
-      const retryable = res.status === 409 || res.status === 429 || RETRYABLE_CODES.has(code);
+      const apiErr = extractApiError(body, `指令失敗 (HTTP ${res.status})`);
+      const retryable = res.status === 409 || res.status === 429 || RETRYABLE_CODES.has(apiErr.code);
       if (retryable && attempt + 1 < maxAttempts) {
         await new Promise((r) => setTimeout(r, 320 * (attempt + 1)));
         continue;
       }
-      throw new Error(body?.message || body?.error || `指令失敗 (HTTP ${res.status})`);
+      const err = new Error(apiErr.message);
+      err.code = apiErr.code;
+      err.status = res.status;
+      throw err;
     }
     throw new Error("指令重試後仍失敗");
   }
@@ -3248,7 +3291,7 @@
     try {
       const res = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(15000) });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || data?.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(extractApiError(data, `HTTP ${res.status}`).message);
       ingestHeldItems(data);
       const cid = String(state.charId || "");
       const shops = (Array.isArray(data?.shops) ? data.shops : []).filter((s) => String(s.vendorId) !== cid);
@@ -3304,7 +3347,7 @@
       const text = await res.text();
       let body = {};
       try { body = text ? JSON.parse(text) : {}; } catch {}
-      if (!res.ok) throw new Error(body?.message || body?.error || `購買失敗 (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(extractApiError(body, `購買失敗 (HTTP ${res.status})`).message);
       const paid = Number(body?.result?.paid || 0);
       setStatus(`購買完成，花費 ${paid.toLocaleString()} Zeny`, "ok");
       state.searchBuyQty = {};
@@ -3381,7 +3424,7 @@
         signal: AbortSignal.timeout(15000),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || data?.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(extractApiError(data, `HTTP ${res.status}`).message);
       ingestHeldItems(data);
       const cid = String(state.charId || "");
       const shops = (Array.isArray(data?.shops) ? data.shops : []).filter((s) => String(s.ownerId) !== cid);
@@ -3406,9 +3449,16 @@
     let body = {};
     try { body = text ? JSON.parse(text) : {}; } catch {}
     if (!res.ok) {
-      const err = new Error(body?.message || body?.error || `賣出失敗 (HTTP ${res.status})`);
+      const apiErr = extractApiError(body, `賣出失敗 (HTTP ${res.status})`);
+      const err = new Error(apiErr.message);
+      err.code = apiErr.code;
       err.status = res.status;
       throw err;
+    }
+    const snap = body?.view?.snapshot || body?.snapshot || null;
+    if (snap && typeof snap === "object") {
+      ingestHeldItems(body, body?.view, snap);
+      state.snapshot = snap;
     }
     const tax = Number(body?.result?.tax || 0);
     const recv = Number(body?.result?.received ?? (Number(body?.result?.paid || 0) - tax));
@@ -3462,8 +3512,10 @@
       if (plan.fromBag > 0) {
         state.buyingProgressText = `正在從背包賣出 ${itemName} ×${plan.fromBag.toLocaleString()}…`;
         renderShell();
-        const r = await sellToBuyingStoreRaw(cid, shop.ownerId, [{ itemId: line.itemId, qty: plan.fromBag, price: line.price }]);
-        totalSold += plan.fromBag;
+        const bagOrders = buildBuyingSellOrdersFromBag(state.snapshot, line.itemId, line.price, plan.fromBag);
+        if (!bagOrders.length) throw new Error("背包內找不到對應的可賣出道具堆疊");
+        const r = await sellToBuyingStoreRaw(cid, shop.ownerId, bagOrders);
+        totalSold += bagOrders.reduce((s, o) => s + o.qty, 0);
         totalRecv += r.recv;
         totalTax += r.tax;
       }
@@ -3474,13 +3526,18 @@
         const w = plan.waves[i];
         state.buyingProgressText = `第 ${i + 1}/${plan.waves.length} 波：從倉庫領出 ${w.qty.toLocaleString()} 個…`;
         renderShell();
-        await sendCommand({ type: "storageWithdraw", items: w.items }, { maxAttempts: 1 });
+        const wdBody = await sendCommand({ type: "storageWithdraw", items: w.items }, { maxAttempts: 2 });
+        if (!(wdBody?.view?.snapshot || wdBody?.snapshot)) {
+          await fetchFreshSnapshot();
+        }
         totalFee += plan.kafraFee;
 
         state.buyingProgressText = `第 ${i + 1}/${plan.waves.length} 波：正在賣出 ${w.qty.toLocaleString()} 個…`;
         renderShell();
-        const r = await sellToBuyingStoreRaw(cid, shop.ownerId, [{ itemId: line.itemId, qty: w.qty, price: line.price }]);
-        totalSold += w.qty;
+        const waveOrders = buildBuyingSellOrdersFromBag(state.snapshot, line.itemId, line.price, w.qty);
+        if (!waveOrders.length) throw new Error("倉庫領出後在背包找不到可賣出的道具堆疊");
+        const r = await sellToBuyingStoreRaw(cid, shop.ownerId, waveOrders);
+        totalSold += waveOrders.reduce((s, o) => s + o.qty, 0);
         totalRecv += r.recv;
         totalTax += r.tax;
       }
