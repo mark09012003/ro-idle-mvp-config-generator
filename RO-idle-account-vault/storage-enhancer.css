@@ -535,20 +535,22 @@ html.night .pq-st-shell {
   font-weight: 600;
 }
 
-/* Item List */
+/* Item List (block layout so expanded groups never flex-shrink/clip inside scrollable well!) */
 .pq-st-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: block;
   padding: 4px;
-  max-height: 440px;
+  max-height: min(56vh, 520px);
   min-height: 180px;
   overflow-y: auto;
   background: var(--pq-st-inset);
 }
 
+.pq-st-list > * + * {
+  margin-top: 2px;
+}
+
 .pq-st-mail-picker-list {
-  max-height: 320px;
+  max-height: 340px;
   min-height: 120px;
   margin: 0 8px;
   border: 1px solid var(--pq-st-border);
@@ -567,7 +569,6 @@ html.night .pq-st-shell {
   border: 1px solid var(--pq-st-border-soft);
   border-radius: 2px;
   background: var(--pq-st-bg);
-  overflow: hidden;
 }
 
 .pq-st-group-head {
@@ -611,12 +612,14 @@ html.night .pq-st-shell {
 }
 
 .pq-st-group-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: block;
   padding: 2px;
   border-top: 1px solid var(--pq-st-border-soft);
   background: var(--pq-st-inset);
+}
+
+.pq-st-group-body > * + * {
+  margin-top: 1px;
 }
 
 /* Item Row */
@@ -835,24 +838,18 @@ html.night .pq-st-shell {
   color: var(--pq-st-accent);
 }
 
-/* Inline Qty Editor */
-.pq-st-qty-editor {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
+/* Inline Qty Input (same line on the right, zero row-height jump) */
+.pq-st-inline-qty {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding-top: 3px;
-  margin-top: 2px;
-  border-top: 1px dashed var(--pq-st-border-soft);
-  font-size: 11px;
-  color: var(--pq-st-dim);
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .pq-st-num-in {
-  width: 64px;
-  height: 21px;
-  padding: 1px 5px;
+  width: 54px;
+  height: 20px;
+  padding: 0 4px;
   border-radius: 2px;
   border: 1px solid var(--pq-st-border);
   background: var(--pq-st-bg2);
@@ -1114,15 +1111,17 @@ html.night .pq-st-shell {
 }
 
 .pq-st-confirm-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: block;
   max-height: 240px;
   overflow-y: auto;
   padding: 4px;
   border-radius: 2px;
   background: var(--pq-st-inset);
   border: 1px solid var(--pq-st-border-soft);
+}
+
+.pq-st-confirm-list > * + * {
+  margin-top: 2px;
 }
 
 .pq-st-confirm-row {

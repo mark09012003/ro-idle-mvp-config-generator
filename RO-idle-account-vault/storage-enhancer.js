@@ -2167,16 +2167,42 @@
     const right = document.createElement("div");
     right.className = "pq-st-row-right";
 
-    const qtyW = document.createElement("div");
-    qtyW.className = "pq-st-qty-meta";
-    const qEl = document.createElement("span");
-    qEl.className = "pq-st-qty";
-    qEl.textContent = `×${entry.item.qty.toLocaleString()}`;
-    const wEl = document.createElement("span");
-    wEl.className = "pq-st-wt";
-    wEl.textContent = `${formatWeight(entry.totalWeight10)}w`;
-    qtyW.append(qEl, wEl);
-    right.append(qtyW);
+    if (isPicked && entry.item.qty > 1) {
+      const qWrap = document.createElement("div");
+      qWrap.className = "pq-st-inline-qty";
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.className = "pq-st-num-in";
+      inp.min = "1";
+      inp.max = String(entry.item.qty);
+      inp.value = String(pickedQty);
+      inp.disabled = state.busy;
+      inp.setAttribute("aria-label", `${where === "bag" ? "存入" : (sellMode ? "賣出" : "取出")}數量（1～${entry.item.qty}）`);
+      inp.title = `輸入數量（1～${entry.item.qty}）`;
+      inp.addEventListener("pointerdown", (e) => e.stopPropagation());
+      inp.addEventListener("click", (e) => e.stopPropagation());
+      inp.addEventListener("change", () => {
+        const v = Math.max(1, Math.min(entry.item.qty, Math.floor(Number(inp.value) || 1)));
+        pickedMap[key] = v;
+        renderMountedShells();
+      });
+      const maxSp = document.createElement("span");
+      maxSp.className = "pq-st-wt";
+      maxSp.textContent = `/${entry.item.qty.toLocaleString()}`;
+      qWrap.append(inp, maxSp);
+      right.append(qWrap);
+    } else {
+      const qtyW = document.createElement("div");
+      qtyW.className = "pq-st-qty-meta";
+      const qEl = document.createElement("span");
+      qEl.className = "pq-st-qty";
+      qEl.textContent = `×${entry.item.qty.toLocaleString()}`;
+      const wEl = document.createElement("span");
+      wEl.className = "pq-st-wt";
+      wEl.textContent = `${formatWeight(entry.totalWeight10)}w`;
+      qtyW.append(qEl, wEl);
+      right.append(qtyW);
+    }
 
     const quickActs = document.createElement("div");
     quickActs.className = "pq-st-row-acts";
@@ -2232,59 +2258,6 @@
 
     right.append(quickActs);
     row.append(cb, main, right);
-
-    // Inline quantity editor row when picked and stack > 1
-    if (isPicked && entry.item.qty > 1) {
-      const qBar = document.createElement("div");
-      qBar.className = "pq-st-qty-editor";
-      const lbl = document.createElement("span");
-      lbl.textContent = where === "bag" ? "存入數" : (sellMode ? "賣出數" : "取出數");
-      const inp = document.createElement("input");
-      inp.type = "number";
-      inp.className = "pq-st-num-in";
-      inp.min = "1";
-      inp.max = String(entry.item.qty);
-      inp.value = String(pickedQty);
-      inp.disabled = state.busy;
-      inp.addEventListener("click", (e) => e.stopPropagation());
-      inp.addEventListener("change", () => {
-        const v = Math.max(1, Math.min(entry.item.qty, Math.floor(Number(inp.value) || 1)));
-        pickedMap[key] = v;
-        renderMountedShells();
-      });
-
-      const addPreset = (label, calc) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "pq-st-mini-pill";
-        b.textContent = label;
-        b.disabled = state.busy;
-        b.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const v = Math.max(1, Math.min(entry.item.qty, calc()));
-          pickedMap[key] = v;
-          renderMountedShells();
-        });
-        qBar.append(b);
-      };
-
-      qBar.append(lbl, inp);
-      addPreset("1", () => 1);
-      if (entry.item.qty >= 4) addPreset("半", () => Math.max(1, Math.floor(entry.item.qty / 2)));
-      addPreset("全", () => entry.item.qty);
-      if (where === "storage" && !sellMode) {
-        addPreset("滿重", () => {
-          const others = { ...pickedMap };
-          delete others[key];
-          const baseFoot = computeWithdrawFootprint(state.snapshot, state.storage, others, state.catalogs);
-          const unitW10 = toWeight10(entry.meta.weight);
-          if (unitW10 <= 0) return entry.item.qty;
-          const rem = Math.max(0, baseFoot.freeWeight10 - baseFoot.addWeight10);
-          return Math.max(1, Math.min(entry.item.qty, Math.floor(rem / unitW10)));
-        });
-      }
-      row.append(qBar);
-    }
 
     return row;
   }
