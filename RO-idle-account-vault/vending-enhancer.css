@@ -178,9 +178,11 @@ html.night .pq-vd-shell {
   white-space: nowrap;
 }
 
-.pq-vd-mode-tab:hover {
-  background: var(--pq-vd-hover);
-  border-color: var(--pq-vd-accent-bd);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-mode-tab:hover {
+    background: var(--pq-vd-hover);
+    border-color: var(--pq-vd-accent-bd);
+  }
 }
 
 .pq-vd-mode-tab.is-active {
@@ -288,9 +290,11 @@ html.night .pq-vd-shell {
   white-space: nowrap;
 }
 
-.pq-vd-btn:hover:not(:disabled) {
-  background: var(--pq-vd-hover);
-  border-color: var(--pq-vd-accent-bd);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-btn:hover:not(:disabled) {
+    background: var(--pq-vd-hover);
+    border-color: var(--pq-vd-accent-bd);
+  }
 }
 
 .pq-vd-btn.is-primary {
@@ -340,10 +344,12 @@ html.night .pq-vd-shell {
   white-space: nowrap;
 }
 
-.pq-vd-pill:hover:not(:disabled),
-.pq-vd-chip:hover:not(:disabled) {
-  border-color: var(--pq-vd-accent-bd);
-  background: var(--pq-vd-hover);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-pill:hover:not(:disabled),
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-chip:hover:not(:disabled) {
+    border-color: var(--pq-vd-accent-bd);
+    background: var(--pq-vd-hover);
+  }
 }
 
 .pq-vd-pill.is-active,
@@ -388,9 +394,11 @@ html.night .pq-vd-shell {
   flex-shrink: 0;
 }
 
-.pq-vd-icon-btn:hover {
-  border-color: var(--pq-vd-accent-bd);
-  color: var(--pq-vd-text);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-icon-btn:hover {
+    border-color: var(--pq-vd-accent-bd);
+    color: var(--pq-vd-text);
+  }
 }
 
 /* Panels & Cards */
@@ -583,8 +591,10 @@ html.night .pq-vd-shell {
   cursor: pointer;
 }
 
-.pq-vd-ac-item:hover {
-  background: var(--pq-vd-hover);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-ac-item:hover {
+    background: var(--pq-vd-hover);
+  }
 }
 
 .pq-vd-ac-cat {
@@ -700,8 +710,10 @@ html.night .pq-vd-shell {
   background: var(--pq-vd-bg2);
 }
 
-.pq-vd-listing-row:hover {
-  border-color: var(--pq-vd-accent-bd);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-listing-row:hover {
+    border-color: var(--pq-vd-accent-bd);
+  }
 }
 
 .pq-vd-listing-row.is-match {
@@ -731,8 +743,10 @@ html.night .pq-vd-shell {
   overflow-wrap: anywhere;
 }
 
-.pq-vd-item-name:hover {
-  text-decoration: underline dotted;
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-item-name:hover {
+    text-decoration: underline dotted;
+  }
 }
 
 .pq-vd-submeta {
@@ -832,14 +846,18 @@ html.night .pq-vd-shell {
   border-bottom: 0;
 }
 
-.pq-vd-table tbody tr:hover td,
-.pq-vd-table tbody tr:focus-within td {
-  background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-table tbody tr:hover td,
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-table tbody tr:focus-within td {
+    background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));
+  }
 }
 
-.pq-vd-table tbody tr:hover td:first-child,
-.pq-vd-table tbody tr:focus-within td:first-child {
-  box-shadow: inset 3px 0 0 var(--pq-vd-accent);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-table tbody tr:hover td:first-child,
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-table tbody tr:focus-within td:first-child {
+    box-shadow: inset 3px 0 0 var(--pq-vd-accent);
+  }
 }
 
 .pq-vd-table tbody td.is-col-item {
@@ -1103,8 +1121,10 @@ html.night .pq-vd-price-val.is-tier-yi {
   min-width: 0;
 }
 
-.pq-vd-item-row:hover {
-  background: var(--pq-vd-hover);
+@media (min-width: 781px) and (hover: hover) and (pointer: fine) {
+  :where(.pq-vd-shell:not(.is-narrow)) .pq-vd-item-row:hover {
+    background: var(--pq-vd-hover);
+  }
 }
 
 .pq-vd-item-row.is-picked {
@@ -1698,20 +1718,6 @@ html.night .pq-vd-price-val.is-tier-yi {
   border-bottom: 0;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover,
-.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within {
-  background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));
-  box-shadow: inset 3px 0 0 var(--pq-vd-accent);
-}
-
-.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover td,
-.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td,
-.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover td:first-child,
-.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td:first-child {
-  background: transparent;
-  box-shadow: none;
-}
-
 .pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td {
   display: block;
   padding: 0 !important;
@@ -1908,20 +1914,6 @@ html.night .pq-vd-price-val.is-tier-yi {
 
   .pq-vd-table:not(.is-compact-3col) tbody tr:last-child {
     border-bottom: 0;
-  }
-
-  .pq-vd-table:not(.is-compact-3col) tbody tr:hover,
-  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within {
-    background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));
-    box-shadow: inset 3px 0 0 var(--pq-vd-accent);
-  }
-
-  .pq-vd-table:not(.is-compact-3col) tbody tr:hover td,
-  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td,
-  .pq-vd-table:not(.is-compact-3col) tbody tr:hover td:first-child,
-  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td:first-child {
-    background: transparent;
-    box-shadow: none;
   }
 
   .pq-vd-table:not(.is-compact-3col) tbody td {
