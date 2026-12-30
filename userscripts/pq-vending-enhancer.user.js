@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.37
+// @version      1.44.38
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -86,7 +86,7 @@
     if (!document.getElementById("pq-tm-vending-enhancer-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-vending-enhancer-style";
-      style.textContent = "/* PQ小助手：手推車與攤位頁面全面重製樣式（貼近遊戲原生 Classic / Night 色票，兼顧手機窄螢幕與短視窗） */\n\n.pq-vd-native-hidden {\n  display: none !important;\n}\n\nbody.pq-vd-dragging,\nbody.pq-vd-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-vd-shell {\n  --pq-vd-bg: var(--face, #ece9d8);\n  --pq-vd-bg2: var(--face-2, #f5f3ea);\n  --pq-vd-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-vd-border: var(--edge-mid, #aca899);\n  --pq-vd-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-vd-text: var(--text, #1b1b1b);\n  --pq-vd-dim: var(--text-dim, #575757);\n  --pq-vd-accent: var(--accent, #2b5b9e);\n  --pq-vd-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-vd-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-vd-tab-on: var(--tab-on, #d4d0c8);\n  --pq-vd-ok: #1f6f43;\n  --pq-vd-ok-bg: rgba(31, 111, 67, 0.11);\n  --pq-vd-ok-bd: rgba(31, 111, 67, 0.44);\n  --pq-vd-warn: #8a5300;\n  --pq-vd-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-vd-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-vd-danger: var(--danger, #a61d1d);\n  --pq-vd-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-vd-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-vd-card: #5b3b8c;\n  --pq-vd-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-vd-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-vd-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-vd-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  color: var(--pq-vd-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\n.pq-vd-shell.is-native-mode {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow: visible;\n}\n\n.pq-vd-shell,\n.pq-vd-shell * {\n  box-sizing: border-box;\n}\n\nhtml.night .pq-vd-shell {\n  --pq-vd-bg: var(--face, #1e222b);\n  --pq-vd-bg2: var(--face-2, #252a35);\n  --pq-vd-inset: rgba(8, 11, 18, 0.42);\n  --pq-vd-border: var(--edge-mid, #444d63);\n  --pq-vd-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-vd-text: var(--text, #dde2ec);\n  --pq-vd-dim: var(--text-dim, #98a0b3);\n  --pq-vd-accent: var(--accent, #8ab4f8);\n  --pq-vd-tab-on: var(--tab-on, #313847);\n  --pq-vd-ok: #5ec28f;\n  --pq-vd-ok-bg: rgba(94, 194, 143, 0.13);\n  --pq-vd-ok-bd: rgba(94, 194, 143, 0.4);\n  --pq-vd-warn: #e2b053;\n  --pq-vd-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-vd-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-vd-danger: var(--danger, #e57373);\n  --pq-vd-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-vd-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-vd-card: #c4a7f5;\n  --pq-vd-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-vd-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-vd-hover: rgba(255, 255, 255, 0.05);\n  --pq-vd-picked: rgba(138, 180, 248, 0.16);\n}\n\n/* Header & Navigation Tabs */\n.pq-vd-header,\n.pq-vd-restore-bar {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-head-l,\n.pq-vd-head-r {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px 7px;\n  min-width: 0;\n}\n\n.pq-vd-title {\n  font-size: 13px;\n  font-weight: 700;\n  letter-spacing: 0.2px;\n}\n\n.pq-vd-town-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-town-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-zeny-pill {\n  font-size: 11.5px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-mode-tabs {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 3px;\n  min-width: 0;\n}\n\n.pq-vd-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-mode-tab:hover {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-mode-tab.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 15px;\n  border-radius: 999px;\n  font-size: 10px;\n  font-weight: 700;\n  background: var(--pq-vd-ok-bg);\n  border: 1px solid var(--pq-vd-ok-bd);\n  color: var(--pq-vd-ok);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-tab-badge.is-warn {\n  background: var(--pq-vd-warn-bg);\n  border-color: var(--pq-vd-warn-bd);\n  color: var(--pq-vd-warn);\n}\n\n/* Status Toast */\n.pq-vd-status {\n  flex: 0 0 auto;\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-vd-status.is-error {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-status.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n/* Main Body Wrapper */\n.pq-vd-body {\n  flex: 1 1 0;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  overflow: hidden;\n}\n\n/* Common Controls */\n.pq-vd-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-vd-in:focus {\n  outline: 1px solid var(--pq-vd-accent);\n  outline-offset: -1px;\n}\n\n.pq-vd-sel {\n  cursor: pointer;\n}\n\n.pq-vd-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-btn:hover:not(:disabled) {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-btn.is-primary {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-accent-bg);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 700;\n}\n\n.pq-vd-btn:disabled,\n.pq-vd-pill:disabled,\n.pq-vd-chip:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-vd-pill,\n.pq-vd-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-pill:hover:not(:disabled),\n.pq-vd-chip:hover:not(:disabled) {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-pill.is-active,\n.pq-vd-chip.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-text);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n  font-weight: 600;\n}\n\n.pq-vd-pill.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 600;\n}\n\n.pq-vd-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-vd-icon-btn:hover {\n  border-color: var(--pq-vd-accent-bd);\n  color: var(--pq-vd-text);\n}\n\n/* Panels & Cards */\n.pq-vd-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  max-width: 100%;\n  min-height: 0;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  overflow: hidden;\n}\n\n.pq-vd-card.is-grow {\n  flex: 1 1 0;\n}\n\n.pq-vd-card.is-pad {\n  padding: 6px 8px;\n  gap: 5px;\n}\n\n.pq-vd-card-head {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-card-title {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-weight: 700;\n  font-size: 12px;\n}\n\n.pq-vd-card-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-card-foot {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 6px 8px;\n  border-top: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-scroll {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 6px 8px;\n}\n\n.pq-vd-scroll > * + * {\n  margin-top: 4px;\n}\n\n.pq-vd-dim {\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n}\n\n.pq-vd-danger-txt {\n  color: var(--pq-vd-danger);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-ok-txt {\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-empty {\n  padding: 18px 8px;\n  text-align: center;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n}\n\n/* Search Box & Autocomplete */\n.pq-vd-filter-card {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-filter-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 140px;\n  display: flex;\n}\n\n.pq-vd-search-in {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-vd-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-vd-ac-menu {\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: calc(100% + 2px);\n  z-index: 40;\n  max-height: 220px;\n  overflow-y: auto;\n  border: 1px solid var(--pq-vd-accent-bd);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);\n  padding: 2px;\n}\n\n.pq-vd-ac-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border: 0;\n  border-radius: 2px;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-vd-ac-item:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-ac-cat {\n  margin-left: auto;\n  font-size: 10.5px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-chip-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-check-lbl {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n/* Item Icons */\n.pq-vd-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-vd-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-vd-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-vd-border);\n  opacity: 0.45;\n}\n\n/* Tags / Badges */\n.pq-vd-tag {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 16px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  color: var(--pq-vd-dim);\n  white-space: nowrap;\n}\n\n.pq-vd-tag.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n}\n\n.pq-vd-tag.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-tag.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-tag.is-card {\n  border-color: var(--pq-vd-card-bd);\n  background: var(--pq-vd-card-bg);\n  color: var(--pq-vd-card);\n}\n\n/* Browse Summary Strip */\n.pq-vd-stats-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 12px;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Listing & Search Rows */\n.pq-vd-listing-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 6px 10px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-row:hover {\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-listing-row.is-match {\n  border-color: var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-vd-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-item-name {\n  font-weight: 700;\n  font-size: 12px;\n  cursor: pointer;\n  overflow-wrap: anywhere;\n}\n\n.pq-vd-item-name:hover {\n  text-decoration: underline dotted;\n}\n\n.pq-vd-submeta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 8px;\n  font-size: 11px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-listing-side {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-col {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.25;\n  min-width: 78px;\n}\n\n.pq-vd-price {\n  font-weight: 700;\n  font-size: 12px;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-price.is-low {\n  color: var(--pq-vd-ok);\n}\n\n/* Inline Price + Color-Coded Magnitude Label right next to Item Name (no background fill) */\n.pq-vd-price-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0;\n  margin-left: 6px;\n  background: transparent;\n  border: 0;\n  font-variant-numeric: tabular-nums;\n  line-height: 1.3;\n  white-space: nowrap;\n}\n\n.pq-vd-price-num {\n  font-weight: 700;\n  font-size: 12px;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-price-inline.is-low .pq-vd-price-num {\n  color: var(--pq-vd-ok);\n}\n\n.pq-vd-price-unit {\n  display: inline-flex;\n  align-items: center;\n  padding: 0;\n  background: transparent;\n  border: 0;\n  font-size: 11px;\n  font-weight: 700;\n  letter-spacing: 0.2px;\n}\n\n/* 1萬 ~ 99萬: Blue */\n.pq-vd-price-unit.is-tier-wan {\n  color: #214e8a;\n}\n\n/* 100萬 ~ 999萬: Gold / Amber */\n.pq-vd-price-unit.is-tier-baiwan {\n  color: #8a5300;\n}\n\n/* 1,000萬 ~ 9,999萬: Orange / Coral */\n.pq-vd-price-unit.is-tier-qianwan {\n  color: #b5380d;\n}\n\n/* 1億+: Purple / Magenta */\n.pq-vd-price-unit.is-tier-yi {\n  color: #771f94;\n}\n\nhtml.night .pq-vd-price-unit.is-tier-wan {\n  color: #8cc4ff;\n}\n\nhtml.night .pq-vd-price-unit.is-tier-baiwan {\n  color: #f3ca6b;\n}\n\nhtml.night .pq-vd-price-unit.is-tier-qianwan {\n  color: #ff9c73;\n}\n\nhtml.night .pq-vd-price-unit.is-tier-yi {\n  color: #e0a6ff;\n}\n\n.pq-vd-price-qty {\n  font-size: 11px;\n  color: var(--pq-vd-dim);\n  padding-left: 4px;\n  border-left: 1px solid var(--pq-vd-border-soft);\n}\n\n.pq-vd-qty-in {\n  width: 54px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-in {\n  width: 102px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Town Stall Card */\n.pq-vd-stall-card {\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n  overflow: hidden;\n}\n\n.pq-vd-stall-card + .pq-vd-stall-card {\n  margin-top: 6px;\n}\n\n.pq-vd-stall-hd {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-stall-items {\n  display: block;\n  padding: 4px 6px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row {\n  border: 0;\n  border-bottom: 1px dashed var(--pq-vd-border-soft);\n  border-radius: 0;\n  background: transparent;\n  padding: 4px 2px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-stall-ft {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 4px 8px;\n  border-top: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n}\n\n/* Cart Dual-Pane & Meters */\n.pq-vd-meters {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 14px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-meter-box {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-bar {\n  width: 72px;\n  height: 7px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  overflow: hidden;\n}\n\n.pq-vd-bar-fill {\n  height: 100%;\n  background: var(--pq-vd-accent);\n}\n\n.pq-vd-bar-fill.is-warn {\n  background: var(--pq-vd-warn);\n}\n\n.pq-vd-bar-fill.is-danger {\n  background: var(--pq-vd-danger);\n}\n\n.pq-vd-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n  flex: 0 0 auto;\n}\n\n.pq-vd-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-vd-mob-btn.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  font-weight: 700;\n}\n\n.pq-vd-dual {\n  flex: 1 1 0;\n  min-height: 140px;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-vd-item-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n  min-width: 0;\n}\n\n.pq-vd-item-row:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-item-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-item-row-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n.pq-vd-item-row-right {\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-group {\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  text-align: left;\n  padding: 0;\n}\n\n.pq-vd-group-body {\n  display: block;\n  padding: 3px 4px 4px 14px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-group-body > * + * {\n  margin-top: 3px;\n}\n\n/* Ore Purification & Utility Strip */\n.pq-vd-util-strip {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-vd-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-start;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11.5px;\n}\n\n.pq-vd-ore-row > span:first-child {\n  margin-right: auto;\n}\n\n/* Sell & Buying Setup Rows */\n.pq-vd-setup-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-setup-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-setup-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-setup-controls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-mkt-hint {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-log-list {\n  display: block;\n  max-height: 130px;\n  overflow-y: auto;\n  font-size: 11px;\n  margin-top: 4px;\n}\n\n.pq-vd-log-row {\n  padding: 2px 0;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n/* Buying Dual Split */\n.pq-vd-buying-tabs {\n  display: inline-flex;\n  gap: 4px;\n}\n\n/* Item Detail Modal */\n.pq-vd-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-vd-modal {\n  width: min(420px, 100%);\n  max-height: 86dvh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg);\n  color: var(--pq-vd-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-vd-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-vd-border);\n}\n\n.pq-vd-detail-art {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-detail-art[hidden] {\n  display: none !important;\n}\n\n.pq-vd-detail-art img {\n  display: block;\n  max-height: 112px;\n  max-width: 100%;\n  width: auto;\n  height: auto;\n  object-fit: contain;\n}\n\n.pq-vd-detail-art.is-card img {\n  max-height: 192px;\n  border-radius: 3px;\n}\n\n.pq-vd-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-vd-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-spec-cell span {\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-vd-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n/* Mobile & Short Y-Axis Responsive Rules */\n@media (max-width: 780px), (max-height: 620px) {\n  .pq-vd-shell {\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    overflow-x: clip;\n    overflow-y: visible;\n    gap: 4px;\n  }\n\n  .pq-vd-body,\n  .pq-vd-card,\n  .pq-vd-dual {\n    flex: none;\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-x: clip;\n    overflow-y: visible;\n  }\n\n  .pq-vd-scroll {\n    flex: none;\n    min-height: 160px;\n    max-height: clamp(220px, 52dvh, 440px);\n    overflow-y: auto;\n    -webkit-overflow-scrolling: touch;\n  }\n\n  .pq-vd-chip-strip {\n    flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    flex-wrap: nowrap;\n    overflow-x: auto;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    padding-bottom: 2px;\n  }\n\n  .pq-vd-chip-strip > * {\n    flex: 0 0 auto;\n  }\n\n  .pq-vd-card-foot {\n    position: sticky;\n    bottom: 0;\n    z-index: 6;\n  }\n\n  .pq-vd-modal {\n    max-height: 92dvh;\n    padding: 7px 9px;\n  }\n}\n\n@media (max-width: 780px) {\n  .pq-vd-mobile-switch {\n    display: grid;\n  }\n\n  .pq-vd-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n\n  .pq-vd-dual.is-mob-bag .pq-vd-card.is-cart-pane {\n    display: none;\n  }\n\n  .pq-vd-dual.is-mob-cart .pq-vd-card.is-bag-pane {\n    display: none;\n  }\n\n  .pq-vd-search-wrap {\n    flex: 1 1 100%;\n    min-width: 0;\n    width: 100%;\n  }\n\n  .pq-vd-filter-row > select {\n    flex: 1 1 calc(50% - 4px);\n    min-width: 0;\n    max-width: 100%;\n  }\n\n  .pq-vd-listing-row {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 5px;\n  }\n\n  .pq-vd-listing-side {\n    justify-content: space-between;\n    padding-top: 4px;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-price-col {\n    align-items: flex-start;\n  }\n}";
+      style.textContent = "/* PQ小助手：手推車與攤位頁面全面重製樣式（貼近遊戲原生 Classic / Night 色票，兼顧手機窄螢幕與短視窗） */\n\n.pq-vd-native-hidden {\n  display: none !important;\n}\n\nbody.pq-vd-dragging,\nbody.pq-vd-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-vd-shell {\n  --pq-vd-bg: var(--face, #ece9d8);\n  --pq-vd-bg2: var(--face-2, #f5f3ea);\n  --pq-vd-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-vd-border: var(--edge-mid, #aca899);\n  --pq-vd-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-vd-text: var(--text, #1b1b1b);\n  --pq-vd-dim: var(--text-dim, #575757);\n  --pq-vd-accent: var(--accent, #2b5b9e);\n  --pq-vd-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-vd-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-vd-tab-on: var(--tab-on, #d4d0c8);\n  --pq-vd-ok: #1f6f43;\n  --pq-vd-ok-bg: rgba(31, 111, 67, 0.11);\n  --pq-vd-ok-bd: rgba(31, 111, 67, 0.44);\n  --pq-vd-warn: #8a5300;\n  --pq-vd-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-vd-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-vd-danger: var(--danger, #a61d1d);\n  --pq-vd-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-vd-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-vd-card: #5b3b8c;\n  --pq-vd-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-vd-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-vd-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-vd-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  color: var(--pq-vd-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\n.pq-vd-shell.is-native-mode {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow: visible;\n}\n\n.pq-vd-shell,\n.pq-vd-shell * {\n  box-sizing: border-box;\n}\n\nhtml.night .pq-vd-shell {\n  --pq-vd-bg: var(--face, #1e222b);\n  --pq-vd-bg2: var(--face-2, #252a35);\n  --pq-vd-inset: rgba(8, 11, 18, 0.42);\n  --pq-vd-border: var(--edge-mid, #444d63);\n  --pq-vd-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-vd-text: var(--text, #dde2ec);\n  --pq-vd-dim: var(--text-dim, #98a0b3);\n  --pq-vd-accent: var(--accent, #8ab4f8);\n  --pq-vd-tab-on: var(--tab-on, #313847);\n  --pq-vd-ok: #5ec28f;\n  --pq-vd-ok-bg: rgba(94, 194, 143, 0.13);\n  --pq-vd-ok-bd: rgba(94, 194, 143, 0.4);\n  --pq-vd-warn: #e2b053;\n  --pq-vd-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-vd-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-vd-danger: var(--danger, #e57373);\n  --pq-vd-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-vd-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-vd-card: #c4a7f5;\n  --pq-vd-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-vd-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-vd-hover: rgba(255, 255, 255, 0.05);\n  --pq-vd-picked: rgba(138, 180, 248, 0.16);\n}\n\n/* Header & Navigation Tabs */\n.pq-vd-header,\n.pq-vd-restore-bar {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-head-l,\n.pq-vd-head-r {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px 7px;\n  min-width: 0;\n}\n\n.pq-vd-title {\n  font-size: 13px;\n  font-weight: 700;\n  letter-spacing: 0.2px;\n}\n\n.pq-vd-town-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-town-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-zeny-pill {\n  font-size: 11.5px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-fmt-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n}\n\n.pq-vd-mode-tabs {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 3px;\n  min-width: 0;\n}\n\n.pq-vd-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-mode-tab:hover {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-mode-tab.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 15px;\n  border-radius: 999px;\n  font-size: 10px;\n  font-weight: 700;\n  background: var(--pq-vd-ok-bg);\n  border: 1px solid var(--pq-vd-ok-bd);\n  color: var(--pq-vd-ok);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-tab-badge.is-warn {\n  background: var(--pq-vd-warn-bg);\n  border-color: var(--pq-vd-warn-bd);\n  color: var(--pq-vd-warn);\n}\n\n/* Status Toast */\n.pq-vd-status {\n  flex: 0 0 auto;\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-vd-status.is-error {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-status.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n/* Main Body Wrapper */\n.pq-vd-body {\n  flex: 1 1 0;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  overflow: hidden;\n}\n\n/* Common Controls */\n.pq-vd-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-vd-in:focus {\n  outline: 1px solid var(--pq-vd-accent);\n  outline-offset: -1px;\n}\n\n.pq-vd-sel {\n  cursor: pointer;\n}\n\n.pq-vd-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-btn:hover:not(:disabled) {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-btn.is-primary {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-accent-bg);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 700;\n}\n\n.pq-vd-btn:disabled,\n.pq-vd-pill:disabled,\n.pq-vd-chip:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-vd-pill,\n.pq-vd-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-pill:hover:not(:disabled),\n.pq-vd-chip:hover:not(:disabled) {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-pill.is-active,\n.pq-vd-chip.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-text);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n  font-weight: 600;\n}\n\n.pq-vd-pill.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 600;\n}\n\n.pq-vd-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-vd-icon-btn:hover {\n  border-color: var(--pq-vd-accent-bd);\n  color: var(--pq-vd-text);\n}\n\n/* Panels & Cards */\n.pq-vd-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  max-width: 100%;\n  min-height: 0;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  overflow: hidden;\n}\n\n.pq-vd-card.is-grow {\n  flex: 1 1 0;\n}\n\n.pq-vd-card.is-pad {\n  padding: 6px 8px;\n  gap: 5px;\n}\n\n.pq-vd-card-head {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-card-title {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-weight: 700;\n  font-size: 12px;\n}\n\n.pq-vd-card-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-card-foot {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 6px 8px;\n  border-top: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-scroll {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 6px 8px;\n}\n\n.pq-vd-scroll > * + * {\n  margin-top: 4px;\n}\n\n.pq-vd-dim {\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n}\n\n.pq-vd-danger-txt {\n  color: var(--pq-vd-danger);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-ok-txt {\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-empty {\n  padding: 18px 8px;\n  text-align: center;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n}\n\n/* Search Box & Autocomplete */\n.pq-vd-filter-card {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-filter-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 140px;\n  display: flex;\n}\n\n.pq-vd-search-in {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-vd-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-vd-ac-menu {\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: calc(100% + 2px);\n  z-index: 40;\n  max-height: 220px;\n  overflow-y: auto;\n  border: 1px solid var(--pq-vd-accent-bd);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);\n  padding: 2px;\n}\n\n.pq-vd-ac-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border: 0;\n  border-radius: 2px;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-vd-ac-item:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-ac-cat {\n  margin-left: auto;\n  font-size: 10.5px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-chip-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-check-lbl {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n/* Item Icons */\n.pq-vd-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-vd-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-vd-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-vd-border);\n  opacity: 0.45;\n}\n\n/* Tags / Badges */\n.pq-vd-tag {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 16px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  color: var(--pq-vd-dim);\n  white-space: nowrap;\n}\n\n.pq-vd-tag.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n}\n\n.pq-vd-tag.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-tag.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-tag.is-card {\n  border-color: var(--pq-vd-card-bd);\n  background: var(--pq-vd-card-bg);\n  color: var(--pq-vd-card);\n}\n\n/* Browse Summary Strip */\n.pq-vd-stats-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 12px;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Listing & Search Rows */\n.pq-vd-listing-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 6px 10px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-row:hover {\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-listing-row.is-match {\n  border-color: var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-vd-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-item-name {\n  font-weight: 700;\n  font-size: 12px;\n  cursor: pointer;\n  overflow-wrap: anywhere;\n}\n\n.pq-vd-item-name:hover {\n  text-decoration: underline dotted;\n}\n\n.pq-vd-submeta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 8px;\n  font-size: 11px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-listing-side {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-col {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.25;\n  min-width: 78px;\n}\n\n.pq-vd-price {\n  font-weight: 700;\n  font-size: 12px;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-price.is-low {\n  color: var(--pq-vd-ok);\n}\n\n/* Compact Aligned Listing Table (keeps item, price, qty, and buy/sell close together + clear row hover) */\n.pq-vd-table {\n  width: auto;\n  min-width: min(100%, 620px);\n  max-width: 100%;\n  border-collapse: collapse;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-table.is-nested {\n  min-width: min(100%, 540px);\n}\n\n.pq-vd-table thead th {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  padding: 4px 10px;\n  background: var(--pq-vd-bg2);\n  border-bottom: 1px solid var(--pq-vd-border);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  font-weight: 700;\n  text-align: left;\n  white-space: nowrap;\n}\n\n.pq-vd-table thead th.is-col-price,\n.pq-vd-table thead th.is-col-qty,\n.pq-vd-table thead th.is-col-act {\n  text-align: right;\n}\n\n.pq-vd-table tbody tr {\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: transparent;\n  transition: background-color 0.08s ease;\n}\n\n.pq-vd-table tbody tr:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-table tbody tr:hover,\n.pq-vd-table tbody tr:focus-within {\n  background: color-mix(in srgb, var(--pq-vd-accent) 12%, transparent);\n  box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n}\n\n.pq-vd-table tbody td {\n  padding: 6px 10px;\n  vertical-align: middle;\n}\n\n.pq-vd-table tbody td.is-col-item {\n  max-width: 360px;\n}\n\n.pq-vd-table tbody td.is-col-price {\n  text-align: right;\n  white-space: nowrap;\n  padding-left: 16px;\n}\n\n.pq-vd-table tbody td.is-col-qty {\n  text-align: right;\n  white-space: nowrap;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n  padding-left: 14px;\n}\n\n.pq-vd-table tbody td.is-col-act {\n  text-align: right;\n  white-space: nowrap;\n  padding-left: 14px;\n}\n\n.pq-vd-act-cell {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n}\n\n.pq-vd-qty-stock {\n  font-size: 10.5px;\n  color: var(--pq-vd-ok);\n  font-weight: 600;\n  margin-top: 1px;\n}\n\n/* Color-Coded Price Text (no background fill) */\n.pq-vd-price-val {\n  font-weight: 700;\n  font-size: 12.5px;\n  color: var(--pq-vd-text);\n  white-space: nowrap;\n}\n\n.pq-vd-price-val.is-low {\n  text-decoration: underline dotted;\n  text-underline-offset: 3px;\n}\n\n/* 1萬 ~ 99萬: Blue */\n.pq-vd-price-val.is-tier-wan {\n  color: #214e8a;\n}\n\n/* 100萬 ~ 999萬: Gold / Amber */\n.pq-vd-price-val.is-tier-baiwan {\n  color: #8a5300;\n}\n\n/* 1,000萬 ~ 9,999萬: Orange / Coral */\n.pq-vd-price-val.is-tier-qianwan {\n  color: #b5380d;\n}\n\n/* 1億+: Purple / Magenta */\n.pq-vd-price-val.is-tier-yi {\n  color: #771f94;\n}\n\nhtml.night .pq-vd-price-val.is-tier-wan {\n  color: #8cc4ff;\n}\n\nhtml.night .pq-vd-price-val.is-tier-baiwan {\n  color: #f3ca6b;\n}\n\nhtml.night .pq-vd-price-val.is-tier-qianwan {\n  color: #ff9c73;\n}\n\nhtml.night .pq-vd-price-val.is-tier-yi {\n  color: #e0a6ff;\n}\n\n.pq-vd-qty-in {\n  width: 54px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-in {\n  width: 102px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Town Stall Card */\n.pq-vd-stall-card {\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n  overflow: hidden;\n}\n\n.pq-vd-stall-card + .pq-vd-stall-card {\n  margin-top: 6px;\n}\n\n.pq-vd-stall-hd {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-stall-items {\n  display: block;\n  padding: 4px 6px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row {\n  border: 0;\n  border-bottom: 1px dashed var(--pq-vd-border-soft);\n  border-radius: 0;\n  background: transparent;\n  padding: 4px 2px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-stall-ft {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 4px 8px;\n  border-top: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n}\n\n/* Cart Dual-Pane & Meters */\n.pq-vd-meters {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 14px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-meter-box {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-bar {\n  width: 72px;\n  height: 7px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  overflow: hidden;\n}\n\n.pq-vd-bar-fill {\n  height: 100%;\n  background: var(--pq-vd-accent);\n}\n\n.pq-vd-bar-fill.is-warn {\n  background: var(--pq-vd-warn);\n}\n\n.pq-vd-bar-fill.is-danger {\n  background: var(--pq-vd-danger);\n}\n\n.pq-vd-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n  flex: 0 0 auto;\n}\n\n.pq-vd-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-vd-mob-btn.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  font-weight: 700;\n}\n\n.pq-vd-dual {\n  flex: 1 1 0;\n  min-height: 140px;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-vd-item-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n  min-width: 0;\n}\n\n.pq-vd-item-row:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-item-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-item-row-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n.pq-vd-item-row-right {\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-group {\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  text-align: left;\n  padding: 0;\n}\n\n.pq-vd-group-body {\n  display: block;\n  padding: 3px 4px 4px 14px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-group-body > * + * {\n  margin-top: 3px;\n}\n\n/* Ore Purification & Utility Strip */\n.pq-vd-util-strip {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-vd-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-start;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11.5px;\n}\n\n.pq-vd-ore-row > span:first-child {\n  margin-right: auto;\n}\n\n/* Sell & Buying Setup Rows */\n.pq-vd-setup-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-setup-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-setup-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-setup-controls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-mkt-hint {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-log-list {\n  display: block;\n  max-height: 130px;\n  overflow-y: auto;\n  font-size: 11px;\n  margin-top: 4px;\n}\n\n.pq-vd-log-row {\n  padding: 2px 0;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n/* Buying Dual Split */\n.pq-vd-buying-tabs {\n  display: inline-flex;\n  gap: 4px;\n}\n\n/* Item Detail Modal */\n.pq-vd-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-vd-modal {\n  width: min(420px, 100%);\n  max-height: 86dvh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg);\n  color: var(--pq-vd-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-vd-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-vd-border);\n}\n\n.pq-vd-detail-art {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-detail-art[hidden] {\n  display: none !important;\n}\n\n.pq-vd-detail-art img {\n  display: block;\n  max-height: 112px;\n  max-width: 100%;\n  width: auto;\n  height: auto;\n  object-fit: contain;\n}\n\n.pq-vd-detail-art.is-card img {\n  max-height: 192px;\n  border-radius: 3px;\n}\n\n.pq-vd-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-vd-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-spec-cell span {\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-vd-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n/* Mobile & Short Y-Axis Responsive Rules */\n@media (max-width: 780px), (max-height: 620px) {\n  .pq-vd-shell {\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    overflow-x: clip;\n    overflow-y: visible;\n    gap: 4px;\n  }\n\n  .pq-vd-body,\n  .pq-vd-card,\n  .pq-vd-dual {\n    flex: none;\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-x: clip;\n    overflow-y: visible;\n  }\n\n  .pq-vd-scroll {\n    flex: none;\n    min-height: 160px;\n    max-height: clamp(220px, 52dvh, 440px);\n    overflow-y: auto;\n    -webkit-overflow-scrolling: touch;\n  }\n\n  .pq-vd-chip-strip {\n    flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    flex-wrap: nowrap;\n    overflow-x: auto;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    padding-bottom: 2px;\n  }\n\n  .pq-vd-chip-strip > * {\n    flex: 0 0 auto;\n  }\n\n  .pq-vd-card-foot {\n    position: sticky;\n    bottom: 0;\n    z-index: 6;\n  }\n\n  .pq-vd-modal {\n    max-height: 92dvh;\n    padding: 7px 9px;\n  }\n}\n\n@media (max-width: 780px) {\n  .pq-vd-mobile-switch {\n    display: grid;\n  }\n\n  .pq-vd-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n\n  .pq-vd-dual.is-mob-bag .pq-vd-card.is-cart-pane {\n    display: none;\n  }\n\n  .pq-vd-dual.is-mob-cart .pq-vd-card.is-bag-pane {\n    display: none;\n  }\n\n  .pq-vd-search-wrap {\n    flex: 1 1 100%;\n    min-width: 0;\n    width: 100%;\n  }\n\n  .pq-vd-filter-row > select {\n    flex: 1 1 calc(50% - 4px);\n    min-width: 0;\n    max-width: 100%;\n  }\n\n  .pq-vd-listing-row {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 5px;\n  }\n\n  .pq-vd-listing-side {\n    justify-content: space-between;\n    padding-top: 4px;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-price-col {\n    align-items: flex-start;\n  }\n\n  .pq-vd-table,\n  .pq-vd-table.is-nested {\n    min-width: 0;\n    width: 100%;\n    display: block;\n  }\n\n  .pq-vd-table thead {\n    display: none;\n  }\n\n  .pq-vd-table tbody {\n    display: block;\n  }\n\n  .pq-vd-table tbody tr {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    gap: 4px 8px;\n    padding: 6px;\n  }\n\n  .pq-vd-table tbody td {\n    display: block;\n    padding: 0 !important;\n    max-width: none !important;\n    text-align: left !important;\n  }\n\n  .pq-vd-table tbody td.is-col-item {\n    grid-column: 1 / -1;\n  }\n\n  .pq-vd-table tbody td.is-col-price {\n    align-self: center;\n  }\n\n  .pq-vd-table tbody td.is-col-qty {\n    text-align: right !important;\n    align-self: center;\n  }\n\n  .pq-vd-table tbody td.is-col-act {\n    grid-column: 1 / -1;\n    padding-top: 4px !important;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-act-cell {\n    width: 100%;\n    justify-content: flex-end;\n  }\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
@@ -1885,26 +1885,46 @@
   function describePriceDisplay(price) {
     const v = Math.max(0, Math.floor(Number(price) || 0));
     const exact = `${v.toLocaleString()} z`;
+    let tier = "base";
+    if (v >= 1e8) tier = "yi";
+    else if (v >= 1e7) tier = "qianwan";
+    else if (v >= 1e6) tier = "baiwan";
+    else if (v >= 1e4) tier = "wan";
+
+    let zh = exact;
     if (v >= 1e8) {
-      const num = (v / 1e8).toFixed(v % 1e8 === 0 ? 0 : 2).replace(/\.?0+$/, "");
-      return { exact, unit: `${num}億`, tier: "yi" };
+      const yi = Math.floor(v / 1e8);
+      const remAfterYi = v % 1e8;
+      if (remAfterYi === 0) {
+        zh = `${yi.toLocaleString()}億 z`;
+      } else if (remAfterYi % 1e6 === 0) {
+        const dec = (v / 1e8).toFixed(2).replace(/\.?0+$/, "");
+        zh = `${dec}億 z`;
+      } else {
+        const wan = Math.floor(remAfterYi / 1e4);
+        const tail = remAfterYi % 1e4;
+        zh = `${yi.toLocaleString()}億${wan > 0 ? `${wan.toLocaleString()}萬` : ""}${tail > 0 ? tail.toLocaleString() : ""} z`;
+      }
+    } else if (v >= 1e4) {
+      const wan = Math.floor(v / 1e4);
+      const tail = v % 1e4;
+      if (tail === 0) {
+        zh = `${wan.toLocaleString()}萬 z`;
+      } else if (tail % 1000 === 0 && v < 1e7) {
+        const dec = (v / 1e4).toFixed(1).replace(/\.0$/, "");
+        zh = `${dec}萬 z`;
+      } else {
+        zh = `${wan.toLocaleString()}萬${tail.toLocaleString()} z`;
+      }
     }
-    if (v >= 1e7) {
-      const w = v / 1e4;
-      const num = Number.isInteger(w) ? w.toLocaleString() : w.toLocaleString(undefined, { maximumFractionDigits: 1 });
-      return { exact, unit: `${num}萬`, tier: "qianwan" };
-    }
-    if (v >= 1e6) {
-      const w = v / 1e4;
-      const num = Number.isInteger(w) ? w.toLocaleString() : w.toLocaleString(undefined, { maximumFractionDigits: 1 });
-      return { exact, unit: `${num}萬`, tier: "baiwan" };
-    }
-    if (v >= 1e4) {
-      const w = v / 1e4;
-      const num = Number.isInteger(w) ? w.toLocaleString() : w.toLocaleString(undefined, { maximumFractionDigits: 1 });
-      return { exact, unit: `${num}萬`, tier: "wan" };
-    }
-    return { exact, unit: "", tier: "base" };
+
+    const unit = tier === "base" ? "" : zh.replace(/\s*z$/, "");
+    return { exact, zh, unit, tier };
+  }
+
+  function formatPriceByMode(price, mode = "num") {
+    const d = describePriceDisplay(price);
+    return mode === "zh" ? d.zh : d.exact;
   }
 
   function formatOpenedAgo(ts) {
@@ -2567,6 +2587,7 @@
     classifyCategory,
     formatItemLabel,
     describePriceDisplay,
+    formatPriceByMode,
     computeVendTax,
     buildVendingSearchUrl,
     buildBuyingSearchUrl,
@@ -2612,6 +2633,7 @@
   const LS_CART_GROUP = "pq_vd_cart_group_v1";
   const LS_CART_SORT = "pq_vd_cart_sort_v1";
   const LS_BUYING_INC_STORAGE = "pq_vd_buying_inc_st_v1";
+  const LS_PRICE_MODE = "pq_vd_price_mode_v1";
 
   function readLs(key, fallback) {
     try {
@@ -2660,6 +2682,7 @@
     detailArtUrlCache: new Map(),
     useNativeView: false,
     mode: "browse", // "browse" | "cart" | "sell" | "buying"
+    priceMode: readLs(LS_PRICE_MODE, "zh") === "num" ? "num" : "zh", // "num" | "zh"
 
     // Browse tab state
     browseSub: "town", // "town" | "search"
@@ -3776,27 +3799,30 @@
     renderShell();
   }
 
-  function makePriceInlineEl(price, { qty = null, qtyLabel = "剩", isLow = false } = {}) {
+  function makePriceTextEl(price, { isLow = false } = {}) {
     const d = describePriceDisplay(price);
-    const wrap = document.createElement("span");
-    wrap.className = `pq-vd-price-inline is-tier-${d.tier}${isLow ? " is-low" : ""}`;
-    const numEl = document.createElement("span");
-    numEl.className = "pq-vd-price-num";
-    numEl.textContent = d.exact;
-    wrap.append(numEl);
-    if (d.unit) {
-      const uEl = document.createElement("span");
-      uEl.className = `pq-vd-price-unit is-tier-${d.tier}`;
-      uEl.textContent = d.unit;
-      wrap.append(uEl);
+    const el = document.createElement("span");
+    el.className = `pq-vd-price-val is-tier-${d.tier}${isLow ? " is-low" : ""}`;
+    el.textContent = state.priceMode === "zh" ? d.zh : d.exact;
+    el.title = state.priceMode === "zh" ? `精準金額：${d.exact}` : (d.unit ? `約 ${d.zh}` : d.exact);
+    return el;
+  }
+
+  function makeListingTable(headers) {
+    const tbl = document.createElement("table");
+    tbl.className = "pq-vd-table";
+    const thead = document.createElement("thead");
+    const tr = document.createElement("tr");
+    for (const h of headers) {
+      const th = document.createElement("th");
+      th.textContent = h.label;
+      if (h.cls) th.className = h.cls;
+      tr.append(th);
     }
-    if (qty != null) {
-      const qEl = document.createElement("span");
-      qEl.className = "pq-vd-price-qty";
-      qEl.textContent = `${qtyLabel} ${Number(qty).toLocaleString()}`;
-      wrap.append(qEl);
-    }
-    return wrap;
+    thead.append(tr);
+    const tbody = document.createElement("tbody");
+    tbl.append(thead, tbody);
+    return { tbl, tbody };
   }
 
   function renderBrowseTab(body) {
@@ -4190,11 +4216,9 @@
       const townCnt = rows.filter((r) => r.sameTown).length;
       const bar = document.createElement("div");
       bar.className = "pq-vd-stats-bar";
-      const minD = describePriceDisplay(minP);
-      const midD = describePriceDisplay(midP);
       bar.innerHTML = `<span>顯示 <b>${rows.length}</b> 筆（共 ${totalQty.toLocaleString()} 件）</span>`
-        + `<span>最低 <b style="color:var(--pq-vd-ok)">${minD.exact}${minD.unit ? ` (${minD.unit})` : ""}</b></span>`
-        + `<span>中位 <b>${midD.exact}${midD.unit ? ` (${midD.unit})` : ""}</b></span>`
+        + `<span>最低 <b style="color:var(--pq-vd-ok)">${formatPriceByMode(minP, state.priceMode)}</b></span>`
+        + `<span>中位 <b>${formatPriceByMode(midP, state.priceMode)}</b></span>`
         + `<span>本城可買 <b>${townCnt}</b> 筆</span>`
         + (res.total != null ? `<span class="pq-vd-dim">全服符合 ${res.total.toLocaleString()} 筆</span>` : "");
       card.append(bar);
@@ -4206,18 +4230,23 @@
     }
 
     const lowestPrice = Math.min(...rows.map((r) => Number(r.item.price) || Infinity));
-    const frag = document.createDocumentFragment();
+    const { tbl, tbody } = makeListingTable([
+      { label: "道具／攤位", cls: "is-col-item" },
+      { label: "單價", cls: "is-col-price" },
+      { label: "庫存", cls: "is-col-qty" },
+      { label: "購買", cls: "is-col-act" },
+    ]);
+
     for (const r of rows) {
       const { shop, item, key, sameTown } = r;
       const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
-      const meta = getItemMeta(item.itemId, state.catalogs);
       const cards = resolveCardNames(item, state.catalogs);
 
-      const rowEl = document.createElement("div");
-      rowEl.className = `pq-vd-listing-row${sameTown ? " is-match" : ""}`;
+      const tr = document.createElement("tr");
 
-      const main = document.createElement("div");
-      main.className = "pq-vd-listing-main";
+      // Col 1: Item & stall subline
+      const tdItem = document.createElement("td");
+      tdItem.className = "is-col-item";
       const top = document.createElement("div");
       top.className = "pq-vd-row-top";
       top.append(makeItemIconEl(item.itemId));
@@ -4232,8 +4261,6 @@
         cTag.textContent = cards.join("／");
         top.append(cTag);
       }
-      top.append(makePriceInlineEl(item.price, { qty: item.qty, isLow: Number(item.price) === lowestPrice }));
-
       const sub = document.createElement("div");
       sub.className = "pq-vd-submeta";
       const tTag = document.createElement("span");
@@ -4243,14 +4270,29 @@
       if (cooling) {
         const cTag = document.createElement("span");
         cTag.className = "pq-vd-tag is-warn";
-        cTag.textContent = "開張冷卻中";
+        cTag.textContent = "冷卻中";
         sub.append(cTag);
       }
       sub.append(document.createTextNode(`「${shop.title}」— ${shop.vendorName} · ${formatOpenedAgo(shop.openedAt)}`));
-      main.append(top, sub);
+      tdItem.append(top, sub);
 
-      const side = document.createElement("div");
-      side.className = "pq-vd-listing-side";
+      // Col 2: Price
+      const tdPrice = document.createElement("td");
+      tdPrice.className = "is-col-price";
+      tdPrice.dataset.label = "單價";
+      tdPrice.append(makePriceTextEl(item.price, { isLow: Number(item.price) === lowestPrice }));
+
+      // Col 3: Qty
+      const tdQty = document.createElement("td");
+      tdQty.className = "is-col-qty";
+      tdQty.dataset.label = "庫存";
+      tdQty.textContent = `剩 ${Number(item.qty).toLocaleString()}`;
+
+      // Col 4: Actions
+      const tdAct = document.createElement("td");
+      tdAct.className = "is-col-act";
+      const actWrap = document.createElement("div");
+      actWrap.className = "pq-vd-act-cell";
 
       const infoBtn = document.createElement("button");
       infoBtn.type = "button";
@@ -4258,7 +4300,7 @@
       infoBtn.textContent = "i";
       infoBtn.title = "檢視物品資訊與大圖";
       infoBtn.addEventListener("click", () => openDetailModal(item, { price: item.price, vendorName: shop.vendorName, mapId: shop.mapId }));
-      side.append(infoBtn);
+      actWrap.append(infoBtn);
 
       if (sameTown) {
         const curQty = state.searchBuyQty[key] ?? 1;
@@ -4287,18 +4329,19 @@
           }
           void buyFromVendor(shop.vendorId, [{ cartUid: item.cartUid, qty: q, price: item.price }]);
         });
-        side.append(qIn, buyBtn);
+        actWrap.append(qIn, buyBtn);
       } else {
         const tip = document.createElement("span");
         tip.className = "pq-vd-dim";
-        tip.textContent = `需到${townLabel(shop.mapId)}`;
-        side.append(tip);
+        tip.textContent = `到${townLabel(shop.mapId)}`;
+        actWrap.append(tip);
       }
+      tdAct.append(actWrap);
 
-      rowEl.append(main, side);
-      frag.append(rowEl);
+      tr.append(tdItem, tdPrice, tdQty, tdAct);
+      tbody.append(tr);
     }
-    scroll.append(frag);
+    scroll.append(tbl);
 
     const canLoadMore = Boolean(res.truncated && res.maxDepth != null && (res.next || 0) < res.maxDepth);
     if (canLoadMore) {
@@ -4371,8 +4414,13 @@
       hd.append(hdL);
       card.append(hd);
 
-      const list = document.createElement("div");
-      list.className = "pq-vd-stall-items";
+      const { tbl, tbody } = makeListingTable([
+        { label: "道具", cls: "is-col-item" },
+        { label: "單價", cls: "is-col-price" },
+        { label: "剩餘", cls: "is-col-qty" },
+        { label: "購買數量", cls: "is-col-act" },
+      ]);
+      tbl.classList.add("is-nested");
       let stallTotal = 0;
       const orders = [];
 
@@ -4384,10 +4432,9 @@
           orders.push({ cartUid: item.cartUid, qty: pickedQ, price: item.price });
         }
 
-        const rEl = document.createElement("div");
-        rEl.className = "pq-vd-listing-row";
-        const main = document.createElement("div");
-        main.className = "pq-vd-listing-main";
+        const tr = document.createElement("tr");
+        const tdItem = document.createElement("td");
+        tdItem.className = "is-col-item";
         const top = document.createElement("div");
         top.className = "pq-vd-row-top";
         top.append(makeItemIconEl(item.itemId));
@@ -4403,11 +4450,22 @@
           cTag.textContent = cards.join("／");
           top.append(cTag);
         }
-        top.append(makePriceInlineEl(item.price, { qty: item.qty }));
-        main.append(top);
+        tdItem.append(top);
 
-        const side = document.createElement("div");
-        side.className = "pq-vd-listing-side";
+        const tdPrice = document.createElement("td");
+        tdPrice.className = "is-col-price";
+        tdPrice.dataset.label = "單價";
+        tdPrice.append(makePriceTextEl(item.price));
+
+        const tdQty = document.createElement("td");
+        tdQty.className = "is-col-qty";
+        tdQty.dataset.label = "剩餘";
+        tdQty.textContent = `剩 ${Number(item.qty).toLocaleString()}`;
+
+        const tdAct = document.createElement("td");
+        tdAct.className = "is-col-act";
+        const actWrap = document.createElement("div");
+        actWrap.className = "pq-vd-act-cell";
 
         const infoBtn = document.createElement("button");
         infoBtn.type = "button";
@@ -4438,21 +4496,22 @@
           renderShell();
         });
 
-        side.append(infoBtn, qIn, allBtn);
-        rEl.append(main, side);
-        list.append(rEl);
+        actWrap.append(infoBtn, qIn, allBtn);
+        tdAct.append(actWrap);
+        tr.append(tdItem, tdPrice, tdQty, tdAct);
+        tbody.append(tr);
       }
-      card.append(list);
+      card.append(tbl);
 
       const ft = document.createElement("div");
       ft.className = "pq-vd-stall-ft";
       const sumEl = document.createElement("span");
-      sumEl.textContent = stallTotal > 0 ? `小計 ${stallTotal.toLocaleString()} Zeny` : "填寫欲購數量後結帳";
+      sumEl.textContent = stallTotal > 0 ? `小計 ${formatPriceByMode(stallTotal, state.priceMode)}` : "填寫欲購數量後結帳";
       const buyBtn = document.createElement("button");
       buyBtn.type = "button";
       buyBtn.className = "pq-vd-btn is-ok";
       buyBtn.disabled = state.busy || cooling || !orders.length;
-      buyBtn.textContent = stallTotal > 0 ? `購買（${stallTotal.toLocaleString()} z）` : "購買";
+      buyBtn.textContent = stallTotal > 0 ? `購買（${formatPriceByMode(stallTotal, state.priceMode)}）` : "購買";
       buyBtn.addEventListener("click", () => {
         if (stallTotal >= 1000000 && !window.confirm(`確定向「${shop.title}」購買 ${orders.length} 項商品，共花費 ${stallTotal.toLocaleString()} Zeny？`)) {
           return;
@@ -4981,12 +5040,16 @@
       const list = document.createElement("div");
       list.className = "pq-vd-scroll";
       const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
+      const { tbl, tbody } = makeListingTable([
+        { label: "架上商品", cls: "is-col-item" },
+        { label: "單價", cls: "is-col-price" },
+        { label: "剩餘", cls: "is-col-qty" },
+      ]);
       for (const vIt of snap.vend.items || []) {
         const st = cartByUid.get(vIt.cartUid);
-        const row = document.createElement("div");
-        row.className = "pq-vd-listing-row";
-        const main = document.createElement("div");
-        main.className = "pq-vd-listing-main";
+        const tr = document.createElement("tr");
+        const tdItem = document.createElement("td");
+        tdItem.className = "is-col-item";
         const top = document.createElement("div");
         top.className = "pq-vd-row-top";
         if (st) top.append(makeItemIconEl(st.itemId));
@@ -4994,11 +5057,20 @@
         nm.className = "pq-vd-item-name";
         nm.textContent = st ? formatItemLabel(st, state.catalogs) : `#${vIt.cartUid}`;
         if (st) nm.addEventListener("click", () => openDetailModal(st, { price: vIt.price }));
-        top.append(nm, makePriceInlineEl(vIt.price, { qty: vIt.qty }));
-        main.append(top);
-        row.append(main);
-        list.append(row);
+        top.append(nm);
+        tdItem.append(top);
+        const tdPrice = document.createElement("td");
+        tdPrice.className = "is-col-price";
+        tdPrice.dataset.label = "單價";
+        tdPrice.append(makePriceTextEl(vIt.price));
+        const tdQty = document.createElement("td");
+        tdQty.className = "is-col-qty";
+        tdQty.dataset.label = "剩餘";
+        tdQty.textContent = `剩 ${Number(vIt.qty).toLocaleString()}`;
+        tr.append(tdItem, tdPrice, tdQty);
+        tbody.append(tr);
       }
+      list.append(tbl);
       card.append(list);
       body.append(card);
     } else if (vendLv < 1 || snap.buyStore || !snap.cart) {
@@ -5886,16 +5958,21 @@
     if (!lines.length) {
       scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包或倉庫剛好可賣出的道具。" : (inTown || state.buyingSearchResult ? "目前沒有符合條件的收購商店。" : "本城收購商店只在城鎮顯示；可用上方搜尋全服。")}</div>`;
     } else {
-      const frag = document.createDocumentFragment();
+      const { tbl, tbody } = makeListingTable([
+        { label: "收購道具／店家", cls: "is-col-item" },
+        { label: "收購單價", cls: "is-col-price" },
+        { label: "還收／可賣", cls: "is-col-qty" },
+        { label: "賣出", cls: "is-col-act" },
+      ]);
       for (const entry of lines) {
         const { shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown } = entry;
         const key = `${shop.ownerId}:${line.itemId}`;
         const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
-        const row = document.createElement("div");
-        row.className = `pq-vd-listing-row${maxSellTotal > 0 && sameTown ? " is-match" : ""}`;
+        const tr = document.createElement("tr");
 
-        const main = document.createElement("div");
-        main.className = "pq-vd-listing-main";
+        // Col 1: Item & shop info
+        const tdItem = document.createElement("td");
+        tdItem.className = "is-col-item";
         const top = document.createElement("div");
         top.className = "pq-vd-row-top";
         top.append(makeItemIconEl(line.itemId));
@@ -5903,19 +5980,7 @@
         nm.className = "pq-vd-item-name";
         nm.textContent = getItemMeta(line.itemId, state.catalogs).name;
         nm.addEventListener("click", () => openDetailModal({ itemId: line.itemId, qty: line.qty }, { price: line.price }));
-        top.append(nm, makePriceInlineEl(line.price, { qty: line.qty, qtyLabel: "還收", isLow: true }));
-        if (bagQty > 0) {
-          const mTag = document.createElement("span");
-          mTag.className = "pq-vd-tag is-ok";
-          mTag.textContent = `背包 ×${bagQty.toLocaleString()}`;
-          top.append(mTag);
-        }
-        if (storageQty > 0) {
-          const sTag = document.createElement("span");
-          sTag.className = `pq-vd-tag${canUseStorageHere ? " is-ok" : " is-warn"}`;
-          sTag.textContent = `倉庫 ×${storageQty.toLocaleString()}`;
-          top.append(sTag);
-        }
+        top.append(nm);
         const sub = document.createElement("div");
         sub.className = "pq-vd-submeta";
         const tTag = document.createElement("span");
@@ -5928,11 +5993,37 @@
           cTag.textContent = "冷卻中";
           sub.append(cTag);
         }
-        sub.append(document.createTextNode(`「${shop.title}」— ${shop.ownerName} · 預算剩 ${Number(shop.limit || 0).toLocaleString()} z`));
-        main.append(top, sub);
+        sub.append(document.createTextNode(`「${shop.title}」— ${shop.ownerName} · 預算剩 ${formatPriceByMode(shop.limit || 0, state.priceMode)}`));
+        tdItem.append(top, sub);
 
-        const side = document.createElement("div");
-        side.className = "pq-vd-listing-side";
+        // Col 2: Price
+        const tdPrice = document.createElement("td");
+        tdPrice.className = "is-col-price";
+        tdPrice.dataset.label = "單價";
+        tdPrice.append(makePriceTextEl(line.price));
+
+        // Col 3: Remaining & Stock
+        const tdQty = document.createElement("td");
+        tdQty.className = "is-col-qty";
+        tdQty.dataset.label = "還收";
+        const qtyMain = document.createElement("div");
+        qtyMain.textContent = `還收 ${Number(line.qty).toLocaleString()}`;
+        tdQty.append(qtyMain);
+        if (bagQty > 0 || storageQty > 0) {
+          const stockSub = document.createElement("div");
+          stockSub.className = "pq-vd-qty-stock";
+          const parts = [];
+          if (bagQty > 0) parts.push(`包 ${bagQty.toLocaleString()}`);
+          if (storageQty > 0) parts.push(`倉 ${storageQty.toLocaleString()}`);
+          stockSub.textContent = parts.join(" · ");
+          tdQty.append(stockSub);
+        }
+
+        // Col 4: Sell actions
+        const tdAct = document.createElement("td");
+        tdAct.className = "is-col-act";
+        const actWrap = document.createElement("div");
+        actWrap.className = "pq-vd-act-cell";
 
         if (sameTown && maxSellTotal > 0) {
           const curQ = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(state.buyingSellQty[key] ?? maxSellTotal) || 1)));
@@ -5967,26 +6058,27 @@
               qIn.value = String(maxSellBag);
               sellBtn.textContent = "賣出";
             });
-            side.append(bagOnlyBtn);
+            actWrap.append(bagOnlyBtn);
           }
 
           sellBtn.addEventListener("click", () => {
             const q = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(state.buyingSellQty[key] ?? maxSellTotal) || 1)));
             void sellToBuyingStoreWithStorage(shop, line, q);
           });
-          side.append(qIn, sellBtn);
+          actWrap.append(qIn, sellBtn);
         } else {
           const tip = document.createElement("span");
           tip.className = "pq-vd-dim";
           tip.textContent = !sameTown
-            ? `需到${townLabel(shop.mapId)}`
-            : ((bagQty + storageQty) > 0 ? (storageQty > 0 && !canUseStorageHere ? "本城無卡普拉倉庫" : "對方預算不足") : "無乾淨可賣貨");
-          side.append(tip);
+            ? `到${townLabel(shop.mapId)}`
+            : ((bagQty + storageQty) > 0 ? (storageQty > 0 && !canUseStorageHere ? "無卡普拉倉庫" : "預算不足") : "無可賣貨");
+          actWrap.append(tip);
         }
-        row.append(main, side);
-        frag.append(row);
+        tdAct.append(actWrap);
+        tr.append(tdItem, tdPrice, tdQty, tdAct);
+        tbody.append(tr);
       }
-      scroll.append(frag);
+      scroll.append(tbl);
     }
 
     card.append(scroll);
@@ -6446,9 +6538,28 @@
       if (snap?.character?.zeny != null) {
         const zEl = document.createElement("span");
         zEl.className = "pq-vd-zeny-pill";
-        zEl.textContent = `${Number(snap.character.zeny).toLocaleString()} z`;
+        zEl.textContent = formatPriceByMode(snap.character.zeny, state.priceMode);
+        zEl.title = `身上精準 Zeny：${Number(snap.character.zeny).toLocaleString()} z`;
         headR.append(zEl);
       }
+
+      // Price format toggle: 數字 (1,500,000 z) | 文字 (150萬 z)
+      const fmtWrap = document.createElement("span");
+      fmtWrap.className = "pq-vd-fmt-toggle";
+      fmtWrap.title = "切換金額顯示方式：精準數字或中文萬／億";
+      for (const [mId, mLbl] of [["num", "數字"], ["zh", "文字"]]) {
+        const fb = document.createElement("button");
+        fb.type = "button";
+        fb.className = `pq-vd-pill${state.priceMode === mId ? " is-active" : ""}`;
+        fb.textContent = mLbl;
+        fb.addEventListener("click", () => {
+          state.priceMode = mId;
+          writeLs(LS_PRICE_MODE, mId);
+          renderShell();
+        });
+        fmtWrap.append(fb);
+      }
+      headR.append(fmtWrap);
 
       const refBtn = document.createElement("button");
       refBtn.type = "button";

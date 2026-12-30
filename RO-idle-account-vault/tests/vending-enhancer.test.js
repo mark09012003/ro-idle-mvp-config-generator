@@ -223,10 +223,12 @@ test("planBuyingStoreSellFromBagAndStorage splits heavy storage items into weigh
   assert.equal(plan.netProfit, 27920);
 });
 
-test("describePriceDisplay classifies Zeny magnitudes cleanly for at-a-glance reading", () => {
-  assert.deepEqual(V.describePriceDisplay(8500), { exact: "8,500 z", unit: "", tier: "base" });
-  assert.deepEqual(V.describePriceDisplay(250000), { exact: "250,000 z", unit: "25萬", tier: "wan" });
-  assert.deepEqual(V.describePriceDisplay(1500000), { exact: "1,500,000 z", unit: "150萬", tier: "baiwan" });
-  assert.deepEqual(V.describePriceDisplay(25000000), { exact: "25,000,000 z", unit: "2,500萬", tier: "qianwan" });
-  assert.deepEqual(V.describePriceDisplay(150000000), { exact: "150,000,000 z", unit: "1.5億", tier: "yi" });
+test("describePriceDisplay and formatPriceByMode support both exact digits and Chinese 萬/億 text", () => {
+  assert.deepEqual(V.describePriceDisplay(8500), { exact: "8,500 z", zh: "8,500 z", unit: "", tier: "base" });
+  assert.deepEqual(V.describePriceDisplay(250000), { exact: "250,000 z", zh: "25萬 z", unit: "25萬", tier: "wan" });
+  assert.deepEqual(V.describePriceDisplay(1500000), { exact: "1,500,000 z", zh: "150萬 z", unit: "150萬", tier: "baiwan" });
+  assert.deepEqual(V.describePriceDisplay(25000000), { exact: "25,000,000 z", zh: "2,500萬 z", unit: "2,500萬", tier: "qianwan" });
+  assert.deepEqual(V.describePriceDisplay(150000000), { exact: "150,000,000 z", zh: "1.5億 z", unit: "1.5億", tier: "yi" });
+  assert.equal(V.formatPriceByMode(999999, "zh"), "99萬9,999 z");
+  assert.equal(V.formatPriceByMode(999999, "num"), "999,999 z");
 });
