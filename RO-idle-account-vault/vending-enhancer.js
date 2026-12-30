@@ -496,11 +496,11 @@
     };
   }
 
-  // Matches playpq.com FD(): only clean stacks with no extra properties can be sold to buying stores
+  // Matches playpq.com FD(): only clean stacks with no extra properties can be sold to buying stores (supports both bag uid and storage sid)
   function isCleanBuyStoreStack(stack) {
     if (!stack || typeof stack !== "object") return false;
     for (const [k, v] of Object.entries(stack)) {
-      if (k === "uid" || k === "itemId" || k === "qty") continue;
+      if (k === "uid" || k === "sid" || k === "itemId" || k === "qty") continue;
       if (v == null || v === false || v === 0 || (Array.isArray(v) && v.length === 0)) continue;
       return false;
     }
@@ -516,6 +516,20 @@
     return matches[0] || null;
   }
 
+  function findSellableStorageStacks(storage, itemId) {
+    if (!storage || !Array.isArray(storage.items)) return [];
+    return storage.items
+      .filter((it) => Number(it.itemId) === Number(itemId) && isCleanBuyStoreStack(it) && (Number(it.qty) || 0) > 0)
+      .sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0));
+  }
+
+  function getKafraStorageFee(snapshot, storage) {
+    const mapId = String(snapshot?.mapId || "");
+    if (!mapId || !storage?.fees || typeof storage.fees !== "object") return null;
+    const f = storage.fees[mapId];
+    return Number.isFinite(Number(f)) ? Number(f) : null;
+  }
+
   function computeMaxSellToBuyingStore(bagQty, line, shopLimit) {
     const bq = Math.max(0, Math.floor(Number(bagQty) || 0));
     const lq = Math.max(0, Math.floor(Number(line?.qty) || 0));
@@ -525,17 +539,117 @@
     return Math.max(0, Math.min(bq, lq, Math.floor(lim / price)));
   }
 
-  function listBuyingStoreMatches(snapshot, buyingShops) {
+  function planBuyingStoreSellFromBagAndStorage(snapshot, storage, shop, line, requestedQty, catalogs) {
+    const itemId = Number(line?.itemId);
+    const price = Math.max(0, Math.floor(Number(line?.price) || 0));
+    const shopCap = computeMaxSellToBuyingStore(Number.MAX_SAFE_INTEGER, line, shop?.limit);
+    const bagStack = findSellableBagStack(snapshot, itemId);
+    const bagQty = bagStack ? Math.floor(Number(bagStack.qty) || 0) : 0;
+    const storageStacks = findSellableStorageStacks(storage, itemId);
+    const storageQty = storageStacks.reduce((s, it) => s + (Math.floor(Number(it.qty) || 0)), 0);
+    const kafraFee = getKafraStorageFee(snapshot, storage);
+    const canWithdrawStorage = kafraFee !== null && snapshot?.activity !== "dead" && storageQty > 0;
+    const totalAvail = bagQty + (canWithdrawStorage ? storageQty : 0);
+    const maxSellTotal = Math.min(totalAvail, shopCap);
+    const sellQty = Math.min(Math.max(0, Math.floor(Number(requestedQty) || 0)), maxSellTotal);
+    if (sellQty <= 0) {
+      return { ok: false, error: "沒有可賣出的數量", bagQty, storageQty, maxSellTotal };
+    }
+
+    const fromBag = Math.min(sellQty, bagQty);
+    const fromStorage = Math.max(0, sellQty - fromBag);
+    const waves = [];
+
+    if (fromStorage > 0) {
+      if (kafraFee === null) {
+        return { ok: false, error: "目前城鎮沒有卡普拉倉庫，無法從倉庫領出賣出。", bagQty, storageQty, maxSellTotal };
+      }
+      if (snapshot?.activity === "dead") {
+        return { ok: false, error: "角色死亡狀態無法操作倉庫。", bagQty, storageQty, maxSellTotal };
+      }
+      const meta = getItemMeta(itemId, catalogs);
+      const unitW10 = toWeight10(meta.weight);
+      const invCount = Array.isArray(snapshot?.inventory) ? snapshot.inventory.length : 0;
+      // After selling fromBag first, bag weight decreases by fromBag * unitW10, and if all bagQty is sold we free 1 slot
+      const invCountAfterBagSell = invCount - (bagQty > 0 && fromBag === bagQty ? 1 : 0);
+      const hasExistingCleanStack = bagQty > fromBag;
+      if (!hasExistingCleanStack && invCountAfterBagSell >= 100) {
+        return { ok: false, error: "背包格數已滿（100/100），無法從倉庫領出道具。", bagQty, storageQty, maxSellTotal };
+      }
+      const baseWeight10 = Math.max(0, toWeight10(snapshot?.weight ?? 0) - fromBag * unitW10);
+      const maxWeight10 = toWeight10(snapshot?.derived?.weightMax ?? 0);
+      const freeW10 = Math.max(0, maxWeight10 - baseWeight10);
+      const maxPerWave = unitW10 > 0 ? Math.floor(freeW10 / unitW10) : fromStorage;
+      if (maxPerWave < 1) {
+        return { ok: false, error: "角色剩餘負重不足，連 1 個都無法從倉庫領出。", bagQty, storageQty, maxSellTotal };
+      }
+
+      // Slice storageStacks across waves respecting maxPerWave (each wave withdraws then sells immediately!)
+      const pool = storageStacks.map((st) => ({ sid: st.sid, left: Math.floor(Number(st.qty) || 0) }));
+      let remaining = fromStorage;
+      while (remaining > 0) {
+        let waveCap = Math.min(remaining, maxPerWave);
+        const waveItems = [];
+        let waveQty = 0;
+        for (const p of pool) {
+          if (waveCap <= 0) break;
+          if (p.left <= 0) continue;
+          const take = Math.min(p.left, waveCap);
+          waveItems.push({ sid: p.sid, qty: take });
+          p.left -= take;
+          waveCap -= take;
+          waveQty += take;
+          remaining -= take;
+        }
+        if (waveQty <= 0) break;
+        waves.push({ items: waveItems, qty: waveQty });
+      }
+    }
+
+    const withdrawFeeTotal = waves.length * (kafraFee ?? 0);
+    const taxInfo = computeVendTax([{ qty: sellQty, price }]);
+    const zeny = Number(snapshot?.character?.zeny ?? 0);
+    if (waves.length > 0 && zeny < (kafraFee ?? 0) && fromBag === 0) {
+      return { ok: false, error: `身上 Zeny 不足支付首波卡普拉倉庫費（${kafraFee} z）。`, bagQty, storageQty, maxSellTotal };
+    }
+
+    return {
+      ok: true,
+      itemId,
+      price,
+      sellQty,
+      fromBag,
+      fromStorage,
+      bagQty,
+      storageQty,
+      maxSellTotal,
+      waves,
+      kafraFee: kafraFee ?? 0,
+      withdrawFeeTotal,
+      total: taxInfo.total,
+      tax: taxInfo.tax,
+      received: taxInfo.received,
+      netProfit: taxInfo.received - withdrawFeeTotal,
+    };
+  }
+
+  function listBuyingStoreMatches(snapshot, buyingShops, storage = null, { includeStorage = true } = {}) {
     const curMapId = String(snapshot?.mapId || "");
+    const kafraAvailable = includeStorage && getKafraStorageFee(snapshot, storage) !== null && snapshot?.activity !== "dead";
     const results = [];
     for (const shop of Array.isArray(buyingShops) ? buyingShops : []) {
       const sameTown = Boolean(curMapId && shop.mapId === curMapId);
       for (const line of Array.isArray(shop.items) ? shop.items : []) {
         const stack = findSellableBagStack(snapshot, line.itemId);
         const bagQty = stack ? Number(stack.qty) || 0 : 0;
-        const maxSell = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
-        if (maxSell > 0) {
-          results.push({ shop, line, bagQty, maxSell, sameTown });
+        const stStacks = includeStorage ? findSellableStorageStacks(storage, line.itemId) : [];
+        const storageQty = stStacks.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+        const maxSellBag = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
+        const maxSell = computeMaxSellToBuyingStore(bagQty + (kafraAvailable ? storageQty : 0), line, shop.limit);
+        if (maxSell > 0 || (storageQty > 0 && !sameTown)) {
+          if (maxSell > 0) {
+            results.push({ shop, line, bagQty, storageQty, maxSellBag, maxSell, sameTown });
+          }
         }
       }
     }
@@ -789,7 +903,10 @@
     summarizeMarketPrices,
     isCleanBuyStoreStack,
     findSellableBagStack,
+    findSellableStorageStacks,
+    getKafraStorageFee,
     computeMaxSellToBuyingStore,
+    planBuyingStoreSellFromBagAndStorage,
     listBuyingStoreMatches,
     listOpenBuyingCandidates,
     computeCartRemainingTakeQty,
@@ -823,6 +940,7 @@
   const LS_BUY_TEMPLATES = "pq_vd_buy_tpl_v1";
   const LS_CART_GROUP = "pq_vd_cart_group_v1";
   const LS_CART_SORT = "pq_vd_cart_sort_v1";
+  const LS_BUYING_INC_STORAGE = "pq_vd_buying_inc_st_v1";
 
   function readLs(key, fallback) {
     try {
@@ -856,6 +974,8 @@
   const state = {
     charId: "",
     snapshot: null,
+    storage: null,
+    storageFetching: null,
     guard: {},
     heldItemsById: new Map(),
     catalogs: null,
@@ -916,6 +1036,10 @@
 
     // Buying Store tab state
     buyingSub: "browse", // "browse" | "mine"
+    buyingIncludeStorage: readLs(LS_BUYING_INC_STORAGE, "1") !== "0",
+    buyingRunning: false,
+    buyingCancelled: false,
+    buyingProgressText: "",
     buyingTownShops: [],
     buyingTownCut: null,
     buyingTownMapId: "",
@@ -1308,6 +1432,30 @@
     } catch {}
   }
 
+  async function fetchStorage(force = false) {
+    if (!force && state.storage) return state.storage;
+    if (state.storageFetching) return state.storageFetching;
+    state.storageFetching = (async () => {
+      try {
+        const res = await fetch("/api/storage", {
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) return state.storage;
+        const data = await res.json().catch(() => ({}));
+        ingestHeldItems(data, data?.storage);
+        if (data?.storage && typeof data.storage === "object") {
+          state.storage = data.storage;
+          renderShell();
+        }
+      } catch {}
+      return state.storage;
+    })().finally(() => {
+      state.storageFetching = null;
+    });
+    return state.storageFetching;
+  }
+
   async function sendCommand(command, { maxAttempts = 3 } = {}) {
     const cid = await resolveCharId();
     if (!cid) throw new Error("找不到目前角色 ID");
@@ -1333,6 +1481,7 @@
         const snap = body?.view?.snapshot || body?.snapshot || null;
         ingestHeldItems(body, body?.view, snap);
         if (snap) state.snapshot = snap;
+        if (body?.storage && typeof body.storage === "object") state.storage = body.storage;
         return body;
       }
       const code = String(body?.code || "");
@@ -1551,44 +1700,124 @@
     }
   }
 
-  async function sellToBuyingStore(ownerId, orders) {
-    if (state.busy || !orders.length) return;
+  async function sellToBuyingStoreRaw(cid, ownerId, orders) {
+    const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/buying/sell`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-ro-client": "1" },
+      body: JSON.stringify({ ownerId, orders }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await res.text();
+    let body = {};
+    try { body = text ? JSON.parse(text) : {}; } catch {}
+    if (!res.ok) {
+      const err = new Error(body?.message || body?.error || `賣出失敗 (HTTP ${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    const tax = Number(body?.result?.tax || 0);
+    const recv = Number(body?.result?.received ?? (Number(body?.result?.paid || 0) - tax));
+    return { body, tax, recv };
+  }
+
+  async function sellToBuyingStoreWithStorage(shop, line, requestedQty) {
+    if (state.busy || state.buyingRunning) return;
     const cid = await resolveCharId();
     if (!cid) return;
+
+    if (state.buyingIncludeStorage && !state.storage) {
+      await fetchStorage(true);
+    }
+    const plan = planBuyingStoreSellFromBagAndStorage(
+      state.snapshot,
+      state.buyingIncludeStorage ? state.storage : null,
+      shop,
+      line,
+      requestedQty,
+      state.catalogs,
+    );
+    if (!plan.ok) {
+      setStatus(plan.error || "無法賣出給收購商店", "error");
+      return;
+    }
+
+    const itemName = getItemMeta(line.itemId, state.catalogs).name;
+    if (plan.fromStorage > 0) {
+      const parts = [];
+      if (plan.fromBag > 0) parts.push(`・背包直接賣：${plan.fromBag.toLocaleString()} 個`);
+      parts.push(`・倉庫自動分 ${plan.waves.length} 波領出並賣：${plan.fromStorage.toLocaleString()} 個（倉庫費 ${plan.withdrawFeeTotal.toLocaleString()} z）`);
+      if (plan.tax > 0) parts.push(`・預估交易稅：${plan.tax.toLocaleString()} z`);
+      parts.push(`・預計淨實收：${plan.netProfit.toLocaleString()} Zeny`);
+      const ok = window.confirm(`確定賣出 ${itemName} ×${plan.sellQty.toLocaleString()} 給「${shop.title}」？\n${parts.join("\n")}`);
+      if (!ok) return;
+    }
+
     state.busy = true;
+    state.buyingRunning = true;
+    state.buyingCancelled = false;
+    state.buyingProgressText = "";
     renderShell();
+
+    let totalSold = 0;
+    let totalRecv = 0;
+    let totalTax = 0;
+    let totalFee = 0;
     try {
-      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/buying/sell`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json", "x-ro-client": "1" },
-        body: JSON.stringify({ ownerId, orders }),
-        signal: AbortSignal.timeout(15000),
-      });
-      const text = await res.text();
-      let body = {};
-      try { body = text ? JSON.parse(text) : {}; } catch {}
-      if (!res.ok) {
-        if (res.status === 409) {
-          setStatus(`收購商店內容已變更（${body?.message || "請重新確認"}），已重新整理`, "warn");
-          await Promise.all([fetchTownBuyingShops(true), state.buyingSearchResult ? runBuyingSearch() : Promise.resolve()]);
-          return;
-        }
-        throw new Error(body?.message || body?.error || `賣出失敗 (HTTP ${res.status})`);
+      // Step 1: sell from bag first to free weight & slot
+      if (plan.fromBag > 0) {
+        state.buyingProgressText = `正在從背包賣出 ${itemName} ×${plan.fromBag.toLocaleString()}…`;
+        renderShell();
+        const r = await sellToBuyingStoreRaw(cid, shop.ownerId, [{ itemId: line.itemId, qty: plan.fromBag, price: line.price }]);
+        totalSold += plan.fromBag;
+        totalRecv += r.recv;
+        totalTax += r.tax;
       }
-      const tax = Number(body?.result?.tax || 0);
-      const recv = Number(body?.result?.received ?? (Number(body?.result?.paid || 0) - tax));
-      setStatus(`賣出完成，實收 ${recv.toLocaleString()} Zeny${tax ? `（扣稅 ${tax.toLocaleString()}）` : ""}`, "ok");
+
+      // Step 2: withdraw wave from storage -> immediately sell wave to buying store
+      for (let i = 0; i < plan.waves.length; i += 1) {
+        if (state.buyingCancelled) break;
+        const w = plan.waves[i];
+        state.buyingProgressText = `第 ${i + 1}/${plan.waves.length} 波：從倉庫領出 ${w.qty.toLocaleString()} 個…`;
+        renderShell();
+        await sendCommand({ type: "storageWithdraw", items: w.items }, { maxAttempts: 1 });
+        totalFee += plan.kafraFee;
+
+        state.buyingProgressText = `第 ${i + 1}/${plan.waves.length} 波：正在賣出 ${w.qty.toLocaleString()} 個…`;
+        renderShell();
+        const r = await sellToBuyingStoreRaw(cid, shop.ownerId, [{ itemId: line.itemId, qty: w.qty, price: line.price }]);
+        totalSold += w.qty;
+        totalRecv += r.recv;
+        totalTax += r.tax;
+      }
+
+      const cancelNote = state.buyingCancelled ? "（已手動停止）" : "";
+      const feeNote = totalFee > 0 ? `，倉庫費 ${totalFee.toLocaleString()}` : "";
+      const taxNote = totalTax > 0 ? `，稅 ${totalTax.toLocaleString()}` : "";
+      setStatus(
+        `賣出 ${itemName} ×${totalSold.toLocaleString()} 完成${cancelNote}，實收 ${totalRecv.toLocaleString()} Zeny${taxNote || feeNote ? `（${(taxNote + feeNote).replace(/^，/, "")}）` : ""}`,
+        state.buyingCancelled ? "warn" : "ok",
+        5500,
+      );
       state.buyingSellQty = {};
+    } catch (err) {
+      const doneNote = totalSold > 0 ? `（已完成 ${totalSold.toLocaleString()} 個、實收 ${totalRecv.toLocaleString()} z）` : "";
+      if (err?.status === 409) {
+        setStatus(`收購商店內容已變更（${err.message}）${doneNote}，已重新整理`, "warn", 6000);
+      } else {
+        setStatus(`賣出中止：${err?.message || String(err)}${doneNote}`, "error", 6000);
+      }
+    } finally {
+      state.busy = false;
+      state.buyingRunning = false;
+      state.buyingCancelled = false;
+      state.buyingProgressText = "";
       await Promise.all([
         fetchFreshSnapshot(),
+        plan.fromStorage > 0 ? fetchStorage(true) : Promise.resolve(),
         fetchTownBuyingShops(true),
         state.buyingSearchResult ? runBuyingSearch() : Promise.resolve(),
       ]);
-    } catch (err) {
-      setStatus(`賣出失敗：${err?.message || String(err)}`, "error");
-    } finally {
-      state.busy = false;
       renderShell();
     }
   }
@@ -3832,16 +4061,51 @@
     const subR = document.createElement("div");
     subR.className = "pq-vd-card-tools";
     if (state.buyingSub === "browse") {
+      const incStLbl = document.createElement("label");
+      incStLbl.className = "pq-vd-check-lbl";
+      const incStCb = document.createElement("input");
+      incStCb.type = "checkbox";
+      incStCb.checked = state.buyingIncludeStorage;
+      incStCb.disabled = state.buyingRunning;
+      incStCb.addEventListener("change", () => {
+        state.buyingIncludeStorage = incStCb.checked;
+        writeLs(LS_BUYING_INC_STORAGE, state.buyingIncludeStorage ? "1" : "0");
+        if (state.buyingIncludeStorage && !state.storage) void fetchStorage(true);
+        else renderShell();
+      });
+      incStLbl.append(incStCb, document.createTextNode("含倉庫道具"));
+
       const refBtn = document.createElement("button");
       refBtn.type = "button";
       refBtn.className = "pq-vd-pill";
-      refBtn.disabled = state.buyingTownLoading;
-      refBtn.textContent = state.buyingTownLoading ? "讀取中…" : "重新整理本城";
-      refBtn.addEventListener("click", () => void fetchTownBuyingShops(true));
-      subR.append(refBtn);
+      refBtn.disabled = state.buyingTownLoading || state.buyingRunning;
+      refBtn.textContent = state.buyingTownLoading ? "讀取中…" : "重新整理";
+      refBtn.addEventListener("click", () => {
+        void fetchTownBuyingShops(true);
+        if (state.buyingIncludeStorage) void fetchStorage(true);
+      });
+      subR.append(incStLbl, refBtn);
     }
     topStrip.append(subL, subR);
     body.append(topStrip);
+
+    if (state.buyingRunning && state.buyingProgressText) {
+      const prog = document.createElement("div");
+      prog.className = "pq-vd-status is-warn";
+      prog.style.display = "flex";
+      prog.style.alignItems = "center";
+      prog.style.justifyContent = "space-between";
+      prog.style.gap = "8px";
+      const pTxt = document.createElement("span");
+      pTxt.textContent = state.buyingProgressText;
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "pq-vd-pill is-danger";
+      stopBtn.textContent = "停止";
+      stopBtn.addEventListener("click", () => { state.buyingCancelled = true; });
+      prog.append(pTxt, stopBtn);
+      body.append(prog);
+    }
 
     if (state.buyingSub === "mine") {
       renderMyBuyingStore(body, snap, inTown);
@@ -3893,12 +4157,17 @@
     sBtn.addEventListener("click", () => void runBuyingSearch());
 
     const activeShops = state.buyingSearchResult ? state.buyingSearchResult.shops : state.buyingTownShops;
-    const matchCount = listBuyingStoreMatches(snap, activeShops).length;
+    const activeStorage = state.buyingIncludeStorage ? state.storage : null;
+    const kafraFeeHere = getKafraStorageFee(snap, activeStorage);
+    const canUseStorageHere = state.buyingIncludeStorage && kafraFeeHere !== null && snap.activity !== "dead";
+    const matchCount = listBuyingStoreMatches(snap, activeShops, activeStorage, { includeStorage: state.buyingIncludeStorage }).length;
 
     const matchBtn = document.createElement("button");
     matchBtn.type = "button";
     matchBtn.className = `pq-vd-chip${state.buyingOnlyMatch ? " is-active" : ""}`;
-    matchBtn.textContent = `只看身上有貨可賣 (${matchCount})`;
+    matchBtn.textContent = state.buyingIncludeStorage
+      ? `只看背包／倉庫可賣 (${matchCount})`
+      : `只看身上有貨可賣 (${matchCount})`;
     matchBtn.addEventListener("click", () => {
       state.buyingOnlyMatch = !state.buyingOnlyMatch;
       renderShell();
@@ -3932,24 +4201,27 @@
       for (const line of shop.items || []) {
         const stack = findSellableBagStack(snap, line.itemId);
         const bagQty = stack ? Number(stack.qty) || 0 : 0;
-        const maxSell = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
-        if (state.buyingOnlyMatch && maxSell <= 0) continue;
-        lines.push({ shop, line, bagQty, maxSell, sameTown: shop.mapId === curMapId });
+        const stStacks = state.buyingIncludeStorage ? findSellableStorageStacks(state.storage, line.itemId) : [];
+        const storageQty = stStacks.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+        const maxSellBag = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
+        const maxSellTotal = computeMaxSellToBuyingStore(bagQty + (canUseStorageHere ? storageQty : 0), line, shop.limit);
+        if (state.buyingOnlyMatch && maxSellTotal <= 0) continue;
+        lines.push({ shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown: shop.mapId === curMapId });
       }
     }
-    // Sort: matching sellable first (if browsing town), then highest buy price
-    lines.sort((a, b) => Number(b.maxSell > 0 && b.sameTown) - Number(a.maxSell > 0 && a.sameTown) || (b.line.price - a.line.price));
+    // Sort: matching sellable in current town first, then highest buy price
+    lines.sort((a, b) => Number(b.maxSellTotal > 0 && b.sameTown) - Number(a.maxSellTotal > 0 && a.sameTown) || (b.line.price - a.line.price));
 
     if (!lines.length) {
-      scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包剛好可賣出的道具。" : (inTown || state.buyingSearchResult ? "目前沒有符合條件的收購商店。" : "本城收購商店只在城鎮顯示；可用上方搜尋全服。")}</div>`;
+      scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包或倉庫剛好可賣出的道具。" : (inTown || state.buyingSearchResult ? "目前沒有符合條件的收購商店。" : "本城收購商店只在城鎮顯示；可用上方搜尋全服。")}</div>`;
     } else {
       const frag = document.createDocumentFragment();
       for (const entry of lines) {
-        const { shop, line, bagQty, maxSell, sameTown } = entry;
+        const { shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown } = entry;
         const key = `${shop.ownerId}:${line.itemId}`;
         const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
         const row = document.createElement("div");
-        row.className = `pq-vd-listing-row${maxSell > 0 && sameTown ? " is-match" : ""}`;
+        row.className = `pq-vd-listing-row${maxSellTotal > 0 && sameTown ? " is-match" : ""}`;
 
         const main = document.createElement("div");
         main.className = "pq-vd-listing-main";
@@ -3961,11 +4233,17 @@
         nm.textContent = getItemMeta(line.itemId, state.catalogs).name;
         nm.addEventListener("click", () => openDetailModal({ itemId: line.itemId, qty: line.qty }, { price: line.price }));
         top.append(nm);
-        if (maxSell > 0) {
+        if (bagQty > 0) {
           const mTag = document.createElement("span");
           mTag.className = "pq-vd-tag is-ok";
-          mTag.textContent = `身上可賣 ×${maxSell}`;
+          mTag.textContent = `背包 ×${bagQty.toLocaleString()}`;
           top.append(mTag);
+        }
+        if (storageQty > 0) {
+          const sTag = document.createElement("span");
+          sTag.className = `pq-vd-tag${canUseStorageHere ? " is-ok" : " is-warn"}`;
+          sTag.textContent = `倉庫 ×${storageQty.toLocaleString()}`;
+          top.append(sTag);
         }
         const tTag = document.createElement("span");
         tTag.className = `pq-vd-tag${sameTown ? " is-ok" : ""}`;
@@ -3990,32 +4268,53 @@
           + `<span class="pq-vd-dim">還收 ${Number(line.qty).toLocaleString()}</span>`;
         side.append(pCol);
 
-        if (sameTown && maxSell > 0) {
-          const curQ = Math.max(1, Math.min(maxSell, Math.floor(Number(state.buyingSellQty[key] ?? maxSell) || 1)));
+        if (sameTown && maxSellTotal > 0) {
+          const curQ = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(state.buyingSellQty[key] ?? maxSellTotal) || 1)));
+          const usesStorage = curQ > bagQty;
           const qIn = document.createElement("input");
           qIn.type = "number";
           qIn.className = "pq-vd-in pq-vd-qty-in";
-          qIn.min = "1"; qIn.max = String(maxSell);
+          qIn.min = "1"; qIn.max = String(maxSellTotal);
           qIn.value = String(curQ);
-          qIn.disabled = state.busy || cooling;
-          qIn.addEventListener("input", () => {
-            state.buyingSellQty[key] = Math.max(1, Math.min(maxSell, Math.floor(Number(qIn.value) || 1)));
-          });
+          qIn.disabled = state.busy || state.buyingRunning || cooling;
 
           const sellBtn = document.createElement("button");
           sellBtn.type = "button";
           sellBtn.className = "pq-vd-pill is-ok";
-          sellBtn.disabled = state.busy || cooling;
-          sellBtn.textContent = "賣出";
+          sellBtn.disabled = state.busy || state.buyingRunning || cooling;
+          sellBtn.textContent = usesStorage ? "領倉並賣" : "賣出";
+
+          qIn.addEventListener("input", () => {
+            const v = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(qIn.value) || 1)));
+            state.buyingSellQty[key] = v;
+            sellBtn.textContent = v > bagQty ? "領倉並賣" : "賣出";
+          });
+
+          if (maxSellBag > 0 && maxSellTotal > maxSellBag) {
+            const bagOnlyBtn = document.createElement("button");
+            bagOnlyBtn.type = "button";
+            bagOnlyBtn.className = "pq-vd-pill";
+            bagOnlyBtn.disabled = state.busy || state.buyingRunning || cooling;
+            bagOnlyBtn.textContent = `只賣包(${maxSellBag})`;
+            bagOnlyBtn.addEventListener("click", () => {
+              state.buyingSellQty[key] = maxSellBag;
+              qIn.value = String(maxSellBag);
+              sellBtn.textContent = "賣出";
+            });
+            side.append(bagOnlyBtn);
+          }
+
           sellBtn.addEventListener("click", () => {
-            const q = Math.max(1, Math.min(maxSell, Math.floor(Number(state.buyingSellQty[key] ?? maxSell) || 1)));
-            void sellToBuyingStore(shop.ownerId, [{ itemId: line.itemId, qty: q, price: line.price }]);
+            const q = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(state.buyingSellQty[key] ?? maxSellTotal) || 1)));
+            void sellToBuyingStoreWithStorage(shop, line, q);
           });
           side.append(qIn, sellBtn);
         } else {
           const tip = document.createElement("span");
           tip.className = "pq-vd-dim";
-          tip.textContent = !sameTown ? `需到${townLabel(shop.mapId)}` : (bagQty > 0 ? "對方預算不足" : "背包無乾淨可賣貨");
+          tip.textContent = !sameTown
+            ? `需到${townLabel(shop.mapId)}`
+            : ((bagQty + storageQty) > 0 ? (storageQty > 0 && !canUseStorageHere ? "本城無卡普拉倉庫" : "對方預算不足") : "無乾淨可賣貨");
           side.append(tip);
         }
         row.append(main, side);
@@ -4426,7 +4725,9 @@
       const snap = state.snapshot;
       const curMapId = snap?.mapId || "";
       const inTown = isInTown(curMapId);
-      const buyMatches = snap ? listBuyingStoreMatches(snap, state.buyingTownShops).length : 0;
+      const buyMatches = snap
+        ? listBuyingStoreMatches(snap, state.buyingTownShops, state.buyingIncludeStorage ? state.storage : null, { includeStorage: state.buyingIncludeStorage }).length
+        : 0;
 
       // Top Unified Header
       const header = document.createElement("div");
@@ -4464,7 +4765,10 @@
         b.addEventListener("click", () => {
           state.mode = id;
           if (id === "browse" && state.townStallsMapId !== curMapId) void fetchTownStalls(true);
-          if (id === "buying" && state.buyingTownMapId !== curMapId) void fetchTownBuyingShops(true);
+          if (id === "buying") {
+            if (state.buyingTownMapId !== curMapId) void fetchTownBuyingShops(true);
+            if (state.buyingIncludeStorage && !state.storage) void fetchStorage(true);
+          }
           renderShell();
         });
         tabs.append(b);
@@ -4487,7 +4791,10 @@
       refBtn.addEventListener("click", () => {
         void fetchFreshSnapshot();
         if (state.mode === "browse") void fetchTownStalls(true);
-        else if (state.mode === "buying") void fetchTownBuyingShops(true);
+        else if (state.mode === "buying") {
+          void fetchTownBuyingShops(true);
+          if (state.buyingIncludeStorage) void fetchStorage(true);
+        }
       });
 
       const nativeBtn = document.createElement("button");
@@ -4583,7 +4890,10 @@
         void fetchGuard();
         void fetchFreshSnapshot().then(() => {
           if (state.mode === "browse") void fetchTownStalls(true);
-          else if (state.mode === "buying") void fetchTownBuyingShops(true);
+          else if (state.mode === "buying") {
+            void fetchTownBuyingShops(true);
+            if (state.buyingIncludeStorage) void fetchStorage(true);
+          }
         });
       } else {
         syncNativeVisibility();

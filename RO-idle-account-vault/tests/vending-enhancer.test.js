@@ -186,3 +186,39 @@ test("groupSellEntries, setSellGroupSelection, and applyBatchPriceToSellPicked e
   assert.equal(picked[3], undefined);
   assert.equal(picked[4].price, 999999);
 });
+
+test("planBuyingStoreSellFromBagAndStorage splits heavy storage items into weight-aware waves", () => {
+  // Character has 100w remaining weight (after selling 2 bag items of 20w each -> 140w free -> 7 items per wave!)
+  const snap = {
+    mapId: "prontera",
+    weight: 900,
+    derived: { weightMax: 1000 },
+    character: { zeny: 5000 },
+    equipment: {},
+    inventory: [
+      { uid: 1, itemId: 756, qty: 2 }, // 20w each -> 40w freed when sold first
+    ],
+  };
+  const storage = {
+    fees: { prontera: 40 },
+    items: [
+      { sid: 10, itemId: 756, qty: 12 }, // clean storage stack
+      { sid: 11, itemId: 756, qty: 5, locked: true }, // locked -> ignored
+    ],
+  };
+  const shop = { ownerId: 50, mapId: "prontera", limit: 100000 };
+  const line = { itemId: 756, qty: 20, price: 2000 };
+
+  // Want to sell all 14 clean items (2 bag + 12 storage):
+  // After selling 2 bag items: free weight = 140w -> max 7 per wave -> Wave 1: 7, Wave 2: 5!
+  const plan = V.planBuyingStoreSellFromBagAndStorage(snap, storage, shop, line, 14, mockCatalogs);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.sellQty, 14);
+  assert.equal(plan.fromBag, 2);
+  assert.equal(plan.fromStorage, 12);
+  assert.equal(plan.waves.length, 2);
+  assert.deepEqual(plan.waves.map((w) => w.qty), [7, 5]);
+  assert.equal(plan.withdrawFeeTotal, 80); // 2 waves * 40z
+  assert.equal(plan.received, 28000);
+  assert.equal(plan.netProfit, 27920);
+});
