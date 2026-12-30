@@ -8,8 +8,8 @@ import {
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-6a36eff17-2";
-import { createSkillFxEngine } from "./skill-fx.js?v=pq-6a36eff17-2";
+} from "./resource-pack.js?v=pq-09f4f4145-1";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-09f4f4145-1";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -18,7 +18,7 @@ const PLAYER_Y = 176;
 const MOB_X = 462;
 const MOB_Y = 176;
 const DUMMY_MONSTER_ID = 999999;
-const DUMMY_SPRITE_URL = new URL("./training-dummy.png?v=pq-6a36eff17-7", import.meta.url).href;
+const DUMMY_SPRITE_URL = new URL("./training-dummy.png?v=pq-09f4f4145-1", import.meta.url).href;
 let dummySpritePromise = null;
 let dummySpriteImg = null;
 

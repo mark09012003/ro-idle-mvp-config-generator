@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-6a36eff17-9";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-6a36eff17-2";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-6a36eff17-9";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-6a36eff17-2";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-09f4f4145-1";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-09f4f4145-1";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-09f4f4145-1";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-09f4f4145-1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -6741,7 +6741,7 @@ function updateMonsterPreview() {
     const row = document.createElement("div");
     row.style.cssText = "display:flex;align-items:center;gap:10px;";
     const thumb = document.createElement("img");
-    thumb.src = "./training-dummy.png?v=pq-6a36eff17-7";
+    thumb.src = "./training-dummy.png?v=pq-09f4f4145-1";
     thumb.alt = "測試用木樁";
     thumb.width = 34;
     thumb.height = 44;

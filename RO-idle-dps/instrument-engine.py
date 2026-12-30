@@ -97,17 +97,17 @@ replace_once("  if (!devoted) c.hp = Math.max(hpFloor(s), c.hp - damage);", """ 
 replace_once("""      note({ result: out.kind === 'hit' ? 'hit' : 'miss', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits } : {}) });
       if (dmg > 0 && eff.drain) m.hp = Math.min(base.hp, m.hp + dmg);
       plagiarize(s, emit, e.skill, e.lv, dmg);
-      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill)) return;""", """      note({ result: out.kind === 'hit' ? 'hit' : 'miss', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits } : {}) });
+      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill, { d, lv: e.lv, hits: out.kind === 'hit' ? out.hits ?? 1 : 1 })) return;""", """      note({ result: out.kind === 'hit' ? 'hit' : 'miss', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits } : {}) });
       if (dmg > 0 && eff.drain) m.hp = Math.min(base.hp, m.hp + dmg);
       plagiarize(s, emit, e.skill, e.lv, dmg);
       pendingHitMeta.set(s, { attackType: longRange ? '遠程物理技能' : '近戰物理技能', element, rawDamage: raw });
-      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill)) return;""")
+      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill, { d, lv: e.lv, hits: out.kind === 'hit' ? out.hits ?? 1 : 1 })) return;""")
 
-replace_once("      note({ result: 'hit', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits * waves } : waves > 1 ? { hits: waves } : {}) });\n      if (dmg > 0 && eff.drain) m.hp = Math.min(base.hp, m.hp + dmg);\n      plagiarize(s, emit, e.skill, e.lv, dmg);\n      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill)) return;", """      note({ result: 'hit', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits * waves } : waves > 1 ? { hits: waves } : {}) });
+replace_once("      note({ result: 'hit', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits * waves } : waves > 1 ? { hits: waves } : {}) });\n      if (dmg > 0 && eff.drain) m.hp = Math.min(base.hp, m.hp + dmg);\n      plagiarize(s, emit, e.skill, e.lv, dmg);\n      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill, { d, lv: e.lv, hits: out.kind === 'hit' ? out.hits ?? 1 : 1 })) return;", """      note({ result: 'hit', damage: dmg, ...(out.kind === 'hit' && out.hits ? { hits: out.hits * waves } : waves > 1 ? { hits: waves } : {}) });
       if (dmg > 0 && eff.drain) m.hp = Math.min(base.hp, m.hp + dmg);
       plagiarize(s, emit, e.skill, e.lv, dmg);
       pendingHitMeta.set(s, { attackType: '魔法技能', element, rawDamage: total });
-      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill)) return;""")
+      if (damagePlayer(s, emit, dmg, m.monsterId, e.skill, { d, lv: e.lv, hits: out.kind === 'hit' ? out.hits ?? 1 : 1 })) return;""")
 
 replace_once("""  c.hp = Math.max(hpFloor(s), c.hp - damage);
   noteBigHit(s, damage);""", """  const __meta = pendingHitMeta.get(s);
