@@ -1402,6 +1402,37 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
   }
 
+  function initialStorageView() {
+    return {
+      mode: "storage", // "storage" | "mail"
+      mobilePane: "storage", // "bag" | "storage" on narrow screens
+      // Shared storage filters
+      query: "",
+      queryDraft: "",
+      category: "all",
+      favOnly: false,
+      pinnedOnly: false,
+      lockFilter: "all",
+      traitFilter: "all",
+      expandedGroups: new Set(),
+      // Selections
+      depPicked: {}, // uid -> qty
+      wdPicked: {},  // sid -> qty
+      depAnchor: null,
+      wdAnchor: null,
+      sellMode: false,
+      sellHideUnsellable: true,
+      zenyInput: "",
+    };
+  }
+
+  function resetStorageView() {
+    Object.assign(state, initialStorageView(), {
+      detailModalItem: null, guardModalOpen: false, pinModalOpen: false,
+      pinSearchDraft: "", pinSearchQuery: "", sellConfirmModal: null,
+    });
+  }
+
   const state = {
     charId: "",
     snapshot: null,
@@ -1427,28 +1458,10 @@
     iconUrlCache: new Map(),
     detailArtUrlCache: new Map(),
     useNativeView: false,
-    mode: "storage", // "storage" | "mail"
-    mobilePane: "storage", // "bag" | "storage" on narrow screens
-    // Shared storage filters
-    query: "",
-    queryDraft: "",
-    category: "all",
-    favOnly: false,
-    pinnedOnly: false,
     pinnedItemIds: normalizePinnedItemIds(readJsonLs(LS_PINNED_ITEMS, [])),
-    lockFilter: "all",
-    traitFilter: "all",
     groupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
     sortBy: readLs(LS_SORT_BY, DEFAULT_STORAGE_SORT),
-    expandedGroups: new Set(),
-    // Selections
-    depPicked: {}, // uid -> qty
-    wdPicked: {},  // sid -> qty
-    depAnchor: null,
-    wdAnchor: null,
-    sellMode: false,
-    sellHideUnsellable: true,
-    zenyInput: "",
+    ...initialStorageView(),
     // Mail state
     mailTo: (readJsonLs(LS_RECENT_MAIL_TO, [])[0] || ""),
     recentRecipients: readJsonLs(LS_RECENT_MAIL_TO, []),
@@ -5253,6 +5266,7 @@
       btn.className = "pq-st-btn is-primary";
       btn.textContent = "切回強化倉庫介面";
       btn.addEventListener("click", () => {
+        resetStorageView();
         state.useNativeView = false;
         syncNativeVisibility();
         renderMountedShells();
@@ -5299,6 +5313,7 @@
         b.append(sp);
       }
       b.addEventListener("click", () => {
+        if (id === "storage" && state.mode !== id) resetStorageView();
         state.mode = id;
         if (id === "mail") {
           void fetchMail();
@@ -5526,6 +5541,7 @@
       if (state.mountedStorageContainer !== container || !state.mountedStorageShell?.isConnected) {
         state.enhancing = true;
         try {
+          resetStorageView();
           container.setAttribute("data-pq-storage-root", "1");
           const old = container.querySelector(":scope > [data-pq-storage-shell]");
           if (old) old.remove();
@@ -5603,7 +5619,7 @@
       ingestHeldItems(msg, msg.snapshot);
       state.snapshot = msg.snapshot;
       if (charChanged) {
-        state.depPicked = {};
+        resetStorageView();
         state.mailPicked = {};
         state.mail = null;
         state.mailLoadedCharId = "";
