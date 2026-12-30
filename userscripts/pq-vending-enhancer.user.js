@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.47
+// @version      1.44.50
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -1655,6 +1655,11 @@
   const MAX_BUY_STORE_ITEMS = 5;
   const MAX_STACK = 30000;
   const MAX_PRICE = 100000000000;
+  const WARP_FEE_TOWN = 1000;
+  const WARP_FEE_FREE_MAX_LV = 50;
+  const BLUE_GEMSTONE_ID = 717;
+  const BLUE_GEMSTONE_PRICE = 600;
+  const WARP_PORTAL_SKILL = "AL_WARP";
 
   const ORE_RECIPES = [
     { toId: 984, oreId: 756, fallbackTo: "神之金屬", fallbackOre: "神之金屬原石" },
@@ -1721,6 +1726,47 @@
     if (curMapId && check(curMapId)) return String(curMapId);
     if (savedTown && check(savedTown)) return String(savedTown);
     return "prontera";
+  }
+
+  function computeTownWarpInfo(targetMapId, snapshot) {
+    const mapId = String(targetMapId || "");
+    const curMapId = String(snapshot?.mapId || "");
+    const sameMap = Boolean(mapId && curMapId && mapId === curMapId);
+    const dead = snapshot?.activity === "dead";
+    if (!mapId) return { sameMap: false, fee: 0, portalReady: false, label: "", blocker: "找不到目標城鎮" };
+    if (sameMap) return { sameMap: true, fee: 0, portalReady: false, label: "已在當地", blocker: "" };
+
+    const baseLv = Number(snapshot?.character?.baseLv || 0);
+    const saveMap = String(snapshot?.saveMap || "");
+    const zeny = Number(snapshot?.character?.zeny ?? Infinity);
+    const isSave = Boolean(saveMap && saveMap === mapId);
+    const rawFee = (baseLv > 0 && baseLv <= WARP_FEE_FREE_MAX_LV) || isSave ? 0 : WARP_FEE_TOWN;
+
+    const lv = Math.min(4, Math.floor(Number(snapshot?.character?.skills?.[WARP_PORTAL_SKILL] ?? 0)));
+    const slotCount = Math.max(0, Math.min(3, lv - 1));
+    const usableMemo = (Array.isArray(snapshot?.warpMemo) ? snapshot.warpMemo : []).slice(0, slotCount).filter(Boolean);
+    const gems = (Array.isArray(snapshot?.inventory) ? snapshot.inventory : [])
+      .filter((st) => Number(st?.itemId) === BLUE_GEMSTONE_ID)
+      .reduce((acc, st) => acc + (Number(st?.qty) || 0), 0);
+    const portalReady = rawFee > BLUE_GEMSTONE_PRICE
+      && snapshot?.config?.autoWarpPortal !== false
+      && !dead
+      && lv >= 2
+      && usableMemo.includes(mapId)
+      && gems > 0;
+
+    const fee = portalReady ? 0 : rawFee;
+    const label = portalReady
+      ? "傳送之陣（免 Zeny）"
+      : fee <= 0
+        ? (isSave ? "免費（儲存點）" : "免費")
+        : `${fee.toLocaleString()} z`;
+
+    let blocker = "";
+    if (dead) blocker = "角色死亡狀態無法傳送";
+    else if (!portalReady && Number.isFinite(zeny) && fee > zeny) blocker = `身上 Zeny 不足傳送費（${fee.toLocaleString()} z）`;
+
+    return { sameMap: false, fee, portalReady, label, blocker };
   }
 
   function getCartRentFee(mapId) {
@@ -2289,8 +2335,8 @@
       .sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0));
   }
 
-  function getKafraStorageFee(snapshot, storage) {
-    const mapId = String(snapshot?.mapId || "");
+  function getKafraStorageFee(snapshot, storage, overrideMapId = "") {
+    const mapId = String(overrideMapId || snapshot?.mapId || "");
     if (!mapId || !storage?.fees || typeof storage.fees !== "object") return null;
     const f = storage.fees[mapId];
     return Number.isFinite(Number(f)) ? Number(f) : null;
@@ -2305,7 +2351,13 @@
     return Math.max(0, Math.min(bq, lq, Math.floor(lim / price)));
   }
 
-  function planBuyingStoreSellFromBagAndStorage(snapshot, storage, shop, line, requestedQty, catalogs) {
+  function planBuyingStoreSellFromBagAndStorage(snapshot, storage, shop, line, requestedQty, catalogs, { targetMapId = "" } = {}) {
+    const destMapId = String(targetMapId || snapshot?.mapId || "");
+    const needsWarp = Boolean(destMapId && destMapId !== String(snapshot?.mapId || ""));
+    const warpInfo = needsWarp ? computeTownWarpInfo(destMapId, snapshot) : { sameMap: true, fee: 0, portalReady: false, label: "", blocker: "" };
+    if (needsWarp && warpInfo.blocker) {
+      return { ok: false, error: warpInfo.blocker, bagQty: 0, storageQty: 0, maxSellTotal: 0 };
+    }
     const itemId = Number(line?.itemId);
     const price = Math.max(0, Math.floor(Number(line?.price) || 0));
     const shopCap = computeMaxSellToBuyingStore(Number.MAX_SAFE_INTEGER, line, shop?.limit);
@@ -2313,7 +2365,7 @@
     const bagQty = bagStack ? Math.floor(Number(bagStack.qty) || 0) : 0;
     const storageStacks = findSellableStorageStacks(storage, itemId);
     const storageQty = storageStacks.reduce((s, it) => s + (Math.floor(Number(it.qty) || 0)), 0);
-    const kafraFee = getKafraStorageFee(snapshot, storage);
+    const kafraFee = getKafraStorageFee(snapshot, storage, destMapId);
     const canWithdrawStorage = kafraFee !== null && snapshot?.activity !== "dead" && storageQty > 0;
     const totalAvail = bagQty + (canWithdrawStorage ? storageQty : 0);
     const maxSellTotal = Math.min(totalAvail, shopCap);
@@ -2328,7 +2380,7 @@
 
     if (fromStorage > 0) {
       if (kafraFee === null) {
-        return { ok: false, error: "目前城鎮沒有卡普拉倉庫，無法從倉庫領出賣出。", bagQty, storageQty, maxSellTotal };
+        return { ok: false, error: "目標城鎮沒有卡普拉倉庫，無法從倉庫領出賣出。", bagQty, storageQty, maxSellTotal };
       }
       if (snapshot?.activity === "dead") {
         return { ok: false, error: "角色死亡狀態無法操作倉庫。", bagQty, storageQty, maxSellTotal };
@@ -2375,8 +2427,9 @@
     const withdrawFeeTotal = waves.length * (kafraFee ?? 0);
     const taxInfo = computeVendTax([{ qty: sellQty, price }]);
     const zeny = Number(snapshot?.character?.zeny ?? 0);
-    if (waves.length > 0 && zeny < (kafraFee ?? 0) && fromBag === 0) {
-      return { ok: false, error: `身上 Zeny 不足支付首波卡普拉倉庫費（${kafraFee} z）。`, bagQty, storageQty, maxSellTotal };
+    const upfrontNeed = warpInfo.fee + (waves.length > 0 && fromBag === 0 ? (kafraFee ?? 0) : 0);
+    if (upfrontNeed > 0 && zeny < upfrontNeed) {
+      return { ok: false, error: `身上 Zeny 不足支付前置費用（需 ${upfrontNeed.toLocaleString()} z）。`, bagQty, storageQty, maxSellTotal };
     }
 
     return {
@@ -2390,32 +2443,35 @@
       storageQty,
       maxSellTotal,
       waves,
+      needsWarp,
+      destMapId,
+      warpFee: warpInfo.fee,
+      warpLabel: warpInfo.label,
       kafraFee: kafraFee ?? 0,
       withdrawFeeTotal,
       total: taxInfo.total,
       tax: taxInfo.tax,
       received: taxInfo.received,
-      netProfit: taxInfo.received - withdrawFeeTotal,
+      netProfit: taxInfo.received - withdrawFeeTotal - warpInfo.fee,
     };
   }
 
   function listBuyingStoreMatches(snapshot, buyingShops, storage = null, { includeStorage = true } = {}) {
     const curMapId = String(snapshot?.mapId || "");
-    const kafraAvailable = includeStorage && getKafraStorageFee(snapshot, storage) !== null && snapshot?.activity !== "dead";
+    const alive = snapshot?.activity !== "dead";
     const results = [];
     for (const shop of Array.isArray(buyingShops) ? buyingShops : []) {
       const sameTown = Boolean(curMapId && shop.mapId === curMapId);
+      const kafraAtShop = includeStorage && alive && getKafraStorageFee(snapshot, storage, shop.mapId || curMapId) !== null;
       for (const line of Array.isArray(shop.items) ? shop.items : []) {
         const stack = findSellableBagStack(snapshot, line.itemId);
         const bagQty = stack ? Number(stack.qty) || 0 : 0;
         const stStacks = includeStorage ? findSellableStorageStacks(storage, line.itemId) : [];
         const storageQty = stStacks.reduce((s, it) => s + (Number(it.qty) || 0), 0);
         const maxSellBag = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
-        const maxSell = computeMaxSellToBuyingStore(bagQty + (kafraAvailable ? storageQty : 0), line, shop.limit);
-        if (maxSell > 0 || (storageQty > 0 && !sameTown)) {
-          if (maxSell > 0) {
-            results.push({ shop, line, bagQty, storageQty, maxSellBag, maxSell, sameTown });
-          }
+        const maxSell = computeMaxSellToBuyingStore(bagQty + (kafraAtShop ? storageQty : 0), line, shop.limit);
+        if (maxSell > 0) {
+          results.push({ shop, line, bagQty, storageQty, maxSellBag, maxSell, sameTown });
         }
       }
     }
@@ -2657,6 +2713,7 @@
     getCartRentFee,
     getReturnCartBlocker,
     resolveBrowseTownMapId,
+    computeTownWarpInfo,
     toAssetBlob,
     collectPackAssets,
     mergeHeldItemsIntoMap,
@@ -3556,6 +3613,43 @@
     return { body, tax, recv };
   }
 
+  async function warpToTown(targetMapId, { confirm = true } = {}) {
+    if (!targetMapId || state.busy || state.buyingRunning) return false;
+    const info = computeTownWarpInfo(targetMapId, state.snapshot);
+    if (info.sameMap) return true;
+    if (info.blocker) {
+      setStatus(info.blocker, "error");
+      return false;
+    }
+    const destName = townLabel(targetMapId);
+    const huntingNote = state.snapshot?.activity === "hunting" ? "\n（會中斷目前掛機並立即傳送）" : "";
+    if (confirm && !window.confirm(`確定要傳送至「${destName}」？\n傳送費：${info.label}${huntingNote}`)) {
+      return false;
+    }
+    state.busy = true;
+    renderShell();
+    try {
+      const body = await sendCommand({ type: "selectMap", mapId: targetMapId }, { maxAttempts: 2 });
+      if (!(body?.view?.snapshot || body?.snapshot)) await fetchFreshSnapshot();
+      state.browseTownOverride = "";
+      state.buyingTownOverride = "";
+      state.savedBrowseTown = targetMapId;
+      writeLs(LS_BROWSE_TOWN, targetMapId);
+      setStatus(`已傳送至「${destName}」`, "ok", 3500);
+      await Promise.all([
+        state.mode === "browse" ? fetchTownStalls(true) : Promise.resolve(),
+        state.mode === "buying" ? fetchTownBuyingShops(true) : Promise.resolve(),
+      ]);
+      return true;
+    } catch (err) {
+      setStatus(`傳送失敗：${err?.message || String(err)}`, "error", 5000);
+      return false;
+    } finally {
+      state.busy = false;
+      renderShell();
+    }
+  }
+
   async function sellToBuyingStoreWithStorage(shop, line, requestedQty) {
     if (state.busy || state.buyingRunning) return;
     const cid = await resolveCharId();
@@ -3564,6 +3658,7 @@
     if (state.buyingIncludeStorage && !state.storage) {
       await fetchStorage(true);
     }
+    const destMapId = shop?.mapId || state.snapshot?.mapId || "";
     const plan = planBuyingStoreSellFromBagAndStorage(
       state.snapshot,
       state.buyingIncludeStorage ? state.storage : null,
@@ -3571,6 +3666,7 @@
       line,
       requestedQty,
       state.catalogs,
+      { targetMapId: destMapId },
     );
     if (!plan.ok) {
       setStatus(plan.error || "無法賣出給收購商店", "error");
@@ -3578,13 +3674,18 @@
     }
 
     const itemName = getItemMeta(line.itemId, state.catalogs).name;
-    if (plan.fromStorage > 0) {
+    const destName = townLabel(destMapId);
+    if (plan.needsWarp || plan.fromStorage > 0) {
       const parts = [];
+      if (plan.needsWarp) {
+        const huntNote = state.snapshot?.activity === "hunting" ? "，會中斷目前掛機" : "";
+        parts.push(`・先傳送至「${destName}」（傳送費：${plan.warpLabel}${huntNote}）`);
+      }
       if (plan.fromBag > 0) parts.push(`・背包直接賣：${plan.fromBag.toLocaleString()} 個`);
-      parts.push(`・倉庫自動分 ${plan.waves.length} 波領出並賣：${plan.fromStorage.toLocaleString()} 個（倉庫費 ${plan.withdrawFeeTotal.toLocaleString()} z）`);
+      if (plan.fromStorage > 0) parts.push(`・倉庫自動分 ${plan.waves.length} 波領出並賣：${plan.fromStorage.toLocaleString()} 個（倉庫費 ${plan.withdrawFeeTotal.toLocaleString()} z）`);
       if (plan.tax > 0) parts.push(`・預估交易稅：${plan.tax.toLocaleString()} z`);
       parts.push(`・預計淨實收：${plan.netProfit.toLocaleString()} Zeny`);
-      const ok = window.confirm(`確定賣出 ${itemName} ×${plan.sellQty.toLocaleString()} 給「${shop.title}」？\n${parts.join("\n")}`);
+      const ok = window.confirm(`確定${plan.needsWarp ? `飛往「${shortTownLabel(destMapId)}」並` : ""}賣出 ${itemName} ×${plan.sellQty.toLocaleString()} 給「${shop.title}」？\n${parts.join("\n")}`);
       if (!ok) return;
     }
 
@@ -3598,7 +3699,26 @@
     let totalRecv = 0;
     let totalTax = 0;
     let totalFee = 0;
+    let warped = false;
     try {
+      // Step 0: warp to target town first if currently in another town or field
+      if (plan.needsWarp) {
+        state.buyingProgressText = `正在傳送至「${destName}」…`;
+        renderShell();
+        const warpBody = await sendCommand({ type: "selectMap", mapId: destMapId }, { maxAttempts: 2 });
+        if (!(warpBody?.view?.snapshot || warpBody?.snapshot)) {
+          await fetchFreshSnapshot();
+        }
+        if (String(state.snapshot?.mapId || "") !== String(destMapId)) {
+          throw new Error(`傳送至「${destName}」未完成，請確認角色狀態`);
+        }
+        warped = true;
+        state.buyingTownOverride = "";
+        state.browseTownOverride = "";
+        state.savedBrowseTown = destMapId;
+        writeLs(LS_BROWSE_TOWN, destMapId);
+      }
+
       // Step 1: sell from bag first to free weight & slot
       if (plan.fromBag > 0) {
         state.buyingProgressText = `正在從背包賣出 ${itemName} ×${plan.fromBag.toLocaleString()}…`;
@@ -3633,11 +3753,12 @@
         totalTax += r.tax;
       }
 
+      const warpPrefix = warped ? `已飛往「${shortTownLabel(destMapId)}」並` : "";
       const cancelNote = state.buyingCancelled ? "（已手動停止）" : "";
       const feeNote = totalFee > 0 ? `，倉庫費 ${totalFee.toLocaleString()}` : "";
       const taxNote = totalTax > 0 ? `，稅 ${totalTax.toLocaleString()}` : "";
       setStatus(
-        `賣出 ${itemName} ×${totalSold.toLocaleString()} 完成${cancelNote}，實收 ${totalRecv.toLocaleString()} Zeny${taxNote || feeNote ? `（${(taxNote + feeNote).replace(/^，/, "")}）` : ""}`,
+        `${warpPrefix}賣出 ${itemName} ×${totalSold.toLocaleString()} 完成${cancelNote}，實收 ${totalRecv.toLocaleString()} Zeny${taxNote || feeNote ? `（${(taxNote + feeNote).replace(/^，/, "")}）` : ""}`,
         state.buyingCancelled ? "warn" : "ok",
         5500,
       );
@@ -4542,10 +4663,15 @@
         });
         actWrap.append(qIn, buyBtn);
       } else {
-        const tip = document.createElement("span");
-        tip.className = "pq-vd-dim";
-        tip.textContent = `到${townLabel(shop.mapId)}`;
-        actWrap.append(tip);
+        const wInfo = computeTownWarpInfo(shop.mapId, state.snapshot);
+        const flyBtn = document.createElement("button");
+        flyBtn.type = "button";
+        flyBtn.className = "pq-vd-pill";
+        flyBtn.disabled = state.busy || Boolean(wInfo.blocker);
+        flyBtn.textContent = `飛往${shortTownLabel(shop.mapId)}`;
+        flyBtn.title = wInfo.blocker || `傳送至「${townLabel(shop.mapId)}」（${wInfo.label}）`;
+        flyBtn.addEventListener("click", () => void warpToTown(shop.mapId, { confirm: true }));
+        actWrap.append(flyBtn);
       }
       tdAct.append(actWrap);
 
@@ -4576,10 +4702,21 @@
     }
     const viewingRemote = Boolean(viewTown && viewTown !== curMapId);
     if (viewingRemote) {
+      const wInfo = computeTownWarpInfo(viewTown, state.snapshot);
       const remoteNote = document.createElement("div");
-      remoteNote.className = "pq-vd-dim";
+      remoteNote.className = "pq-vd-filter-row";
       remoteNote.style.padding = "2px 0 4px";
-      remoteNote.textContent = `遠端瀏覽「${townLabel(viewTown)}」（目前人在 ${townLabel(curMapId)}；可隨時查價與看裝備，回到該城即可購買）。`;
+      const txt = document.createElement("span");
+      txt.className = "pq-vd-dim";
+      txt.textContent = `遠端瀏覽「${townLabel(viewTown)}」（目前人在 ${townLabel(curMapId)}；回到該城即可購買）。`;
+      const flyBtn = document.createElement("button");
+      flyBtn.type = "button";
+      flyBtn.className = "pq-vd-pill is-active";
+      flyBtn.disabled = state.busy || Boolean(wInfo.blocker);
+      flyBtn.textContent = `飛往${shortTownLabel(viewTown)}（${wInfo.label}）`;
+      flyBtn.title = wInfo.blocker || `立即傳送至「${townLabel(viewTown)}」`;
+      flyBtn.addEventListener("click", () => void warpToTown(viewTown, { confirm: true }));
+      remoteNote.append(txt, flyBtn);
       scroll.append(remoteNote);
     }
     if (state.townStallsCut) {
@@ -6259,7 +6396,19 @@
         void fetchTownBuyingShops(true);
         if (state.buyingIncludeStorage) void fetchStorage(true);
       });
-      subR.append(buyTownSel, incStLbl, refBtn);
+      subR.append(buyTownSel, incStLbl);
+      if (!viewingCurrentBuyTown) {
+        const wInfo = computeTownWarpInfo(viewBuyTown, snap);
+        const flyTownBtn = document.createElement("button");
+        flyTownBtn.type = "button";
+        flyTownBtn.className = "pq-vd-pill is-active";
+        flyTownBtn.disabled = state.busy || state.buyingRunning || Boolean(wInfo.blocker);
+        flyTownBtn.textContent = `飛往${shortTownLabel(viewBuyTown)}`;
+        flyTownBtn.title = wInfo.blocker || `傳送至「${townLabel(viewBuyTown)}」（${wInfo.label}）`;
+        flyTownBtn.addEventListener("click", () => void warpToTown(viewBuyTown, { confirm: true }));
+        subR.append(flyTownBtn);
+      }
+      subR.append(refBtn);
     }
     topStrip.append(subL, subR);
     body.append(topStrip);
@@ -6373,20 +6522,26 @@
 
     const lines = [];
     for (const shop of activeShops) {
+      const sameTown = shop.mapId === curMapId;
+      const kafraAtShop = getKafraStorageFee(snap, activeStorage, shop.mapId);
+      const canUseStorageAtShop = state.buyingIncludeStorage && kafraAtShop !== null && snap.activity !== "dead";
       for (const line of shop.items || []) {
         const stack = findSellableBagStack(snap, line.itemId);
         const bagQty = stack ? Number(stack.qty) || 0 : 0;
         const stStacks = state.buyingIncludeStorage ? findSellableStorageStacks(state.storage, line.itemId) : [];
         const storageQty = stStacks.reduce((s, it) => s + (Number(it.qty) || 0), 0);
         const maxSellBag = bagQty > 0 ? computeMaxSellToBuyingStore(bagQty, line, shop.limit) : 0;
-        const maxSellTotal = computeMaxSellToBuyingStore(bagQty + (canUseStorageHere ? storageQty : 0), line, shop.limit);
-        const remoteMatchable = bagQty + (state.buyingIncludeStorage ? storageQty : 0);
-        if (state.buyingOnlyMatch && (shop.mapId === curMapId ? maxSellTotal <= 0 : remoteMatchable <= 0)) continue;
-        lines.push({ shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown: shop.mapId === curMapId });
+        const maxSellTotal = computeMaxSellToBuyingStore(bagQty + (canUseStorageAtShop ? storageQty : 0), line, shop.limit);
+        if (state.buyingOnlyMatch && maxSellTotal <= 0) continue;
+        lines.push({ shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown, canUseStorageAtShop });
       }
     }
-    // Sort: matching sellable in current town first, then highest buy price
-    lines.sort((a, b) => Number(b.maxSellTotal > 0 && b.sameTown) - Number(a.maxSellTotal > 0 && a.sameTown) || (b.line.price - a.line.price));
+    // Sort: matching sellable in current town first, then cross-town sellable, then highest buy price
+    lines.sort((a, b) =>
+      Number(b.maxSellTotal > 0 && b.sameTown) - Number(a.maxSellTotal > 0 && a.sameTown)
+      || Number(b.maxSellTotal > 0) - Number(a.maxSellTotal > 0)
+      || (b.line.price - a.line.price)
+    );
 
     if (!lines.length) {
       scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包或倉庫剛好可賣出的道具。" : `「${townLabel(viewBuyTown)}」目前沒有符合條件的收購商店，可切換上方城鎮選單或搜尋全服。`}</div>`;
@@ -6398,7 +6553,7 @@
         { label: "賣出", cls: "is-col-act" },
       ];
       appendListingTable(scroll, buyingHeaders, lines, (entry) => {
-        const { shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown } = entry;
+        const { shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown, canUseStorageAtShop } = entry;
         const key = `${shop.ownerId}:${line.itemId}`;
         const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
         const tr = document.createElement("tr");
@@ -6458,38 +6613,46 @@
         const actWrap = document.createElement("div");
         actWrap.className = "pq-vd-act-cell";
 
-        if (sameTown && maxSellTotal > 0) {
+        if (maxSellTotal > 0) {
+          const wInfo = sameTown ? { blocker: "", label: "" } : computeTownWarpInfo(shop.mapId, snap);
           const curQ = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(state.buyingSellQty[key] ?? maxSellTotal) || 1)));
-          const usesStorage = curQ > bagQty;
+          const sellBtnText = (qVal) => {
+            const usesSt = qVal > bagQty;
+            if (sameTown) return usesSt ? "領倉並賣" : "賣出";
+            return usesSt ? "飛去領倉賣" : "飛去賣出";
+          };
           const qIn = document.createElement("input");
           qIn.type = "number";
           qIn.className = "pq-vd-in pq-vd-qty-in";
           qIn.min = "1"; qIn.max = String(maxSellTotal);
           qIn.value = String(curQ);
-          qIn.disabled = state.busy || state.buyingRunning || cooling;
+          qIn.disabled = state.busy || state.buyingRunning || cooling || Boolean(wInfo.blocker);
 
           const sellBtn = document.createElement("button");
           sellBtn.type = "button";
-          sellBtn.className = "pq-vd-pill is-ok";
-          sellBtn.disabled = state.busy || state.buyingRunning || cooling;
-          sellBtn.textContent = usesStorage ? "領倉並賣" : "賣出";
+          sellBtn.className = `pq-vd-pill ${sameTown ? "is-ok" : "is-active"}`;
+          sellBtn.disabled = state.busy || state.buyingRunning || cooling || Boolean(wInfo.blocker);
+          sellBtn.textContent = sellBtnText(curQ);
+          if (!sameTown) {
+            sellBtn.title = wInfo.blocker || `先傳送至「${townLabel(shop.mapId)}」（${wInfo.label}）再自動賣出`;
+          }
 
           qIn.addEventListener("input", () => {
             const v = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(qIn.value) || 1)));
             state.buyingSellQty[key] = v;
-            sellBtn.textContent = v > bagQty ? "領倉並賣" : "賣出";
+            sellBtn.textContent = sellBtnText(v);
           });
 
           if (maxSellBag > 0 && maxSellTotal > maxSellBag) {
             const bagOnlyBtn = document.createElement("button");
             bagOnlyBtn.type = "button";
             bagOnlyBtn.className = "pq-vd-pill";
-            bagOnlyBtn.disabled = state.busy || state.buyingRunning || cooling;
+            bagOnlyBtn.disabled = state.busy || state.buyingRunning || cooling || Boolean(wInfo.blocker);
             bagOnlyBtn.textContent = `只賣包(${maxSellBag})`;
             bagOnlyBtn.addEventListener("click", () => {
               state.buyingSellQty[key] = maxSellBag;
               qIn.value = String(maxSellBag);
-              sellBtn.textContent = "賣出";
+              sellBtn.textContent = sellBtnText(maxSellBag);
             });
             actWrap.append(bagOnlyBtn);
           }
@@ -6502,9 +6665,9 @@
         } else {
           const tip = document.createElement("span");
           tip.className = "pq-vd-dim";
-          tip.textContent = !sameTown
-            ? `到${townLabel(shop.mapId)}`
-            : ((bagQty + storageQty) > 0 ? (storageQty > 0 && !canUseStorageHere ? "無卡普拉倉庫" : "預算不足") : "無可賣貨");
+          tip.textContent = (bagQty + storageQty) > 0
+            ? (storageQty > 0 && !canUseStorageAtShop ? `${shortTownLabel(shop.mapId)}無倉庫` : "預算不足")
+            : "無可賣貨";
           actWrap.append(tip);
         }
         tdAct.append(actWrap);

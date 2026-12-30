@@ -272,3 +272,40 @@ test("resolveBrowseTownMapId allows remote town browsing when outside town", () 
   assert.equal(V.resolveBrowseTownMapId({ curMapId: "payon", overrideTown: "prontera" }), "prontera");
   assert.equal(V.resolveBrowseTownMapId({ curMapId: "gl_chyard", overrideTown: "morocc", savedTown: "geffen" }), "morocc");
 });
+
+test("computeTownWarpInfo & cross-town planBuyingStoreSellFromBagAndStorage plan warp + storage waves cleanly", () => {
+  const fieldSnap = {
+    mapId: "gl_chyard",
+    saveMap: "geffen",
+    activity: "hunting",
+    weight: 100,
+    derived: { weightMax: 1000 },
+    character: { baseLv: 80, zeny: 5000, skills: {} },
+    inventory: [{ uid: 1, itemId: 985, qty: 2 }],
+    equipment: {},
+  };
+  const wProntera = V.computeTownWarpInfo("prontera", fieldSnap);
+  assert.equal(wProntera.sameMap, false);
+  assert.equal(wProntera.fee, 1000);
+  assert.equal(wProntera.blocker, "");
+
+  const wSave = V.computeTownWarpInfo("geffen", fieldSnap);
+  assert.equal(wSave.fee, 0);
+
+  const storage = {
+    fees: { prontera: 40 },
+    items: [{ sid: 10, itemId: 985, qty: 10 }],
+  };
+  const shop = { ownerId: "buyer", mapId: "prontera", limit: 1000000 };
+  const line = { itemId: 985, qty: 10, price: 20000 };
+  const catalogs = { marketWeights: { "985": 20 } };
+
+  const plan = V.planBuyingStoreSellFromBagAndStorage(fieldSnap, storage, shop, line, 10, catalogs, { targetMapId: "prontera" });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.needsWarp, true);
+  assert.equal(plan.warpFee, 1000);
+  assert.equal(plan.fromBag, 2);
+  assert.equal(plan.fromStorage, 8);
+  assert.equal(plan.waves.length, 1);
+  assert.equal(plan.netProfit, 200000 - 40 - 1000);
+});
