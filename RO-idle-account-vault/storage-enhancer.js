@@ -2865,8 +2865,8 @@
         scheduleDeferredRender();
       });
       const maxSp = document.createElement("span");
-      maxSp.className = "pq-st-wt";
-      maxSp.textContent = `/${entry.item.qty.toLocaleString()}`;
+      maxSp.className = "pq-st-qty";
+      maxSp.textContent = `×${entry.item.qty.toLocaleString()}`;
       const allQtyBtn = document.createElement("button");
       allQtyBtn.type = "button";
       allQtyBtn.className = `pq-st-qty-all-btn${pickedQty === entry.item.qty ? " is-active" : ""}`;
@@ -2884,7 +2884,8 @@
         pickedMap[key] = entry.item.qty;
         renderMountedShells();
       });
-      qWrap.append(inp, maxSp, allQtyBtn);
+      maxSp.title = "持有數量：" + entry.item.qty.toLocaleString();
+      qWrap.append(maxSp, inp, allQtyBtn);
       right.append(qWrap);
     } else {
       const qtyW = document.createElement("div");
