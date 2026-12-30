@@ -380,9 +380,14 @@ html.night .pq-st-shell {
 }
 
 .pq-st-btn:disabled,
+.pq-st-btn.is-primary:disabled,
+.pq-st-btn.is-danger:disabled,
 .pq-st-mini-pill:disabled,
 .pq-st-quick-move:disabled {
-  opacity: 0.45;
+  border-color: var(--pq-st-border-soft);
+  background: transparent;
+  color: var(--pq-st-dim);
+  opacity: 0.55;
   cursor: not-allowed;
 }
 

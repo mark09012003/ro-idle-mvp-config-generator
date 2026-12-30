@@ -2458,7 +2458,7 @@
     const listKind = rowEl.dataset.pqSelList;
     const key = rowEl.dataset.pqSelKey;
     if (!listKind || listKind !== dragSession.listKind || !key) return;
-    if (rowEl.classList.contains("is-muted")) return;
+    if (rowEl.dataset.pqSelDisabled === "1") return;
     const reg = dragRegistry.get(listKind);
     if (!reg) return;
 
@@ -2487,7 +2487,7 @@
     if (e.button !== 0 || e.pointerType === "touch" || state.busy || state.mailRunning) return;
     if (e.target?.closest?.("button, select, a, input:not(.pq-st-cb)")) return;
     const rowEl = e.target?.closest?.("[data-pq-sel-key]");
-    if (!rowEl || rowEl.classList.contains("is-muted")) return;
+    if (!rowEl || rowEl.dataset.pqSelDisabled === "1") return;
     const listKind = rowEl.dataset.pqSelList;
     const key = rowEl.dataset.pqSelKey;
     const reg = dragRegistry.get(listKind);
@@ -2549,12 +2549,14 @@
     const sellCheck = where === "storage" && sellMode
       ? evaluateStorageSellItem(state.snapshot?.character, state.guard, entry.item, pickedQty, entry.meta)
       : null;
-    const rowDisabled = !canAct || (where === "storage" && sellMode && !sellCheck?.ok);
+    const sellBlocked = where === "storage" && sellMode && !sellCheck?.ok;
+    const rowDisabled = !canAct || sellBlocked;
 
     const row = document.createElement("div");
-    row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}${rowDisabled ? " is-muted" : ""}`;
+    row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}${sellBlocked ? " is-muted" : ""}`;
     row.dataset.pqSelList = where;
     row.dataset.pqSelKey = String(key);
+    if (rowDisabled) row.dataset.pqSelDisabled = "1";
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
