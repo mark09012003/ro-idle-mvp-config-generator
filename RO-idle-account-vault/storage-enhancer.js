@@ -2807,11 +2807,7 @@
     const qEl = document.createElement("span");
     qEl.className = "pq-st-qty";
     qEl.textContent = `×${entry.item.qty.toLocaleString()}`;
-    const wEl = document.createElement("span");
-    wEl.className = "pq-st-wt";
-    wEl.textContent = `${formatWeight(entry.totalWeight10)}w`;
-    wEl.title = "總重量";
-    qtyW.append(qEl, wEl);
+    qtyW.append(qEl);
     if (direct || (isPicked && entry.item.qty > 1)) {
       const qWrap = document.createElement("div");
       qWrap.className = "pq-st-inline-qty";
