@@ -2413,6 +2413,14 @@
     const paneW = rect.width || shell.parentElement?.getBoundingClientRect?.().width || window.innerWidth;
     const isNarrow = window.innerWidth <= 780 || (paneW > 0 && paneW <= 780);
     shell.classList.toggle("is-narrow", isNarrow);
+    if (!isNarrow) shell.classList.remove("is-browse-folded");
+    const fold = shell.querySelector(".pq-vd-fold");
+    if (fold) {
+      const expanded = !shell.classList.contains("is-browse-folded");
+      const label = expanded ? "收起" : "展開";
+      if (fold.textContent !== label) fold.textContent = label;
+      fold.setAttribute("aria-expanded", String(expanded));
+    }
 
     let bottom = window.innerHeight - 10;
     for (let el = shell.parentElement; el && el !== document.body; el = el.parentElement) {
@@ -2501,7 +2509,7 @@
     scroll.append(tbl);
   }
 
-  function renderBrowseTab(body) {
+  function renderBrowseTab(body, restoredTop = 0) {
     const snap = state.snapshot;
     const curMapId = snap?.mapId || "";
     const inTown = isInTown(curMapId);
@@ -2818,7 +2826,11 @@
       state.browseSub = "search";
       renderShell();
     });
-    subTabs.append(townBtn, resBtn);
+    const fold = document.createElement("button");
+    fold.type = "button";
+    fold.className = "pq-vd-pill pq-vd-fold";
+    fold.title = "切換上方搜尋與篩選";
+    subTabs.append(townBtn, resBtn, fold);
 
     const rightTools = document.createElement("div");
     rightTools.className = "pq-vd-card-tools";
@@ -2868,6 +2880,34 @@
       renderTownStallsList(scroll, curMapId, viewTown);
     }
 
+    // Keep the live list mounted during gestures so momentum and selection survive.
+    const shell = state.mountedShell;
+    const setFolded = folded => {
+      if (!scroll.isConnected || !shell.classList.contains("is-narrow") ||
+          shell.classList.contains("is-browse-folded") === folded) return;
+      shell.classList.toggle("is-browse-folded", folded);
+      syncShellMaxHeight(shell);
+    };
+    fold.addEventListener("click", () => setFolded(!shell.classList.contains("is-browse-folded")));
+    let lastTop = restoredTop;
+    scroll.addEventListener("scroll", () => {
+      const top = Math.max(0, scroll.scrollTop);
+      if (top > lastTop && top >= 12) setFolded(true);
+      // A taller list can clamp scrollTop to zero without a reverse gesture.
+      if (top <= 1 && lastTop > top && scroll.scrollHeight > scroll.clientHeight) setFolded(false);
+      lastTop = top;
+    }, { passive: true });
+    let start = null;
+    scroll.addEventListener("touchstart", e => {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    }, { passive: true });
+    scroll.addEventListener("touchmove", e => {
+      if (!start || e.touches.length !== 1) return;
+      const dy = start.clientY - e.touches[0].clientY;
+      if (Math.abs(dy) < 14 || Math.abs(dy) <= Math.abs(start.clientX - e.touches[0].clientX)) return;
+      if (dy > 0 || scroll.scrollTop <= 1) setFolded(dy > 0);
+      start = null;
+    }, { passive: true });
     mainCard.append(scroll);
     body.append(mainCard);
   }
@@ -3496,7 +3536,7 @@
         const isPicked = e.key in pickedMap;
         const row = document.createElement("div");
         row.className = `pq-vd-item-row${isPicked ? " is-picked" : ""}`;
-        row.dataset.pqItemId = String(it.itemId);
+        row.dataset.pqItemId = String(e.item.itemId);
         row.dataset.pqItemName = e.meta.name;
         row.dataset.pqItemWhere = isPut ? "bag" : "cart";
         if (e.refine > 0) row.dataset.pqItemRefine = String(e.refine);
@@ -5417,11 +5457,16 @@
     }
 
     // Preserve scroll positions of inner scroll containers
-    const scrollPositions = [...shell.querySelectorAll(".pq-vd-scroll")].map((el) => el.scrollTop);
+    const view = state.mode === "browse" ? "browse:" + state.browseSub : state.mode;
+    const sameView = !state.useNativeView && shell.dataset.view === view;
+    const folded = sameView && shell.classList.contains("is-browse-folded");
+    shell.dataset.view = state.useNativeView ? "native" : view;
+    const scrollPositions = sameView ? [...shell.querySelectorAll(".pq-vd-scroll")].map(el => el.scrollTop) : [];
 
     state.enhancing = true;
     try {
       shell.className = `pq-vd-shell${state.useNativeView ? " is-native-mode" : ""}`;
+      shell.classList.toggle("is-browse-folded", folded);
       shell.replaceChildren();
 
       if (state.useNativeView) {
@@ -5558,7 +5603,7 @@
 
       const body = document.createElement("div");
       body.className = "pq-vd-body";
-      if (state.mode === "browse") renderBrowseTab(body);
+      if (state.mode === "browse") renderBrowseTab(body, scrollPositions[0]);
       else if (state.mode === "cart") renderCartTab(body);
       else if (state.mode === "sell") renderSellTab(body);
       else renderBuyingTab(body);

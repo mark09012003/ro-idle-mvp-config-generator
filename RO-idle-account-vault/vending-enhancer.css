@@ -1956,3 +1956,16 @@ html.night .pq-vd-price-val.is-tier-yi {
     justify-content: flex-end;
   }
 }
+
+/* Keep the main tabs and the list switch accessible while browsing on phones. */
+.pq-vd-shell .pq-vd-fold { display: none; }
+.pq-vd-shell.is-narrow .pq-vd-fold { display: inline-flex; }
+.pq-vd-shell.is-narrow.is-browse-folded .pq-vd-head-r,
+.pq-vd-shell.is-narrow.is-browse-folded .pq-vd-town-pill,
+.pq-vd-shell.is-narrow.is-browse-folded .pq-vd-filter-card,
+.pq-vd-shell.is-narrow.is-browse-folded .pq-vd-card-head > .pq-vd-card-tools:last-child {
+  display: none;
+}
+.pq-vd-shell.is-narrow.is-browse-folded.is-compact-scroll .pq-vd-scroll {
+  max-height: 75dvh;
+}
