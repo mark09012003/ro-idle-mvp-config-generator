@@ -767,6 +767,8 @@
         item,
         meta,
         category: meta.category || "etc",
+        storageCategory: classifyStorageCategory(meta),
+        totalWeight10: toWeight10(meta.weight) * (Number(item.qty) || 1),
         label: formatStorageItemLabel(item, catalogs),
         cardNames: resolveCardNames(item, catalogs),
         refine: Number(item.refine) || 0,
@@ -783,6 +785,8 @@
           item,
           meta,
           category: meta.category || "etc",
+          storageCategory: classifyStorageCategory(meta),
+          totalWeight10: toWeight10(meta.weight) * (Number(item.qty) || 1),
           label: formatStorageItemLabel(item, catalogs),
           cardNames: resolveCardNames(item, catalogs),
           refine: Number(item.refine) || 0,
@@ -1212,6 +1216,7 @@
     depAnchor: null,
     wdAnchor: null,
     sellMode: false,
+    sellHideUnsellable: true,
     zenyInput: "",
     // Mail state
     mailTo: (readJsonLs(LS_RECENT_MAIL_TO, [])[0] || ""),
@@ -1221,6 +1226,9 @@
     mailQuery: "",
     mailSource: "all",
     mailCategory: "all",
+    mailFavOnly: false,
+    mailTraitFilter: "all", // "all" | "carded" | "refined"
+    mailSortBy: "name", // "name" | "qty" | "weight" | "refine" | "id"
     mailPicked: {}, // "bag:uid" | "storage:sid" -> qty
     mailAnchor: null,
     mailGroupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
@@ -2521,7 +2529,7 @@
       catalogs: state.catalogs,
       supplyIds,
     });
-    const stEntries = filterAndSortStorageItems(stRaw, {
+    const stEntriesAll = filterAndSortStorageItems(stRaw, {
       keyField: "sid",
       category: state.category,
       query: state.query,
@@ -2533,6 +2541,12 @@
       character: snap?.character,
       catalogs: state.catalogs,
     });
+    let stEntries = stEntriesAll;
+    let sellHiddenCount = 0;
+    if (state.sellMode && state.sellHideUnsellable) {
+      stEntries = stEntriesAll.filter((e) => evaluateStorageSellItem(snap?.character, state.guard, e.item, e.item.qty, e.meta).ok);
+      sellHiddenCount = stEntriesAll.length - stEntries.length;
+    }
 
     // 1. Compact Zeny Strip
     const zenyCard = document.createElement("div");
@@ -2911,7 +2925,24 @@
     if (state.sellMode) {
       const banner = document.createElement("div");
       banner.className = "pq-st-sell-banner";
-      banner.textContent = "倉庫直接賣出模式：直接賣給 NPC（含高價賣出加成、不看負重），自動略過上鎖與受保護物品，賣前會再次確認。";
+      const txt = document.createElement("span");
+      txt.textContent = "賣出模式：直接賣給 NPC（含高價賣出、不看負重），自動略過上鎖與受保護物品。";
+      const hideLbl = document.createElement("label");
+      hideLbl.className = "pq-st-sell-hide-toggle";
+      const hideCb = document.createElement("input");
+      hideCb.type = "checkbox";
+      hideCb.checked = state.sellHideUnsellable;
+      hideCb.addEventListener("change", () => {
+        state.sellHideUnsellable = hideCb.checked;
+        renderMountedShells();
+      });
+      hideLbl.append(
+        hideCb,
+        document.createTextNode(
+          sellHiddenCount > 0 ? `隱藏不可賣出（已藏 ${sellHiddenCount} 項）` : "隱藏不可賣出"
+        )
+      );
+      banner.append(txt, hideLbl);
       stPane.append(stHead, banner);
     } else {
       stPane.append(stHead);
@@ -3380,34 +3411,76 @@
     incStLbl.append(incStCb, document.createTextNode("包含倉庫物品（寄送時自動依剩餘負重分批領出並逐封寄出）"));
     sendCard.append(incStLbl);
 
-    // Mail item filters
+    // Mail item filters (full Storage-grade search, categories, quick filters & sort!)
     const allMailable = listMailableEntries(state.snapshot, state.storage, state.catalogs, {
       includeStorage: state.mailIncludeStorage,
     });
     const mKw = state.mailQuery.trim().toLowerCase();
     const mTokens = mKw ? mKw.split(/\s+/).filter(Boolean) : [];
+    const favList = Array.isArray(state.guard?.fav) ? state.guard.fav : [];
     const filteredMail = allMailable.filter((e) => {
       if (state.mailSource !== "all" && e.source !== state.mailSource) return false;
-      if (state.mailCategory !== "all" && e.category !== state.mailCategory) return false;
+      if (state.mailCategory !== "all" && e.storageCategory !== state.mailCategory) return false;
+      if (state.mailFavOnly && !favList.includes(Number(e.item.itemId))) return false;
+      if (state.mailTraitFilter === "carded" && e.cardNames.length === 0) return false;
+      if (state.mailTraitFilter === "refined" && !(e.refine > 0)) return false;
       if (mTokens.length > 0) {
-        const hay = [e.label, e.meta.name, String(e.item.itemId), ...e.cardNames].join(" ").toLowerCase();
+        const hay = [
+          e.label,
+          e.meta.name,
+          String(e.item.itemId),
+          ...e.cardNames,
+          e.refine > 0 ? `+${e.refine}` : "",
+          e.meta.cardSlots > 0 ? `[${e.meta.cardSlots}]` : "",
+        ].join(" ").toLowerCase();
         if (!mTokens.every((tk) => hay.includes(tk))) return false;
       }
       return true;
-    }).sort((a, b) => a.meta.name.localeCompare(b.meta.name, "zh-Hant") || (a.refine - b.refine));
+    }).sort((a, b) => {
+      if (state.mailSortBy === "qty") return (b.item.qty - a.item.qty) || a.meta.name.localeCompare(b.meta.name, "zh-Hant");
+      if (state.mailSortBy === "weight") return (b.totalWeight10 - a.totalWeight10) || a.meta.name.localeCompare(b.meta.name, "zh-Hant");
+      if (state.mailSortBy === "refine") return (b.refine - a.refine) || (b.cardNames.length - a.cardNames.length) || a.meta.name.localeCompare(b.meta.name, "zh-Hant");
+      if (state.mailSortBy === "id") return (a.item.itemId - b.item.itemId) || (a.refine - b.refine);
+      return a.meta.name.localeCompare(b.meta.name, "zh-Hant") || (a.refine - b.refine);
+    });
+
+    const mkMailChip = (label, active, onClick, title = "") => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-st-chip${active ? " is-active" : ""}`;
+      b.textContent = label;
+      if (title) b.title = title;
+      b.addEventListener("click", onClick);
+      return b;
+    };
+
+    const mFilterWrap = document.createElement("div");
+    mFilterWrap.className = "pq-st-mail-filter-box";
 
     const mFilterBar = document.createElement("div");
     mFilterBar.className = "pq-st-mail-filters";
+
+    const mqWrap = document.createElement("div");
+    mqWrap.className = "pq-st-search-wrap";
     const mqIn = document.createElement("input");
     mqIn.type = "search";
-    mqIn.className = "pq-st-in";
-    mqIn.placeholder = "搜尋可寄道具名稱、ID、插卡…";
+    mqIn.className = "pq-st-in pq-st-search";
+    mqIn.placeholder = "搜尋可寄道具名稱、ID、插卡名、+精煉、洞數…";
     mqIn.value = state.mailQuery;
     mqIn.dataset.pqFocusKey = "mail-search";
     mqIn.addEventListener("input", () => {
       state.mailQuery = mqIn.value;
       renderMountedShells({ preserveFocusKey: "mail-search" });
     });
+    mqWrap.append(mqIn);
+    if (state.mailQuery) {
+      const mClr = document.createElement("button");
+      mClr.type = "button";
+      mClr.className = "pq-st-search-clr";
+      mClr.textContent = "✕";
+      mClr.addEventListener("click", () => { state.mailQuery = ""; renderMountedShells(); });
+      mqWrap.append(mClr);
+    }
 
     const mSrcSel = document.createElement("select");
     mSrcSel.className = "pq-st-in pq-st-sel";
@@ -3420,18 +3493,56 @@
     }
     mSrcSel.addEventListener("change", () => { state.mailSource = mSrcSel.value; renderMountedShells(); });
 
-    const mCatSel = document.createElement("select");
-    mCatSel.className = "pq-st-in pq-st-sel";
+    const mSortSel = document.createElement("select");
+    mSortSel.className = "pq-st-in pq-st-sel";
+    mSortSel.setAttribute("aria-label", "寄信清單排序");
     for (const [v, l] of [
-      ["all", "全部種類"], ["material", "材料"], ["consumable", "消耗品"],
-      ["equipment", "裝備"], ["card", "卡片"], ["ammo", "箭矢"], ["etc", "其他"],
+      ["name", "排序：名稱"],
+      ["qty", "排序：數量多→少"],
+      ["weight", "排序：重量重→輕"],
+      ["refine", "排序：精煉／插卡"],
+      ["id", "排序：道具 ID"],
     ]) {
       const o = document.createElement("option");
       o.value = v; o.textContent = l;
-      if (state.mailCategory === v) o.selected = true;
-      mCatSel.append(o);
+      if (state.mailSortBy === v) o.selected = true;
+      mSortSel.append(o);
     }
-    mCatSel.addEventListener("change", () => { state.mailCategory = mCatSel.value; renderMountedShells(); });
+    mSortSel.addEventListener("change", () => { state.mailSortBy = mSortSel.value; renderMountedShells(); });
+
+    const mQuickChips = document.createElement("div");
+    mQuickChips.className = "pq-st-quick-filters";
+    mQuickChips.append(
+      mkMailChip("★ 收藏", state.mailFavOnly, () => { state.mailFavOnly = !state.mailFavOnly; renderMountedShells(); }),
+      mkMailChip("已插卡", state.mailTraitFilter === "carded", () => {
+        state.mailTraitFilter = state.mailTraitFilter === "carded" ? "all" : "carded";
+        renderMountedShells();
+      }),
+      mkMailChip("已精煉", state.mailTraitFilter === "refined", () => {
+        state.mailTraitFilter = state.mailTraitFilter === "refined" ? "all" : "refined";
+        renderMountedShells();
+      }),
+      mkMailChip("同名分組", state.mailGroupByName, () => {
+        state.mailGroupByName = !state.mailGroupByName;
+        renderMountedShells();
+      }, "同名裝備／道具折疊成同組，勾一次選整組")
+    );
+
+    mFilterBar.append(mqWrap, mSrcSel, mSortSel, mQuickChips);
+
+    const mCatRow = document.createElement("div");
+    mCatRow.className = "pq-st-mail-cat-bar";
+    const mCats = document.createElement("div");
+    mCats.className = "pq-st-cats";
+    for (const c of STORAGE_CATEGORIES) {
+      mCats.append(mkMailChip(c.label, state.mailCategory === c.id, () => {
+        state.mailCategory = c.id;
+        renderMountedShells();
+      }));
+    }
+
+    const mSelTools = document.createElement("div");
+    mSelTools.className = "pq-st-pane-tools";
 
     const mPickAllBtn = document.createElement("button");
     mPickAllBtn.type = "button";
@@ -3472,16 +3583,6 @@
       renderMountedShells();
     });
 
-    const mGrpBtn = document.createElement("button");
-    mGrpBtn.type = "button";
-    mGrpBtn.className = `pq-st-mini-pill${state.mailGroupByName ? " is-active" : ""}`;
-    mGrpBtn.textContent = "同名分組";
-    mGrpBtn.title = "同名裝備／道具折疊成同組，勾一次選整組";
-    mGrpBtn.addEventListener("click", () => {
-      state.mailGroupByName = !state.mailGroupByName;
-      renderMountedShells();
-    });
-
     const mClearBtn = document.createElement("button");
     mClearBtn.type = "button";
     mClearBtn.className = "pq-st-mini-pill";
@@ -3489,8 +3590,10 @@
     mClearBtn.disabled = state.mailRunning || Object.keys(state.mailPicked).length === 0;
     mClearBtn.addEventListener("click", () => { state.mailPicked = {}; renderMountedShells(); });
 
-    mFilterBar.append(mqIn, mSrcSel, mCatSel, mPickAllBtn, mAdd5Btn, mInvBtn, mGrpBtn, mClearBtn);
-    sendCard.append(mFilterBar);
+    mSelTools.append(mPickAllBtn, mAdd5Btn, mInvBtn, mClearBtn);
+    mCatRow.append(mCats, mSelTools);
+    mFilterWrap.append(mFilterBar, mCatRow);
+    sendCard.append(mFilterWrap);
 
     // Mail item list (supports drag-paint select, Shift range select, and same-name grouping!)
     const mListEl = document.createElement("div");

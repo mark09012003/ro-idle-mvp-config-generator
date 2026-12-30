@@ -569,12 +569,31 @@ html.night .pq-st-shell {
 }
 
 .pq-st-sell-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
   padding: 4px 8px;
   background: var(--pq-st-danger-bg);
   color: var(--pq-st-danger);
   border-bottom: 1px solid var(--pq-st-danger-bd);
   font-size: 11px;
   font-weight: 600;
+}
+
+.pq-st-sell-hide-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--pq-st-text);
+  font-weight: 600;
+}
+
+.pq-st-sell-hide-toggle input {
+  margin: 0;
 }
 
 /* Item List (fills remaining pane height, scrolls internally so footers stay pinned!) */
@@ -1070,16 +1089,25 @@ html.night .pq-st-shell {
   padding: 0 8px;
 }
 
+.pq-st-mail-filter-box {
+  display: grid;
+  gap: 5px;
+  padding: 0 8px;
+}
+
 .pq-st-mail-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
 }
 
-.pq-st-mail-filters > input {
-  flex: 1 1 150px;
+.pq-st-mail-cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 6px;
 }
 
 /* Modals */
