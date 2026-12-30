@@ -656,6 +656,10 @@ html.night .pq-st-shell {
   background: var(--pq-st-bg);
 }
 
+.pq-st-group.is-pinned {
+  border-left: 2px solid var(--pq-st-warn);
+}
+
 .pq-st-group-head {
   display: flex;
   align-items: center;
@@ -727,6 +731,10 @@ html.night .pq-st-shell {
 .pq-st-row.is-picked {
   border-color: var(--pq-st-accent-bd);
   background: var(--pq-st-picked);
+}
+
+.pq-st-row.is-pinned {
+  border-left: 2px solid var(--pq-st-warn);
 }
 
 .pq-st-row.is-muted {
@@ -898,12 +906,25 @@ html.night .pq-st-shell {
   cursor: pointer;
 }
 
-.pq-st-icon-btn:hover {
+.pq-st-icon-btn:hover:not(:disabled) {
   border-color: var(--pq-st-accent-bd);
   color: var(--pq-st-text);
 }
 
-.pq-st-quick-move {
+.pq-st-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pq-st-pin-btn.is-pinned {
+  border-color: var(--pq-st-warn-bd);
+  background: var(--pq-st-warn-bg);
+  color: var(--pq-st-warn);
+  font-weight: 700;
+}
+
+.pq-st-quick-move,
+.pq-st-qty-all-btn {
   height: 20px;
   padding: 0 5px;
   border-radius: 2px;
@@ -917,10 +938,22 @@ html.night .pq-st-shell {
   white-space: nowrap;
 }
 
-.pq-st-quick-move:hover:not(:disabled) {
+.pq-st-quick-move:hover:not(:disabled),
+.pq-st-qty-all-btn:hover:not(:disabled) {
   border-color: var(--pq-st-accent-bd);
   background: var(--pq-st-accent-bg);
   color: var(--pq-st-accent);
+}
+
+.pq-st-qty-all-btn.is-active {
+  border-color: var(--pq-st-accent-bd);
+  background: var(--pq-st-tab-on);
+  color: var(--pq-st-text);
+}
+
+.pq-st-qty-all-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* Inline Qty Input (same line on the right, zero row-height jump) */
@@ -1327,6 +1360,37 @@ html.night .pq-st-shell {
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
+}
+
+.pq-st-pin-results {
+  max-height: 170px;
+}
+
+.pq-st-pin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 5px;
+  border-radius: 2px;
+  background: var(--pq-st-bg);
+  border: 1px solid var(--pq-st-border-soft);
+}
+
+.pq-st-pin-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pq-st-pin-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pq-st-modal-acts {

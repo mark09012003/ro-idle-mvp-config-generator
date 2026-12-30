@@ -339,3 +339,67 @@ test("filterBagDepositAllEntries excludes locked items and configured supplies w
   const picked = SE.filterBagDepositAllEntries(entries);
   assert.deepEqual(picked.map((e) => e.key).sort((a, b) => a - b), [5, 6, 7]);
 });
+
+test("defaultPickQtyForStorage defaults to 1 for storage withdraw and full qty for bag/sell", () => {
+  assert.equal(SE.defaultPickQtyForStorage("storage", false, { qty: 500 }), 1);
+  assert.equal(SE.defaultPickQtyForStorage("storage", true, { qty: 500 }), 500);
+  assert.equal(SE.defaultPickQtyForStorage("bag", false, { qty: 500 }), 500);
+
+  const items = [
+    { sid: 1, itemId: 501, qty: 200 },
+    { sid: 2, itemId: 601, qty: 50 },
+    { sid: 3, itemId: 756, qty: 30 },
+  ];
+  const entries = SE.filterAndSortStorageItems(items, { keyField: "sid", sortBy: "id", catalogs: mockCatalogs });
+  const picked = {};
+  SE.pickRangeSelection(entries, picked, 1, 2, true, {
+    getDefaultQty: (e) => SE.defaultPickQtyForStorage("storage", false, e.item),
+  });
+  assert.deepEqual(picked, { 1: 1, 2: 1 });
+
+  const inverted = SE.invertSelection(entries, picked, {
+    getDefaultQty: (e) => SE.defaultPickQtyForStorage("storage", false, e.item),
+  });
+  assert.deepEqual(inverted, { 3: 1 });
+});
+
+test("storage pinned items sort to the top in configured order and support toggle/move/filter", () => {
+  let pinned = SE.normalizePinnedItemIds([7053, 501, 7053, -1, "abc", 601]);
+  assert.deepEqual(pinned, [7053, 501, 601]);
+
+  // Move 601 up to index 1
+  pinned = SE.movePinnedItemId(pinned, 601, -1);
+  assert.deepEqual(pinned, [7053, 601, 501]);
+
+  // Toggle removes already-pinned id, then re-adds at end
+  pinned = SE.togglePinnedItemIds(pinned, 501);
+  assert.deepEqual(pinned, [7053, 601]);
+  pinned = SE.togglePinnedItemIds(pinned, [984]);
+  assert.deepEqual(pinned, [7053, 601, 984]);
+
+  const items = [
+    { sid: 10, itemId: 501, qty: 999 },  // highest qty, not pinned
+    { sid: 11, itemId: 601, qty: 10 },   // pinned #2
+    { sid: 12, itemId: 7053, qty: 5 },   // pinned #1
+    { sid: 13, itemId: 756, qty: 200 },  // not pinned
+  ];
+  const sorted = SE.filterAndSortStorageItems(items, {
+    keyField: "sid",
+    sortBy: "qty",
+    catalogs: mockCatalogs,
+    pinnedIds: pinned,
+  });
+  assert.deepEqual(sorted.map((e) => e.item.itemId), [7053, 601, 501, 756]);
+  assert.equal(sorted[0].isPinned, true);
+  assert.equal(sorted[1].isPinned, true);
+  assert.equal(sorted[2].isPinned, false);
+
+  const pinnedOnly = SE.filterAndSortStorageItems(items, {
+    keyField: "sid",
+    sortBy: "qty",
+    catalogs: mockCatalogs,
+    pinnedIds: pinned,
+    pinnedOnly: true,
+  });
+  assert.deepEqual(pinnedOnly.map((e) => e.item.itemId), [7053, 601]);
+});
