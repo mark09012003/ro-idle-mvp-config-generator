@@ -2180,24 +2180,11 @@
     return { tbl, tbody };
   }
 
-  function appendSplitListingTables(scroll, headers, rows, buildTr) {
+  function appendListingTable(scroll, headers, rows, buildTr) {
     scroll.classList.add("is-table-scroll");
-    if (rows.length <= 1) {
-      const { tbl, tbody } = makeListingTable(headers);
-      for (const r of rows) tbody.append(buildTr(r));
-      scroll.append(tbl);
-      return;
-    }
-    const mid = Math.ceil(rows.length / 2);
-    const wrap = document.createElement("div");
-    wrap.className = "pq-vd-split-tables";
-    const left = makeListingTable(headers);
-    const right = makeListingTable(headers);
-    right.tbl.classList.add("is-split-second");
-    for (let i = 0; i < mid; i += 1) left.tbody.append(buildTr(rows[i]));
-    for (let i = mid; i < rows.length; i += 1) right.tbody.append(buildTr(rows[i]));
-    wrap.append(left.tbl, right.tbl);
-    scroll.append(wrap);
+    const { tbl, tbody } = makeListingTable(headers);
+    for (const r of rows) tbody.append(buildTr(r));
+    scroll.append(tbl);
   }
 
   function renderBrowseTab(body) {
@@ -2612,7 +2599,7 @@
       { label: "購買", cls: "is-col-act" },
     ];
 
-    appendSplitListingTables(scroll, searchHeaders, rows, (r) => {
+    appendListingTable(scroll, searchHeaders, rows, (r) => {
       const { shop, item, key, sameTown } = r;
       const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
       const cards = resolveCardNames(item, state.catalogs);
@@ -3417,7 +3404,7 @@
       const list = document.createElement("div");
       list.className = "pq-vd-scroll";
       const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
-      appendSplitListingTables(list, [
+      appendListingTable(list, [
         { label: "架上商品", cls: "is-col-item" },
         { label: "單價", cls: "is-col-price" },
         { label: "剩餘", cls: "is-col-qty" },
@@ -4339,7 +4326,7 @@
         { label: "還收／可賣", cls: "is-col-qty" },
         { label: "賣出", cls: "is-col-act" },
       ];
-      appendSplitListingTables(scroll, buyingHeaders, lines, (entry) => {
+      appendListingTable(scroll, buyingHeaders, lines, (entry) => {
         const { shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown } = entry;
         const key = `${shop.ownerId}:${line.itemId}`;
         const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
