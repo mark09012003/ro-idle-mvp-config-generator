@@ -232,9 +232,34 @@
 
   function formatZenyShort(n) {
     const v = Number(n) || 0;
-    if (v >= 1e8) return `${(v / 1e8).toFixed(v % 1e8 === 0 ? 0 : 2)}億`;
-    if (v >= 1e4) return `${(v / 1e4).toFixed(v % 1e4 === 0 ? 0 : 1)}萬`;
+    if (v >= 1e8) return `${(v / 1e8).toFixed(v % 1e8 === 0 ? 0 : 2).replace(/\.?0+$/, "")}億`;
+    if (v >= 1e4) return `${(v / 1e4).toFixed(v % 1e4 === 0 ? 0 : 1).replace(/\.?0+$/, "")}萬`;
     return v.toLocaleString();
+  }
+
+  function describePriceDisplay(price) {
+    const v = Math.max(0, Math.floor(Number(price) || 0));
+    const exact = `${v.toLocaleString()} z`;
+    if (v >= 1e8) {
+      const num = (v / 1e8).toFixed(v % 1e8 === 0 ? 0 : 2).replace(/\.?0+$/, "");
+      return { exact, unit: `${num}億`, tier: "yi" };
+    }
+    if (v >= 1e7) {
+      const w = v / 1e4;
+      const num = Number.isInteger(w) ? w.toLocaleString() : w.toLocaleString(undefined, { maximumFractionDigits: 1 });
+      return { exact, unit: `${num}萬`, tier: "qianwan" };
+    }
+    if (v >= 1e6) {
+      const w = v / 1e4;
+      const num = Number.isInteger(w) ? w.toLocaleString() : w.toLocaleString(undefined, { maximumFractionDigits: 1 });
+      return { exact, unit: `${num}萬`, tier: "baiwan" };
+    }
+    if (v >= 1e4) {
+      const w = v / 1e4;
+      const num = Number.isInteger(w) ? w.toLocaleString() : w.toLocaleString(undefined, { maximumFractionDigits: 1 });
+      return { exact, unit: `${num}萬`, tier: "wan" };
+    }
+    return { exact, unit: "", tier: "base" };
   }
 
   function formatOpenedAgo(ts) {
@@ -896,6 +921,7 @@
     getItemMeta,
     classifyCategory,
     formatItemLabel,
+    describePriceDisplay,
     computeVendTax,
     buildVendingSearchUrl,
     buildBuyingSearchUrl,
@@ -2105,6 +2131,29 @@
     renderShell();
   }
 
+  function makePriceInlineEl(price, { qty = null, qtyLabel = "剩", isLow = false } = {}) {
+    const d = describePriceDisplay(price);
+    const wrap = document.createElement("span");
+    wrap.className = `pq-vd-price-inline is-tier-${d.tier}${isLow ? " is-low" : ""}`;
+    const numEl = document.createElement("span");
+    numEl.className = "pq-vd-price-num";
+    numEl.textContent = d.exact;
+    wrap.append(numEl);
+    if (d.unit) {
+      const uEl = document.createElement("span");
+      uEl.className = `pq-vd-price-unit is-tier-${d.tier}`;
+      uEl.textContent = d.unit;
+      wrap.append(uEl);
+    }
+    if (qty != null) {
+      const qEl = document.createElement("span");
+      qEl.className = "pq-vd-price-qty";
+      qEl.textContent = `${qtyLabel} ${Number(qty).toLocaleString()}`;
+      wrap.append(qEl);
+    }
+    return wrap;
+  }
+
   function renderBrowseTab(body) {
     const snap = state.snapshot;
     const curMapId = snap?.mapId || "";
@@ -2496,9 +2545,11 @@
       const townCnt = rows.filter((r) => r.sameTown).length;
       const bar = document.createElement("div");
       bar.className = "pq-vd-stats-bar";
+      const minD = describePriceDisplay(minP);
+      const midD = describePriceDisplay(midP);
       bar.innerHTML = `<span>顯示 <b>${rows.length}</b> 筆（共 ${totalQty.toLocaleString()} 件）</span>`
-        + `<span>最低 <b style="color:var(--pq-vd-ok)">${minP.toLocaleString()} z</b></span>`
-        + `<span>中位 <b>${midP.toLocaleString()} z</b></span>`
+        + `<span>最低 <b style="color:var(--pq-vd-ok)">${minD.exact}${minD.unit ? ` (${minD.unit})` : ""}</b></span>`
+        + `<span>中位 <b>${midD.exact}${midD.unit ? ` (${midD.unit})` : ""}</b></span>`
         + `<span>本城可買 <b>${townCnt}</b> 筆</span>`
         + (res.total != null ? `<span class="pq-vd-dim">全服符合 ${res.total.toLocaleString()} 筆</span>` : "");
       card.append(bar);
@@ -2536,42 +2587,25 @@
         cTag.textContent = cards.join("／");
         top.append(cTag);
       }
-      if (sameTown) {
-        const tTag = document.createElement("span");
-        tTag.className = "pq-vd-tag is-ok";
-        tTag.textContent = "本城";
-        top.append(tTag);
-      } else {
-        const tTag = document.createElement("span");
-        tTag.className = "pq-vd-tag";
-        tTag.textContent = townLabel(shop.mapId);
-        top.append(tTag);
-      }
+      top.append(makePriceInlineEl(item.price, { qty: item.qty, isLow: Number(item.price) === lowestPrice }));
+
+      const sub = document.createElement("div");
+      sub.className = "pq-vd-submeta";
+      const tTag = document.createElement("span");
+      tTag.className = `pq-vd-tag${sameTown ? " is-ok" : ""}`;
+      tTag.textContent = sameTown ? "本城" : townLabel(shop.mapId);
+      sub.append(tTag);
       if (cooling) {
         const cTag = document.createElement("span");
         cTag.className = "pq-vd-tag is-warn";
         cTag.textContent = "開張冷卻中";
-        top.append(cTag);
+        sub.append(cTag);
       }
-
-      const sub = document.createElement("div");
-      sub.className = "pq-vd-submeta";
-      sub.textContent = `「${shop.title}」— ${shop.vendorName} · ${formatOpenedAgo(shop.openedAt)}`;
+      sub.append(document.createTextNode(`「${shop.title}」— ${shop.vendorName} · ${formatOpenedAgo(shop.openedAt)}`));
       main.append(top, sub);
 
       const side = document.createElement("div");
       side.className = "pq-vd-listing-side";
-
-      const pCol = document.createElement("div");
-      pCol.className = "pq-vd-price-col";
-      const pEl = document.createElement("span");
-      pEl.className = `pq-vd-price${Number(item.price) === lowestPrice ? " is-low" : ""}`;
-      pEl.textContent = `${Number(item.price).toLocaleString()} z`;
-      const qEl = document.createElement("span");
-      qEl.className = "pq-vd-dim";
-      qEl.textContent = `剩 ${Number(item.qty).toLocaleString()}`;
-      pCol.append(pEl, qEl);
-      side.append(pCol);
 
       const infoBtn = document.createElement("button");
       infoBtn.type = "button";
@@ -2724,19 +2758,18 @@
           cTag.textContent = cards.join("／");
           top.append(cTag);
         }
+        top.append(makePriceInlineEl(item.price, { qty: item.qty }));
         main.append(top);
 
         const side = document.createElement("div");
         side.className = "pq-vd-listing-side";
-        const pCol = document.createElement("div");
-        pCol.className = "pq-vd-price-col";
-        const pEl = document.createElement("span");
-        pEl.className = "pq-vd-price";
-        pEl.textContent = `${Number(item.price).toLocaleString()} z`;
-        const qEl = document.createElement("span");
-        qEl.className = "pq-vd-dim";
-        qEl.textContent = `剩 ${Number(item.qty).toLocaleString()}`;
-        pCol.append(pEl, qEl);
+
+        const infoBtn = document.createElement("button");
+        infoBtn.type = "button";
+        infoBtn.className = "pq-vd-icon-btn";
+        infoBtn.textContent = "i";
+        infoBtn.title = "檢視物品資訊與大圖";
+        infoBtn.addEventListener("click", () => openDetailModal(item, { price: item.price, vendorName: shop.vendorName, mapId: shop.mapId }));
 
         const qIn = document.createElement("input");
         qIn.type = "number";
@@ -2760,7 +2793,7 @@
           renderShell();
         });
 
-        side.append(pCol, qIn, allBtn);
+        side.append(infoBtn, qIn, allBtn);
         rEl.append(main, side);
         list.append(rEl);
       }
@@ -3316,16 +3349,9 @@
         nm.className = "pq-vd-item-name";
         nm.textContent = st ? formatItemLabel(st, state.catalogs) : `#${vIt.cartUid}`;
         if (st) nm.addEventListener("click", () => openDetailModal(st, { price: vIt.price }));
-        top.append(nm);
+        top.append(nm, makePriceInlineEl(vIt.price, { qty: vIt.qty }));
         main.append(top);
-        const side = document.createElement("div");
-        side.className = "pq-vd-listing-side";
-        const pCol = document.createElement("div");
-        pCol.className = "pq-vd-price-col";
-        pCol.innerHTML = `<span class="pq-vd-price">${Number(vIt.price).toLocaleString()} z</span>`
-          + `<span class="pq-vd-dim">剩 ×${Number(vIt.qty).toLocaleString()}</span>`;
-        side.append(pCol);
-        row.append(main, side);
+        row.append(main);
         list.append(row);
       }
       card.append(list);
@@ -4232,7 +4258,7 @@
         nm.className = "pq-vd-item-name";
         nm.textContent = getItemMeta(line.itemId, state.catalogs).name;
         nm.addEventListener("click", () => openDetailModal({ itemId: line.itemId, qty: line.qty }, { price: line.price }));
-        top.append(nm);
+        top.append(nm, makePriceInlineEl(line.price, { qty: line.qty, qtyLabel: "還收", isLow: true }));
         if (bagQty > 0) {
           const mTag = document.createElement("span");
           mTag.className = "pq-vd-tag is-ok";
@@ -4245,28 +4271,23 @@
           sTag.textContent = `倉庫 ×${storageQty.toLocaleString()}`;
           top.append(sTag);
         }
+        const sub = document.createElement("div");
+        sub.className = "pq-vd-submeta";
         const tTag = document.createElement("span");
         tTag.className = `pq-vd-tag${sameTown ? " is-ok" : ""}`;
         tTag.textContent = sameTown ? "本城" : townLabel(shop.mapId);
-        top.append(tTag);
+        sub.append(tTag);
         if (cooling) {
           const cTag = document.createElement("span");
           cTag.className = "pq-vd-tag is-warn";
           cTag.textContent = "冷卻中";
-          top.append(cTag);
+          sub.append(cTag);
         }
-        const sub = document.createElement("div");
-        sub.className = "pq-vd-submeta";
-        sub.textContent = `「${shop.title}」— ${shop.ownerName} · 預算剩 ${Number(shop.limit || 0).toLocaleString()} z`;
+        sub.append(document.createTextNode(`「${shop.title}」— ${shop.ownerName} · 預算剩 ${Number(shop.limit || 0).toLocaleString()} z`));
         main.append(top, sub);
 
         const side = document.createElement("div");
         side.className = "pq-vd-listing-side";
-        const pCol = document.createElement("div");
-        pCol.className = "pq-vd-price-col";
-        pCol.innerHTML = `<span class="pq-vd-price is-low">${Number(line.price).toLocaleString()} z</span>`
-          + `<span class="pq-vd-dim">還收 ${Number(line.qty).toLocaleString()}</span>`;
-        side.append(pCol);
 
         if (sameTown && maxSellTotal > 0) {
           const curQ = Math.max(1, Math.min(maxSellTotal, Math.floor(Number(state.buyingSellQty[key] ?? maxSellTotal) || 1)));

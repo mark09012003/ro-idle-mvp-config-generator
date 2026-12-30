@@ -750,6 +750,105 @@ html.night .pq-vd-shell {
   color: var(--pq-vd-ok);
 }
 
+/* Inline Price + Color-Coded Magnitude Pill right next to Item Name */
+.pq-vd-price-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: 3px;
+  background: var(--pq-vd-inset);
+  border: 1px solid var(--pq-vd-border-soft);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.pq-vd-price-inline.is-low {
+  border-color: var(--pq-vd-ok-bd);
+}
+
+.pq-vd-price-num {
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--pq-vd-text);
+}
+
+.pq-vd-price-inline.is-low .pq-vd-price-num {
+  color: var(--pq-vd-ok);
+}
+
+.pq-vd-price-unit {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  height: 16px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+/* 1萬 ~ 99萬: Blue */
+.pq-vd-price-unit.is-tier-wan {
+  background: rgba(43, 91, 158, 0.14);
+  border: 1px solid rgba(43, 91, 158, 0.42);
+  color: #214e8a;
+}
+
+/* 100萬 ~ 999萬: Gold / Amber */
+.pq-vd-price-unit.is-tier-baiwan {
+  background: rgba(184, 134, 11, 0.16);
+  border: 1px solid rgba(184, 134, 11, 0.5);
+  color: #8a5300;
+}
+
+/* 1,000萬 ~ 9,999萬: Orange / Coral */
+.pq-vd-price-unit.is-tier-qianwan {
+  background: rgba(217, 79, 29, 0.15);
+  border: 1px solid rgba(217, 79, 29, 0.5);
+  color: #b5380d;
+}
+
+/* 1億+: Purple / Magenta */
+.pq-vd-price-unit.is-tier-yi {
+  background: rgba(139, 44, 168, 0.16);
+  border: 1px solid rgba(139, 44, 168, 0.52);
+  color: #771f94;
+}
+
+html.night .pq-vd-price-unit.is-tier-wan {
+  background: rgba(100, 168, 255, 0.16);
+  border-color: rgba(100, 168, 255, 0.45);
+  color: #8cc4ff;
+}
+
+html.night .pq-vd-price-unit.is-tier-baiwan {
+  background: rgba(235, 185, 65, 0.18);
+  border-color: rgba(235, 185, 65, 0.5);
+  color: #f3ca6b;
+}
+
+html.night .pq-vd-price-unit.is-tier-qianwan {
+  background: rgba(255, 126, 75, 0.18);
+  border-color: rgba(255, 126, 75, 0.52);
+  color: #ff9c73;
+}
+
+html.night .pq-vd-price-unit.is-tier-yi {
+  background: rgba(206, 125, 255, 0.2);
+  border-color: rgba(206, 125, 255, 0.54);
+  color: #e0a6ff;
+}
+
+.pq-vd-price-qty {
+  font-size: 11px;
+  color: var(--pq-vd-dim);
+  padding-left: 4px;
+  border-left: 1px solid var(--pq-vd-border-soft);
+}
+
 .pq-vd-qty-in {
   width: 54px;
   text-align: center;
