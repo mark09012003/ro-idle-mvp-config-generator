@@ -41,12 +41,40 @@ body.pq-st-dragging * {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: var(--pq-st-max-h, calc(100dvh - 88px));
+  max-height: var(--pq-st-max-h, calc(100dvh - 88px));
+  min-height: 320px;
+  overflow: hidden;
   color: var(--pq-st-text);
   font-size: 12px;
   line-height: 1.38;
+}
+
+.pq-st-shell.is-mail-mode {
+  height: auto;
+  max-height: var(--pq-st-max-h, calc(100dvh - 88px));
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pq-st-shell.is-native-mode {
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+}
+
+.pq-st-shell > .pq-st-header,
+.pq-st-shell > .pq-st-zeny-bar,
+.pq-st-shell > .pq-st-filter-card,
+.pq-st-shell > .pq-st-status,
+.pq-st-shell > .pq-st-mobile-switch,
+.pq-st-shell > .pq-st-util-strip,
+.pq-st-shell > .pq-st-restore-bar {
+  flex: 0 0 auto;
 }
 
 html.night .pq-st-shell {
@@ -171,26 +199,25 @@ html.night .pq-st-shell {
   background: var(--pq-st-danger);
 }
 
-/* Mode Tabs (classic flat game tab bar) */
+/* Mode Tabs (inline inside top header bar) */
 .pq-st-mode-tabs {
-  display: flex;
-  gap: 4px;
+  display: inline-flex;
+  gap: 3px;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--pq-st-border);
-  padding-bottom: 5px;
 }
 
 .pq-st-mode-tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: 3px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 2px;
   border: 1px solid var(--pq-st-border);
   background: var(--pq-st-bg2);
   color: var(--pq-st-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -474,10 +501,13 @@ html.night .pq-st-shell {
 }
 
 .pq-st-dual {
+  flex: 1 1 0;
+  min-height: 140px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
-  align-items: start;
+  align-items: stretch;
+  overflow: hidden;
 }
 
 .pq-st-pane,
@@ -485,10 +515,22 @@ html.night .pq-st-shell {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   border: 1px solid var(--pq-st-border);
   border-radius: 3px;
   background: var(--pq-st-bg);
   overflow: hidden;
+}
+
+.pq-st-pane {
+  height: 100%;
+  max-height: 100%;
+}
+
+.pq-st-pane-head,
+.pq-st-pane-foot,
+.pq-st-sell-banner {
+  flex: 0 0 auto;
 }
 
 .pq-st-pane.is-sell-mode {
@@ -535,12 +577,12 @@ html.night .pq-st-shell {
   font-weight: 600;
 }
 
-/* Item List (block layout so expanded groups never flex-shrink/clip inside scrollable well!) */
+/* Item List (fills remaining pane height, scrolls internally so footers stay pinned!) */
 .pq-st-list {
+  flex: 1 1 0;
+  min-height: 0;
   display: block;
   padding: 4px;
-  max-height: min(56vh, 520px);
-  min-height: 180px;
   overflow-y: auto;
   background: var(--pq-st-inset);
 }
@@ -550,7 +592,8 @@ html.night .pq-st-shell {
 }
 
 .pq-st-mail-picker-list {
-  max-height: 340px;
+  flex: 0 0 auto;
+  max-height: 300px;
   min-height: 120px;
   margin: 0 8px;
   border: 1px solid var(--pq-st-border);

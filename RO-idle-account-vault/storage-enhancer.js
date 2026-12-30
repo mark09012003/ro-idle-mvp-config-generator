@@ -4028,6 +4028,64 @@
     }
   }
 
+  let shellResizeObserver = null;
+
+  function findScrollContainer(el) {
+    let cur = el?.parentElement || null;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const style = window.getComputedStyle(cur);
+      const ov = style.overflowY;
+      if ((ov === "auto" || ov === "scroll" || ov === "hidden") && cur.clientHeight >= 260) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function syncShellMaxHeight(shell) {
+    if (!shell || !shell.isConnected) return;
+    if (shell.classList.contains("is-native-mode")) {
+      shell.style.removeProperty("--pq-st-max-h");
+      return;
+    }
+    const scrollParent = findScrollContainer(shell);
+    let maxH;
+    if (scrollParent && scrollParent.clientHeight >= 280) {
+      const parentRect = scrollParent.getBoundingClientRect();
+      const shellRect = shell.getBoundingClientRect();
+      const topOffset = Math.max(0, Math.round(shellRect.top - parentRect.top));
+      // Fit strictly inside the window body with small bottom padding so outer window never needs to scroll
+      maxH = Math.max(320, Math.floor(scrollParent.clientHeight - topOffset - 10));
+    } else {
+      const rect = shell.getBoundingClientRect();
+      const topOffset = Math.max(0, Math.min(260, Math.round(rect.top)));
+      maxH = Math.max(400, Math.min(820, Math.floor(window.innerHeight - topOffset - 16)));
+    }
+    shell.style.setProperty("--pq-st-max-h", `${maxH}px`);
+
+    if (typeof ResizeObserver === "function") {
+      if (!shellResizeObserver) {
+        shellResizeObserver = new ResizeObserver(() => {
+          if (state.mountedStorageShell?.isConnected) syncShellMaxHeight(state.mountedStorageShell);
+          if (state.mountedMailShell?.isConnected) syncShellMaxHeight(state.mountedMailShell);
+        });
+      }
+      if (scrollParent && shell.__pqObservedParent !== scrollParent) {
+        if (shell.__pqObservedParent) {
+          try { shellResizeObserver.unobserve(shell.__pqObservedParent); } catch {}
+        }
+        shell.__pqObservedParent = scrollParent;
+        try { shellResizeObserver.observe(scrollParent); } catch {}
+      }
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    if (state.mountedStorageShell?.isConnected) syncShellMaxHeight(state.mountedStorageShell);
+    if (state.mountedMailShell?.isConnected) syncShellMaxHeight(state.mountedMailShell);
+  });
+
   function renderStorageShell(shell, { hasInlineMail = true } = {}) {
     // Capture scroll & active input caret before re-render
     const scrollPositions = new Map();
@@ -4036,6 +4094,8 @@
     }
 
     shell.replaceChildren();
+    shell.classList.toggle("is-native-mode", state.useNativeView);
+    shell.classList.toggle("is-mail-mode", !state.useNativeView && state.mode === "mail");
 
     if (state.useNativeView) {
       const bar = document.createElement("div");
@@ -4052,6 +4112,7 @@
       });
       bar.append(btn);
       shell.append(bar);
+      syncShellMaxHeight(shell);
       return;
     }
 
@@ -4067,7 +4128,7 @@
     const stCap = Number(st?.capacity ?? 600);
     const inboxCount = Array.isArray(state.mail?.inbox) ? state.mail.inbox.length : 0;
 
-    // Top Header Bar
+    // Top Header Bar (with inline mode tabs to maximize vertical list space!)
     const header = document.createElement("div");
     header.className = "pq-st-header";
 
@@ -4076,6 +4137,32 @@
     const title = document.createElement("strong");
     title.className = "pq-st-title";
     title.textContent = "卡普拉倉庫";
+
+    const tabs = document.createElement("div");
+    tabs.className = "pq-st-mode-tabs";
+    const mkTab = (id, label, badge = 0) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-st-mode-tab${state.mode === id ? " is-active" : ""}`;
+      b.textContent = label;
+      if (badge > 0) {
+        const sp = document.createElement("span");
+        sp.className = "pq-st-tab-badge";
+        sp.textContent = String(badge);
+        b.append(sp);
+      }
+      b.addEventListener("click", () => {
+        state.mode = id;
+        if (id === "mail") void fetchMail();
+        renderMountedShells();
+      });
+      return b;
+    };
+    tabs.append(
+      mkTab("storage", "存取與管理"),
+      mkTab("mail", hasInlineMail ? "好友寄送與收信" : "好友寄送", inboxCount)
+    );
+
     const locPill = document.createElement("span");
     locPill.className = `pq-st-pill-badge${dead || fee === null ? " is-danger" : " is-ok"}`;
     locPill.textContent = dead
@@ -4084,7 +4171,7 @@
         ? `${getMapDisplayName(snap?.mapId)} · ${fee} z/次`
         : "非卡普拉城鎮（僅查看）";
     if (fee === null) locPill.title = `有卡普拉服務的城鎮：${getKafraTownNames()}`;
-    headL.append(title, locPill);
+    headL.append(title, tabs, locPill);
 
     const meters = document.createElement("div");
     meters.className = "pq-st-meters";
@@ -4133,33 +4220,6 @@
     header.append(headL, meters, headR);
     shell.append(header);
 
-    // Mode Tabs (Storage vs Mail)
-    const tabs = document.createElement("div");
-    tabs.className = "pq-st-mode-tabs";
-    const mkTab = (id, label, badge = 0) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = `pq-st-mode-tab${state.mode === id ? " is-active" : ""}`;
-      b.textContent = label;
-      if (badge > 0) {
-        const sp = document.createElement("span");
-        sp.className = "pq-st-tab-badge";
-        sp.textContent = String(badge);
-        b.append(sp);
-      }
-      b.addEventListener("click", () => {
-        state.mode = id;
-        if (id === "mail") void fetchMail();
-        renderMountedShells();
-      });
-      return b;
-    };
-    tabs.append(
-      mkTab("storage", "存取與管理"),
-      mkTab("mail", hasInlineMail ? "好友寄送與收信" : "好友寄送", inboxCount)
-    );
-    shell.append(tabs);
-
     if (state.statusText) {
       const toast = document.createElement("div");
       toast.className = `pq-st-status is-${state.statusTone}`;
@@ -4174,6 +4234,7 @@
     }
 
     renderModalsInto(shell);
+    syncShellMaxHeight(shell);
 
     // Restore list scroll positions
     for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
@@ -4188,6 +4249,8 @@
       scrollPositions.set(el.dataset.pqScrollKey, el.scrollTop);
     }
     shell.replaceChildren();
+    shell.classList.toggle("is-native-mode", state.useNativeView);
+    shell.classList.toggle("is-mail-mode", !state.useNativeView);
     if (state.useNativeView) {
       const bar = document.createElement("div");
       bar.className = "pq-st-restore-bar";
@@ -4203,6 +4266,7 @@
       });
       bar.append(btn);
       shell.append(bar);
+      syncShellMaxHeight(shell);
       return;
     }
 
@@ -4238,6 +4302,7 @@
       shell.append(toast);
     }
     renderMailWorkspace(shell);
+    syncShellMaxHeight(shell);
 
     for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
       const prev = scrollPositions.get(el.dataset.pqScrollKey);
