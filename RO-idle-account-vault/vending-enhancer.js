@@ -1268,6 +1268,9 @@
     }
   }
 
+  let lastVendSearchSig = "";
+  let lastVendSearchAt = 0;
+
   async function runVendingSearch(append = false) {
     const p = state.searchParams;
     if (!String(p.q || "").trim() && !p.kind) {
@@ -1276,6 +1279,11 @@
       return;
     }
     if (state.searchLoading) return;
+    const url = buildVendingSearchUrl(p, append && state.searchResult ? (state.searchResult.next || 0) : 0);
+    const now = Date.now();
+    if (!append && url === lastVendSearchSig && now - lastVendSearchAt < 600) return;
+    lastVendSearchSig = url;
+    lastVendSearchAt = now;
     state.searchError = "";
     state.searchLoading = true;
     state.browseSub = "search";
@@ -1283,7 +1291,6 @@
     const offset = append && state.searchResult ? (state.searchResult.next || 0) : 0;
     renderShell();
     try {
-      const url = buildVendingSearchUrl(p, offset);
       const res = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.message || data?.error || `HTTP ${res.status}`);
@@ -1394,6 +1401,9 @@
     }
   }
 
+  let lastBuySearchSig = "";
+  let lastBuySearchAt = 0;
+
   async function runBuyingSearch() {
     const q = String(state.buyingSearchQ || "").trim();
     const kind = state.buyingSearchKind;
@@ -1403,10 +1413,15 @@
       return;
     }
     if (state.buyingSearchLoading) return;
+    const url = buildBuyingSearchUrl(q, kind);
+    const now = Date.now();
+    if (url === lastBuySearchSig && now - lastBuySearchAt < 600) return;
+    lastBuySearchSig = url;
+    lastBuySearchAt = now;
     state.buyingSearchLoading = true;
     renderShell();
     try {
-      const res = await fetch(buildBuyingSearchUrl(q, kind), {
+      const res = await fetch(url, {
         credentials: "same-origin",
         signal: AbortSignal.timeout(15000),
       });
@@ -1742,67 +1757,19 @@
     const sIn = document.createElement("input");
     sIn.type = "search";
     sIn.className = "pq-vd-in pq-vd-search-in";
-    sIn.placeholder = "搜尋全服攤位道具名稱（支援關鍵字自動補全）…";
+    sIn.placeholder = "搜尋全服攤位道具名稱（選好條件後按 Enter 或點「搜尋全服」）…";
     sIn.maxLength = 40;
     sIn.value = state.searchParams.q;
     sIn.dataset.pqFocusKey = "vd-search-q";
-    sIn.addEventListener("input", () => {
-      state.searchParams.q = sIn.value;
-      state.searchAcOpen = Boolean(sIn.value.trim());
-      renderShell({ preserveFocusKey: "vd-search-q" });
-    });
-    sIn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        state.searchAcOpen = false;
-        void runVendingSearch(false);
-      } else if (e.key === "Escape") {
-        state.searchAcOpen = false;
-        renderShell({ preserveFocusKey: "vd-search-q" });
-      }
-    });
-    sWrap.append(sIn);
 
-    if (state.searchParams.q) {
-      const clr = document.createElement("button");
-      clr.type = "button";
-      clr.className = "pq-vd-search-clr";
-      clr.textContent = "✕";
-      clr.addEventListener("click", () => {
-        state.searchParams.q = "";
-        state.searchAcOpen = false;
-        renderShell();
-      });
-      sWrap.append(clr);
-    }
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "pq-vd-search-clr";
+    clr.textContent = "✕";
+    clr.hidden = !state.searchParams.q;
 
-    if (state.searchAcOpen && state.searchParams.q.trim()) {
-      const suggestions = suggestItemNames(state.searchParams.q, state.catalogs, 10);
-      if (suggestions.length > 0) {
-        const ac = document.createElement("div");
-        ac.className = "pq-vd-ac-menu";
-        for (const sg of suggestions) {
-          const opt = document.createElement("button");
-          opt.type = "button";
-          opt.className = "pq-vd-ac-item";
-          opt.append(makeItemIconEl(sg.id));
-          const nm = document.createElement("span");
-          nm.textContent = sg.cardSlots > 0 ? `${sg.name} [${sg.cardSlots}]` : sg.name;
-          const cat = document.createElement("span");
-          cat.className = "pq-vd-ac-cat";
-          cat.textContent = `#${sg.id}`;
-          opt.append(nm, cat);
-          opt.addEventListener("mousedown", (ev) => {
-            ev.preventDefault();
-            state.searchParams.q = sg.name;
-            state.searchAcOpen = false;
-            void runVendingSearch(false);
-          });
-          ac.append(opt);
-        }
-        sWrap.append(ac);
-      }
-    }
+    const acHost = document.createElement("div");
+    let sComposing = false;
 
     const searchBtn = document.createElement("button");
     searchBtn.type = "button";
@@ -1817,6 +1784,81 @@
     saveBmBtn.title = "將目前搜尋條件存成常用書籤";
     saveBmBtn.disabled = !state.searchParams.q.trim() && !state.searchParams.kind;
     saveBmBtn.textContent = "★ 存為書籤";
+
+    const refreshAutocompleteInPlace = () => {
+      acHost.replaceChildren();
+      clr.hidden = !state.searchParams.q;
+      saveBmBtn.disabled = !state.searchParams.q.trim() && !state.searchParams.kind;
+      if (!state.searchAcOpen || !state.searchParams.q.trim()) return;
+      const suggestions = suggestItemNames(state.searchParams.q, state.catalogs, 10);
+      if (!suggestions.length) return;
+      const ac = document.createElement("div");
+      ac.className = "pq-vd-ac-menu";
+      for (const sg of suggestions) {
+        const opt = document.createElement("button");
+        opt.type = "button";
+        opt.className = "pq-vd-ac-item";
+        opt.append(makeItemIconEl(sg.id));
+        const nm = document.createElement("span");
+        nm.textContent = sg.cardSlots > 0 ? `${sg.name} [${sg.cardSlots}]` : sg.name;
+        const cat = document.createElement("span");
+        cat.className = "pq-vd-ac-cat";
+        cat.textContent = `#${sg.id}`;
+        opt.append(nm, cat);
+        opt.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          state.searchParams.q = sg.name;
+          sIn.value = sg.name;
+          state.searchAcOpen = false;
+          refreshAutocompleteInPlace();
+        });
+        ac.append(opt);
+      }
+      acHost.append(ac);
+    };
+
+    sIn.addEventListener("compositionstart", () => { sComposing = true; });
+    sIn.addEventListener("compositionend", () => {
+      sComposing = false;
+      state.searchParams.q = sIn.value;
+      state.searchAcOpen = Boolean(sIn.value.trim());
+      refreshAutocompleteInPlace();
+    });
+    sIn.addEventListener("input", () => {
+      state.searchParams.q = sIn.value;
+      if (sComposing) return;
+      state.searchAcOpen = Boolean(sIn.value.trim());
+      refreshAutocompleteInPlace();
+    });
+    sIn.addEventListener("blur", () => {
+      if (state.searchAcOpen) {
+        state.searchAcOpen = false;
+        refreshAutocompleteInPlace();
+      }
+    });
+    sIn.addEventListener("keydown", (e) => {
+      if (e.isComposing || sComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        state.searchAcOpen = false;
+        refreshAutocompleteInPlace();
+        void runVendingSearch(false);
+      } else if (e.key === "Escape") {
+        state.searchAcOpen = false;
+        refreshAutocompleteInPlace();
+      }
+    });
+    clr.addEventListener("click", () => {
+      state.searchParams.q = "";
+      sIn.value = "";
+      state.searchAcOpen = false;
+      refreshAutocompleteInPlace();
+      sIn.focus({ preventScroll: true });
+    });
+
+    sWrap.append(sIn, clr, acHost);
+    refreshAutocompleteInPlace();
+
     saveBmBtn.addEventListener("click", () => {
       const p = state.searchParams;
       const label = [
@@ -1833,7 +1875,7 @@
     row1.append(sWrap, searchBtn, saveBmBtn);
     fCard.append(row1);
 
-    // Filter selects row
+    // Filter selects row (changing dropdowns NEVER auto-fires API — user clicks 搜尋全服 when ready)
     const row2 = document.createElement("div");
     row2.className = "pq-vd-filter-row";
 
@@ -1846,8 +1888,7 @@
       state.searchParams.kind = kindSel.value;
       state.searchParams.part = "";
       if (!REFINE_SUPPORTED_KINDS.has(kindSel.value)) state.searchParams.refine = 0;
-      if (state.searchParams.kind || state.searchParams.q.trim()) void runVendingSearch(false);
-      else renderShell();
+      renderShell();
     });
     row2.append(kindSel);
 
@@ -1860,7 +1901,7 @@
       partSel.value = state.searchParams.part;
       partSel.addEventListener("change", () => {
         state.searchParams.part = partSel.value;
-        void runVendingSearch(false);
+        renderShell();
       });
       row2.append(partSel);
     }
@@ -1873,7 +1914,7 @@
       refSel.value = String(state.searchParams.refine || 0);
       refSel.addEventListener("change", () => {
         state.searchParams.refine = Number(refSel.value) || 0;
-        void runVendingSearch(false);
+        renderShell();
       });
       row2.append(refSel);
     }
@@ -1884,8 +1925,10 @@
     orderSel.value = state.searchParams.order;
     orderSel.addEventListener("change", () => {
       state.searchParams.order = orderSel.value;
-      if (state.searchResult) void runVendingSearch(false);
-      else renderShell();
+      if (state.searchResult) {
+        state.searchResult.params = { ...state.searchResult.params, order: orderSel.value };
+      }
+      renderShell();
     });
     row2.append(orderSel);
 
@@ -1908,8 +1951,7 @@
     cardsCb.checked = state.searchParams.cards;
     cardsCb.addEventListener("change", () => {
       state.searchParams.cards = cardsCb.checked;
-      if (state.searchResult || state.searchParams.kind) void runVendingSearch(false);
-      else renderShell();
+      renderShell();
     });
     cardsLbl.append(cardsCb, document.createTextNode("含已插此卡裝備"));
     row2.append(cardsLbl);
@@ -3303,11 +3345,14 @@
     qIn.placeholder = "搜尋全服收購商店道具名稱（留空顯示本城）…";
     qIn.value = state.buyingSearchQ;
     qIn.dataset.pqFocusKey = "vd-buy-sq";
+    let bComposing = false;
+    qIn.addEventListener("compositionstart", () => { bComposing = true; });
+    qIn.addEventListener("compositionend", () => { bComposing = false; state.buyingSearchQ = qIn.value; });
     qIn.addEventListener("input", () => {
       state.buyingSearchQ = qIn.value;
-      renderShell({ preserveFocusKey: "vd-buy-sq" });
     });
     qIn.addEventListener("keydown", (e) => {
+      if (e.isComposing || bComposing || e.keyCode === 229) return;
       if (e.key === "Enter") { e.preventDefault(); void runBuyingSearch(); }
     });
 
@@ -3318,8 +3363,10 @@
     kSel.value = state.buyingSearchKind;
     kSel.addEventListener("change", () => {
       state.buyingSearchKind = kSel.value;
-      if (kSel.value || state.buyingSearchQ.trim()) void runBuyingSearch();
-      else { state.buyingSearchResult = null; renderShell(); }
+      if (!kSel.value && !state.buyingSearchQ.trim()) {
+        state.buyingSearchResult = null;
+        renderShell();
+      }
     });
 
     const sBtn = document.createElement("button");
@@ -3923,8 +3970,8 @@
       refBtn.textContent = "重整";
       refBtn.addEventListener("click", () => {
         void fetchFreshSnapshot();
-        void fetchTownStalls(true);
-        void fetchTownBuyingShops(true);
+        if (state.mode === "browse") void fetchTownStalls(true);
+        else if (state.mode === "buying") void fetchTownBuyingShops(true);
       });
 
       const nativeBtn = document.createElement("button");
@@ -4019,8 +4066,8 @@
         void loadLocalIconPack().then(() => hydratePendingIcons());
         void fetchGuard();
         void fetchFreshSnapshot().then(() => {
-          void fetchTownStalls(true);
-          void fetchTownBuyingShops(true);
+          if (state.mode === "browse") void fetchTownStalls(true);
+          else if (state.mode === "buying") void fetchTownBuyingShops(true);
         });
       } else {
         syncNativeVisibility();
@@ -4053,12 +4100,15 @@
       }
       if (state.mountedShell?.isConnected) {
         if (prevMap !== (msg.snapshot.mapId || "") || charChanged) {
-          void fetchTownStalls(true);
-          void fetchTownBuyingShops(true);
+          if (state.mode === "browse") void fetchTownStalls(true);
+          else if (state.mode === "buying") void fetchTownBuyingShops(true);
         }
-        // Avoid re-rendering while user is actively typing in an input inside our shell
-        const activeKey = document.activeElement?.dataset?.pqFocusKey || null;
-        renderShell({ preserveFocusKey: activeKey });
+        // Never rebuild DOM while user is typing in any input inside our shell (protects Chinese IME)
+        const activeEl = document.activeElement;
+        if (activeEl && state.mountedShell.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName)) {
+          return;
+        }
+        renderShell();
       }
     }
   });
