@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 卡普拉倉庫與好友寄送增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.23
+// @version      1.44.24
 // @description  全面重製 playpq.com 個人卡普拉倉庫與好友寄送介面：同名裝備分組折疊、強大搜尋／分類／篩選／排序、雙欄快捷存取與即時負重格數計算、自動縮減至可拿上限、安全倉庫賣出模式，並整合工具級一鍵收信進倉與跨背包＋倉庫自動分批寄信。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -88,7 +88,7 @@
     if (!document.getElementById("pq-tm-storage-enhancer-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-storage-enhancer-style";
-      style.textContent = "/* PQ小助手：卡普拉倉庫與好友寄送頁面強化樣式（貼近遊戲原生 XP / UI2 質感與色票，無視覺跳脫） */\n\n.pq-st-native-hidden {\n  display: none !important;\n}\n\nbody.pq-st-dragging,\nbody.pq-st-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-st-shell {\n  --pq-st-bg: var(--face, #ece9d8);\n  --pq-st-bg2: var(--face-2, #f5f3ea);\n  --pq-st-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-st-border: var(--edge-mid, #aca899);\n  --pq-st-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-st-text: var(--text, #1b1b1b);\n  --pq-st-dim: var(--text-dim, #575757);\n  --pq-st-accent: var(--accent, #2b5b9e);\n  --pq-st-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-st-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-st-tab-on: var(--tab-on, #d4d0c8);\n  --pq-st-ok: #1f6f43;\n  --pq-st-ok-bg: rgba(31, 111, 67, 0.1);\n  --pq-st-ok-bd: rgba(31, 111, 67, 0.42);\n  --pq-st-warn: #8a5300;\n  --pq-st-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-st-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-st-danger: var(--danger, #a61d1d);\n  --pq-st-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-st-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-st-card: #5b3b8c;\n  --pq-st-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-st-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-st-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-st-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  height: var(--pq-st-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-st-max-h, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  color: var(--pq-st-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\n.pq-st-shell.is-mail-mode {\n  height: auto;\n  max-height: var(--pq-st-max-h, calc(100dvh - 88px));\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.pq-st-shell.is-native-mode {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow: visible;\n}\n\n.pq-st-shell > .pq-st-header,\n.pq-st-shell > .pq-st-zeny-bar,\n.pq-st-shell > .pq-st-filter-card,\n.pq-st-shell > .pq-st-status,\n.pq-st-shell > .pq-st-mobile-switch,\n.pq-st-shell > .pq-st-util-strip,\n.pq-st-shell > .pq-st-restore-bar {\n  flex: 0 0 auto;\n}\n\nhtml.night .pq-st-shell {\n  --pq-st-bg: var(--face, #1e222b);\n  --pq-st-bg2: var(--face-2, #252a35);\n  --pq-st-inset: rgba(8, 11, 18, 0.42);\n  --pq-st-border: var(--edge-mid, #444d63);\n  --pq-st-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-st-text: var(--text, #dde2ec);\n  --pq-st-dim: var(--text-dim, #98a0b3);\n  --pq-st-accent: var(--accent, #8ab4f8);\n  --pq-st-tab-on: var(--tab-on, #313847);\n  --pq-st-ok: #5ec28f;\n  --pq-st-ok-bg: rgba(94, 194, 143, 0.12);\n  --pq-st-ok-bd: rgba(94, 194, 143, 0.38);\n  --pq-st-warn: #e2b053;\n  --pq-st-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-st-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-st-danger: var(--danger, #e57373);\n  --pq-st-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-st-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-st-card: #c4a7f5;\n  --pq-st-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-st-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-st-hover: rgba(255, 255, 255, 0.05);\n  --pq-st-picked: rgba(138, 180, 248, 0.16);\n}\n\n.pq-st-shell,\n.pq-st-shell * {\n  box-sizing: border-box;\n}\n\n/* Header & Meters */\n.pq-st-header,\n.pq-st-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-head-l,\n.pq-st-head-r,\n.pq-st-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-st-title {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-st-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  height: 19px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-st-pill-badge.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-pill-badge.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 140px;\n}\n\n.pq-st-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-bar {\n  width: 100%;\n  height: 5px;\n  border-radius: 2px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border);\n  overflow: hidden;\n}\n\n.pq-st-bar-fill {\n  height: 100%;\n  background: var(--pq-st-accent);\n  transition: width 120ms ease;\n}\n\n.pq-st-bar-fill.is-warn {\n  background: var(--pq-st-warn);\n}\n\n.pq-st-bar-fill.is-danger {\n  background: var(--pq-st-danger);\n}\n\n/* Mode Tabs (inline inside top header bar) */\n.pq-st-mode-tabs {\n  display: inline-flex;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n\n.pq-st-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 22px;\n  padding: 0 8px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-st-mode-tab:hover {\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mode-tab.is-active {\n  background: var(--pq-st-tab-on);\n  border-color: var(--pq-st-accent-bd);\n  font-weight: 700;\n}\n\n.pq-st-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 16px;\n  height: 16px;\n  padding: 0 4px;\n  border-radius: 2px;\n  background: var(--pq-st-danger);\n  color: #ffffff;\n  font-size: 10px;\n  font-weight: 700;\n}\n\n/* Status Banner */\n.pq-st-status {\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-st-status.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-status.is-error {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Zeny Bar */\n.pq-st-zeny-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-zeny-info {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-zeny-lbl,\n.pq-st-zeny-sep {\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n.pq-st-zeny-ctrls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-zeny-in {\n  width: 116px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Inputs & Buttons (native flat game feel) */\n.pq-st-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-st-in:focus {\n  outline: 1px solid var(--pq-st-accent);\n  outline-offset: -1px;\n}\n\n.pq-st-sel {\n  cursor: pointer;\n}\n\n.pq-st-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-btn:hover:not(:disabled) {\n  background: var(--pq-st-hover);\n  border-color: var(--pq-st-accent-bd);\n}\n\n.pq-st-btn.is-primary {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-weight: 700;\n}\n\n.pq-st-btn.is-primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--pq-st-accent) 22%, var(--pq-st-bg2));\n}\n\n.pq-st-btn.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-btn.is-danger:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--pq-st-danger) 20%, var(--pq-st-bg2));\n}\n\n.pq-st-btn.is-warn-on {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-btn:disabled,\n.pq-st-mini-pill:disabled,\n.pq-st-quick-move:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-st-mini-pill,\n.pq-st-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-mini-pill:hover:not(:disabled),\n.pq-st-chip:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mini-pill.is-active,\n.pq-st-chip.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-tab-on);\n  color: var(--pq-st-text);\n  font-weight: 700;\n}\n\n.pq-st-mini-pill.is-danger,\n.pq-st-mini-pill.is-danger-on {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n/* Filter Card */\n.pq-st-filter-card {\n  display: grid;\n  gap: 5px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-filter-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-st-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 150px;\n  display: flex;\n}\n\n.pq-st-search {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-st-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-st-quick-filters,\n.pq-st-cats {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 3px;\n}\n\n/* Dual Pane */\n.pq-st-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n}\n\n.pq-st-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-st-mob-btn.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-tab-on);\n  font-weight: 700;\n}\n\n.pq-st-dual {\n  flex: 1 1 0;\n  min-height: 140px;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-st-pane,\n.pq-st-mail-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-pane {\n  height: 100%;\n  max-height: 100%;\n}\n\n.pq-st-pane-head,\n.pq-st-pane-foot,\n.pq-st-sell-banner {\n  flex: 0 0 auto;\n}\n\n.pq-st-pane.is-sell-mode {\n  border-color: var(--pq-st-danger-bd);\n}\n\n.pq-st-pane-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-pane-title {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-st-count {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-pane-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-sell-banner {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 4px 8px;\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  border-bottom: 1px solid var(--pq-st-danger-bd);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-st-sell-hide-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n  color: var(--pq-st-text);\n  font-weight: 600;\n}\n\n.pq-st-sell-hide-toggle input {\n  margin: 0;\n}\n\n/* Item List (fills remaining pane height, scrolls internally so footers stay pinned!) */\n.pq-st-list {\n  flex: 1 1 0;\n  min-height: 0;\n  display: block;\n  padding: 4px;\n  overflow-y: auto;\n  background: var(--pq-st-inset);\n}\n\n.pq-st-list > * + * {\n  margin-top: 2px;\n}\n\n.pq-st-mail-picker-list {\n  flex: 0 0 auto;\n  max-height: 300px;\n  min-height: 120px;\n  margin: 0 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 2px;\n}\n\n.pq-st-empty {\n  padding: 18px 10px;\n  text-align: center;\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n/* Group */\n.pq-st-group {\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 2px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 3px 6px;\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  text-align: left;\n  cursor: pointer;\n  padding: 1px 0;\n}\n\n.pq-st-chev {\n  color: var(--pq-st-dim);\n  width: 11px;\n  text-align: center;\n  flex-shrink: 0;\n}\n\n.pq-st-group-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-st-group-body {\n  display: block;\n  padding: 2px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n}\n\n.pq-st-group-body > * + * {\n  margin-top: 1px;\n}\n\n/* Item Row */\n.pq-st-row {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  border: 1px solid transparent;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-row:hover {\n  border-color: var(--pq-st-border-soft);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-row.is-picked {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-picked);\n}\n\n.pq-st-row.is-muted {\n  opacity: 0.6;\n}\n\n.pq-st-cb {\n  margin: 0;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-st-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-st-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-st-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-st-border);\n  opacity: 0.45;\n}\n\n.pq-st-row-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  cursor: pointer;\n}\n\n.pq-st-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-row-name {\n  font-weight: 500;\n  font-size: 11.5px;\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-st-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  font-size: 10.5px;\n}\n\n.pq-st-card-chip {\n  padding: 0 4px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n  font-weight: 600;\n}\n\n.pq-st-sell-gain {\n  color: var(--pq-st-ok);\n  font-weight: 600;\n}\n\n.pq-st-sell-block {\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag {\n  display: inline-flex;\n  align-items: center;\n  height: 15px;\n  padding: 0 4px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  line-height: 1;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n}\n\n.pq-st-tag.is-accent {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tag.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-tag.is-warn {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-tag.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag.is-card {\n  border-color: var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n}\n\n.pq-st-row-right {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-shrink: 0;\n}\n\n.pq-st-qty-meta {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-qty {\n  font-weight: 600;\n  font-size: 11.5px;\n}\n\n.pq-st-wt {\n  font-size: 10px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-row-acts {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.pq-st-icon-btn:hover {\n  border-color: var(--pq-st-accent-bd);\n  color: var(--pq-st-text);\n}\n\n.pq-st-quick-move {\n  height: 20px;\n  padding: 0 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 10.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-quick-move:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n/* Inline Qty Input (same line on the right, zero row-height jump) */\n.pq-st-inline-qty {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-num-in {\n  width: 54px;\n  height: 20px;\n  padding: 0 4px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Sticky Pane Footer */\n.pq-st-pane-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-top: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-foot-meta {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  flex: 1 1 150px;\n}\n\n.pq-st-foot-meta.is-danger {\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-foot-acts {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n/* Utility Strips (Ore / Buyback / Sent) */\n.pq-st-util-strip {\n  display: grid;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11.5px;\n}\n\n/* Mail Cards */\n.pq-st-mail-card {\n  gap: 6px;\n  padding-bottom: 0;\n}\n\n.pq-st-check-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0 8px;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-mail-list {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  padding: 0 8px 8px;\n}\n\n.pq-st-mail-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-mail-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px;\n}\n\n.pq-st-mail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-mail-note {\n  color: var(--pq-st-accent);\n  font-size: 11.5px;\n}\n\n.pq-st-mail-items {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-st-mail-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 1px 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg);\n  font-size: 11px;\n}\n\n.pq-st-partial-box {\n  display: grid;\n  gap: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n}\n\n.pq-st-partial-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 11.5px;\n}\n\n.pq-st-partial-row > span:first-child {\n  flex: 1 1 auto;\n}\n\n.pq-st-mail-form {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding: 0 8px;\n}\n\n.pq-st-field {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-recents {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 8px;\n}\n\n.pq-st-mail-filter-box {\n  display: grid;\n  gap: 5px;\n  padding: 0 8px;\n}\n\n.pq-st-mail-filters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-mail-cat-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 6px;\n}\n\n/* Modals */\n.pq-st-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-st-modal {\n  width: min(420px, 100%);\n  max-height: 85vh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-st-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-st-border);\n}\n\n.pq-st-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-st-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-st-bg2);\n  border: 1px solid var(--pq-st-border-soft);\n  font-size: 11px;\n}\n\n.pq-st-spec-cell span {\n  color: var(--pq-st-dim);\n}\n\n.pq-st-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-st-guard-rules {\n  display: grid;\n  gap: 4px;\n}\n\n.pq-st-confirm-list {\n  display: block;\n  max-height: 240px;\n  overflow-y: auto;\n  padding: 4px;\n  border-radius: 2px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-confirm-list > * + * {\n  margin-top: 2px;\n}\n\n.pq-st-confirm-row {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n}\n\n.pq-st-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n@media (max-width: 780px) {\n  .pq-st-mobile-switch {\n    display: grid;\n  }\n  .pq-st-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .pq-st-dual.is-mob-bag .pq-st-pane.is-storage {\n    display: none;\n  }\n  .pq-st-dual.is-mob-storage .pq-st-pane.is-bag {\n    display: none;\n  }\n  .pq-st-mail-form {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}";
+      style.textContent = "/* PQ小助手：卡普拉倉庫與好友寄送頁面強化樣式（貼近遊戲原生 XP / UI2 質感與色票，無視覺跳脫） */\n\n.pq-st-native-hidden {\n  display: none !important;\n}\n\nbody.pq-st-dragging,\nbody.pq-st-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-st-shell {\n  --pq-st-bg: var(--face, #ece9d8);\n  --pq-st-bg2: var(--face-2, #f5f3ea);\n  --pq-st-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-st-border: var(--edge-mid, #aca899);\n  --pq-st-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-st-text: var(--text, #1b1b1b);\n  --pq-st-dim: var(--text-dim, #575757);\n  --pq-st-accent: var(--accent, #2b5b9e);\n  --pq-st-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-st-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-st-tab-on: var(--tab-on, #d4d0c8);\n  --pq-st-ok: #1f6f43;\n  --pq-st-ok-bg: rgba(31, 111, 67, 0.1);\n  --pq-st-ok-bd: rgba(31, 111, 67, 0.42);\n  --pq-st-warn: #8a5300;\n  --pq-st-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-st-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-st-danger: var(--danger, #a61d1d);\n  --pq-st-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-st-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-st-card: #5b3b8c;\n  --pq-st-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-st-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-st-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-st-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  height: var(--pq-st-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-st-max-h, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  color: var(--pq-st-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\n.pq-st-shell.is-mail-mode {\n  height: var(--pq-st-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-st-max-h, calc(100dvh - 88px));\n  min-height: 360px;\n  overflow: hidden;\n}\n\n.pq-st-shell.is-native-mode {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow: visible;\n}\n\n.pq-st-shell > .pq-st-header,\n.pq-st-shell > .pq-st-zeny-bar,\n.pq-st-shell > .pq-st-filter-card,\n.pq-st-shell > .pq-st-status,\n.pq-st-shell > .pq-st-mobile-switch,\n.pq-st-shell > .pq-st-util-strip,\n.pq-st-shell > .pq-st-restore-bar {\n  flex: 0 0 auto;\n}\n\nhtml.night .pq-st-shell {\n  --pq-st-bg: var(--face, #1e222b);\n  --pq-st-bg2: var(--face-2, #252a35);\n  --pq-st-inset: rgba(8, 11, 18, 0.42);\n  --pq-st-border: var(--edge-mid, #444d63);\n  --pq-st-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-st-text: var(--text, #dde2ec);\n  --pq-st-dim: var(--text-dim, #98a0b3);\n  --pq-st-accent: var(--accent, #8ab4f8);\n  --pq-st-tab-on: var(--tab-on, #313847);\n  --pq-st-ok: #5ec28f;\n  --pq-st-ok-bg: rgba(94, 194, 143, 0.12);\n  --pq-st-ok-bd: rgba(94, 194, 143, 0.38);\n  --pq-st-warn: #e2b053;\n  --pq-st-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-st-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-st-danger: var(--danger, #e57373);\n  --pq-st-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-st-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-st-card: #c4a7f5;\n  --pq-st-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-st-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-st-hover: rgba(255, 255, 255, 0.05);\n  --pq-st-picked: rgba(138, 180, 248, 0.16);\n}\n\n.pq-st-shell,\n.pq-st-shell * {\n  box-sizing: border-box;\n}\n\n/* Header & Meters */\n.pq-st-header,\n.pq-st-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-head-l,\n.pq-st-head-r,\n.pq-st-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-st-title {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-st-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  height: 19px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-st-pill-badge.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-pill-badge.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 140px;\n}\n\n.pq-st-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-bar {\n  width: 100%;\n  height: 5px;\n  border-radius: 2px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border);\n  overflow: hidden;\n}\n\n.pq-st-bar-fill {\n  height: 100%;\n  background: var(--pq-st-accent);\n  transition: width 120ms ease;\n}\n\n.pq-st-bar-fill.is-warn {\n  background: var(--pq-st-warn);\n}\n\n.pq-st-bar-fill.is-danger {\n  background: var(--pq-st-danger);\n}\n\n/* Mode Tabs (inline inside top header bar) */\n.pq-st-mode-tabs {\n  display: inline-flex;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n\n.pq-st-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 22px;\n  padding: 0 8px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-st-mode-tab:hover {\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mode-tab.is-active {\n  background: var(--pq-st-tab-on);\n  border-color: var(--pq-st-accent-bd);\n  font-weight: 700;\n}\n\n.pq-st-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 16px;\n  height: 16px;\n  padding: 0 4px;\n  border-radius: 2px;\n  background: var(--pq-st-danger);\n  color: #ffffff;\n  font-size: 10px;\n  font-weight: 700;\n}\n\n/* Status Banner */\n.pq-st-status {\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-st-status.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-status.is-error {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Zeny Bar */\n.pq-st-zeny-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-zeny-info {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-zeny-lbl,\n.pq-st-zeny-sep {\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n.pq-st-zeny-ctrls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-zeny-in {\n  width: 116px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Inputs & Buttons (native flat game feel) */\n.pq-st-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-st-in:focus {\n  outline: 1px solid var(--pq-st-accent);\n  outline-offset: -1px;\n}\n\n.pq-st-sel {\n  cursor: pointer;\n}\n\n.pq-st-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-btn:hover:not(:disabled) {\n  background: var(--pq-st-hover);\n  border-color: var(--pq-st-accent-bd);\n}\n\n.pq-st-btn.is-primary {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-weight: 700;\n}\n\n.pq-st-btn.is-primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--pq-st-accent) 22%, var(--pq-st-bg2));\n}\n\n.pq-st-btn.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-btn.is-danger:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--pq-st-danger) 20%, var(--pq-st-bg2));\n}\n\n.pq-st-btn.is-warn-on {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-btn:disabled,\n.pq-st-mini-pill:disabled,\n.pq-st-quick-move:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-st-mini-pill,\n.pq-st-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-mini-pill:hover:not(:disabled),\n.pq-st-chip:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mini-pill.is-active,\n.pq-st-chip.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-tab-on);\n  color: var(--pq-st-text);\n  font-weight: 700;\n}\n\n.pq-st-mini-pill.is-danger,\n.pq-st-mini-pill.is-danger-on {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n/* Filter Card */\n.pq-st-filter-card {\n  display: grid;\n  gap: 5px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-filter-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-st-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 150px;\n  display: flex;\n}\n\n.pq-st-search {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-st-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-st-quick-filters,\n.pq-st-cats {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 3px;\n}\n\n/* Dual Pane */\n.pq-st-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n}\n\n.pq-st-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-st-mob-btn.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-tab-on);\n  font-weight: 700;\n}\n\n.pq-st-dual {\n  flex: 1 1 0;\n  min-height: 140px;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-st-pane,\n.pq-st-mail-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-pane {\n  height: 100%;\n  max-height: 100%;\n}\n\n.pq-st-pane-head,\n.pq-st-pane-foot,\n.pq-st-sell-banner {\n  flex: 0 0 auto;\n}\n\n.pq-st-pane.is-sell-mode {\n  border-color: var(--pq-st-danger-bd);\n}\n\n.pq-st-pane-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-pane-title {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-st-count {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-pane-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-sell-banner {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 4px 8px;\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  border-bottom: 1px solid var(--pq-st-danger-bd);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-st-sell-hide-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n  color: var(--pq-st-text);\n  font-weight: 600;\n}\n\n.pq-st-sell-hide-toggle input {\n  margin: 0;\n}\n\n/* Item List (fills remaining pane height, scrolls internally so footers stay pinned!) */\n.pq-st-list {\n  flex: 1 1 0;\n  min-height: 0;\n  display: block;\n  padding: 4px;\n  overflow-y: auto;\n  background: var(--pq-st-inset);\n}\n\n.pq-st-list > * + * {\n  margin-top: 2px;\n}\n\n.pq-st-mail-picker-list {\n  flex: 1 1 0;\n  min-height: 90px;\n  margin: 0 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 2px;\n}\n\n.pq-st-empty {\n  padding: 18px 10px;\n  text-align: center;\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n/* Group */\n.pq-st-group {\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 2px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 3px 6px;\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  text-align: left;\n  cursor: pointer;\n  padding: 1px 0;\n}\n\n.pq-st-chev {\n  color: var(--pq-st-dim);\n  width: 11px;\n  text-align: center;\n  flex-shrink: 0;\n}\n\n.pq-st-group-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-st-group-body {\n  display: block;\n  padding: 2px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n}\n\n.pq-st-group-body > * + * {\n  margin-top: 1px;\n}\n\n/* Item Row */\n.pq-st-row {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  border: 1px solid transparent;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-row:hover {\n  border-color: var(--pq-st-border-soft);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-row.is-picked {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-picked);\n}\n\n.pq-st-row.is-muted {\n  opacity: 0.6;\n}\n\n.pq-st-cb {\n  margin: 0;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-st-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-st-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-st-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-st-border);\n  opacity: 0.45;\n}\n\n.pq-st-row-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  cursor: pointer;\n}\n\n.pq-st-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-row-name {\n  font-weight: 500;\n  font-size: 11.5px;\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-st-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  font-size: 10.5px;\n}\n\n.pq-st-card-chip {\n  padding: 0 4px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n  font-weight: 600;\n}\n\n.pq-st-sell-gain {\n  color: var(--pq-st-ok);\n  font-weight: 600;\n}\n\n.pq-st-sell-block {\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag {\n  display: inline-flex;\n  align-items: center;\n  height: 15px;\n  padding: 0 4px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  line-height: 1;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n}\n\n.pq-st-tag.is-accent {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tag.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-tag.is-warn {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-tag.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag.is-card {\n  border-color: var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n}\n\n.pq-st-row-right {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-shrink: 0;\n}\n\n.pq-st-qty-meta {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-qty {\n  font-weight: 600;\n  font-size: 11.5px;\n}\n\n.pq-st-wt {\n  font-size: 10px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-row-acts {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.pq-st-icon-btn:hover {\n  border-color: var(--pq-st-accent-bd);\n  color: var(--pq-st-text);\n}\n\n.pq-st-quick-move {\n  height: 20px;\n  padding: 0 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 10.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-quick-move:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n/* Inline Qty Input (same line on the right, zero row-height jump) */\n.pq-st-inline-qty {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-num-in {\n  width: 54px;\n  height: 20px;\n  padding: 0 4px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Sticky Pane Footer */\n.pq-st-pane-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-top: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-foot-meta {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  flex: 1 1 150px;\n}\n\n.pq-st-foot-meta.is-danger {\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-foot-acts {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n/* Utility Strips (Ore / Buyback / Sent) */\n.pq-st-util-strip {\n  display: grid;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 3px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11.5px;\n}\n\n/* Mail Cards (fixed height: compact collapsible inbox + flex-filling batch sender!) */\n.pq-st-mail-card {\n  gap: 5px;\n  padding-bottom: 0;\n}\n\n.pq-st-mail-inbox-card {\n  flex: 0 0 auto;\n}\n\n.pq-st-mail-send-card {\n  flex: 1 1 0;\n  min-height: 180px;\n  overflow: hidden;\n}\n\n.pq-st-mail-send-card > .pq-st-pane-head,\n.pq-st-mail-send-card > .pq-st-mail-form,\n.pq-st-mail-send-card > .pq-st-recents,\n.pq-st-mail-send-card > .pq-st-mail-filter-box,\n.pq-st-mail-send-card > .pq-st-pane-foot {\n  flex: 0 0 auto;\n}\n\n.pq-st-inbox-tog {\n  border: 0;\n  background: transparent;\n  padding: 0;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-to-combo {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-to-combo > input {\n  flex: 1 1 auto;\n}\n\n.pq-st-friend-sel {\n  flex: 0 0 auto;\n  max-width: 150px;\n}\n\n.pq-st-online-dot {\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-st-ok);\n  margin-right: 4px;\n  flex-shrink: 0;\n}\n\n.pq-st-check-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0 8px 4px;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-mail-list {\n  display: block;\n  max-height: 136px;\n  overflow-y: auto;\n  padding: 0 8px 6px;\n}\n\n.pq-st-mail-list > * + * {\n  margin-top: 4px;\n}\n\n.pq-st-shell.is-mail-mode > .pq-st-util-strip {\n  max-height: 115px;\n  overflow-y: auto;\n}\n\n.pq-st-mail-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-mail-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px;\n}\n\n.pq-st-mail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-mail-note {\n  color: var(--pq-st-accent);\n  font-size: 11.5px;\n}\n\n.pq-st-mail-items {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-st-mail-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 1px 5px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg);\n  font-size: 11px;\n}\n\n.pq-st-partial-box {\n  display: grid;\n  gap: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n}\n\n.pq-st-partial-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 11.5px;\n}\n\n.pq-st-partial-row > span:first-child {\n  flex: 1 1 auto;\n}\n\n.pq-st-mail-form {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding: 0 8px;\n}\n\n.pq-st-field {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-recents {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 8px;\n}\n\n.pq-st-mail-filter-box {\n  display: grid;\n  gap: 5px;\n  padding: 0 8px;\n}\n\n.pq-st-mail-filters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-mail-cat-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 6px;\n}\n\n/* Modals */\n.pq-st-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-st-modal {\n  width: min(420px, 100%);\n  max-height: 85vh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-st-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-st-border);\n}\n\n.pq-st-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-st-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-st-bg2);\n  border: 1px solid var(--pq-st-border-soft);\n  font-size: 11px;\n}\n\n.pq-st-spec-cell span {\n  color: var(--pq-st-dim);\n}\n\n.pq-st-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-st-guard-rules {\n  display: grid;\n  gap: 4px;\n}\n\n.pq-st-confirm-list {\n  display: block;\n  max-height: 240px;\n  overflow-y: auto;\n  padding: 4px;\n  border-radius: 2px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-confirm-list > * + * {\n  margin-top: 2px;\n}\n\n.pq-st-confirm-row {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n}\n\n.pq-st-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n@media (max-width: 780px) {\n  .pq-st-mobile-switch {\n    display: grid;\n  }\n  .pq-st-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .pq-st-dual.is-mob-bag .pq-st-pane.is-storage {\n    display: none;\n  }\n  .pq-st-dual.is-mob-storage .pq-st-pane.is-bag {\n    display: none;\n  }\n  .pq-st-mail-form {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
@@ -2843,6 +2843,10 @@
     guard: {},
     mail: null,
     mailLoadedCharId: "",
+    friends: [],
+    friendsLoadedCharId: "",
+    socialFetching: null,
+    mailInboxOpen: true,
     heldItemsById: new Map(),
     catalogs: null,
     catalogPromise: null,
@@ -3317,6 +3321,41 @@
     return Object.keys(fees).map((id) => getMapDisplayName(id)).join("、") || "普隆德拉";
   }
 
+  async function fetchSocial(force = false) {
+    const cid = await resolveCharId();
+    if (!cid) return state.friends;
+    if (!force && state.friendsLoadedCharId === cid) return state.friends;
+    if (state.socialFetching) return state.socialFetching;
+    state.socialFetching = (async () => {
+      try {
+        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/social`, {
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) return state.friends;
+        const data = await res.json().catch(() => ({}));
+        const raw = Array.isArray(data?.friends) ? data.friends : [];
+        state.friends = raw
+          .filter((f) => f && f.name)
+          .map((f) => ({
+            id: f.id,
+            name: String(f.name).trim(),
+            mutual: Boolean(f.mutual),
+            online: Boolean(f.online),
+          }))
+          .sort((a, b) => (Number(b.mutual) - Number(a.mutual))
+            || (Number(b.online) - Number(a.online))
+            || a.name.localeCompare(b.name, "zh-Hant"));
+        state.friendsLoadedCharId = cid;
+        renderMountedShells();
+      } catch {}
+      return state.friends;
+    })().finally(() => {
+      state.socialFetching = null;
+    });
+    return state.socialFetching;
+  }
+
   async function refreshAllData() {
     state.busy = true;
     renderMountedShells();
@@ -3327,6 +3366,7 @@
         fetchStorage(true),
         fetchGuard(true),
         fetchMail(true),
+        fetchSocial(true),
       ]);
       setStatus("已重新整理倉庫、背包與信箱資料", "ok", 2500);
     } catch (err) {
@@ -4774,16 +4814,40 @@
     const fee = getCurrentKafraFee();
     const canAct = canUseKafraNow();
 
-    // ── Card 1: Inbox + One-Click Claim All to Storage ──
+    // ── Card 1: Inbox + One-Click Claim All to Storage (collapsible to keep fixed height clean!) ──
+    const inboxList = Array.isArray(mail?.inbox) ? mail.inbox : [];
     const inboxCard = document.createElement("section");
-    inboxCard.className = "pq-st-mail-card";
+    inboxCard.className = "pq-st-mail-card pq-st-mail-inbox-card";
 
     const inboxHead = document.createElement("div");
     inboxHead.className = "pq-st-pane-head";
     const claimInfo = listClaimableMails(mail, { includeReturnable: state.mailClaimReturnable });
     const inboxTitle = document.createElement("div");
     inboxTitle.className = "pq-st-pane-title";
-    inboxTitle.innerHTML = `<b>收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
+
+    const canCollapseInbox = inboxList.length > 0;
+    const inboxExpanded = canCollapseInbox && state.mailInboxOpen;
+    if (canCollapseInbox) {
+      const togBtn = document.createElement("button");
+      togBtn.type = "button";
+      togBtn.className = "pq-st-inbox-tog";
+      togBtn.textContent = `${inboxExpanded ? "▾" : "▸"} 收信箱`;
+      togBtn.addEventListener("click", () => {
+        state.mailInboxOpen = !state.mailInboxOpen;
+        renderMountedShells();
+      });
+      inboxTitle.append(togBtn);
+    } else {
+      const b = document.createElement("b");
+      b.textContent = "收信箱";
+      inboxTitle.append(b);
+    }
+    const cntSp = document.createElement("span");
+    cntSp.className = "pq-st-count";
+    cntSp.textContent = mail
+      ? (claimInfo.inboxCount > 0 ? `收到 ${claimInfo.inboxCount} 封（領進倉庫免負重、免倉庫費）` : "無待領信件")
+      : "讀取中…";
+    inboxTitle.append(cntSp);
 
     const inboxTools = document.createElement("div");
     inboxTools.className = "pq-st-pane-tools";
@@ -4792,7 +4856,7 @@
     refMailBtn.className = "pq-st-mini-pill";
     refMailBtn.textContent = "↻ 檢查新信";
     refMailBtn.disabled = state.busy || state.mailRunning;
-    refMailBtn.addEventListener("click", () => void fetchMail(true));
+    refMailBtn.addEventListener("click", () => void Promise.all([fetchMail(true), fetchSocial(true)]));
 
     const claimAllBtn = document.createElement("button");
     claimAllBtn.type = "button";
@@ -4830,18 +4894,7 @@
       inboxCard.append(retLbl);
     }
 
-    const inboxList = Array.isArray(mail?.inbox) ? mail.inbox : [];
-    if (!mail) {
-      const emp = document.createElement("div");
-      emp.className = "pq-st-empty";
-      emp.textContent = "正在載入收信箱…";
-      inboxCard.append(emp);
-    } else if (inboxList.length === 0) {
-      const emp = document.createElement("div");
-      emp.className = "pq-st-empty";
-      emp.textContent = "目前收信箱沒有待領信件。";
-      inboxCard.append(emp);
-    } else {
+    if (inboxExpanded) {
       const ul = document.createElement("div");
       ul.className = "pq-st-mail-list";
       for (const m of inboxList) {
@@ -4974,7 +5027,7 @@
 
     // ── Card 2: Tools-Grade Bag + Storage Batch Mail Sender ──
     const sendCard = document.createElement("section");
-    sendCard.className = "pq-st-mail-card";
+    sendCard.className = "pq-st-mail-card pq-st-mail-send-card";
 
     const sendHead = document.createElement("div");
     sendHead.className = "pq-st-pane-head";
@@ -4982,20 +5035,41 @@
     sendTitle.className = "pq-st-pane-title";
     const maxPerMail = Number(mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS);
     sendTitle.innerHTML = `<b>快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
-    sendHead.append(sendTitle);
+    const incStLbl = document.createElement("label");
+    incStLbl.className = "pq-st-sell-hide-toggle";
+    const incStCb = document.createElement("input");
+    incStCb.type = "checkbox";
+    incStCb.checked = state.mailIncludeStorage;
+    incStCb.disabled = state.mailRunning;
+    incStCb.addEventListener("change", () => {
+      state.mailIncludeStorage = incStCb.checked;
+      writeLs(LS_MAIL_INCLUDE_STORAGE, state.mailIncludeStorage ? "1" : "0");
+      if (!state.mailIncludeStorage) {
+        for (const k of Object.keys(state.mailPicked)) {
+          if (k.startsWith("storage:")) delete state.mailPicked[k];
+        }
+        if (state.mailSource === "storage") state.mailSource = "all";
+      }
+      renderMountedShells();
+    });
+    incStLbl.append(incStCb, document.createTextNode("包含倉庫物品"));
+    sendHead.append(sendTitle, incStLbl);
     sendCard.append(sendHead);
 
     const formGrid = document.createElement("div");
     formGrid.className = "pq-st-mail-form";
 
-    const toField = document.createElement("label");
+    const toField = document.createElement("div");
     toField.className = "pq-st-field";
-    toField.innerHTML = "<span>收件人（互為好友・不同帳號）</span>";
+    const toLbl = document.createElement("span");
+    toLbl.textContent = "收件人（互為好友・不同帳號）";
+    const toCombo = document.createElement("div");
+    toCombo.className = "pq-st-to-combo";
     const toIn = document.createElement("input");
     toIn.type = "text";
     toIn.className = "pq-st-in";
     toIn.maxLength = 40;
-    toIn.placeholder = "輸入對方角色名稱";
+    toIn.placeholder = "輸入或選擇好友角色名稱";
     toIn.value = state.mailTo;
     toIn.dataset.pqFocusKey = "mail-to";
     toIn.disabled = state.mailRunning;
@@ -5003,7 +5077,50 @@
       state.mailTo = toIn.value;
       renderMountedShells({ preserveFocusKey: "mail-to" });
     });
-    toField.append(toIn);
+
+    const mutualFriends = state.friends.filter((f) => f.mutual);
+    const otherFriends = state.friends.filter((f) => !f.mutual);
+    const friendSel = document.createElement("select");
+    friendSel.className = "pq-st-in pq-st-sel pq-st-friend-sel";
+    friendSel.setAttribute("aria-label", "從好友名單選擇收件人");
+    friendSel.disabled = state.mailRunning;
+    const defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = mutualFriends.length > 0
+      ? `選好友 (${mutualFriends.length})`
+      : (state.friendsLoadedCharId === state.charId ? "無互相好友" : "讀取好友…");
+    friendSel.append(defOpt);
+    if (mutualFriends.length > 0) {
+      const grp = document.createElement("optgroup");
+      grp.label = "互為好友（可寄信）";
+      for (const f of mutualFriends) {
+        const o = document.createElement("option");
+        o.value = f.name;
+        o.textContent = `${f.online ? "[在線] " : ""}${f.name}`;
+        if (state.mailTo.trim() === f.name) o.selected = true;
+        grp.append(o);
+      }
+      friendSel.append(grp);
+    }
+    if (otherFriends.length > 0) {
+      const grp2 = document.createElement("optgroup");
+      grp2.label = "單向好友（須互相加好友才可寄）";
+      for (const f of otherFriends) {
+        const o = document.createElement("option");
+        o.value = f.name;
+        o.textContent = f.name;
+        grp2.append(o);
+      }
+      friendSel.append(grp2);
+    }
+    friendSel.addEventListener("change", () => {
+      if (friendSel.value) {
+        state.mailTo = friendSel.value;
+        renderMountedShells();
+      }
+    });
+    toCombo.append(toIn, friendSel);
+    toField.append(toLbl, toCombo);
 
     const noteField = document.createElement("label");
     noteField.className = "pq-st-field";
@@ -5024,47 +5141,48 @@
     formGrid.append(toField, noteField);
     sendCard.append(formGrid);
 
-    if (state.recentRecipients.length > 0) {
+    // Quick friend + recent recipient pills (1-click select!)
+    const quickNames = [];
+    const seenNames = new Set();
+    for (const f of mutualFriends) {
+      if (!seenNames.has(f.name)) {
+        seenNames.add(f.name);
+        quickNames.push({ name: f.name, online: f.online, kind: "friend" });
+      }
+    }
+    for (const rName of state.recentRecipients) {
+      if (!seenNames.has(rName)) {
+        seenNames.add(rName);
+        quickNames.push({ name: rName, online: false, kind: "recent" });
+      }
+    }
+    if (quickNames.length > 0) {
       const recRow = document.createElement("div");
       recRow.className = "pq-st-recents";
       const recLbl = document.createElement("span");
       recLbl.className = "pq-st-count";
-      recLbl.textContent = "常用收件人：";
+      recLbl.textContent = "快速選擇：";
       recRow.append(recLbl);
-      for (const name of state.recentRecipients) {
+      for (const q of quickNames.slice(0, 12)) {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = `pq-st-mini-pill${state.mailTo.trim() === name ? " is-active" : ""}`;
-        b.textContent = name;
+        b.className = `pq-st-mini-pill${state.mailTo.trim() === q.name ? " is-active" : ""}`;
+        if (q.online) {
+          const dot = document.createElement("span");
+          dot.className = "pq-st-online-dot";
+          b.append(dot);
+        }
+        b.append(document.createTextNode(q.name));
+        b.title = q.kind === "friend" ? (q.online ? "互為好友（在線）" : "互為好友") : "最近寄過";
         b.disabled = state.mailRunning;
         b.addEventListener("click", () => {
-          state.mailTo = name;
+          state.mailTo = q.name;
           renderMountedShells();
         });
         recRow.append(b);
       }
       sendCard.append(recRow);
     }
-
-    const incStLbl = document.createElement("label");
-    incStLbl.className = "pq-st-check-inline";
-    const incStCb = document.createElement("input");
-    incStCb.type = "checkbox";
-    incStCb.checked = state.mailIncludeStorage;
-    incStCb.disabled = state.mailRunning;
-    incStCb.addEventListener("change", () => {
-      state.mailIncludeStorage = incStCb.checked;
-      writeLs(LS_MAIL_INCLUDE_STORAGE, state.mailIncludeStorage ? "1" : "0");
-      if (!state.mailIncludeStorage) {
-        for (const k of Object.keys(state.mailPicked)) {
-          if (k.startsWith("storage:")) delete state.mailPicked[k];
-        }
-        if (state.mailSource === "storage") state.mailSource = "all";
-      }
-      renderMountedShells();
-    });
-    incStLbl.append(incStCb, document.createTextNode("包含倉庫物品（寄送時自動依剩餘負重分批領出並逐封寄出）"));
-    sendCard.append(incStLbl);
 
     // Mail item filters (full Storage-grade search, categories, quick filters & sort!)
     const allMailable = listMailableEntries(state.snapshot, state.storage, state.catalogs, {
@@ -5911,7 +6029,10 @@
       }
       b.addEventListener("click", () => {
         state.mode = id;
-        if (id === "mail") void fetchMail();
+        if (id === "mail") {
+          void fetchMail();
+          void fetchSocial();
+        }
         renderMountedShells();
       });
       return b;
@@ -6178,6 +6299,7 @@
         void fetchFreshSnapshot();
         void fetchStorage(true);
         void fetchMail(true);
+        void fetchSocial(true);
       } else {
         syncNativeVisibility();
       }
@@ -6203,8 +6325,11 @@
         state.mailPicked = {};
         state.mail = null;
         state.mailLoadedCharId = "";
+        state.friends = [];
+        state.friendsLoadedCharId = "";
         if (state.mountedStorageShell?.isConnected || state.mountedMailShell?.isConnected) {
           void fetchMail(true);
+          if (state.mode === "mail" || state.mountedMailShell?.isConnected) void fetchSocial(true);
         }
       }
       pruneStaleSelections();

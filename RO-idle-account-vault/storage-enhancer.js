@@ -1188,6 +1188,10 @@
     guard: {},
     mail: null,
     mailLoadedCharId: "",
+    friends: [],
+    friendsLoadedCharId: "",
+    socialFetching: null,
+    mailInboxOpen: true,
     heldItemsById: new Map(),
     catalogs: null,
     catalogPromise: null,
@@ -1662,6 +1666,41 @@
     return Object.keys(fees).map((id) => getMapDisplayName(id)).join("、") || "普隆德拉";
   }
 
+  async function fetchSocial(force = false) {
+    const cid = await resolveCharId();
+    if (!cid) return state.friends;
+    if (!force && state.friendsLoadedCharId === cid) return state.friends;
+    if (state.socialFetching) return state.socialFetching;
+    state.socialFetching = (async () => {
+      try {
+        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/social`, {
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) return state.friends;
+        const data = await res.json().catch(() => ({}));
+        const raw = Array.isArray(data?.friends) ? data.friends : [];
+        state.friends = raw
+          .filter((f) => f && f.name)
+          .map((f) => ({
+            id: f.id,
+            name: String(f.name).trim(),
+            mutual: Boolean(f.mutual),
+            online: Boolean(f.online),
+          }))
+          .sort((a, b) => (Number(b.mutual) - Number(a.mutual))
+            || (Number(b.online) - Number(a.online))
+            || a.name.localeCompare(b.name, "zh-Hant"));
+        state.friendsLoadedCharId = cid;
+        renderMountedShells();
+      } catch {}
+      return state.friends;
+    })().finally(() => {
+      state.socialFetching = null;
+    });
+    return state.socialFetching;
+  }
+
   async function refreshAllData() {
     state.busy = true;
     renderMountedShells();
@@ -1672,6 +1711,7 @@
         fetchStorage(true),
         fetchGuard(true),
         fetchMail(true),
+        fetchSocial(true),
       ]);
       setStatus("已重新整理倉庫、背包與信箱資料", "ok", 2500);
     } catch (err) {
@@ -3119,16 +3159,40 @@
     const fee = getCurrentKafraFee();
     const canAct = canUseKafraNow();
 
-    // ── Card 1: Inbox + One-Click Claim All to Storage ──
+    // ── Card 1: Inbox + One-Click Claim All to Storage (collapsible to keep fixed height clean!) ──
+    const inboxList = Array.isArray(mail?.inbox) ? mail.inbox : [];
     const inboxCard = document.createElement("section");
-    inboxCard.className = "pq-st-mail-card";
+    inboxCard.className = "pq-st-mail-card pq-st-mail-inbox-card";
 
     const inboxHead = document.createElement("div");
     inboxHead.className = "pq-st-pane-head";
     const claimInfo = listClaimableMails(mail, { includeReturnable: state.mailClaimReturnable });
     const inboxTitle = document.createElement("div");
     inboxTitle.className = "pq-st-pane-title";
-    inboxTitle.innerHTML = `<b>收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
+
+    const canCollapseInbox = inboxList.length > 0;
+    const inboxExpanded = canCollapseInbox && state.mailInboxOpen;
+    if (canCollapseInbox) {
+      const togBtn = document.createElement("button");
+      togBtn.type = "button";
+      togBtn.className = "pq-st-inbox-tog";
+      togBtn.textContent = `${inboxExpanded ? "▾" : "▸"} 收信箱`;
+      togBtn.addEventListener("click", () => {
+        state.mailInboxOpen = !state.mailInboxOpen;
+        renderMountedShells();
+      });
+      inboxTitle.append(togBtn);
+    } else {
+      const b = document.createElement("b");
+      b.textContent = "收信箱";
+      inboxTitle.append(b);
+    }
+    const cntSp = document.createElement("span");
+    cntSp.className = "pq-st-count";
+    cntSp.textContent = mail
+      ? (claimInfo.inboxCount > 0 ? `收到 ${claimInfo.inboxCount} 封（領進倉庫免負重、免倉庫費）` : "無待領信件")
+      : "讀取中…";
+    inboxTitle.append(cntSp);
 
     const inboxTools = document.createElement("div");
     inboxTools.className = "pq-st-pane-tools";
@@ -3137,7 +3201,7 @@
     refMailBtn.className = "pq-st-mini-pill";
     refMailBtn.textContent = "↻ 檢查新信";
     refMailBtn.disabled = state.busy || state.mailRunning;
-    refMailBtn.addEventListener("click", () => void fetchMail(true));
+    refMailBtn.addEventListener("click", () => void Promise.all([fetchMail(true), fetchSocial(true)]));
 
     const claimAllBtn = document.createElement("button");
     claimAllBtn.type = "button";
@@ -3175,18 +3239,7 @@
       inboxCard.append(retLbl);
     }
 
-    const inboxList = Array.isArray(mail?.inbox) ? mail.inbox : [];
-    if (!mail) {
-      const emp = document.createElement("div");
-      emp.className = "pq-st-empty";
-      emp.textContent = "正在載入收信箱…";
-      inboxCard.append(emp);
-    } else if (inboxList.length === 0) {
-      const emp = document.createElement("div");
-      emp.className = "pq-st-empty";
-      emp.textContent = "目前收信箱沒有待領信件。";
-      inboxCard.append(emp);
-    } else {
+    if (inboxExpanded) {
       const ul = document.createElement("div");
       ul.className = "pq-st-mail-list";
       for (const m of inboxList) {
@@ -3319,7 +3372,7 @@
 
     // ── Card 2: Tools-Grade Bag + Storage Batch Mail Sender ──
     const sendCard = document.createElement("section");
-    sendCard.className = "pq-st-mail-card";
+    sendCard.className = "pq-st-mail-card pq-st-mail-send-card";
 
     const sendHead = document.createElement("div");
     sendHead.className = "pq-st-pane-head";
@@ -3327,20 +3380,41 @@
     sendTitle.className = "pq-st-pane-title";
     const maxPerMail = Number(mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS);
     sendTitle.innerHTML = `<b>快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
-    sendHead.append(sendTitle);
+    const incStLbl = document.createElement("label");
+    incStLbl.className = "pq-st-sell-hide-toggle";
+    const incStCb = document.createElement("input");
+    incStCb.type = "checkbox";
+    incStCb.checked = state.mailIncludeStorage;
+    incStCb.disabled = state.mailRunning;
+    incStCb.addEventListener("change", () => {
+      state.mailIncludeStorage = incStCb.checked;
+      writeLs(LS_MAIL_INCLUDE_STORAGE, state.mailIncludeStorage ? "1" : "0");
+      if (!state.mailIncludeStorage) {
+        for (const k of Object.keys(state.mailPicked)) {
+          if (k.startsWith("storage:")) delete state.mailPicked[k];
+        }
+        if (state.mailSource === "storage") state.mailSource = "all";
+      }
+      renderMountedShells();
+    });
+    incStLbl.append(incStCb, document.createTextNode("包含倉庫物品"));
+    sendHead.append(sendTitle, incStLbl);
     sendCard.append(sendHead);
 
     const formGrid = document.createElement("div");
     formGrid.className = "pq-st-mail-form";
 
-    const toField = document.createElement("label");
+    const toField = document.createElement("div");
     toField.className = "pq-st-field";
-    toField.innerHTML = "<span>收件人（互為好友・不同帳號）</span>";
+    const toLbl = document.createElement("span");
+    toLbl.textContent = "收件人（互為好友・不同帳號）";
+    const toCombo = document.createElement("div");
+    toCombo.className = "pq-st-to-combo";
     const toIn = document.createElement("input");
     toIn.type = "text";
     toIn.className = "pq-st-in";
     toIn.maxLength = 40;
-    toIn.placeholder = "輸入對方角色名稱";
+    toIn.placeholder = "輸入或選擇好友角色名稱";
     toIn.value = state.mailTo;
     toIn.dataset.pqFocusKey = "mail-to";
     toIn.disabled = state.mailRunning;
@@ -3348,7 +3422,50 @@
       state.mailTo = toIn.value;
       renderMountedShells({ preserveFocusKey: "mail-to" });
     });
-    toField.append(toIn);
+
+    const mutualFriends = state.friends.filter((f) => f.mutual);
+    const otherFriends = state.friends.filter((f) => !f.mutual);
+    const friendSel = document.createElement("select");
+    friendSel.className = "pq-st-in pq-st-sel pq-st-friend-sel";
+    friendSel.setAttribute("aria-label", "從好友名單選擇收件人");
+    friendSel.disabled = state.mailRunning;
+    const defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = mutualFriends.length > 0
+      ? `選好友 (${mutualFriends.length})`
+      : (state.friendsLoadedCharId === state.charId ? "無互相好友" : "讀取好友…");
+    friendSel.append(defOpt);
+    if (mutualFriends.length > 0) {
+      const grp = document.createElement("optgroup");
+      grp.label = "互為好友（可寄信）";
+      for (const f of mutualFriends) {
+        const o = document.createElement("option");
+        o.value = f.name;
+        o.textContent = `${f.online ? "[在線] " : ""}${f.name}`;
+        if (state.mailTo.trim() === f.name) o.selected = true;
+        grp.append(o);
+      }
+      friendSel.append(grp);
+    }
+    if (otherFriends.length > 0) {
+      const grp2 = document.createElement("optgroup");
+      grp2.label = "單向好友（須互相加好友才可寄）";
+      for (const f of otherFriends) {
+        const o = document.createElement("option");
+        o.value = f.name;
+        o.textContent = f.name;
+        grp2.append(o);
+      }
+      friendSel.append(grp2);
+    }
+    friendSel.addEventListener("change", () => {
+      if (friendSel.value) {
+        state.mailTo = friendSel.value;
+        renderMountedShells();
+      }
+    });
+    toCombo.append(toIn, friendSel);
+    toField.append(toLbl, toCombo);
 
     const noteField = document.createElement("label");
     noteField.className = "pq-st-field";
@@ -3369,47 +3486,48 @@
     formGrid.append(toField, noteField);
     sendCard.append(formGrid);
 
-    if (state.recentRecipients.length > 0) {
+    // Quick friend + recent recipient pills (1-click select!)
+    const quickNames = [];
+    const seenNames = new Set();
+    for (const f of mutualFriends) {
+      if (!seenNames.has(f.name)) {
+        seenNames.add(f.name);
+        quickNames.push({ name: f.name, online: f.online, kind: "friend" });
+      }
+    }
+    for (const rName of state.recentRecipients) {
+      if (!seenNames.has(rName)) {
+        seenNames.add(rName);
+        quickNames.push({ name: rName, online: false, kind: "recent" });
+      }
+    }
+    if (quickNames.length > 0) {
       const recRow = document.createElement("div");
       recRow.className = "pq-st-recents";
       const recLbl = document.createElement("span");
       recLbl.className = "pq-st-count";
-      recLbl.textContent = "常用收件人：";
+      recLbl.textContent = "快速選擇：";
       recRow.append(recLbl);
-      for (const name of state.recentRecipients) {
+      for (const q of quickNames.slice(0, 12)) {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = `pq-st-mini-pill${state.mailTo.trim() === name ? " is-active" : ""}`;
-        b.textContent = name;
+        b.className = `pq-st-mini-pill${state.mailTo.trim() === q.name ? " is-active" : ""}`;
+        if (q.online) {
+          const dot = document.createElement("span");
+          dot.className = "pq-st-online-dot";
+          b.append(dot);
+        }
+        b.append(document.createTextNode(q.name));
+        b.title = q.kind === "friend" ? (q.online ? "互為好友（在線）" : "互為好友") : "最近寄過";
         b.disabled = state.mailRunning;
         b.addEventListener("click", () => {
-          state.mailTo = name;
+          state.mailTo = q.name;
           renderMountedShells();
         });
         recRow.append(b);
       }
       sendCard.append(recRow);
     }
-
-    const incStLbl = document.createElement("label");
-    incStLbl.className = "pq-st-check-inline";
-    const incStCb = document.createElement("input");
-    incStCb.type = "checkbox";
-    incStCb.checked = state.mailIncludeStorage;
-    incStCb.disabled = state.mailRunning;
-    incStCb.addEventListener("change", () => {
-      state.mailIncludeStorage = incStCb.checked;
-      writeLs(LS_MAIL_INCLUDE_STORAGE, state.mailIncludeStorage ? "1" : "0");
-      if (!state.mailIncludeStorage) {
-        for (const k of Object.keys(state.mailPicked)) {
-          if (k.startsWith("storage:")) delete state.mailPicked[k];
-        }
-        if (state.mailSource === "storage") state.mailSource = "all";
-      }
-      renderMountedShells();
-    });
-    incStLbl.append(incStCb, document.createTextNode("包含倉庫物品（寄送時自動依剩餘負重分批領出並逐封寄出）"));
-    sendCard.append(incStLbl);
 
     // Mail item filters (full Storage-grade search, categories, quick filters & sort!)
     const allMailable = listMailableEntries(state.snapshot, state.storage, state.catalogs, {
@@ -4256,7 +4374,10 @@
       }
       b.addEventListener("click", () => {
         state.mode = id;
-        if (id === "mail") void fetchMail();
+        if (id === "mail") {
+          void fetchMail();
+          void fetchSocial();
+        }
         renderMountedShells();
       });
       return b;
@@ -4523,6 +4644,7 @@
         void fetchFreshSnapshot();
         void fetchStorage(true);
         void fetchMail(true);
+        void fetchSocial(true);
       } else {
         syncNativeVisibility();
       }
@@ -4548,8 +4670,11 @@
         state.mailPicked = {};
         state.mail = null;
         state.mailLoadedCharId = "";
+        state.friends = [];
+        state.friendsLoadedCharId = "";
         if (state.mountedStorageShell?.isConnected || state.mountedMailShell?.isConnected) {
           void fetchMail(true);
+          if (state.mode === "mail" || state.mountedMailShell?.isConnected) void fetchSocial(true);
         }
       }
       pruneStaleSelections();
