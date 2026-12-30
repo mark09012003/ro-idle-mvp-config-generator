@@ -1,0 +1,177 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const SE = require("../storage-enhancer.js");
+
+const mockCatalogs = {
+  dropCatalog: {
+    items: {
+      "501": ["紅色藥水", "consumable", 25, 7, 0],
+      "601": ["蒼蠅翅膀", "consumable", 30, 5, 0],
+      "756": ["神之金屬原石", "material", 275, 20, 0],
+      "984": ["神之金屬", "material", 1100, 20, 0],
+      "1201": ["短劍", "equipment", 25, 40, 3],
+      "2405": ["長靴", "equipment", 9000, 60, 1],
+      "4001": ["波利卡片", "card", 10, 1, 0],
+      "4006": ["瘋兔卡片", "card", 10, 1, 0],
+      "7053": ["賽依伐", "material", 75, 1, 0],
+    },
+  },
+  itemDetails: {
+    "1201": { slots: ["weapon"], atk: 17, wLv: 1, refineable: 1 },
+    "2405": { slots: ["shoes"], def: 4, refineable: 1 },
+    "4001": { slotType: "armor" },
+    "4006": { slotType: "weapon" },
+  },
+  mailItems: {
+    names: {
+      "501": "紅色藥水",
+      "601": "蒼蠅翅膀",
+      "756": "神之金屬原石",
+      "984": "神之金屬",
+      "1201": "短劍",
+      "2405": "長靴",
+      "4001": "波利卡片",
+      "4006": "瘋兔卡片",
+      "7053": "賽依伐",
+    },
+    categories: {
+      "501": "consumable",
+      "601": "consumable",
+      "756": "material",
+      "984": "material",
+      "1201": "equipment",
+      "2405": "equipment",
+      "4001": "card",
+      "4006": "card",
+      "7053": "material",
+    },
+    noTradeIds: [],
+    nonStackableIds: [1201, 2405],
+  },
+  marketSlots: { "1201": 3, "2405": 1 },
+  marketWeights: { "501": 7, "601": 5, "756": 20, "984": 20, "1201": 40, "2405": 60, "4001": 1, "4006": 1, "7053": 1 },
+  marketTowns: { prontera: "普隆德拉" },
+};
+
+test("classifyStorageCategory, guard evaluation, and Overcharge sell price", () => {
+  const daggerMeta = SE.getItemMetaFromCatalog(1201, mockCatalogs);
+  const bootsMeta = SE.getItemMetaFromCatalog(2405, mockCatalogs);
+  const cardMeta = SE.getItemMetaFromCatalog(4001, mockCatalogs);
+
+  assert.equal(SE.classifyStorageCategory(daggerMeta), "weapon");
+  assert.equal(SE.classifyStorageCategory(bootsMeta), "shoes");
+  assert.equal(SE.classifyStorageCategory(cardMeta), "card");
+
+  const guard = { fav: [7053], lock: [756], on: ["card"], off: [], words: ["波利"] };
+  assert.equal(SE.evaluateItemGuard(guard, { itemId: 1201, refine: 7 }, daggerMeta).kind, "auto");
+  assert.equal(SE.evaluateItemGuard(guard, { itemId: 1201, locked: true }, daggerMeta).strong, true);
+  assert.equal(SE.evaluateItemGuard(guard, { itemId: 756 }, SE.getItemMetaFromCatalog(756, mockCatalogs)).strong, true);
+  assert.equal(SE.evaluateItemGuard(guard, { itemId: 7053 }, SE.getItemMetaFromCatalog(7053, mockCatalogs)).kind, "fav");
+
+  // Merchant Overcharge Lv.10 = +24%
+  const merch = { skills: { MC_OVERCHARGE: 10 } };
+  assert.equal(SE.computeOverchargeSellPrice(merch, 100), 124);
+  const sellOk = SE.evaluateStorageSellItem(merch, {}, { itemId: 7053, qty: 10 }, 10, SE.getItemMetaFromCatalog(7053, mockCatalogs));
+  assert.equal(sellOk.ok, true);
+  assert.equal(sellOk.gain, 930);
+
+  // Guarded item blocked from storage sell
+  const sellBlocked = SE.evaluateStorageSellItem(merch, guard, { itemId: 7053, qty: 10 }, 10, SE.getItemMetaFromCatalog(7053, mockCatalogs));
+  assert.equal(sellBlocked.ok, false);
+});
+
+test("computeWithdrawFootprint and trimWithdrawSelectionToFitWeight respect weight and bag slots", () => {
+  const snapshot = {
+    weight: 900,
+    derived: { weightMax: 1000 },
+    inventory: Array.from({ length: 98 }, (_, i) => ({ uid: i + 1, itemId: 7053, qty: 1 })),
+  };
+  const storage = {
+    items: [
+      { sid: 10, itemId: 756, qty: 10 }, // weight 20 each -> 10 = 200w (over 100w remaining!)
+      { sid: 11, itemId: 2405, qty: 1 }, // weight 60
+      { sid: 12, itemId: 1201, qty: 1 }, // weight 40
+    ],
+  };
+
+  const overFoot = SE.computeWithdrawFootprint(snapshot, storage, { 10: 10 }, mockCatalogs);
+  assert.equal(overFoot.fits, false);
+  assert.equal(overFoot.overWeight10, 1000); // 100.0w over
+
+  const trimmed = SE.trimWithdrawSelectionToFitWeight(snapshot, storage, { 10: 10, 11: 1 }, mockCatalogs);
+  assert.equal(trimmed[10], 5); // 5 * 20w = 100w exact fit
+  assert.equal(trimmed[11], undefined); // no weight left for boots
+
+  const exactFoot = SE.computeWithdrawFootprint(snapshot, storage, trimmed, mockCatalogs);
+  assert.equal(exactFoot.fits, true);
+  assert.equal(exactFoot.addWeight10, 1000);
+});
+
+test("filterAndSortStorageItems and groupStorageEntries search cards, refine, and collapse same-name gear", () => {
+  const items = [
+    { sid: 1, itemId: 1201, qty: 1, refine: 0, cards: [] },
+    { sid: 2, itemId: 1201, qty: 1, refine: 7, cards: [4006, 4006] },
+    { sid: 3, itemId: 2405, qty: 1, refine: 4, cards: [] },
+  ];
+  const all = SE.filterAndSortStorageItems(items, { keyField: "sid", catalogs: mockCatalogs });
+  const groups = SE.groupStorageEntries(all);
+  assert.equal(groups.length, 2);
+  const daggerGroup = groups.find((g) => g.itemId === 1201);
+  assert.equal(daggerGroup.entries.length, 2);
+  assert.equal(daggerGroup.maxRefine, 7);
+  assert.equal(daggerGroup.anyCarded, true);
+
+  // Search by socketed card name
+  const cardSearch = SE.filterAndSortStorageItems(items, {
+    keyField: "sid",
+    query: "瘋兔",
+    catalogs: mockCatalogs,
+  });
+  assert.equal(cardSearch.length, 1);
+  assert.equal(cardSearch[0].key, 2);
+});
+
+test("listPurifiableOres counts only unlocked rough ores", () => {
+  const ores = SE.listPurifiableOres([
+    { sid: 1, itemId: 756, qty: 12, locked: false },
+    { sid: 2, itemId: 756, qty: 10, locked: true },
+  ], mockCatalogs);
+  assert.equal(ores.length, 1);
+  assert.equal(ores[0].toId, 984);
+  assert.equal(ores[0].maxMake, 2);
+});
+
+test("simulateFullMailPlan splits bag + storage items into weight-aware waves and 5-item mails", () => {
+  const snapshot = {
+    activity: "idle",
+    weight: 900,
+    derived: { weightMax: 1000 }, // 100w free
+    character: { zeny: 50000 },
+    inventory: [
+      { uid: 1, itemId: 501, qty: 10 }, // 70w -> once mailed, frees 70w (total 170w free!)
+    ],
+  };
+  const storage = {
+    items: [
+      { sid: 100, itemId: 756, qty: 10 }, // 20w each -> 10 = 200w -> needs 2 waves (8 then 2) after bag mail frees 70w!
+    ],
+  };
+  const entries = SE.listMailableEntries(snapshot, storage, mockCatalogs, { includeStorage: true });
+  const plan = SE.simulateFullMailPlan(snapshot, storage, entries, {
+    recipient: "FriendA",
+    note: "hi",
+    mailFee: 2500,
+    storageFee: 40,
+    maxItems: 5,
+    catalogs: mockCatalogs,
+  });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.bagMailCount, 1);
+  assert.equal(plan.storageWaveCount, 2);
+  assert.equal(plan.mailCount, 3);
+  assert.equal(plan.withdrawFeeTotal, 80);
+  assert.equal(plan.mailFeeTotal, 3 * 2540);
+  assert.equal(plan.totalFee, 80 + 3 * 2540);
+});

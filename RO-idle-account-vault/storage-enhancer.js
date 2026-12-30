@@ -1,0 +1,3955 @@
+// PQ小助手：個人卡普拉倉庫與好友寄送頁面全面重製（零閃爍、同名分組、快捷存取、即時負重計算、背包＋倉庫整合批次寄信與一鍵收信進倉）
+// 支援經典版與新版（UI2）個人倉庫與信箱，保留一鍵切換原版介面。
+(function (root) {
+  "use strict";
+
+  const MAX_INVENTORY_SLOTS = 100;
+  const MAX_STACK = 30000;
+  const MAX_BATCH_ITEMS = 100;
+  const DEFAULT_MAX_MAIL_ITEMS = 5;
+  const DEFAULT_AUTO_GUARD_RULES = new Set(["refined", "carded", "forged", "egg"]);
+  const AUTO_GUARD_LABELS = {
+    card: "卡片",
+    refined: "精煉過",
+    slotted: "有洞",
+    carded: "已插卡",
+    forged: "鍛造",
+    egg: "寵物蛋",
+  };
+  const AUTO_GUARD_RULE_DESCRIPTIONS = [
+    ["card", "卡片"],
+    ["refined", "精煉過的裝備（+1 以上）"],
+    ["slotted", "有洞的裝備"],
+    ["carded", "插了卡的裝備"],
+    ["forged", "鍛造的武器"],
+    ["egg", "寵物蛋"],
+  ];
+  const STORAGE_CATEGORIES = [
+    { id: "all", label: "全部" },
+    { id: "consumable", label: "消耗品" },
+    { id: "weapon", label: "武器" },
+    { id: "shield", label: "盾牌" },
+    { id: "head", label: "頭飾" },
+    { id: "armor", label: "鎧甲" },
+    { id: "garment", label: "披肩" },
+    { id: "shoes", label: "鞋子" },
+    { id: "accessory", label: "飾品" },
+    { id: "ammo", label: "箭矢" },
+    { id: "card", label: "卡片" },
+    { id: "material", label: "材料" },
+    { id: "etc", label: "其他" },
+  ];
+  const ORE_RECIPES = [
+    { toId: 984, oreId: 756, fallbackTo: "神之金屬", fallbackOre: "神之金屬原石" },
+    { toId: 985, oreId: 757, fallbackTo: "鋁", fallbackOre: "鋁原石" },
+  ];
+  const FLY_WING_ID = 601;
+  const BUTTERFLY_WING_ID = 602;
+  const RETRYABLE_CODES = new Set([
+    "REVISION_CONFLICT",
+    "RATE_LIMITED",
+    "CONFLICT",
+    "LOCK_TIMEOUT",
+    "TRY_AGAIN",
+    "BUSY",
+  ]);
+
+  function toWeight10(weight) {
+    return Math.round((Number(weight) || 0) * 10);
+  }
+
+  function formatWeight(weight10) {
+    const val = (Number(weight10) || 0) / 10;
+    return Number.isInteger(val) ? val.toLocaleString() : val.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  }
+
+  function getSocketedCardIds(item) {
+    if (!Array.isArray(item?.cards)) return [];
+    return item.cards.map((c) => Number(c)).filter((id) => Number.isInteger(id) && id > 0);
+  }
+
+  function getItemMetaFromCatalog(itemId, catalogs) {
+    const idStr = String(itemId);
+    const dropEntry = catalogs?.dropCatalog?.items?.[idStr];
+    const det = catalogs?.itemDetails?.[idStr] || null;
+    const mailName = catalogs?.mailItems?.names?.[idStr];
+    const mailCat = catalogs?.mailItems?.categories?.[idStr];
+    const weight = Number.isFinite(Number(catalogs?.marketWeights?.[idStr]))
+      ? Number(catalogs.marketWeights[idStr])
+      : (Array.isArray(dropEntry) ? Number(dropEntry[3]) || 0 : 0);
+    const name = String(mailName || (Array.isArray(dropEntry) ? dropEntry[0] : "") || `#${idStr}`);
+    const category = String(mailCat || (Array.isArray(dropEntry) ? dropEntry[1] : "") || "etc");
+    const sell = Array.isArray(dropEntry) ? (Number(dropEntry[2]) || 0) : 0;
+    const cardSlots = Number.isInteger(catalogs?.marketSlots?.[idStr])
+      ? catalogs.marketSlots[idStr]
+      : (Array.isArray(dropEntry) ? Number(dropEntry[4]) || 0 : 0);
+    const slots = Array.isArray(det?.slots) ? det.slots : [];
+    const noSell = Boolean(det?.noSell);
+    const noTrade = Boolean(det?.noTrade);
+    return {
+      id: Number(itemId),
+      name,
+      category,
+      sell,
+      weight,
+      cardSlots,
+      slots,
+      noSell,
+      noTrade,
+      desc: det?.desc || "",
+      atk: det?.atk ?? null,
+      def: det?.def ?? null,
+      wLv: det?.wLv ?? 0,
+      ele: det?.ele || "",
+      slotType: det?.slotType || "",
+      buy: det?.buy ?? 0,
+      refineable: Boolean(det?.refineable),
+      useLv: det?.useLv ?? 0,
+    };
+  }
+
+  function classifyStorageCategory(meta) {
+    if (!meta) return "etc";
+    if (meta.category !== "equipment") {
+      return ["consumable", "ammo", "card", "material", "etc"].includes(meta.category)
+        ? meta.category
+        : "etc";
+    }
+    const slots = Array.isArray(meta.slots) ? meta.slots : [];
+    const hasPrefix = (p) => slots.some((s) => String(s).startsWith(p));
+    if (hasPrefix("weapon")) return "weapon";
+    if (hasPrefix("shield")) return "shield";
+    if (hasPrefix("head")) return "head";
+    if (hasPrefix("armor")) return "armor";
+    if (hasPrefix("garment")) return "garment";
+    if (hasPrefix("shoes")) return "shoes";
+    return "accessory";
+  }
+
+  function isIndividuallyLockable(meta) {
+    return meta?.category === "equipment" || meta?.category === "card";
+  }
+
+  function isStackableStorageItem(item, meta, nonStackableSet = null) {
+    if (!item) return false;
+    if (nonStackableSet && nonStackableSet.has(Number(item.itemId))) return false;
+    if (meta?.category === "equipment") return false;
+    if ((item.refine ?? 0) > 0 || getSocketedCardIds(item).length > 0 || item.forged || item.broken || item.unidentified || item.pet) {
+      return false;
+    }
+    return true;
+  }
+
+  function formatStorageItemLabel(item, catalogs) {
+    const meta = getItemMetaFromCatalog(item.itemId, catalogs);
+    const refine = Number(item.refine) > 0 ? `+${item.refine} ` : "";
+    const slotText = meta.category === "equipment" && meta.cardSlots > 0 ? ` [${meta.cardSlots}]` : "";
+    const flags = [
+      item.unidentified && "未鑑定",
+      item.broken && "損壞",
+    ].filter(Boolean);
+    const suffix = flags.length ? `（${flags.join("、")}）` : "";
+    return `${refine}${meta.name}${slotText}${suffix}`;
+  }
+
+  function resolveCardNames(item, catalogs) {
+    const ids = getSocketedCardIds(item);
+    if (!ids.length) return [];
+    const counts = new Map();
+    for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
+    const out = [];
+    for (const [id, qty] of counts) {
+      const m = getItemMetaFromCatalog(id, catalogs);
+      out.push(qty > 1 ? `${m.name}×${qty}` : m.name);
+    }
+    return out;
+  }
+
+  function isAutoGuardRuleOn(guard, rule) {
+    if (!guard || typeof guard !== "object") return DEFAULT_AUTO_GUARD_RULES.has(rule);
+    if (Array.isArray(guard.off) && guard.off.includes(rule)) return false;
+    if (Array.isArray(guard.on) && guard.on.includes(rule)) return true;
+    return DEFAULT_AUTO_GUARD_RULES.has(rule);
+  }
+
+  function evaluateItemGuard(guard, item, meta) {
+    const g = guard && typeof guard === "object" ? guard : {};
+    if (item?.locked) return { kind: "locked", strong: true, label: "手動上鎖" };
+    if (Array.isArray(g.lock) && g.lock.includes(Number(item?.itemId))) {
+      return { kind: "idLock", strong: true, label: "手動上鎖" };
+    }
+    if (Array.isArray(g.fav) && g.fav.includes(Number(item?.itemId))) {
+      return { kind: "fav", strong: false, label: "★ 收藏" };
+    }
+    const ruleOn = (r) => isAutoGuardRuleOn(g, r);
+    let autoKind = null;
+    if (meta?.category === "card") {
+      if (ruleOn("card")) autoKind = "card";
+    } else if (meta?.category === "equipment") {
+      if (ruleOn("refined") && (Number(item?.refine) || 0) >= 1) autoKind = "refined";
+      else if (ruleOn("carded") && getSocketedCardIds(item).length > 0) autoKind = "carded";
+      else if (ruleOn("forged") && item?.forged) autoKind = "forged";
+      else if (ruleOn("slotted") && (Number(meta?.cardSlots) || 0) > 0) autoKind = "slotted";
+    } else if (ruleOn("egg") && (item?.pet || /寵物蛋|蛋$/.test(meta?.name || ""))) {
+      autoKind = "egg";
+    }
+    if (autoKind) {
+      return { kind: "auto", strong: false, label: `自動保護：${AUTO_GUARD_LABELS[autoKind] || autoKind}` };
+    }
+    if (Array.isArray(g.words) && meta?.name) {
+      const hit = g.words.find((w) => w && meta.name.includes(w));
+      if (hit) return { kind: "word", strong: false, label: `關鍵字「${hit}」` };
+    }
+    return null;
+  }
+
+  function collectSupplyItemIds(config) {
+    const set = new Set();
+    if (!config || typeof config !== "object") return set;
+    for (const r of [...(config.townBuy || []), ...(config.restock || [])]) {
+      if (r?.itemId != null) set.add(Number(r.itemId));
+    }
+    for (const id of (config.autoBuy?.potions || [])) {
+      if (id != null) set.add(Number(id));
+    }
+    for (const r of (config.autoBuy?.gems || [])) {
+      if (r?.itemId != null) set.add(Number(r.itemId));
+    }
+    if (config.autoBuy?.arrows?.enabled && config.autoBuy.arrows.itemId != null) {
+      set.add(Number(config.autoBuy.arrows.itemId));
+    }
+    for (const id of (config.autoBuy?.quivers || [])) {
+      if (id != null) set.add(Number(id));
+    }
+    for (const slot of [config.hpPotion, config.spPotion, config.buffPotion]) {
+      if (slot?.enabled && Array.isArray(slot.items)) {
+        for (const id of slot.items) if (id != null) set.add(Number(id));
+      }
+    }
+    for (const id of (config.cureItems || [])) {
+      if (id != null) set.add(Number(id));
+    }
+    const esc = config.escape || {};
+    const actions = [
+      esc.lowHp?.action,
+      esc.siege,
+      esc.danger,
+      esc.noTarget,
+      esc.lowSp?.action,
+      esc.bigHit?.action,
+      esc.missStreak?.action,
+      config.combat?.unavailable,
+    ];
+    if (actions.includes("fly") || actions.includes("teleport")) set.add(FLY_WING_ID);
+    if (actions.includes("butterfly") || actions.includes("teleport")) set.add(BUTTERFLY_WING_ID);
+    return set;
+  }
+
+  function computeOverchargeSellPrice(character, baseSell) {
+    const sell = Math.max(0, Math.floor(Number(baseSell) || 0));
+    if (sell <= 0) return 0;
+    const ocLv = Math.max(0, Math.min(10, Math.floor(Number(character?.skills?.MC_OVERCHARGE) || 0)));
+    if (ocLv <= 0) return sell;
+    const pct = ocLv >= 10 ? 24 : 5 + ocLv * 2;
+    return Math.floor((sell * (100 + pct)) / 100);
+  }
+
+  function evaluateStorageSellItem(character, guard, item, qty, meta) {
+    if (!item || !meta) return { ok: false, error: "找不到物品資料" };
+    if (meta.noSell) return { ok: false, error: `${meta.name} 不可販售` };
+    if (!(meta.sell > 0)) return { ok: false, error: `${meta.name} 賣不到 Zeny` };
+    if (item.locked) return { ok: false, error: `${meta.name} 已上鎖，不能販售` };
+    if (item.bound) return { ok: false, error: `${meta.name}（綁定）不能賣給商店` };
+    const hit = evaluateItemGuard(guard, item, meta);
+    if (hit) return { ok: false, error: `${meta.name} 受保護（${hit.label}），不能賣`, guardHit: hit };
+    const unitGain = computeOverchargeSellPrice(character, meta.sell);
+    return { ok: true, unitGain, gain: unitGain * Math.max(1, Math.floor(Number(qty) || 1)) };
+  }
+
+  function stackKeyOf(item) {
+    return `${item.itemId}:${item.locked ? 1 : 0}:${item.bound ? 1 : 0}:${item.expiresWallMs ?? 0}`;
+  }
+
+  function computeWithdrawFootprint(snapshot, storage, pickedMap, catalogs) {
+    const inventory = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    const nonStackableSet = new Set(catalogs?.mailItems?.nonStackableIds || []);
+    const curWeight10 = toWeight10(snapshot?.weight || 0);
+    const maxWeight10 = toWeight10(snapshot?.derived?.weightMax || 0);
+    const freeWeight10 = maxWeight10 > 0 ? Math.max(0, maxWeight10 - curWeight10) : Infinity;
+    const freeSlots = Math.max(0, MAX_INVENTORY_SLOTS - inventory.length);
+
+    const bagStacks = new Map();
+    for (const inv of inventory) {
+      const m = getItemMetaFromCatalog(inv.itemId, catalogs);
+      if (!isStackableStorageItem(inv, m, nonStackableSet)) continue;
+      const k = stackKeyOf(inv);
+      bagStacks.set(k, (bagStacks.get(k) || 0) + (Number(inv.qty) || 0));
+    }
+
+    const storageBySid = new Map((storage?.items || []).map((it) => [Number(it.sid), it]));
+    const openedStackKeys = new Set();
+    let addWeight10 = 0;
+    let needSlots = 0;
+    let stackOverflow = false;
+    let itemCount = 0;
+    let totalQty = 0;
+
+    for (const [sidStr, rawQty] of Object.entries(pickedMap || {})) {
+      const sid = Number(sidStr);
+      const qty = Math.floor(Number(rawQty) || 0);
+      if (!(qty > 0)) continue;
+      const it = storageBySid.get(sid);
+      if (!it) continue;
+      const m = getItemMetaFromCatalog(it.itemId, catalogs);
+      const heldW = storage?.heldItems?.find((d) => Number(d?.id) === Number(it.itemId))?.weight;
+      const unitW = Number.isFinite(Number(heldW)) ? Number(heldW) : m.weight;
+      addWeight10 += toWeight10(unitW) * qty;
+      itemCount += 1;
+      totalQty += qty;
+
+      if (!isStackableStorageItem(it, m, nonStackableSet)) {
+        needSlots += 1;
+      } else {
+        const k = stackKeyOf(it);
+        const existingQty = bagStacks.get(k) || 0;
+        if (existingQty === 0 && !openedStackKeys.has(k)) {
+          openedStackKeys.add(k);
+          needSlots += 1;
+        }
+        if (existingQty + qty > MAX_STACK) stackOverflow = true;
+        bagStacks.set(k, existingQty + qty);
+      }
+    }
+
+    const overWeight10 = Number.isFinite(freeWeight10) ? Math.max(0, addWeight10 - freeWeight10) : 0;
+    const shortSlots = Math.max(0, needSlots - freeSlots);
+    return {
+      itemCount,
+      totalQty,
+      addWeight10,
+      freeWeight10,
+      overWeight10,
+      needSlots,
+      freeSlots,
+      shortSlots,
+      stackOverflow,
+      fits: overWeight10 === 0 && shortSlots === 0 && !stackOverflow,
+    };
+  }
+
+  function trimWithdrawSelectionToFitWeight(snapshot, storage, pickedMap, catalogs) {
+    const inventory = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    const nonStackableSet = new Set(catalogs?.mailItems?.nonStackableIds || []);
+    const curWeight10 = toWeight10(snapshot?.weight || 0);
+    const maxWeight10 = toWeight10(snapshot?.derived?.weightMax || 0);
+    let remWeight10 = maxWeight10 > 0 ? Math.max(0, maxWeight10 - curWeight10) : Infinity;
+    let remSlots = Math.max(0, MAX_INVENTORY_SLOTS - inventory.length);
+
+    const bagStacks = new Map();
+    for (const inv of inventory) {
+      const m = getItemMetaFromCatalog(inv.itemId, catalogs);
+      if (!isStackableStorageItem(inv, m, nonStackableSet)) continue;
+      const k = stackKeyOf(inv);
+      bagStacks.set(k, (bagStacks.get(k) || 0) + (Number(inv.qty) || 0));
+    }
+
+    const storageBySid = new Map((storage?.items || []).map((it) => [Number(it.sid), it]));
+    const opened = new Set();
+    const next = {};
+
+    for (const [sidStr, rawQty] of Object.entries(pickedMap || {})) {
+      const sid = Number(sidStr);
+      const want = Math.floor(Number(rawQty) || 0);
+      if (!(want > 0)) continue;
+      const it = storageBySid.get(sid);
+      if (!it) continue;
+      const m = getItemMetaFromCatalog(it.itemId, catalogs);
+      const heldW = storage?.heldItems?.find((d) => Number(d?.id) === Number(it.itemId))?.weight;
+      const unitW10 = toWeight10(Number.isFinite(Number(heldW)) ? Number(heldW) : m.weight);
+      const stackable = isStackableStorageItem(it, m, nonStackableSet);
+
+      if (!stackable) {
+        if (remSlots < 1 || unitW10 > remWeight10) continue;
+        remSlots -= 1;
+        remWeight10 -= unitW10;
+        next[sid] = 1;
+      } else {
+        const k = stackKeyOf(it);
+        const curQty = bagStacks.get(k) || 0;
+        const needsSlot = curQty === 0 && !opened.has(k);
+        if (needsSlot && remSlots < 1) continue;
+        const stackRoom = Math.max(0, MAX_STACK - curQty);
+        const weightRoom = unitW10 > 0 ? Math.floor(remWeight10 / unitW10) : want;
+        const take = Math.min(want, it.qty, stackRoom, weightRoom);
+        if (take < 1) continue;
+        if (needsSlot) {
+          remSlots -= 1;
+          opened.add(k);
+        }
+        bagStacks.set(k, curQty + take);
+        remWeight10 -= unitW10 * take;
+        next[sid] = take;
+      }
+    }
+    return next;
+  }
+
+  function listPurifiableOres(storageItems, catalogs) {
+    const unlockedCountById = new Map();
+    for (const it of (storageItems || [])) {
+      if (!it || it.locked) continue;
+      const id = Number(it.itemId);
+      unlockedCountById.set(id, (unlockedCountById.get(id) || 0) + (Number(it.qty) || 0));
+    }
+    const out = [];
+    for (const r of ORE_RECIPES) {
+      const oreQty = unlockedCountById.get(r.oreId) || 0;
+      const maxMake = Math.floor(oreQty / 5);
+      if (maxMake <= 0) continue;
+      const oreMeta = getItemMetaFromCatalog(r.oreId, catalogs);
+      const toMeta = getItemMetaFromCatalog(r.toId, catalogs);
+      out.push({
+        toId: r.toId,
+        oreId: r.oreId,
+        oreName: oreMeta.name !== `#${r.oreId}` ? oreMeta.name : r.fallbackOre,
+        toName: toMeta.name !== `#${r.toId}` ? toMeta.name : r.fallbackTo,
+        oreQty,
+        maxMake,
+      });
+    }
+    return out;
+  }
+
+  function filterAndSortStorageItems(items, {
+    keyField = "sid",
+    category = "all",
+    query = "",
+    favOnly = false,
+    lockFilter = "all", // "all" | "locked" | "unlocked"
+    traitFilter = "all", // "all" | "carded" | "refined" | "sellable"
+    sortBy = "name", // "name" | "qty" | "weight" | "refine" | "id"
+    guard = null,
+    character = null,
+    catalogs = null,
+    supplyIds = null,
+  } = {}) {
+    const kw = String(query || "").trim().toLowerCase();
+    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+    const enriched = [];
+
+    for (const item of (items || [])) {
+      if (!item || !(Number(item.qty) > 0)) continue;
+      const meta = getItemMetaFromCatalog(item.itemId, catalogs);
+      const cat = classifyStorageCategory(meta);
+      if (category !== "all" && cat !== category) continue;
+
+      const isFav = Boolean(Array.isArray(guard?.fav) && guard.fav.includes(Number(item.itemId)));
+      if (favOnly && !isFav) continue;
+
+      const guardHit = evaluateItemGuard(guard, item, meta);
+      const isStrongLocked = Boolean(guardHit?.strong);
+      if (lockFilter === "locked" && !isStrongLocked) continue;
+      if (lockFilter === "unlocked" && isStrongLocked) continue;
+
+      const cardNames = resolveCardNames(item, catalogs);
+      const hasCards = cardNames.length > 0;
+      const refine = Number(item.refine) || 0;
+      if (traitFilter === "carded" && !hasCards) continue;
+      if (traitFilter === "refined" && refine <= 0) continue;
+      if (traitFilter === "sellable") {
+        const sellCheck = evaluateStorageSellItem(character, guard, item, item.qty, meta);
+        if (!sellCheck.ok) continue;
+      }
+
+      const label = formatStorageItemLabel(item, catalogs);
+      if (tokens.length > 0) {
+        const hay = [
+          label,
+          meta.name,
+          String(item.itemId),
+          ...cardNames,
+          refine > 0 ? `+${refine}` : "",
+          meta.cardSlots > 0 ? `[${meta.cardSlots}]` : "",
+        ].join(" ").toLowerCase();
+        if (!tokens.every((tk) => hay.includes(tk))) continue;
+      }
+
+      const totalWeight10 = toWeight10(meta.weight) * (Number(item.qty) || 1);
+      enriched.push({
+        key: Number(item[keyField]),
+        item,
+        meta,
+        category: cat,
+        label,
+        cardNames,
+        hasCards,
+        refine,
+        isFav,
+        guardHit,
+        isStrongLocked,
+        isSupply: Boolean(supplyIds && supplyIds.has(Number(item.itemId))),
+        totalWeight10,
+      });
+    }
+
+    enriched.sort((a, b) => {
+      if (sortBy === "qty") return (b.item.qty - a.item.qty) || a.meta.name.localeCompare(b.meta.name, "zh-Hant") || (a.key - b.key);
+      if (sortBy === "weight") return (b.totalWeight10 - a.totalWeight10) || a.meta.name.localeCompare(b.meta.name, "zh-Hant") || (a.key - b.key);
+      if (sortBy === "refine") return (b.refine - a.refine) || (Number(b.hasCards) - Number(a.hasCards)) || a.meta.name.localeCompare(b.meta.name, "zh-Hant") || (a.key - b.key);
+      if (sortBy === "id") return (a.item.itemId - b.item.itemId) || (a.refine - b.refine) || (a.key - b.key);
+      return a.meta.name.localeCompare(b.meta.name, "zh-Hant")
+        || (a.item.itemId - b.item.itemId)
+        || (Number(a.hasCards) - Number(b.hasCards))
+        || (a.refine - b.refine)
+        || (a.key - b.key);
+    });
+    return enriched;
+  }
+
+  function groupStorageEntries(entries) {
+    const map = new Map();
+    for (const entry of (entries || [])) {
+      const groupKey = `${entry.meta.name.normalize("NFKC").toLowerCase()}::${entry.meta.category}`;
+      let g = map.get(groupKey);
+      if (!g) {
+        g = {
+          key: groupKey,
+          name: entry.meta.name,
+          itemId: entry.item.itemId,
+          entries: [],
+          totalQty: 0,
+          totalWeight10: 0,
+          maxRefine: 0,
+          anyCarded: false,
+          anyLocked: false,
+          anyFav: false,
+        };
+        map.set(groupKey, g);
+      }
+      g.entries.push(entry);
+      g.totalQty += Number(entry.item.qty) || 1;
+      g.totalWeight10 += entry.totalWeight10;
+      if (entry.refine > g.maxRefine) g.maxRefine = entry.refine;
+      if (entry.hasCards) g.anyCarded = true;
+      if (entry.isStrongLocked) g.anyLocked = true;
+      if (entry.isFav) g.anyFav = true;
+    }
+    return [...map.values()];
+  }
+
+  // ── Mail Planning Pure Helpers (matching tools/mail.mjs logic) ──────────
+  function nonStackableSignature(item) {
+    return JSON.stringify([
+      item.itemId,
+      item.refine ?? 0,
+      item.cards ?? [],
+      Boolean(item.broken),
+      Boolean(item.unidentified),
+      item.forged ?? null,
+      Boolean(item.locked),
+      Boolean(item.bound),
+      item.expiresWallMs ?? null,
+      item.pet ?? null,
+    ]);
+  }
+
+  function sameStackKind(a, b) {
+    return !a?.locked === !b?.locked && !a?.bound === !b?.bound && (a?.expiresWallMs ?? 0) === (b?.expiresWallMs ?? 0);
+  }
+
+  function listMailableEntries(snapshot, storage, catalogs, { includeStorage = true } = {}) {
+    const noTradeSet = new Set(catalogs?.mailItems?.noTradeIds || []);
+    const wornUids = new Set(
+      Object.values(snapshot?.equipment || {}).filter((uid) => uid != null).map(String)
+    );
+    const out = [];
+    for (const item of (snapshot?.inventory || [])) {
+      if (item?.uid == null || !(item.qty > 0)) continue;
+      if (wornUids.has(String(item.uid)) || item.locked || item.bound || noTradeSet.has(Number(item.itemId))) continue;
+      const meta = getItemMetaFromCatalog(item.itemId, catalogs);
+      out.push({
+        key: `bag:${item.uid}`,
+        source: "bag",
+        item,
+        meta,
+        category: meta.category || "etc",
+        label: formatStorageItemLabel(item, catalogs),
+        cardNames: resolveCardNames(item, catalogs),
+        refine: Number(item.refine) || 0,
+      });
+    }
+    if (includeStorage && storage?.items) {
+      for (const item of storage.items) {
+        if (item?.sid == null || !(item.qty > 0)) continue;
+        if (item.locked || item.bound || noTradeSet.has(Number(item.itemId))) continue;
+        const meta = getItemMetaFromCatalog(item.itemId, catalogs);
+        out.push({
+          key: `storage:${item.sid}`,
+          source: "storage",
+          item,
+          meta,
+          category: meta.category || "etc",
+          label: formatStorageItemLabel(item, catalogs),
+          cardNames: resolveCardNames(item, catalogs),
+          refine: Number(item.refine) || 0,
+        });
+      }
+    }
+    return out;
+  }
+
+  function planNextStorageMailWave(snapshot, storage, remainingTasks, catalogs) {
+    const tasks = (remainingTasks || []).filter((t) => t && Number.isInteger(t.sid) && t.qty > 0);
+    if (!tasks.length) return { withdraw: [], remaining: [], usedWeight10: 0, blockedReason: null };
+
+    const nonStackableSet = new Set(catalogs?.mailItems?.nonStackableIds || []);
+    const weight = snapshot?.weight;
+    const weightMax = snapshot?.derived?.weightMax;
+    const hasWeight = Number.isFinite(weight) && Number.isFinite(weightMax) && weightMax > 0;
+    const freshFreeWeight10 = hasWeight ? Math.max(0, toWeight10(weightMax) - toWeight10(weight)) : Infinity;
+    let freeWeight10 = freshFreeWeight10;
+    const inventory = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    let freeSlots = Math.max(0, MAX_INVENTORY_SLOTS - inventory.length);
+
+    const initialBagStackQty = new Map();
+    const hasBagSlot = new Set();
+    for (const inv of inventory) {
+      const m = getItemMetaFromCatalog(inv.itemId, catalogs);
+      if (!isStackableStorageItem(inv, m, nonStackableSet)) continue;
+      const k = stackKeyOf(inv);
+      initialBagStackQty.set(k, (initialBagStackQty.get(k) || 0) + inv.qty);
+      hasBagSlot.add(k);
+    }
+    const bagStackQty = new Map(initialBagStackQty);
+    const openedSlots = new Set();
+    const usedSids = new Set();
+    const withdraw = [];
+    const remaining = [];
+    let firstBlocked = null;
+
+    for (const task of tasks) {
+      if (withdraw.length >= MAX_BATCH_ITEMS || usedSids.has(task.sid)) {
+        remaining.push(task);
+        continue;
+      }
+      const meta = getItemMetaFromCatalog(task.itemId, catalogs);
+      const stackable = task.stackable ?? isStackableStorageItem(task.item, meta, nonStackableSet);
+      const heldW = storage?.heldItems?.find((d) => Number(d?.id) === Number(task.itemId))?.weight;
+      const unitW = Number.isFinite(Number(heldW)) ? Number(heldW) : meta.weight;
+      const unitWeight10 = hasWeight ? toWeight10(unitW) : 0;
+
+      if (!stackable) {
+        if (freeSlots < 1) {
+          if (!firstBlocked) firstBlocked = `背包已達 ${MAX_INVENTORY_SLOTS} 格上限，無法領出 ${meta.name}。`;
+          remaining.push(task);
+          continue;
+        }
+        if (unitWeight10 > freeWeight10) {
+          if (!firstBlocked) firstBlocked = `剩餘負重 ${formatWeight(freeWeight10)} 不足以領出 ${meta.name}（重 ${unitW}）。`;
+          remaining.push(task);
+          continue;
+        }
+        freeSlots -= 1;
+        freeWeight10 -= unitWeight10;
+        usedSids.add(task.sid);
+        withdraw.push({ sid: task.sid, qty: 1, item: task.item, stackable: false, unitWeight10 });
+        continue;
+      }
+
+      const k = stackKeyOf(task.item || { itemId: task.itemId });
+      const curStackQty = bagStackQty.get(k) || 0;
+      const needsNewSlot = !hasBagSlot.has(k) && !openedSlots.has(k);
+      if (needsNewSlot && freeSlots < 1) {
+        if (!firstBlocked) firstBlocked = `背包已達 ${MAX_INVENTORY_SLOTS} 格上限，無法領出 ${meta.name}。`;
+        remaining.push(task);
+        continue;
+      }
+      const stackRoom = Math.max(0, MAX_STACK - curStackQty);
+      if (stackRoom < 1) {
+        if (!firstBlocked) firstBlocked = `背包中的 ${meta.name} 已達單格 ${MAX_STACK.toLocaleString()} 上限。`;
+        remaining.push(task);
+        continue;
+      }
+      const maxByWeight = unitWeight10 > 0 ? Math.floor(freeWeight10 / unitWeight10) : task.qty;
+      const canTake = Math.min(task.qty, maxByWeight, stackRoom);
+      if (canTake < 1) {
+        if (!firstBlocked) firstBlocked = `剩餘負重 ${formatWeight(freeWeight10)} 不足以領出 1 個 ${meta.name}。`;
+        remaining.push(task);
+        continue;
+      }
+      const freshStackRoom = Math.max(0, MAX_STACK - (initialBagStackQty.get(k) || 0));
+      const fitsFreshWhole = task.qty <= freshStackRoom && (unitWeight10 === 0 || task.qty * unitWeight10 <= freshFreeWeight10);
+      if (canTake < task.qty && fitsFreshWhole && withdraw.length > 0) {
+        remaining.push(task);
+        continue;
+      }
+      if (needsNewSlot) {
+        freeSlots -= 1;
+        openedSlots.add(k);
+      }
+      bagStackQty.set(k, curStackQty + canTake);
+      freeWeight10 -= unitWeight10 * canTake;
+      usedSids.add(task.sid);
+      withdraw.push({ sid: task.sid, qty: canTake, item: task.item, stackable: true, unitWeight10 });
+      if (canTake < task.qty) remaining.push({ ...task, qty: task.qty - canTake });
+    }
+
+    return {
+      withdraw,
+      remaining,
+      usedWeight10: hasWeight ? freshFreeWeight10 - freeWeight10 : 0,
+      blockedReason: withdraw.length ? null : (firstBlocked || "目前負重或背包空間不足以領出倉庫物品。"),
+    };
+  }
+
+  function matchWithdrawnForMail(beforeInventory, afterInventory, waveEntries) {
+    const beforeByUid = new Map((beforeInventory || []).map((item) => [item.uid, item.qty ?? 0]));
+    const deltaByUid = new Map();
+    const afterByUid = new Map();
+    for (const item of (afterInventory || [])) {
+      afterByUid.set(item.uid, item);
+      const prev = beforeByUid.get(item.uid) ?? 0;
+      const delta = (item.qty ?? 0) - prev;
+      if (delta > 0) deltaByUid.set(item.uid, delta);
+    }
+    const matched = [];
+    for (const entry of (waveEntries || [])) {
+      if (entry.stackable) {
+        let pickedUid = null;
+        for (const [uid, avail] of deltaByUid) {
+          if (avail < entry.qty) continue;
+          const cand = afterByUid.get(uid);
+          if (cand && cand.itemId === entry.item.itemId && sameStackKind(cand, entry.item)) {
+            pickedUid = uid;
+            break;
+          }
+        }
+        if (pickedUid == null) throw new Error(`無法確認剛領出的道具 #${entry.item.itemId} ×${entry.qty}，請檢查背包與倉庫。`);
+        deltaByUid.set(pickedUid, deltaByUid.get(pickedUid) - entry.qty);
+        matched.push({ uid: pickedUid, qty: entry.qty, item: afterByUid.get(pickedUid) });
+      } else {
+        const targetSig = nonStackableSignature(entry.item);
+        let pickedUid = null;
+        for (const [uid, avail] of deltaByUid) {
+          if (avail < 1 || beforeByUid.has(uid)) continue;
+          const cand = afterByUid.get(uid);
+          if (cand && cand.qty === 1 && nonStackableSignature(cand) === targetSig) {
+            pickedUid = uid;
+            break;
+          }
+        }
+        if (pickedUid == null) throw new Error(`無法確認剛領出的倉庫裝備（#${entry.item.itemId}），請檢查背包與倉庫。`);
+        deltaByUid.set(pickedUid, 0);
+        matched.push({ uid: pickedUid, qty: 1, item: afterByUid.get(pickedUid) });
+      }
+    }
+    return matched;
+  }
+
+  function simulateFullMailPlan(snapshot, storage, selectedEntries, {
+    recipient,
+    note = "",
+    mailFee,
+    storageFee,
+    maxItems = DEFAULT_MAX_MAIL_ITEMS,
+    maxNote = 200,
+    catalogs = null,
+  } = {}) {
+    const to = String(recipient || "").trim();
+    if (!to) return { ok: false, error: "請輸入收件人角色名稱（須為互為好友且不同帳號）。" };
+    if (to.length > 40) return { ok: false, error: "收件人角色名稱不可超過 40 字元。" };
+    if (snapshot?.activity === "dead") return { ok: false, error: "角色目前處於死亡狀態，無法寄信。" };
+    if (!Number.isFinite(storageFee)) return { ok: false, error: "目前城鎮沒有卡普拉倉庫服務，無法寄信。" };
+    if (!Number.isFinite(mailFee) || mailFee < 0) return { ok: false, error: "尚未讀取郵資設定。" };
+
+    const perMailCap = Number.isInteger(maxItems) && maxItems >= 1 ? maxItems : DEFAULT_MAX_MAIL_ITEMS;
+    const nonStackableSet = new Set(catalogs?.mailItems?.nonStackableIds || []);
+    const bagSelected = [];
+    const storageTasks = [];
+
+    for (const entry of (selectedEntries || [])) {
+      if (!entry?.item) continue;
+      const qty = Math.floor(Number(entry.qty ?? entry.item.qty) || 0);
+      if (qty < 1 || qty > entry.item.qty) continue;
+      if (entry.source === "storage") {
+        if (!Number.isInteger(entry.item.sid)) continue;
+        const m = getItemMetaFromCatalog(entry.item.itemId, catalogs);
+        storageTasks.push({
+          sid: entry.item.sid,
+          itemId: entry.item.itemId,
+          qty,
+          item: entry.item,
+          stackable: isStackableStorageItem(entry.item, m, nonStackableSet),
+        });
+      } else if (Number.isInteger(entry.item.uid)) {
+        bagSelected.push({ uid: entry.item.uid, qty, item: entry.item });
+      }
+    }
+
+    if (!bagSelected.length && !storageTasks.length) {
+      return { ok: false, error: "請先勾選至少 1 項要寄出的物品。" };
+    }
+
+    const cleanNote = String(note || "").slice(0, maxNote);
+    const bagBatches = [];
+    for (let i = 0; i < bagSelected.length; i += perMailCap) {
+      bagBatches.push(bagSelected.slice(i, i + perMailCap));
+    }
+
+    let simSnapshot = snapshot;
+    if (bagSelected.length && storageTasks.length) {
+      const deductByUid = new Map(bagSelected.map((e) => [e.uid, e.qty]));
+      let freedW10 = 0;
+      const nextInv = [];
+      const hasWeight = Number.isFinite(snapshot?.weight) && Number.isFinite(snapshot?.derived?.weightMax);
+      for (const inv of (snapshot?.inventory || [])) {
+        const deduct = deductByUid.get(inv.uid) || 0;
+        if (deduct > 0 && hasWeight) {
+          const m = getItemMetaFromCatalog(inv.itemId, catalogs);
+          freedW10 += toWeight10(m.weight) * deduct;
+        }
+        const left = inv.qty - deduct;
+        if (left > 0) nextInv.push({ ...inv, qty: left });
+      }
+      simSnapshot = {
+        ...snapshot,
+        inventory: nextInv,
+        ...(hasWeight ? { weight: Math.max(0, (toWeight10(snapshot.weight) - freedW10) / 10) } : {}),
+      };
+    }
+
+    const storageWaves = [];
+    let remaining = storageTasks;
+    let storageMailCount = 0;
+    let guardCount = 0;
+    while (remaining.length) {
+      if (++guardCount > 500) return { ok: false, error: "倉庫分批計算超過安全上限，請減少一次寄出的項目。" };
+      const wave = planNextStorageMailWave(simSnapshot, storage, remaining, catalogs);
+      if (!wave.withdraw.length) return { ok: false, error: wave.blockedReason || "目前負重或背包空間不足。" };
+      const waveMailCount = Math.ceil(wave.withdraw.length / perMailCap);
+      storageWaves.push({ withdraw: wave.withdraw, mailCount: waveMailCount, usedWeight10: wave.usedWeight10 });
+      storageMailCount += waveMailCount;
+      remaining = wave.remaining;
+    }
+
+    const feePerMail = mailFee + storageFee;
+    const bagMailCount = bagBatches.length;
+    const mailCount = bagMailCount + storageMailCount;
+    const withdrawFeeTotal = storageWaves.length * storageFee;
+    const mailFeeTotal = mailCount * feePerMail;
+    const totalFee = withdrawFeeTotal + mailFeeTotal;
+    const zeny = Number(snapshot?.character?.zeny ?? 0);
+    const shortZeny = Math.max(0, totalFee - zeny);
+    const totalQty = bagSelected.reduce((s, e) => s + e.qty, 0) + storageTasks.reduce((s, t) => s + t.qty, 0);
+
+    return {
+      ok: shortZeny === 0,
+      error: shortZeny > 0
+        ? `Zeny 不足，寄出 ${mailCount} 封信共需 ${totalFee.toLocaleString()} Zeny（缺 ${shortZeny.toLocaleString()} Zeny）。`
+        : null,
+      recipient: to,
+      note: cleanNote,
+      bagBatches,
+      bagMailCount,
+      storageWaves,
+      storageWaveCount: storageWaves.length,
+      storageMailCount,
+      mailCount,
+      bagItemCount: bagSelected.length,
+      storageItemCount: storageTasks.length,
+      itemCount: bagSelected.length + storageTasks.length,
+      totalQty,
+      mailFee,
+      storageFee,
+      feePerMail,
+      withdrawFeeTotal,
+      mailFeeTotal,
+      totalFee,
+    };
+  }
+
+  function listClaimableMails(mailMeta, { includeReturnable = false } = {}) {
+    const inbox = (Array.isArray(mailMeta?.inbox) ? mailMeta.inbox : [])
+      .filter((m) => m && m.id != null && Array.isArray(m.items) && m.items.length > 0)
+      .map((m) => ({ ...m, kind: "inbox" }));
+    const returnable = (Array.isArray(mailMeta?.sent) ? mailMeta.sent : [])
+      .filter((m) => m && m.id != null && m.returnable === true && Array.isArray(m.items) && m.items.length > 0)
+      .map((m) => ({ ...m, kind: "returned" }));
+    const mails = includeReturnable ? [...inbox, ...returnable] : inbox;
+    return { mails, inboxCount: inbox.length, returnableCount: returnable.length };
+  }
+
+  function findStoragePageRoot(doc) {
+    if (!doc?.querySelector) return null;
+    const searchInput = doc.querySelector('input[aria-label="搜尋背包與倉庫的物品"]');
+    if (!searchInput) return null;
+    const tablist = searchInput.closest('[role="tablist"]');
+    const container = tablist?.parentElement || searchInput.parentElement?.parentElement;
+    if (!container) return null;
+    // Exclude Guild Storage if somehow matched
+    const legends = [...container.querySelectorAll(":scope > fieldset > legend, :scope > div > fieldset > legend")];
+    if (legends.some((l) => (l.textContent || "").includes("公會倉庫"))) return null;
+    const hasInlineMail = [...container.children].some((ch) => {
+      if (ch.hasAttribute?.("data-pq-storage-shell")) return false;
+      const lg = ch.querySelector?.(":scope > legend");
+      return Boolean(lg && (lg.textContent || "").includes("好友寄送"));
+    });
+    return { container, hasInlineMail };
+  }
+
+  function findStandaloneMailRoot(doc) {
+    if (!doc?.querySelector) return null;
+    const toInput = doc.querySelector('input[placeholder="角色名稱（互為好友）"]');
+    if (!toInput) return null;
+    if (toInput.closest('[data-pq-storage-root="1"]')) return null;
+    const container = toInput.closest(".xp-group")?.parentElement
+      || toInput.closest('[role="tabpanel"]')
+      || toInput.parentElement?.parentElement?.parentElement;
+    if (!container || container.hasAttribute?.("data-pq-storage-root")) return null;
+    return { container };
+  }
+
+  const exported = {
+    STORAGE_CATEGORIES,
+    AUTO_GUARD_RULE_DESCRIPTIONS,
+    ORE_RECIPES,
+    getItemMetaFromCatalog,
+    classifyStorageCategory,
+    isIndividuallyLockable,
+    isStackableStorageItem,
+    formatStorageItemLabel,
+    resolveCardNames,
+    isAutoGuardRuleOn,
+    evaluateItemGuard,
+    collectSupplyItemIds,
+    computeOverchargeSellPrice,
+    evaluateStorageSellItem,
+    computeWithdrawFootprint,
+    trimWithdrawSelectionToFitWeight,
+    listPurifiableOres,
+    filterAndSortStorageItems,
+    groupStorageEntries,
+    listMailableEntries,
+    planNextStorageMailWave,
+    matchWithdrawnForMail,
+    simulateFullMailPlan,
+    listClaimableMails,
+    findStoragePageRoot,
+    findStandaloneMailRoot,
+  };
+
+  root.PQStorageEnhancer = exported;
+  if (typeof module === "object" && module.exports) {
+    module.exports = exported;
+  }
+
+  if (typeof document === "undefined" || typeof window === "undefined" || !root.chrome?.runtime?.getURL) {
+    return;
+  }
+  if (!/^https:\/\/playpq\.com$/i.test(window.location.origin)) {
+    return;
+  }
+
+  // =========================================================================
+  // Live Browser Runtime (Zero-FOUC Storage + Mail Page Enhancer)
+  // =========================================================================
+  const LS_GROUP_BY_NAME = "pq_st_group_name_v1";
+  const LS_SORT_BY = "pq_st_sort_by_v1";
+  const LS_RECENT_MAIL_TO = "pq_st_recent_mail_to_v1";
+  const LS_MAIL_INCLUDE_STORAGE = "pq_st_mail_inc_st_v1";
+  const LS_MAIL_NOTE = "pq_st_mail_note_v1";
+
+  function readLs(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v == null ? fallback : v;
+    } catch { return fallback; }
+  }
+  function writeLs(key, val) {
+    try { localStorage.setItem(key, String(val)); } catch {}
+  }
+  function readJsonLs(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch { return fallback; }
+  }
+  function writeJsonLs(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  const state = {
+    charId: "",
+    snapshot: null,
+    storage: null,
+    guard: {},
+    mail: null,
+    mailLoadedCharId: "",
+    catalogs: null,
+    catalogPromise: null,
+    storageFetching: null,
+    mailFetching: null,
+    guardFetching: null,
+    watchManifest: {},
+    iconPackPromise: null,
+    iconPackKey: "",
+    iconUrlCache: new Map(),
+    useNativeView: false,
+    mode: "storage", // "storage" | "mail"
+    mobilePane: "storage", // "bag" | "storage" on narrow screens
+    // Shared storage filters
+    query: "",
+    category: "all",
+    favOnly: false,
+    lockFilter: "all",
+    traitFilter: "all",
+    groupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
+    sortBy: readLs(LS_SORT_BY, "name"),
+    expandedGroups: new Set(),
+    // Selections
+    depPicked: {}, // uid -> qty
+    wdPicked: {},  // sid -> qty
+    depAnchor: null,
+    wdAnchor: null,
+    sellMode: false,
+    zenyInput: "",
+    // Mail state
+    mailTo: (readJsonLs(LS_RECENT_MAIL_TO, [])[0] || ""),
+    recentRecipients: readJsonLs(LS_RECENT_MAIL_TO, []),
+    mailNote: readLs(LS_MAIL_NOTE, ""),
+    mailIncludeStorage: readLs(LS_MAIL_INCLUDE_STORAGE, "1") !== "0",
+    mailQuery: "",
+    mailSource: "all",
+    mailCategory: "all",
+    mailPicked: {}, // "bag:uid" | "storage:sid" -> qty
+    mailExpandedGroups: new Set(),
+    mailClaimReturnable: false,
+    mailPartialOpenId: null,
+    mailPartialQty: {},
+    mailRunning: false,
+    mailCancelled: false,
+    mailProgressText: "",
+    // Modals / busy / toast
+    busy: false,
+    statusText: "",
+    statusTone: "ok",
+    statusTimer: 0,
+    detailModalItem: null, // { where: "storage"|"bag", item }
+    guardModalOpen: false,
+    sellConfirmModal: null, // { lines, skipped, total, fee, onConfirm }
+    // Mounted DOM refs
+    mountedStorageContainer: null,
+    mountedStorageShell: null,
+    mountedMailContainer: null,
+    mountedMailShell: null,
+    enhancing: false,
+    observer: null,
+  };
+
+  function setStatus(text, tone = "ok", ttlMs = 4500) {
+    state.statusText = text || "";
+    state.statusTone = tone || "ok";
+    clearTimeout(state.statusTimer);
+    if (text && ttlMs > 0) {
+      state.statusTimer = window.setTimeout(() => {
+        state.statusText = "";
+        renderMountedShells();
+      }, ttlMs);
+    }
+    renderMountedShells();
+  }
+
+  function recordRecentRecipient(name) {
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    state.recentRecipients = [clean, ...state.recentRecipients.filter((n) => n !== clean)].slice(0, 8);
+    writeJsonLs(LS_RECENT_MAIL_TO, state.recentRecipients);
+  }
+
+  // ── Catalog & Resource Pack Icons ────────────────────────────────────────
+  async function ensureCatalogs() {
+    if (state.catalogs?.dropCatalog?.items) return state.catalogs;
+    if (state.catalogPromise) return state.catalogPromise;
+    state.catalogPromise = (async () => {
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: "ro-vault:get-catalogs",
+          keys: ["dropCatalog", "itemDetails", "mailItems", "marketSlots", "marketWeights", "marketTowns", "equipReq", "jobLabels"],
+        });
+        if (res?.ok && res.catalogs) {
+          state.catalogs = res.catalogs;
+          if (res.meta?.watchManifest) {
+            const nextKey = Object.keys(res.meta.watchManifest).sort().join(",");
+            if (nextKey !== state.iconPackKey) {
+              state.watchManifest = res.meta.watchManifest;
+              state.iconPackPromise = null;
+            }
+          }
+        }
+      } catch {}
+      return state.catalogs;
+    })().finally(() => {
+      state.catalogPromise = null;
+      renderMountedShells();
+    });
+    return state.catalogPromise;
+  }
+
+  async function loadLocalIconPack() {
+    const key = Object.keys(state.watchManifest || {}).sort().join(",");
+    if (state.iconPackPromise && state.iconPackKey === key) return state.iconPackPromise;
+    state.iconPackKey = key;
+    const p = (async () => {
+      if (typeof indexedDB === "undefined") return new Map();
+      try {
+        if (typeof indexedDB.databases === "function") {
+          const dbs = await indexedDB.databases().catch(() => null);
+          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) return new Map();
+        }
+        const cur = await new Promise((resolve) => {
+          let aborted = false;
+          const req = indexedDB.open("norn-resource-pack", 1);
+          req.onupgradeneeded = () => { aborted = true; try { req.transaction?.abort(); } catch {} };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (aborted || !db.objectStoreNames.contains("packs")) { db.close(); resolve(null); return; }
+            try {
+              const tx = db.transaction("packs", "readonly");
+              const getReq = tx.objectStore("packs").get("current");
+              tx.oncomplete = () => { db.close(); resolve(getReq.result || null); };
+              tx.onerror = () => { db.close(); resolve(null); };
+              tx.onabort = () => { db.close(); resolve(null); };
+            } catch { db.close(); resolve(null); }
+          };
+        });
+        if (!cur || cur.enabled === false) return new Map();
+        const fileMap = cur.files instanceof Map ? cur.files : (cur.data instanceof Map ? cur.data : null);
+        return fileMap || new Map();
+      } catch {
+        return new Map();
+      }
+    })();
+    state.iconPackPromise = p;
+    const res = await p;
+    if (res.size === 0 && state.iconPackPromise === p) state.iconPackPromise = null;
+    return res;
+  }
+
+  function resolveItemIconUrl(itemId) {
+    const id = Number(itemId);
+    if (!id) return null;
+    if (state.iconUrlCache.has(id)) return state.iconUrlCache.get(id);
+    return undefined;
+  }
+
+  async function ensureItemIconUrl(itemId) {
+    const id = Number(itemId);
+    if (!id) return "";
+    if (state.iconUrlCache.has(id)) return state.iconUrlCache.get(id) || "";
+    const pack = await loadLocalIconPack();
+    const raw = pack.get(`client/item/${id}.png`);
+    if (!raw) {
+      state.iconUrlCache.set(id, "");
+      return "";
+    }
+    const blob = raw instanceof Blob
+      ? raw
+      : (raw?.buffer instanceof ArrayBuffer || ArrayBuffer.isView(raw) ? new Blob([raw], { type: "image/png" }) : null);
+    if (!blob) {
+      state.iconUrlCache.set(id, "");
+      return "";
+    }
+    if (state.iconUrlCache.size >= 400) {
+      for (const u of state.iconUrlCache.values()) { if (u) { try { URL.revokeObjectURL(u); } catch {} } }
+      state.iconUrlCache.clear();
+    }
+    const url = URL.createObjectURL(blob);
+    state.iconUrlCache.set(id, url);
+    return url;
+  }
+
+  function makeItemIconEl(itemId, alt = "") {
+    const wrap = document.createElement("span");
+    wrap.className = "pq-st-ico";
+    const cached = resolveItemIconUrl(itemId);
+    if (cached) {
+      const img = document.createElement("img");
+      img.src = cached;
+      img.alt = alt;
+      wrap.append(img);
+    } else if (cached === undefined) {
+      wrap.classList.add("is-placeholder");
+      void ensureItemIconUrl(itemId).then((url) => {
+        if (!url || !wrap.isConnected) return;
+        wrap.classList.remove("is-placeholder");
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = alt;
+        wrap.replaceChildren(img);
+      });
+    } else {
+      wrap.classList.add("is-placeholder");
+    }
+    return wrap;
+  }
+
+  // ── API Helpers ──────────────────────────────────────────────────────────
+  function detectCurrentCharName() {
+    const classicName = [...document.querySelectorAll(".xp-title .caption")]
+      .map((c) => {
+        const t = (c.textContent || "").trim();
+        return t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/)?.[1]
+          || t.match(/^P文字冒險Q - \[([^\]]+)\]/)?.[1];
+      })
+      .find(Boolean);
+    if (classicName) return classicName;
+    const ui2 = document.querySelector(
+      '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
+    );
+    return (ui2?.textContent || "").replace(/^[★☆✦✧✪✫✬✭✮✯]\s*/, "").trim();
+  }
+
+  async function resolveCharId() {
+    if (state.charId) return state.charId;
+    try {
+      const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return "";
+      const data = await res.json();
+      const list = Array.isArray(data?.characters) ? data.characters : [];
+      const curName = detectCurrentCharName();
+      const hit = (curName ? list.find((c) => String(c?.name || "").trim() === curName) : null) || list[0];
+      if (hit?.id != null) {
+        state.charId = String(hit.id);
+        return state.charId;
+      }
+    } catch {}
+    return state.charId || "";
+  }
+
+  async function fetchFreshSnapshot(force = false) {
+    if (!force && state.snapshot?.character && state.snapshot?.inventory) return state.snapshot;
+    const cid = await resolveCharId();
+    if (!cid) return state.snapshot;
+    try {
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return state.snapshot;
+      const data = await res.json().catch(() => ({}));
+      const snap = data?.view?.snapshot || data?.snapshot || null;
+      if (snap && typeof snap === "object") {
+        state.snapshot = snap;
+        renderMountedShells();
+      }
+    } catch {}
+    return state.snapshot;
+  }
+
+  async function fetchStorage(force = false) {
+    if (!force && state.storage) return state.storage;
+    if (state.storageFetching) return state.storageFetching;
+    state.storageFetching = (async () => {
+      try {
+        const res = await fetch("/api/storage", { credentials: "same-origin", signal: AbortSignal.timeout(12000) });
+        if (!res.ok) return state.storage;
+        const data = await res.json().catch(() => ({}));
+        if (data?.storage && typeof data.storage === "object") {
+          state.storage = data.storage;
+          pruneStaleSelections();
+          renderMountedShells();
+        }
+      } catch {}
+      return state.storage;
+    })().finally(() => {
+      state.storageFetching = null;
+    });
+    return state.storageFetching;
+  }
+
+  async function fetchGuard(force = false) {
+    if (!force && state.guard && Object.keys(state.guard).length > 0) return state.guard;
+    if (state.guardFetching) return state.guardFetching;
+    state.guardFetching = (async () => {
+      try {
+        const res = await fetch("/api/account/item-guard", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+        if (!res.ok) return state.guard;
+        const data = await res.json().catch(() => ({}));
+        if (data?.guard && typeof data.guard === "object") {
+          state.guard = data.guard;
+          renderMountedShells();
+        }
+      } catch {}
+      return state.guard;
+    })().finally(() => {
+      state.guardFetching = null;
+    });
+    return state.guardFetching;
+  }
+
+  async function postGuardUpdate(payload) {
+    const res = await fetch("/api/account/item-guard", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-ro-client": "1" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch {}
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    if (data?.guard && typeof data.guard === "object") {
+      state.guard = data.guard;
+    }
+    renderMountedShells();
+    return state.guard;
+  }
+
+  async function fetchMail(force = false) {
+    const cid = await resolveCharId();
+    if (!cid) return state.mail;
+    if (!force && state.mail && state.mailLoadedCharId === cid) return state.mail;
+    if (state.mailFetching) return state.mailFetching;
+    state.mailFetching = (async () => {
+      try {
+        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/mail`, {
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) return state.mail;
+        const data = await res.json().catch(() => ({}));
+        if (data && typeof data === "object") {
+          state.mail = data;
+          state.mailLoadedCharId = cid;
+          renderMountedShells();
+        }
+      } catch {}
+      return state.mail;
+    })().finally(() => {
+      state.mailFetching = null;
+    });
+    return state.mailFetching;
+  }
+
+  async function sendCommand(command, { maxAttempts = 2 } = {}) {
+    const cid = await resolveCharId();
+    if (!cid) throw new Error("無法確認目前角色 ID");
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const commandId = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/commands`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-ro-client": "1",
+          "x-ro-config-level": "11",
+        },
+        body: JSON.stringify({ commandId, command }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await res.text();
+      let body = {};
+      try { body = text ? JSON.parse(text) : {}; } catch {}
+      if (res.ok) {
+        const view = body?.view && typeof body.view === "object" ? body.view : null;
+        const snap = view?.snapshot || body?.snapshot || null;
+        if (snap && typeof snap === "object") {
+          state.snapshot = snap;
+          try {
+            window.postMessage({
+              source: "ro-vault-cmd-view",
+              characterId: cid,
+              view: view?.snapshot ? view : { snapshot: snap },
+            }, window.location.origin);
+          } catch {}
+        }
+        if (body?.storage && typeof body.storage === "object") {
+          state.storage = body.storage;
+        }
+        if (body?.mail && typeof body.mail === "object") {
+          state.mail = body.mail;
+          state.mailLoadedCharId = cid;
+        }
+        pruneStaleSelections();
+        return body;
+      }
+      const code = body?.error?.code || `HTTP_${res.status}`;
+      const message = body?.error?.message || `HTTP ${res.status}`;
+      if (attempt + 1 < maxAttempts && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(message);
+    }
+    throw new Error("伺服器忙碌，請稍後再試");
+  }
+
+  function pruneStaleSelections() {
+    if (state.snapshot?.inventory) {
+      const bagByUid = new Map(state.snapshot.inventory.map((i) => [Number(i.uid), i]));
+      for (const uidStr of Object.keys(state.depPicked)) {
+        const it = bagByUid.get(Number(uidStr));
+        if (!it || !(it.qty > 0)) delete state.depPicked[uidStr];
+        else if (state.depPicked[uidStr] > it.qty) state.depPicked[uidStr] = it.qty;
+      }
+    }
+    if (state.storage?.items) {
+      const stBySid = new Map(state.storage.items.map((i) => [Number(i.sid), i]));
+      for (const sidStr of Object.keys(state.wdPicked)) {
+        const it = stBySid.get(Number(sidStr));
+        if (!it || !(it.qty > 0)) delete state.wdPicked[sidStr];
+        else if (state.wdPicked[sidStr] > it.qty) state.wdPicked[sidStr] = it.qty;
+      }
+    }
+    for (const k of Object.keys(state.mailPicked)) {
+      const [src, rawId] = k.split(":");
+      const id = Number(rawId);
+      const list = src === "storage" ? (state.storage?.items || []) : (state.snapshot?.inventory || []);
+      const hit = list.find((it) => Number(src === "storage" ? it.sid : it.uid) === id);
+      if (!hit || !(hit.qty > 0)) delete state.mailPicked[k];
+      else if (state.mailPicked[k] > hit.qty) state.mailPicked[k] = hit.qty;
+    }
+  }
+
+  function getCurrentKafraFee() {
+    const mapId = String(state.snapshot?.mapId || "");
+    if (!mapId || !state.storage?.fees || typeof state.storage.fees !== "object") return null;
+    const f = state.storage.fees[mapId];
+    return Number.isFinite(Number(f)) ? Number(f) : null;
+  }
+
+  function canUseKafraNow() {
+    return getCurrentKafraFee() !== null && state.snapshot?.activity !== "dead";
+  }
+
+  function getMapDisplayName(mapId) {
+    return state.catalogs?.marketTowns?.[mapId] || mapId || "—";
+  }
+
+  function getKafraTownNames() {
+    const fees = state.storage?.fees;
+    if (!fees || typeof fees !== "object") return "普隆德拉";
+    return Object.keys(fees).map((id) => getMapDisplayName(id)).join("、") || "普隆德拉";
+  }
+
+  async function refreshAllData() {
+    state.busy = true;
+    renderMountedShells();
+    try {
+      await Promise.all([
+        ensureCatalogs(),
+        fetchFreshSnapshot(true),
+        fetchStorage(true),
+        fetchGuard(true),
+        fetchMail(true),
+      ]);
+      setStatus("✓ 已重新整理倉庫、背包與信箱資料", "ok", 2500);
+    } catch (err) {
+      setStatus(`整理失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  // ── Actions ──────────────────────────────────────────────────────────────
+  async function runStorageTransfer(direction, customItems = null) {
+    if (state.busy || !canUseKafraNow()) return;
+    const items = customItems || (direction === "deposit"
+      ? Object.entries(state.depPicked).map(([uid, qty]) => ({ uid: Number(uid), qty }))
+      : Object.entries(state.wdPicked).map(([sid, qty]) => ({ sid: Number(sid), qty })));
+    if (!items.length) return;
+    if (items.length > MAX_BATCH_ITEMS) {
+      setStatus(`單次最多操作 ${MAX_BATCH_ITEMS} 項，請分批進行`, "error");
+      return;
+    }
+
+    state.busy = true;
+    renderMountedShells();
+    try {
+      const cmd = direction === "deposit"
+        ? { type: "storageDeposit", items }
+        : { type: "storageWithdraw", items };
+      const body = await sendCommand(cmd, { maxAttempts: 1 });
+      if (!body?.storage) await fetchStorage(true);
+      if (!customItems) {
+        if (direction === "deposit") state.depPicked = {};
+        else state.wdPicked = {};
+      } else {
+        for (const it of customItems) {
+          if (direction === "deposit") delete state.depPicked[it.uid];
+          else delete state.wdPicked[it.sid];
+        }
+      }
+      const totalQty = items.reduce((s, x) => s + x.qty, 0);
+      setStatus(
+        direction === "deposit"
+          ? `✓ 已存入 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`
+          : `✓ 已取出 ${items.length} 項（共 ${totalQty.toLocaleString()} 個）`,
+        "ok"
+      );
+    } catch (err) {
+      setStatus(`${direction === "deposit" ? "存入" : "取出"}失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runZenyTransfer(action) {
+    if (state.busy || !canUseKafraNow()) return;
+    const amount = Math.floor(Number(String(state.zenyInput || "").replace(/,/g, "")));
+    if (!Number.isInteger(amount) || amount <= 0) {
+      setStatus("請輸入大於 0 的 Zeny 金額", "error");
+      return;
+    }
+    state.busy = true;
+    renderMountedShells();
+    try {
+      const body = await sendCommand({ type: "storageZeny", action, amount }, { maxAttempts: 1 });
+      if (!body?.storage) await fetchStorage(true);
+      state.zenyInput = "";
+      setStatus(`✓ 已${action === "deposit" ? "存入" : "取出"} ${amount.toLocaleString()} Zeny`, "ok");
+    } catch (err) {
+      setStatus(`Zeny ${action === "deposit" ? "存入" : "取出"}失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runBulkLock(where, entries, locked) {
+    if (state.busy || !entries.length) return;
+    const individualIds = [];
+    const typeIds = new Set();
+    for (const e of entries) {
+      if (isIndividuallyLockable(e.meta)) {
+        if (Boolean(e.item.locked) !== locked) individualIds.push(e.key);
+      } else {
+        const curTypeLocked = Boolean(Array.isArray(state.guard?.lock) && state.guard.lock.includes(Number(e.item.itemId)));
+        if (curTypeLocked !== locked) typeIds.add(Number(e.item.itemId));
+      }
+    }
+    const total = individualIds.length + typeIds.size;
+    if (total === 0) {
+      setStatus(locked ? "目前顯示的道具都已經上鎖" : "目前顯示的道具都已解鎖", "ok", 2500);
+      return;
+    }
+    const ok = window.confirm(
+      locked
+        ? `要把目前顯示的 ${total} 項道具全部上鎖嗎？\n（上鎖後不能賣店、丟棄、擺攤、交易、寄信或精煉）`
+        : `要把目前顯示的 ${total} 項道具全部解鎖嗎？`
+    );
+    if (!ok) return;
+
+    state.busy = true;
+    renderMountedShells();
+    try {
+      for (let i = 0; i < individualIds.length; i += MAX_BATCH_ITEMS) {
+        const slice = individualIds.slice(i, i + MAX_BATCH_ITEMS);
+        const cmd = where === "bag"
+          ? { type: "lockMany", uids: slice, locked }
+          : { type: "lockMany", sids: slice, locked };
+        const body = await sendCommand(cmd, { maxAttempts: 1 });
+        if (where === "storage" && !body?.storage) await fetchStorage(true);
+      }
+      if (typeIds.size > 0) {
+        await postGuardUpdate({ op: "lock", ids: [...typeIds], on: locked });
+      }
+      setStatus(`✓ 已${locked ? "上鎖" : "解鎖"} ${total} 項道具`, "ok");
+    } catch (err) {
+      setStatus(`批次${locked ? "上鎖" : "解鎖"}失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runPurifyOre(toId, qty) {
+    if (state.busy || !(qty > 0)) return;
+    state.busy = true;
+    renderMountedShells();
+    try {
+      const body = await sendCommand({ type: "purifyOre", itemId: toId, qty, where: "storage" }, { maxAttempts: 1 });
+      if (!body?.storage) await fetchStorage(true);
+      const m = getItemMetaFromCatalog(toId, state.catalogs);
+      setStatus(`✓ 已在倉庫合成 ${m.name} ×${qty}`, "ok");
+    } catch (err) {
+      setStatus(`原石合成失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runBuyback(id) {
+    if (state.busy || !canUseKafraNow()) return;
+    state.busy = true;
+    renderMountedShells();
+    try {
+      const body = await sendCommand({ type: "storageSellUndo", id }, { maxAttempts: 1 });
+      if (!body?.storage) await fetchStorage(true);
+      setStatus("✓ 已買回倉庫", "ok");
+    } catch (err) {
+      setStatus(`買回失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runClaimSingleMail(mailId, opts = {}) {
+    if (state.busy || !canUseKafraNow()) return;
+    state.busy = true;
+    renderMountedShells();
+    try {
+      const cmd = {
+        type: "mailClaim",
+        id: mailId,
+        ...(opts.toStorage ? { toStorage: true } : {}),
+        ...(Array.isArray(opts.items) && opts.items.length ? { items: opts.items } : {}),
+      };
+      const body = await sendCommand(cmd, { maxAttempts: 2 });
+      if (!body?.storage && opts.toStorage) await fetchStorage(true);
+      if (!body?.mail) await fetchMail(true);
+      state.mailPartialOpenId = null;
+      setStatus(opts.toStorage ? "✓ 已領進倉庫" : "✓ 已領到背包", "ok");
+    } catch (err) {
+      setStatus(`領取失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runReturnMail(mailId, fromName) {
+    if (state.busy) return;
+    if (!window.confirm(`確定要把這封信退回給「${fromName}」嗎？\n退回後對方可以立刻取回，你就不能再領了。`)) return;
+    state.busy = true;
+    renderMountedShells();
+    try {
+      const body = await sendCommand({ type: "mailReturn", id: mailId }, { maxAttempts: 1 });
+      if (!body?.mail) await fetchMail(true);
+      setStatus(`✓ 已退回給 ${fromName}`, "ok");
+    } catch (err) {
+      setStatus(`退回失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderMountedShells();
+    }
+  }
+
+  async function runClaimAllToStorage() {
+    if (state.busy || state.mailRunning || !canUseKafraNow()) return;
+    const { mails } = listClaimableMails(state.mail, { includeReturnable: state.mailClaimReturnable });
+    if (!mails.length) return;
+    state.mailRunning = true;
+    state.mailCancelled = false;
+    let claimed = 0;
+    try {
+      for (let i = 0; i < mails.length; i += 1) {
+        if (state.mailCancelled) break;
+        state.mailProgressText = `收信中（${i + 1} / ${mails.length} 封）…`;
+        renderMountedShells();
+        await sendCommand({ type: "mailClaim", id: mails[i].id, toStorage: true }, { maxAttempts: 2 });
+        claimed += 1;
+        if (i < mails.length - 1 && !state.mailCancelled) {
+          await new Promise((r) => setTimeout(r, 140));
+        }
+      }
+      await Promise.all([fetchStorage(true), fetchMail(true)]);
+      setStatus(
+        state.mailCancelled
+          ? `已停止收信（共收進倉庫 ${claimed} 封）`
+          : `✓ 已全部收進倉庫（共 ${claimed} 封）`,
+        "ok"
+      );
+    } catch (err) {
+      await Promise.all([fetchStorage(true), fetchMail(true)]);
+      setStatus(`收信中斷（已收 ${claimed} 封）：${err?.message || String(err)}`, "error");
+    } finally {
+      state.mailRunning = false;
+      state.mailCancelled = false;
+      state.mailProgressText = "";
+      renderMountedShells();
+    }
+  }
+
+  async function runBatchMailSend() {
+    if (state.busy || state.mailRunning || !canUseKafraNow()) return;
+    const mailable = listMailableEntries(state.snapshot, state.storage, state.catalogs, {
+      includeStorage: state.mailIncludeStorage,
+    });
+    const byKey = new Map(mailable.map((e) => [e.key, e]));
+    const selectedEntries = Object.entries(state.mailPicked)
+      .map(([k, qty]) => {
+        const e = byKey.get(k);
+        return e && qty > 0 ? { ...e, qty: Math.min(qty, e.item.qty) } : null;
+      })
+      .filter(Boolean);
+
+    const fee = getCurrentKafraFee();
+    const plan = simulateFullMailPlan(state.snapshot, state.storage, selectedEntries, {
+      recipient: state.mailTo,
+      note: state.mailNote,
+      mailFee: Number(state.mail?.fee ?? 0),
+      storageFee: fee,
+      maxItems: Number(state.mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS),
+      maxNote: Number(state.mail?.maxNote ?? 200),
+      catalogs: state.catalogs,
+    });
+    if (!plan.ok) {
+      setStatus(plan.error || "無法建立寄信計畫", "error");
+      return;
+    }
+
+    const waveDesc = plan.storageWaveCount > 0 ? `（含倉庫自動分 ${plan.storageWaveCount} 波領出）` : "";
+    const confirmMsg = `確定要寄給「${plan.recipient}」共 ${plan.itemCount} 項物品（分 ${plan.mailCount} 封信${waveDesc}）嗎？\n總費用：${plan.totalFee.toLocaleString()} Zeny\n寄出後無法主動收回，對方 ${state.mail?.ttlDays ?? 7} 天未領或退回才可取回。`;
+    if (!window.confirm(confirmMsg)) return;
+
+    recordRecentRecipient(plan.recipient);
+    writeLs(LS_MAIL_NOTE, plan.note);
+
+    state.mailRunning = true;
+    state.mailCancelled = false;
+    let sentMails = 0;
+    const perMailCap = Number(state.mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS);
+
+    try {
+      // 1. Send bag batches first (frees bag weight & slots for storage waves!)
+      for (let i = 0; i < plan.bagBatches.length; i += 1) {
+        if (state.mailCancelled) break;
+        const batch = plan.bagBatches[i];
+        state.mailProgressText = `寄送背包信件（${sentMails + 1} / ${plan.mailCount} 封）…`;
+        renderMountedShells();
+        await sendCommand({
+          type: "mailSend",
+          to: plan.recipient,
+          note: plan.note,
+          items: batch.map((b) => ({ uid: b.uid, qty: b.qty })),
+        }, { maxAttempts: 1 });
+        sentMails += 1;
+        for (const b of batch) delete state.mailPicked[`bag:${b.uid}`];
+        if (!state.mailCancelled) await new Promise((r) => setTimeout(r, 150));
+      }
+
+      // 2. Withdraw storage waves dynamically & send each wave's items
+      let remainingStorage = selectedEntries
+        .filter((e) => e.source === "storage")
+        .map((e) => {
+          const nonStackableSet = new Set(state.catalogs?.mailItems?.nonStackableIds || []);
+          return {
+            sid: e.item.sid,
+            itemId: e.item.itemId,
+            qty: e.qty,
+            item: e.item,
+            stackable: isStackableStorageItem(e.item, e.meta, nonStackableSet),
+          };
+        });
+
+      let waveIdx = 0;
+      while (remainingStorage.length > 0 && !state.mailCancelled) {
+        waveIdx += 1;
+        await Promise.all([fetchFreshSnapshot(true), fetchStorage(true)]);
+        const wave = planNextStorageMailWave(state.snapshot, state.storage, remainingStorage, state.catalogs);
+        if (!wave.withdraw.length) {
+          throw new Error(wave.blockedReason || "剩餘負重不足以領出下一波倉庫物品");
+        }
+        state.mailProgressText = `倉庫領出第 ${waveIdx} 波（${wave.withdraw.length} 項）…`;
+        renderMountedShells();
+        const beforeInv = (state.snapshot?.inventory || []).map((x) => ({ ...x }));
+        const wdBody = await sendCommand({
+          type: "storageWithdraw",
+          items: wave.withdraw.map((w) => ({ sid: w.sid, qty: w.qty })),
+        }, { maxAttempts: 1 });
+        if (!wdBody?.storage) await fetchStorage(true);
+        const afterInv = state.snapshot?.inventory || [];
+        const matched = matchWithdrawnForMail(beforeInv, afterInv, wave.withdraw);
+
+        for (let i = 0; i < matched.length; i += perMailCap) {
+          if (state.mailCancelled) break;
+          const chunk = matched.slice(i, i + perMailCap);
+          state.mailProgressText = `寄送倉庫物品（${sentMails + 1} / ${plan.mailCount} 封）…`;
+          renderMountedShells();
+          await sendCommand({
+            type: "mailSend",
+            to: plan.recipient,
+            note: plan.note,
+            items: chunk.map((c) => ({ uid: c.uid, qty: c.qty })),
+          }, { maxAttempts: 1 });
+          sentMails += 1;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+
+        for (const w of wave.withdraw) {
+          const curLeft = (state.mailPicked[`storage:${w.sid}`] || 0) - w.qty;
+          if (curLeft > 0) state.mailPicked[`storage:${w.sid}`] = curLeft;
+          else delete state.mailPicked[`storage:${w.sid}`];
+        }
+        remainingStorage = wave.remaining;
+      }
+
+      await Promise.all([fetchFreshSnapshot(true), fetchStorage(true), fetchMail(true)]);
+      setStatus(
+        state.mailCancelled
+          ? `已停止寄信（已寄出 ${sentMails} 封）`
+          : `✓ 已寄出全部 ${sentMails} 封信給「${plan.recipient}」`,
+        "ok",
+        6000
+      );
+    } catch (err) {
+      await Promise.all([fetchFreshSnapshot(true), fetchStorage(true), fetchMail(true)]);
+      setStatus(`寄信中斷（已寄 ${sentMails} 封）：${err?.message || String(err)}`, "error", 8000);
+    } finally {
+      state.mailRunning = false;
+      state.mailCancelled = false;
+      state.mailProgressText = "";
+      renderMountedShells();
+    }
+  }
+
+  // ── UI Builders ──────────────────────────────────────────────────────────
+  function renderItemRow(entry, {
+    where, // "bag" | "storage"
+    pickedMap,
+    entriesOrder,
+    canAct,
+    sellMode,
+    inGroup = false,
+  }) {
+    const key = entry.key;
+    const isPicked = Object.prototype.hasOwnProperty.call(pickedMap, key);
+    const pickedQty = isPicked ? pickedMap[key] : entry.item.qty;
+    const sellCheck = where === "storage" && sellMode
+      ? evaluateStorageSellItem(state.snapshot?.character, state.guard, entry.item, pickedQty, entry.meta)
+      : null;
+    const rowDisabled = !canAct || (where === "storage" && sellMode && !sellCheck?.ok);
+
+    const row = document.createElement("div");
+    row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}${rowDisabled ? " is-muted" : ""}`;
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "pq-st-cb";
+    cb.checked = isPicked;
+    cb.disabled = rowDisabled || state.busy;
+    const toggleThis = (shiftKey) => {
+      if (rowDisabled || state.busy) return;
+      const anchor = where === "bag" ? state.depAnchor : state.wdAnchor;
+      if (shiftKey && anchor != null) {
+        const idxA = entriesOrder.findIndex((x) => x.key === anchor);
+        const idxB = entriesOrder.findIndex((x) => x.key === key);
+        if (idxA >= 0 && idxB >= 0) {
+          const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+          const targetChecked = !isPicked;
+          for (let i = lo; i <= hi; i += 1) {
+            const target = entriesOrder[i];
+            if (where === "storage" && sellMode) {
+              const sc = evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta);
+              if (!sc.ok) continue;
+            }
+            if (targetChecked) {
+              if (Object.keys(pickedMap).length >= MAX_BATCH_ITEMS && !(target.key in pickedMap)) break;
+              pickedMap[target.key] = target.item.qty;
+            } else {
+              delete pickedMap[target.key];
+            }
+          }
+          renderMountedShells();
+          return;
+        }
+      }
+      if (where === "bag") state.depAnchor = key;
+      else state.wdAnchor = key;
+      if (isPicked) {
+        delete pickedMap[key];
+      } else if (Object.keys(pickedMap).length < MAX_BATCH_ITEMS) {
+        pickedMap[key] = entry.item.qty;
+      } else {
+        setStatus(`一次最多勾選 ${MAX_BATCH_ITEMS} 項`, "error", 2500);
+      }
+      renderMountedShells();
+    };
+    cb.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleThis(e.shiftKey);
+    });
+
+    const main = document.createElement("div");
+    main.className = "pq-st-row-main";
+    main.addEventListener("click", (e) => {
+      if (e.target.closest("button, input")) return;
+      toggleThis(e.shiftKey);
+    });
+
+    const topLine = document.createElement("div");
+    topLine.className = "pq-st-row-top";
+    topLine.append(makeItemIconEl(entry.item.itemId, entry.meta.name));
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "pq-st-row-name";
+    nameEl.textContent = entry.label;
+    nameEl.title = `${entry.label} (#${entry.item.itemId})`;
+    topLine.append(nameEl);
+
+    if (entry.isStrongLocked) {
+      const b = document.createElement("span");
+      b.className = "pq-st-tag is-danger";
+      b.textContent = "🔒";
+      b.title = entry.guardHit?.label || "已上鎖";
+      topLine.append(b);
+    }
+    if (entry.isFav) {
+      const b = document.createElement("span");
+      b.className = "pq-st-tag is-warn";
+      b.textContent = "★";
+      b.title = "已收藏";
+      topLine.append(b);
+    } else if (entry.guardHit && !entry.isStrongLocked) {
+      const b = document.createElement("span");
+      b.className = "pq-st-tag is-soft";
+      b.textContent = "🛡";
+      b.title = entry.guardHit.label;
+      topLine.append(b);
+    }
+    if (entry.item.bound) {
+      const b = document.createElement("span");
+      b.className = "pq-st-tag is-soft";
+      b.textContent = "綁";
+      b.title = "帳號綁定（不可交易／賣店）";
+      topLine.append(b);
+    }
+    if (where === "bag" && entry.isSupply) {
+      const b = document.createElement("span");
+      b.className = "pq-st-tag is-accent";
+      b.textContent = "補給";
+      b.title = "掛機補給設定用到的道具（全選非補給時會自動跳過）";
+      topLine.append(b);
+    }
+    main.append(topLine);
+
+    if (entry.hasCards || (where === "storage" && sellMode && sellCheck)) {
+      const sub = document.createElement("div");
+      sub.className = "pq-st-row-sub";
+      if (entry.hasCards) {
+        const cTag = document.createElement("span");
+        cTag.className = "pq-st-card-chip";
+        cTag.textContent = `🃏 ${entry.cardNames.join("、")}`;
+        sub.append(cTag);
+      }
+      if (where === "storage" && sellMode && sellCheck) {
+        const sTag = document.createElement("span");
+        sTag.className = sellCheck.ok ? "pq-st-sell-gain" : "pq-st-sell-block";
+        sTag.textContent = sellCheck.ok ? `賣價 ${sellCheck.gain.toLocaleString()} z` : sellCheck.error;
+        sub.append(sTag);
+      }
+      main.append(sub);
+    }
+
+    const right = document.createElement("div");
+    right.className = "pq-st-row-right";
+
+    const qtyW = document.createElement("div");
+    qtyW.className = "pq-st-qty-meta";
+    const qEl = document.createElement("span");
+    qEl.className = "pq-st-qty";
+    qEl.textContent = `×${entry.item.qty.toLocaleString()}`;
+    const wEl = document.createElement("span");
+    wEl.className = "pq-st-wt";
+    wEl.textContent = `${formatWeight(entry.totalWeight10)}w`;
+    qtyW.append(qEl, wEl);
+    right.append(qtyW);
+
+    const quickActs = document.createElement("div");
+    quickActs.className = "pq-st-row-acts";
+
+    const infoBtn = document.createElement("button");
+    infoBtn.type = "button";
+    infoBtn.className = "pq-st-icon-btn";
+    infoBtn.textContent = "ⓘ";
+    infoBtn.title = "查看物品詳情、上鎖或收藏";
+    infoBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.detailModalItem = { where, item: entry.item };
+      renderMountedShells();
+    });
+    quickActs.append(infoBtn);
+
+    if (!sellMode) {
+      const moveBtn = document.createElement("button");
+      moveBtn.type = "button";
+      moveBtn.className = "pq-st-quick-move";
+      moveBtn.disabled = !canAct || state.busy;
+      if (where === "bag") {
+        moveBtn.textContent = "存→";
+        moveBtn.title = isPicked
+          ? `立即存入已選數量（${pickedQty.toLocaleString()} 個）`
+          : `一鍵存入全部（${entry.item.qty.toLocaleString()} 個）`;
+        moveBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          void runStorageTransfer("deposit", [{ uid: entry.item.uid, qty: isPicked ? pickedQty : entry.item.qty }]);
+        });
+      } else {
+        moveBtn.textContent = "←取";
+        moveBtn.title = isPicked
+          ? `立即取出已選數量（${pickedQty.toLocaleString()} 個）`
+          : `一鍵取出（自動依負重上限計算）`;
+        moveBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          let qtyToTake = isPicked ? pickedQty : entry.item.qty;
+          if (!isPicked && entry.item.qty > 1) {
+            const fitted = trimWithdrawSelectionToFitWeight(
+              state.snapshot,
+              state.storage,
+              { [entry.item.sid]: entry.item.qty },
+              state.catalogs
+            );
+            if (fitted[entry.item.sid] > 0) qtyToTake = fitted[entry.item.sid];
+          }
+          void runStorageTransfer("withdraw", [{ sid: entry.item.sid, qty: qtyToTake }]);
+        });
+      }
+      quickActs.append(moveBtn);
+    }
+
+    right.append(quickActs);
+    row.append(cb, main, right);
+
+    // Inline quantity editor row when picked and stack > 1
+    if (isPicked && entry.item.qty > 1) {
+      const qBar = document.createElement("div");
+      qBar.className = "pq-st-qty-editor";
+      const lbl = document.createElement("span");
+      lbl.textContent = where === "bag" ? "存入數" : (sellMode ? "賣出數" : "取出數");
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.className = "pq-st-num-in";
+      inp.min = "1";
+      inp.max = String(entry.item.qty);
+      inp.value = String(pickedQty);
+      inp.disabled = state.busy;
+      inp.addEventListener("click", (e) => e.stopPropagation());
+      inp.addEventListener("change", () => {
+        const v = Math.max(1, Math.min(entry.item.qty, Math.floor(Number(inp.value) || 1)));
+        pickedMap[key] = v;
+        renderMountedShells();
+      });
+
+      const addPreset = (label, calc) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "pq-st-mini-pill";
+        b.textContent = label;
+        b.disabled = state.busy;
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const v = Math.max(1, Math.min(entry.item.qty, calc()));
+          pickedMap[key] = v;
+          renderMountedShells();
+        });
+        qBar.append(b);
+      };
+
+      qBar.append(lbl, inp);
+      addPreset("1", () => 1);
+      if (entry.item.qty >= 4) addPreset("半", () => Math.max(1, Math.floor(entry.item.qty / 2)));
+      addPreset("全", () => entry.item.qty);
+      if (where === "storage" && !sellMode) {
+        addPreset("滿重", () => {
+          const others = { ...pickedMap };
+          delete others[key];
+          const baseFoot = computeWithdrawFootprint(state.snapshot, state.storage, others, state.catalogs);
+          const unitW10 = toWeight10(entry.meta.weight);
+          if (unitW10 <= 0) return entry.item.qty;
+          const rem = Math.max(0, baseFoot.freeWeight10 - baseFoot.addWeight10);
+          return Math.max(1, Math.min(entry.item.qty, Math.floor(rem / unitW10)));
+        });
+      }
+      row.append(qBar);
+    }
+
+    return row;
+  }
+
+  function renderPaneList(container, entries, { where, pickedMap, canAct, sellMode }) {
+    container.replaceChildren();
+    if (!entries.length) {
+      const emp = document.createElement("div");
+      emp.className = "pq-st-empty";
+      emp.textContent = state.query.trim()
+        ? "找不到符合搜尋條件的物品。"
+        : (where === "bag" ? "此分類背包沒有可存入的物品（穿戴中的裝備不會顯示）。" : "此分類倉庫沒有物品。");
+      container.append(emp);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    if (!state.groupByName) {
+      for (const e of entries) {
+        frag.append(renderItemRow(e, { where, pickedMap, entriesOrder: entries, canAct, sellMode }));
+      }
+      container.append(frag);
+      return;
+    }
+
+    const groups = groupStorageEntries(entries);
+    for (const g of groups) {
+      if (g.entries.length === 1) {
+        frag.append(renderItemRow(g.entries[0], { where, pickedMap, entriesOrder: entries, canAct, sellMode }));
+        continue;
+      }
+      const gId = `${where}:${g.key}`;
+      const isOpen = state.expandedGroups.has(gId);
+      const selectableEntries = where === "storage" && sellMode
+        ? g.entries.filter((e) => evaluateStorageSellItem(state.snapshot?.character, state.guard, e.item, e.item.qty, e.meta).ok)
+        : g.entries;
+      const pickedCount = g.entries.filter((e) => Object.prototype.hasOwnProperty.call(pickedMap, e.key)).length;
+
+      const wrap = document.createElement("div");
+      wrap.className = `pq-st-group${isOpen ? " is-open" : ""}`;
+
+      const head = document.createElement("div");
+      head.className = "pq-st-group-head";
+
+      const gCb = document.createElement("input");
+      gCb.type = "checkbox";
+      gCb.className = "pq-st-cb";
+      gCb.checked = selectableEntries.length > 0 && pickedCount === selectableEntries.length;
+      gCb.indeterminate = pickedCount > 0 && pickedCount < selectableEntries.length;
+      gCb.disabled = !canAct || state.busy || selectableEntries.length === 0;
+      gCb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wantCheck = pickedCount < selectableEntries.length;
+        for (const itemEntry of selectableEntries) {
+          if (wantCheck) {
+            if (Object.keys(pickedMap).length >= MAX_BATCH_ITEMS && !(itemEntry.key in pickedMap)) break;
+            pickedMap[itemEntry.key] = itemEntry.item.qty;
+          } else {
+            delete pickedMap[itemEntry.key];
+          }
+        }
+        renderMountedShells();
+      });
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "pq-st-group-toggle";
+      toggleBtn.addEventListener("click", () => {
+        if (state.expandedGroups.has(gId)) state.expandedGroups.delete(gId);
+        else state.expandedGroups.add(gId);
+        renderMountedShells();
+      });
+
+      const chev = document.createElement("span");
+      chev.className = "pq-st-chev";
+      chev.textContent = isOpen ? "▾" : "▸";
+      const nm = document.createElement("span");
+      nm.className = "pq-st-group-name";
+      nm.textContent = g.name;
+      const cnt = document.createElement("span");
+      cnt.className = "pq-st-tag is-accent";
+      cnt.textContent = `${g.entries.length} 件`;
+      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), nm, cnt);
+
+      if (g.maxRefine > 0) {
+        const rb = document.createElement("span");
+        rb.className = "pq-st-tag is-warn";
+        rb.textContent = `最高 +${g.maxRefine}`;
+        toggleBtn.append(rb);
+      }
+      if (g.anyCarded) {
+        const cb2 = document.createElement("span");
+        cb2.className = "pq-st-tag is-card";
+        cb2.textContent = "含卡";
+        toggleBtn.append(cb2);
+      }
+      if (g.anyLocked) {
+        const lb = document.createElement("span");
+        lb.className = "pq-st-tag is-danger";
+        lb.textContent = "🔒";
+        toggleBtn.append(lb);
+      }
+      if (pickedCount > 0) {
+        const pb = document.createElement("span");
+        pb.className = "pq-st-tag is-ok";
+        pb.textContent = `已選 ${pickedCount}`;
+        toggleBtn.append(pb);
+      }
+
+      head.append(gCb, toggleBtn);
+      wrap.append(head);
+
+      if (isOpen) {
+        const body = document.createElement("div");
+        body.className = "pq-st-group-body";
+        for (const e of g.entries) {
+          body.append(renderItemRow(e, { where, pickedMap, entriesOrder: entries, canAct, sellMode, inGroup: true }));
+        }
+        wrap.append(body);
+      }
+      frag.append(wrap);
+    }
+    container.append(frag);
+  }
+
+  function renderStorageWorkspace(parent) {
+    const snap = state.snapshot;
+    const st = state.storage;
+    const fee = getCurrentKafraFee();
+    const canAct = canUseKafraNow();
+    const supplyIds = collectSupplyItemIds(snap?.config);
+    const wornUids = new Set(Object.values(snap?.equipment || {}).filter((u) => u != null).map(String));
+    const bagRaw = (snap?.inventory || []).filter((it) => !wornUids.has(String(it.uid)));
+    const stRaw = st?.items || [];
+
+    const bagEntries = filterAndSortStorageItems(bagRaw, {
+      keyField: "uid",
+      category: state.category,
+      query: state.query,
+      favOnly: state.favOnly,
+      lockFilter: state.lockFilter,
+      traitFilter: state.traitFilter === "sellable" ? "all" : state.traitFilter,
+      sortBy: state.sortBy,
+      guard: state.guard,
+      character: snap?.character,
+      catalogs: state.catalogs,
+      supplyIds,
+    });
+    const stEntries = filterAndSortStorageItems(stRaw, {
+      keyField: "sid",
+      category: state.category,
+      query: state.query,
+      favOnly: state.favOnly,
+      lockFilter: state.lockFilter,
+      traitFilter: state.traitFilter,
+      sortBy: state.sortBy,
+      guard: state.guard,
+      character: snap?.character,
+      catalogs: state.catalogs,
+    });
+
+    // 1. Compact Zeny Strip
+    const zenyCard = document.createElement("div");
+    zenyCard.className = "pq-st-zeny-bar";
+    const zInfo = document.createElement("div");
+    zInfo.className = "pq-st-zeny-info";
+    const stZ = Number(st?.zeny ?? 0);
+    const bgZ = Number(snap?.character?.zeny ?? 0);
+    zInfo.innerHTML = `<span class="pq-st-zeny-lbl">🏦 倉庫 Zeny</span><b>${stZ.toLocaleString()}</b><span class="pq-st-zeny-sep">／</span><span class="pq-st-zeny-lbl">💰 身上</span><b>${bgZ.toLocaleString()}</b>`;
+
+    const zControls = document.createElement("div");
+    zControls.className = "pq-st-zeny-ctrls";
+    const zIn = document.createElement("input");
+    zIn.type = "text";
+    zIn.inputMode = "numeric";
+    zIn.className = "pq-st-in pq-st-zeny-in";
+    zIn.placeholder = "輸入 Zeny 金額";
+    zIn.value = state.zenyInput;
+    zIn.disabled = !canAct || state.busy;
+    zIn.addEventListener("input", () => {
+      state.zenyInput = zIn.value.replace(/[^\d,]/g, "");
+    });
+
+    const addZPreset = (label, valFn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pq-st-mini-pill";
+      b.textContent = label;
+      b.disabled = !canAct || state.busy;
+      b.addEventListener("click", () => {
+        const v = Math.max(0, Math.floor(valFn()));
+        state.zenyInput = v > 0 ? String(v) : "";
+        renderMountedShells();
+      });
+      zControls.append(b);
+    };
+    zControls.append(zIn);
+    addZPreset("10萬", () => 100000);
+    addZPreset("100萬", () => 1000000);
+    addZPreset("身上全", () => Math.max(0, bgZ - (fee ?? 0)));
+    addZPreset("倉庫全", () => stZ);
+
+    const depZBtn = document.createElement("button");
+    depZBtn.type = "button";
+    depZBtn.className = "pq-st-btn is-primary";
+    depZBtn.textContent = "存入 Zeny";
+    depZBtn.disabled = !canAct || state.busy;
+    depZBtn.addEventListener("click", () => void runZenyTransfer("deposit"));
+
+    const wdZBtn = document.createElement("button");
+    wdZBtn.type = "button";
+    wdZBtn.className = "pq-st-btn";
+    wdZBtn.textContent = "取出 Zeny";
+    wdZBtn.disabled = !canAct || state.busy || stZ <= 0;
+    wdZBtn.addEventListener("click", () => void runZenyTransfer("withdraw"));
+
+    zControls.append(depZBtn, wdZBtn);
+    zenyCard.append(zInfo, zControls);
+    parent.append(zenyCard);
+
+    // 2. Shared Search, Category, Filter & Sort Toolbar
+    const filterBar = document.createElement("div");
+    filterBar.className = "pq-st-filter-card";
+
+    const fTop = document.createElement("div");
+    fTop.className = "pq-st-filter-top";
+
+    const searchWrap = document.createElement("div");
+    searchWrap.className = "pq-st-search-wrap";
+    const searchIn = document.createElement("input");
+    searchIn.type = "search";
+    searchIn.className = "pq-st-in pq-st-search";
+    searchIn.placeholder = "搜尋道具名稱、ID、插卡名、+精煉、洞數…";
+    searchIn.value = state.query;
+    searchIn.dataset.pqFocusKey = "storage-search";
+    searchIn.addEventListener("input", () => {
+      state.query = searchIn.value;
+      renderMountedShells({ preserveFocusKey: "storage-search" });
+    });
+    searchWrap.append(searchIn);
+    if (state.query) {
+      const clr = document.createElement("button");
+      clr.type = "button";
+      clr.className = "pq-st-search-clr";
+      clr.textContent = "✕";
+      clr.addEventListener("click", () => {
+        state.query = "";
+        renderMountedShells();
+      });
+      searchWrap.append(clr);
+    }
+
+    const sortSel = document.createElement("select");
+    sortSel.className = "pq-st-in pq-st-sel";
+    sortSel.setAttribute("aria-label", "排序方式");
+    for (const [v, lbl] of [
+      ["name", "排序：名稱"],
+      ["qty", "排序：數量多→少"],
+      ["weight", "排序：重量重→輕"],
+      ["refine", "排序：精煉／插卡"],
+      ["id", "排序：道具 ID"],
+    ]) {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = lbl;
+      if (state.sortBy === v) o.selected = true;
+      sortSel.append(o);
+    }
+    sortSel.addEventListener("change", () => {
+      state.sortBy = sortSel.value;
+      writeLs(LS_SORT_BY, state.sortBy);
+      renderMountedShells();
+    });
+
+    const mkFilterChip = (label, active, onClick, title = "") => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-st-chip${active ? " is-active" : ""}`;
+      b.textContent = label;
+      if (title) b.title = title;
+      b.addEventListener("click", onClick);
+      return b;
+    };
+
+    const quickFilters = document.createElement("div");
+    quickFilters.className = "pq-st-quick-filters";
+    quickFilters.append(
+      mkFilterChip("★ 收藏", state.favOnly, () => { state.favOnly = !state.favOnly; renderMountedShells(); }),
+      mkFilterChip(
+        state.lockFilter === "locked" ? "🔒 只看已鎖" : state.lockFilter === "unlocked" ? "🔓 只看未鎖" : "🔒 鎖定狀態",
+        state.lockFilter !== "all",
+        () => {
+          state.lockFilter = state.lockFilter === "all" ? "unlocked" : state.lockFilter === "unlocked" ? "locked" : "all";
+          renderMountedShells();
+        },
+        "點擊循環切換：全部 → 只看未鎖 → 只看已鎖"
+      ),
+      mkFilterChip("🃏 已插卡", state.traitFilter === "carded", () => {
+        state.traitFilter = state.traitFilter === "carded" ? "all" : "carded";
+        renderMountedShells();
+      }),
+      mkFilterChip("✨ 已精煉", state.traitFilter === "refined", () => {
+        state.traitFilter = state.traitFilter === "refined" ? "all" : "refined";
+        renderMountedShells();
+      }),
+      mkFilterChip("🗂 同名分組", state.groupByName, () => {
+        state.groupByName = !state.groupByName;
+        writeLs(LS_GROUP_BY_NAME, state.groupByName ? "1" : "0");
+        renderMountedShells();
+      }, "把相同名稱的裝備或道具折疊成同一組（比照工具頁）")
+    );
+
+    fTop.append(searchWrap, sortSel, quickFilters);
+
+    const catRow = document.createElement("div");
+    catRow.className = "pq-st-cats";
+    for (const c of STORAGE_CATEGORIES) {
+      catRow.append(mkFilterChip(c.label, state.category === c.id, () => {
+        state.category = c.id;
+        renderMountedShells();
+      }));
+    }
+
+    filterBar.append(fTop, catRow);
+    parent.append(filterBar);
+
+    // Narrow-screen pane switcher
+    const mobileSwitch = document.createElement("div");
+    mobileSwitch.className = "pq-st-mobile-switch";
+    const mkMobBtn = (id, label) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-st-mob-btn${state.mobilePane === id ? " is-active" : ""}`;
+      b.textContent = label;
+      b.addEventListener("click", () => { state.mobilePane = id; renderMountedShells(); });
+      return b;
+    };
+    mobileSwitch.append(
+      mkMobBtn("bag", `🎒 背包 (${bagEntries.length})`),
+      mkMobBtn("storage", `🏦 倉庫 (${stEntries.length})`)
+    );
+    parent.append(mobileSwitch);
+
+    // 3. Dual-Pane Grid: Bag (Left) ⇄ Storage (Right)
+    const dual = document.createElement("div");
+    dual.className = `pq-st-dual is-mob-${state.mobilePane}`;
+
+    // ── Left Pane: Bag ──
+    const bagPane = document.createElement("section");
+    bagPane.className = "pq-st-pane is-bag";
+    const bagHead = document.createElement("div");
+    bagHead.className = "pq-st-pane-head";
+    const bagTitle = document.createElement("div");
+    bagTitle.className = "pq-st-pane-title";
+    bagTitle.innerHTML = `<b>🎒 背包</b><span class="pq-st-count">${bagEntries.length} 項${bagRaw.length !== bagEntries.length ? ` / 共 ${bagRaw.length}` : ""}</span>`;
+    const bagTools = document.createElement("div");
+    bagTools.className = "pq-st-pane-tools";
+
+    const nonSupplyBag = bagEntries.filter((e) => !e.isSupply);
+    const pickNonSupBtn = document.createElement("button");
+    pickNonSupBtn.type = "button";
+    pickNonSupBtn.className = "pq-st-mini-pill";
+    pickNonSupBtn.textContent = "全選非補給";
+    pickNonSupBtn.title = "勾選目前顯示的所有非補給道具（跳過藥水、箭矢、翅膀等，最多 100 項）";
+    pickNonSupBtn.disabled = !canAct || state.busy || nonSupplyBag.length === 0;
+    pickNonSupBtn.addEventListener("click", () => {
+      for (const e of nonSupplyBag) {
+        if (Object.keys(state.depPicked).length >= MAX_BATCH_ITEMS && !(e.key in state.depPicked)) break;
+        state.depPicked[e.key] = e.item.qty;
+      }
+      renderMountedShells();
+    });
+
+    const clearBagBtn = document.createElement("button");
+    clearBagBtn.type = "button";
+    clearBagBtn.className = "pq-st-mini-pill";
+    clearBagBtn.textContent = "取消";
+    clearBagBtn.disabled = Object.keys(state.depPicked).length === 0 || state.busy;
+    clearBagBtn.addEventListener("click", () => { state.depPicked = {}; renderMountedShells(); });
+
+    const lockBagBtn = document.createElement("button");
+    lockBagBtn.type = "button";
+    lockBagBtn.className = "pq-st-mini-pill";
+    lockBagBtn.textContent = "本頁全鎖";
+    lockBagBtn.disabled = state.busy || bagEntries.length === 0;
+    lockBagBtn.addEventListener("click", () => void runBulkLock("bag", bagEntries, true));
+
+    bagTools.append(pickNonSupBtn, clearBagBtn, lockBagBtn);
+    bagHead.append(bagTitle, bagTools);
+
+    const bagList = document.createElement("div");
+    bagList.className = "pq-st-list";
+    bagList.dataset.pqScrollKey = "bag-list";
+    renderPaneList(bagList, bagEntries, { where: "bag", pickedMap: state.depPicked, canAct, sellMode: false });
+
+    const depCount = Object.keys(state.depPicked).length;
+    let depQtySum = 0;
+    let depWeight10 = 0;
+    const bagByUid = new Map(bagRaw.map((i) => [Number(i.uid), i]));
+    for (const [uidStr, q] of Object.entries(state.depPicked)) {
+      const it = bagByUid.get(Number(uidStr));
+      if (!it) continue;
+      depQtySum += q;
+      depWeight10 += toWeight10(getItemMetaFromCatalog(it.itemId, state.catalogs).weight) * q;
+    }
+
+    const bagFoot = document.createElement("div");
+    bagFoot.className = "pq-st-pane-foot";
+    const bagSummary = document.createElement("div");
+    bagSummary.className = "pq-st-foot-meta";
+    bagSummary.textContent = depCount > 0
+      ? `已選 ${depCount} 項（共 ${depQtySum.toLocaleString()} 個 · 減輕 ${formatWeight(depWeight10)} 負重）`
+      : "點列勾選多項批次存倉，或按右側「存→」單項一鍵存入";
+    const depBtn = document.createElement("button");
+    depBtn.type = "button";
+    depBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
+    depBtn.disabled = !canAct || state.busy || depCount === 0 || depCount > MAX_BATCH_ITEMS;
+    depBtn.textContent = depCount > 0
+      ? `存入倉庫 ${depCount} 項${fee != null ? `（${fee} z）` : ""}`
+      : "存入倉庫";
+    depBtn.addEventListener("click", () => void runStorageTransfer("deposit"));
+    bagFoot.append(bagSummary, depBtn);
+
+    bagPane.append(bagHead, bagList, bagFoot);
+
+    // ── Right Pane: Storage ──
+    const stPane = document.createElement("section");
+    stPane.className = `pq-st-pane is-storage${state.sellMode ? " is-sell-mode" : ""}`;
+    const stHead = document.createElement("div");
+    stHead.className = "pq-st-pane-head";
+    const stTitle = document.createElement("div");
+    stTitle.className = "pq-st-pane-title";
+    const stCap = Number(st?.capacity ?? 600);
+    stTitle.innerHTML = `<b>🏦 倉庫</b><span class="pq-st-count">${stEntries.length} 項（${stRaw.length}/${stCap} 格）</span>`;
+
+    const stTools = document.createElement("div");
+    stTools.className = "pq-st-pane-tools";
+
+    if (!state.sellMode) {
+      const pickAllStBtn = document.createElement("button");
+      pickAllStBtn.type = "button";
+      pickAllStBtn.className = "pq-st-mini-pill";
+      pickAllStBtn.textContent = "全選";
+      pickAllStBtn.disabled = !canAct || state.busy || stEntries.length === 0;
+      pickAllStBtn.addEventListener("click", () => {
+        for (const e of stEntries) {
+          if (Object.keys(state.wdPicked).length >= MAX_BATCH_ITEMS && !(e.key in state.wdPicked)) break;
+          state.wdPicked[e.key] = e.item.qty;
+        }
+        renderMountedShells();
+      });
+      stTools.append(pickAllStBtn);
+    } else {
+      const pickSellBtn = document.createElement("button");
+      pickSellBtn.type = "button";
+      pickSellBtn.className = "pq-st-mini-pill is-danger";
+      pickSellBtn.textContent = "勾選可賣";
+      pickSellBtn.disabled = !canAct || state.busy || stEntries.length === 0;
+      pickSellBtn.addEventListener("click", () => {
+        state.wdPicked = {};
+        for (const e of stEntries) {
+          if (Object.keys(state.wdPicked).length >= MAX_BATCH_ITEMS) break;
+          const sc = evaluateStorageSellItem(snap?.character, state.guard, e.item, e.item.qty, e.meta);
+          if (sc.ok) state.wdPicked[e.key] = e.item.qty;
+        }
+        renderMountedShells();
+      });
+      stTools.append(pickSellBtn);
+    }
+
+    const clearStBtn = document.createElement("button");
+    clearStBtn.type = "button";
+    clearStBtn.className = "pq-st-mini-pill";
+    clearStBtn.textContent = "取消";
+    clearStBtn.disabled = Object.keys(state.wdPicked).length === 0 || state.busy;
+    clearStBtn.addEventListener("click", () => { state.wdPicked = {}; renderMountedShells(); });
+
+    const lockStBtn = document.createElement("button");
+    lockStBtn.type = "button";
+    lockStBtn.className = "pq-st-mini-pill";
+    lockStBtn.textContent = "本頁全鎖";
+    lockStBtn.disabled = state.busy || stEntries.length === 0;
+    lockStBtn.addEventListener("click", () => void runBulkLock("storage", stEntries, true));
+
+    const sellModeBtn = document.createElement("button");
+    sellModeBtn.type = "button";
+    sellModeBtn.className = `pq-st-mini-pill${state.sellMode ? " is-danger-on" : ""}`;
+    sellModeBtn.textContent = state.sellMode ? "✕ 離開賣出" : "💰 賣出模式";
+    sellModeBtn.disabled = !canAct || state.busy;
+    sellModeBtn.addEventListener("click", () => {
+      state.sellMode = !state.sellMode;
+      state.wdPicked = {};
+      renderMountedShells();
+    });
+
+    stTools.append(clearStBtn, lockStBtn, sellModeBtn);
+    stHead.append(stTitle, stTools);
+
+    if (state.sellMode) {
+      const banner = document.createElement("div");
+      banner.className = "pq-st-sell-banner";
+      banner.textContent = "💰 倉庫直接賣出模式：直接賣給 NPC（含高價賣出加成、不看負重），自動略過上鎖與受保護物品，賣前會再次確認。";
+      stPane.append(stHead, banner);
+    } else {
+      stPane.append(stHead);
+    }
+
+    const stList = document.createElement("div");
+    stList.className = "pq-st-list";
+    stList.dataset.pqScrollKey = "storage-list";
+    renderPaneList(stList, stEntries, { where: "storage", pickedMap: state.wdPicked, canAct, sellMode: state.sellMode });
+
+    const stFoot = document.createElement("div");
+    stFoot.className = "pq-st-pane-foot";
+
+    if (!state.sellMode) {
+      const foot = computeWithdrawFootprint(snap, st, state.wdPicked, state.catalogs);
+      const stSummary = document.createElement("div");
+      stSummary.className = `pq-st-foot-meta${foot.itemCount > 0 && !foot.fits ? " is-danger" : ""}`;
+      if (foot.itemCount > 0) {
+        const parts = [
+          `重量 ${formatWeight(foot.addWeight10)} / 剩 ${formatWeight(foot.freeWeight10)}`,
+          `格數 ${foot.needSlots} / 空 ${foot.freeSlots}`,
+        ];
+        if (foot.overWeight10 > 0) parts.push(`超重 ${formatWeight(foot.overWeight10)}`);
+        if (foot.shortSlots > 0) parts.push(`少 ${foot.shortSlots} 格`);
+        if (foot.stackOverflow) parts.push("單格超過 30,000 上限");
+        stSummary.textContent = parts.join(" · ");
+      } else {
+        stSummary.textContent = "點列勾選多項批次領出，或按右側「←取」單項一鍵領出";
+      }
+
+      const footActs = document.createElement("div");
+      footActs.className = "pq-st-foot-acts";
+      if (foot.itemCount > 0 && !foot.fits) {
+        const trimBtn = document.createElement("button");
+        trimBtn.type = "button";
+        trimBtn.className = "pq-st-btn";
+        trimBtn.textContent = "⚖️ 縮至可拿上限";
+        trimBtn.addEventListener("click", () => {
+          state.wdPicked = trimWithdrawSelectionToFitWeight(snap, st, state.wdPicked, state.catalogs);
+          renderMountedShells();
+        });
+        footActs.append(trimBtn);
+      }
+
+      const wdBtn = document.createElement("button");
+      wdBtn.type = "button";
+      wdBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
+      wdBtn.disabled = !canAct || state.busy || foot.itemCount === 0 || foot.itemCount > MAX_BATCH_ITEMS || !foot.fits;
+      wdBtn.textContent = foot.itemCount > 0
+        ? `取出 ${foot.itemCount} 項${fee != null ? `（${fee} z）` : ""}`
+        : "從倉庫取出";
+      wdBtn.addEventListener("click", () => void runStorageTransfer("withdraw"));
+      footActs.append(wdBtn);
+      stFoot.append(stSummary, footActs);
+    } else {
+      const stBySid = new Map(stRaw.map((i) => [Number(i.sid), i]));
+      const sellLines = [];
+      let totalGain = 0;
+      let firstErr = null;
+      for (const [sidStr, q] of Object.entries(state.wdPicked)) {
+        const it = stBySid.get(Number(sidStr));
+        if (!it) continue;
+        const m = getItemMetaFromCatalog(it.itemId, state.catalogs);
+        const ev = evaluateStorageSellItem(snap?.character, state.guard, it, q, m);
+        if (!ev.ok) { if (!firstErr) firstErr = ev.error; continue; }
+        totalGain += ev.gain;
+        sellLines.push({ sid: it.sid, name: formatStorageItemLabel(it, state.catalogs), qty: q, gain: ev.gain });
+      }
+      const stSummary = document.createElement("div");
+      stSummary.className = `pq-st-foot-meta${firstErr ? " is-danger" : ""}`;
+      stSummary.textContent = firstErr
+        ? `無法賣出：${firstErr}`
+        : sellLines.length > 0
+          ? `預計賣得 ${totalGain.toLocaleString()} Zeny（扣倉庫費 ${fee ?? 0} z，淨得 ${Math.max(0, totalGain - (fee ?? 0)).toLocaleString()} z）`
+          : "請勾選要直接從倉庫賣給 NPC 的物品，或按上方「勾選可賣」";
+
+      const sellBtn = document.createElement("button");
+      sellBtn.type = "button";
+      sellBtn.className = "pq-st-btn is-danger pq-st-foot-btn";
+      sellBtn.disabled = !canAct || state.busy || sellLines.length === 0 || Boolean(firstErr) || sellLines.length > MAX_BATCH_ITEMS;
+      sellBtn.textContent = sellLines.length > 0
+        ? `直接賣掉 ${sellLines.length} 項（+${totalGain.toLocaleString()} z）`
+        : "直接賣掉";
+      sellBtn.addEventListener("click", () => {
+        state.sellConfirmModal = {
+          lines: sellLines,
+          total: totalGain,
+          fee: fee ?? 0,
+        };
+        renderMountedShells();
+      });
+      stFoot.append(stSummary, sellBtn);
+    }
+
+    stPane.append(stList, stFoot);
+    dual.append(bagPane, stPane);
+    parent.append(dual);
+
+    // 4. Optional Ore Purification Strip
+    const ores = listPurifiableOres(stRaw, state.catalogs);
+    if (ores.length > 0) {
+      const oreCard = document.createElement("div");
+      oreCard.className = "pq-st-util-strip";
+      const hd = document.createElement("span");
+      hd.className = "pq-st-util-title";
+      hd.textContent = "⛏️ 原石合成（每 5 顆換 1 顆，免手續費）";
+      oreCard.append(hd);
+      for (const o of ores) {
+        const row = document.createElement("div");
+        row.className = "pq-st-ore-row";
+        const infoSp = document.createElement("span");
+        infoSp.append(document.createTextNode(`${o.oreName} ×${o.oreQty.toLocaleString()} → `));
+        const toB = document.createElement("b");
+        toB.textContent = o.toName;
+        infoSp.append(toB, document.createTextNode(`（最多 ${o.maxMake} 顆）`));
+        row.append(infoSp);
+        const b1 = document.createElement("button");
+        b1.type = "button";
+        b1.className = "pq-st-mini-pill";
+        b1.textContent = "合成 1 顆";
+        b1.disabled = state.busy || snap?.activity === "dead";
+        b1.addEventListener("click", () => void runPurifyOre(o.toId, 1));
+        const bAll = document.createElement("button");
+        bAll.type = "button";
+        bAll.className = "pq-st-mini-pill is-active";
+        bAll.textContent = `全部合成 (${o.maxMake})`;
+        bAll.disabled = state.busy || snap?.activity === "dead";
+        bAll.addEventListener("click", () => void runPurifyOre(o.toId, o.maxMake));
+        row.append(b1, bAll);
+        oreCard.append(row);
+      }
+      parent.append(oreCard);
+    }
+
+    // 5. Optional Recent SellBacks Strip
+    const sellBacks = Array.isArray(st?.sellBacks) ? st.sellBacks : [];
+    if (sellBacks.length > 0) {
+      const sbDetails = document.createElement("details");
+      sbDetails.className = "pq-st-util-strip";
+      const sum = document.createElement("summary");
+      sum.className = "pq-st-util-title";
+      sum.textContent = `↩️ 最近從倉庫賣出（可買回 ${sellBacks.length} 筆）`;
+      sbDetails.append(sum);
+      for (const sb of sellBacks) {
+        const row = document.createElement("div");
+        row.className = "pq-st-ore-row";
+        const isSelf = String(sb.characterId) === String(state.charId);
+        const itemSummary = (sb.items || []).slice(0, 4).map((x) => `${getItemMetaFromCatalog(x.itemId, state.catalogs).name}×${x.qty}`).join("、");
+        const cost = Number(sb.total || 0) + (fee ?? 0);
+        const info = document.createElement("span");
+        info.textContent = `${itemSummary}${(sb.items || []).length > 4 ? "…" : ""} · 買回 ${cost.toLocaleString()} z${isSelf ? "" : `（需切換至 ${sb.characterName || "原角色"}）`}`;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pq-st-mini-pill";
+        btn.textContent = "買回倉庫";
+        btn.disabled = !canAct || state.busy || !isSelf || (snap?.character?.zeny ?? 0) < cost;
+        btn.addEventListener("click", () => void runBuyback(sb.id));
+        row.append(info, btn);
+        sbDetails.append(row);
+      }
+      parent.append(sbDetails);
+    }
+  }
+
+  function formatExpiry(ms) {
+    if (!ms) return "";
+    try {
+      return new Date(ms).toLocaleString("zh-TW", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    } catch { return ""; }
+  }
+
+  function renderMailWorkspace(parent) {
+    const mail = state.mail;
+    const fee = getCurrentKafraFee();
+    const canAct = canUseKafraNow();
+
+    // ── Card 1: Inbox + One-Click Claim All to Storage ──
+    const inboxCard = document.createElement("section");
+    inboxCard.className = "pq-st-mail-card";
+
+    const inboxHead = document.createElement("div");
+    inboxHead.className = "pq-st-pane-head";
+    const claimInfo = listClaimableMails(mail, { includeReturnable: state.mailClaimReturnable });
+    const inboxTitle = document.createElement("div");
+    inboxTitle.className = "pq-st-pane-title";
+    inboxTitle.innerHTML = `<b>📥 收信箱（領進倉庫免負重、免倉庫費）</b><span class="pq-st-count">${mail ? `收到 ${claimInfo.inboxCount} 封` : "讀取中…"}</span>`;
+
+    const inboxTools = document.createElement("div");
+    inboxTools.className = "pq-st-pane-tools";
+    const refMailBtn = document.createElement("button");
+    refMailBtn.type = "button";
+    refMailBtn.className = "pq-st-mini-pill";
+    refMailBtn.textContent = "↻ 檢查新信";
+    refMailBtn.disabled = state.busy || state.mailRunning;
+    refMailBtn.addEventListener("click", () => void fetchMail(true));
+
+    const claimAllBtn = document.createElement("button");
+    claimAllBtn.type = "button";
+    claimAllBtn.className = "pq-st-btn is-primary";
+    claimAllBtn.textContent = claimInfo.mails.length > 0
+      ? `📥 全部收進倉庫（${claimInfo.mails.length} 封）`
+      : "📥 全部收進倉庫";
+    claimAllBtn.disabled = !canAct || state.busy || state.mailRunning || claimInfo.mails.length === 0;
+    claimAllBtn.addEventListener("click", () => void runClaimAllToStorage());
+
+    inboxTools.append(refMailBtn, claimAllBtn);
+    if (state.mailRunning) {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "pq-st-btn is-danger";
+      stopBtn.textContent = "停止";
+      stopBtn.addEventListener("click", () => { state.mailCancelled = true; });
+      inboxTools.append(stopBtn);
+    }
+    inboxHead.append(inboxTitle, inboxTools);
+    inboxCard.append(inboxHead);
+
+    if (claimInfo.returnableCount > 0) {
+      const retLbl = document.createElement("label");
+      retLbl.className = "pq-st-check-inline";
+      const retCb = document.createElement("input");
+      retCb.type = "checkbox";
+      retCb.checked = state.mailClaimReturnable;
+      retCb.disabled = state.mailRunning;
+      retCb.addEventListener("change", () => {
+        state.mailClaimReturnable = retCb.checked;
+        renderMountedShells();
+      });
+      retLbl.append(retCb, document.createTextNode(`同時取回已退回／過期的寄出信件（${claimInfo.returnableCount} 封）`));
+      inboxCard.append(retLbl);
+    }
+
+    const inboxList = Array.isArray(mail?.inbox) ? mail.inbox : [];
+    if (!mail) {
+      const emp = document.createElement("div");
+      emp.className = "pq-st-empty";
+      emp.textContent = "正在載入收信箱…";
+      inboxCard.append(emp);
+    } else if (inboxList.length === 0) {
+      const emp = document.createElement("div");
+      emp.className = "pq-st-empty";
+      emp.textContent = "目前收信箱沒有待領信件。";
+      inboxCard.append(emp);
+    } else {
+      const ul = document.createElement("div");
+      ul.className = "pq-st-mail-list";
+      for (const m of inboxList) {
+        const row = document.createElement("div");
+        row.className = "pq-st-mail-row";
+        const top = document.createElement("div");
+        top.className = "pq-st-mail-row-top";
+        const left = document.createElement("div");
+        left.className = "pq-st-mail-meta";
+        const sender = document.createElement("b");
+        sender.textContent = `來自 ${m.from || "好友"}`;
+        left.append(sender);
+        if (m.note) {
+          const noteSp = document.createElement("span");
+          noteSp.className = "pq-st-mail-note";
+          noteSp.textContent = `「${m.note}」`;
+          left.append(noteSp);
+        }
+        if (m.expiresMs) {
+          const exp = document.createElement("span");
+          exp.className = "pq-st-count";
+          exp.textContent = `${formatExpiry(m.expiresMs)} 到期`;
+          left.append(exp);
+        }
+
+        const acts = document.createElement("div");
+        acts.className = "pq-st-pane-tools";
+        const toStBtn = document.createElement("button");
+        toStBtn.type = "button";
+        toStBtn.className = "pq-st-mini-pill is-active";
+        toStBtn.textContent = "領進倉庫";
+        toStBtn.disabled = !canAct || state.busy || state.mailRunning;
+        toStBtn.addEventListener("click", () => void runClaimSingleMail(m.id, { toStorage: true }));
+
+        const toBagBtn = document.createElement("button");
+        toBagBtn.type = "button";
+        toBagBtn.className = "pq-st-mini-pill";
+        toBagBtn.textContent = "領到背包";
+        toBagBtn.disabled = !canAct || state.busy || state.mailRunning;
+        toBagBtn.addEventListener("click", () => void runClaimSingleMail(m.id, { toStorage: false }));
+
+        const partBtn = document.createElement("button");
+        partBtn.type = "button";
+        partBtn.className = "pq-st-mini-pill";
+        partBtn.textContent = state.mailPartialOpenId === m.id ? "收起分批" : "分批領";
+        partBtn.disabled = !canAct || state.busy || state.mailRunning;
+        partBtn.addEventListener("click", () => {
+          if (state.mailPartialOpenId === m.id) {
+            state.mailPartialOpenId = null;
+          } else {
+            state.mailPartialOpenId = m.id;
+            state.mailPartialQty = Object.fromEntries((m.items || []).map((x) => [x.sid, x.qty]));
+          }
+          renderMountedShells();
+        });
+
+        const retBtn = document.createElement("button");
+        retBtn.type = "button";
+        retBtn.className = "pq-st-mini-pill is-danger";
+        retBtn.textContent = "退回";
+        retBtn.disabled = state.busy || state.mailRunning;
+        retBtn.addEventListener("click", () => void runReturnMail(m.id, m.from || "寄件人"));
+
+        acts.append(toStBtn, toBagBtn, partBtn, retBtn);
+        top.append(left, acts);
+        row.append(top);
+
+        const itemsWrap = document.createElement("div");
+        itemsWrap.className = "pq-st-mail-items";
+        for (const it of (m.items || [])) {
+          const chip = document.createElement("span");
+          chip.className = "pq-st-mail-chip";
+          chip.append(makeItemIconEl(it.itemId, ""));
+          const t = document.createElement("span");
+          const cNames = resolveCardNames(it, state.catalogs);
+          t.textContent = `${formatStorageItemLabel(it, state.catalogs)}${cNames.length ? `［${cNames.join("、")}］` : ""} ×${it.qty}`;
+          chip.append(t);
+          itemsWrap.append(chip);
+        }
+        row.append(itemsWrap);
+
+        if (state.mailPartialOpenId === m.id) {
+          const pBox = document.createElement("div");
+          pBox.className = "pq-st-partial-box";
+          for (const it of (m.items || [])) {
+            const pRow = document.createElement("label");
+            pRow.className = "pq-st-partial-row";
+            const nm = document.createElement("span");
+            nm.textContent = formatStorageItemLabel(it, state.catalogs);
+            const qIn = document.createElement("input");
+            qIn.type = "number";
+            qIn.className = "pq-st-num-in";
+            qIn.min = "0";
+            qIn.max = String(it.qty);
+            qIn.value = String(state.mailPartialQty[it.sid] ?? it.qty);
+            qIn.addEventListener("change", () => {
+              state.mailPartialQty[it.sid] = Math.max(0, Math.min(it.qty, Math.floor(Number(qIn.value) || 0)));
+              renderMountedShells();
+            });
+            pRow.append(nm, qIn, document.createTextNode(`/ ${it.qty}`));
+            pBox.append(pRow);
+          }
+          const pickedPart = (m.items || [])
+            .map((it) => ({ sid: it.sid, qty: state.mailPartialQty[it.sid] ?? 0 }))
+            .filter((x) => x.qty > 0);
+          const pActs = document.createElement("div");
+          pActs.className = "pq-st-pane-tools";
+          const pb1 = document.createElement("button");
+          pb1.type = "button";
+          pb1.className = "pq-st-mini-pill is-active";
+          pb1.textContent = "選的領進倉庫";
+          pb1.disabled = !pickedPart.length || state.busy;
+          pb1.addEventListener("click", () => void runClaimSingleMail(m.id, { items: pickedPart, toStorage: true }));
+          const pb2 = document.createElement("button");
+          pb2.type = "button";
+          pb2.className = "pq-st-mini-pill";
+          pb2.textContent = "選的領到背包";
+          pb2.disabled = !pickedPart.length || state.busy;
+          pb2.addEventListener("click", () => void runClaimSingleMail(m.id, { items: pickedPart, toStorage: false }));
+          pActs.append(pb1, pb2);
+          pBox.append(pActs);
+          row.append(pBox);
+        }
+
+        ul.append(row);
+      }
+      inboxCard.append(ul);
+    }
+    parent.append(inboxCard);
+
+    // ── Card 2: Tools-Grade Bag + Storage Batch Mail Sender ──
+    const sendCard = document.createElement("section");
+    sendCard.className = "pq-st-mail-card";
+
+    const sendHead = document.createElement("div");
+    sendHead.className = "pq-st-pane-head";
+    const sendTitle = document.createElement("div");
+    sendTitle.className = "pq-st-pane-title";
+    const maxPerMail = Number(mail?.maxItems ?? DEFAULT_MAX_MAIL_ITEMS);
+    sendTitle.innerHTML = `<b>✉️ 快速批次寄信（支援背包＋倉庫整合）</b><span class="pq-st-count">每封最多 ${maxPerMail} 項 · 自動依負重分批領出</span>`;
+    sendHead.append(sendTitle);
+    sendCard.append(sendHead);
+
+    const formGrid = document.createElement("div");
+    formGrid.className = "pq-st-mail-form";
+
+    const toField = document.createElement("label");
+    toField.className = "pq-st-field";
+    toField.innerHTML = "<span>收件人（互為好友・不同帳號）</span>";
+    const toIn = document.createElement("input");
+    toIn.type = "text";
+    toIn.className = "pq-st-in";
+    toIn.maxLength = 40;
+    toIn.placeholder = "輸入對方角色名稱";
+    toIn.value = state.mailTo;
+    toIn.dataset.pqFocusKey = "mail-to";
+    toIn.disabled = state.mailRunning;
+    toIn.addEventListener("input", () => {
+      state.mailTo = toIn.value;
+      renderMountedShells({ preserveFocusKey: "mail-to" });
+    });
+    toField.append(toIn);
+
+    const noteField = document.createElement("label");
+    noteField.className = "pq-st-field";
+    noteField.innerHTML = "<span>留言（選填）</span>";
+    const noteIn = document.createElement("input");
+    noteIn.type = "text";
+    noteIn.className = "pq-st-in";
+    noteIn.maxLength = Number(mail?.maxNote ?? 200);
+    noteIn.placeholder = "可留空";
+    noteIn.value = state.mailNote;
+    noteIn.dataset.pqFocusKey = "mail-note";
+    noteIn.disabled = state.mailRunning;
+    noteIn.addEventListener("input", () => {
+      state.mailNote = noteIn.value;
+      writeLs(LS_MAIL_NOTE, state.mailNote);
+    });
+    noteField.append(noteIn);
+    formGrid.append(toField, noteField);
+    sendCard.append(formGrid);
+
+    if (state.recentRecipients.length > 0) {
+      const recRow = document.createElement("div");
+      recRow.className = "pq-st-recents";
+      const recLbl = document.createElement("span");
+      recLbl.className = "pq-st-count";
+      recLbl.textContent = "常用收件人：";
+      recRow.append(recLbl);
+      for (const name of state.recentRecipients) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pq-st-mini-pill${state.mailTo.trim() === name ? " is-active" : ""}`;
+        b.textContent = name;
+        b.disabled = state.mailRunning;
+        b.addEventListener("click", () => {
+          state.mailTo = name;
+          renderMountedShells();
+        });
+        recRow.append(b);
+      }
+      sendCard.append(recRow);
+    }
+
+    const incStLbl = document.createElement("label");
+    incStLbl.className = "pq-st-check-inline";
+    const incStCb = document.createElement("input");
+    incStCb.type = "checkbox";
+    incStCb.checked = state.mailIncludeStorage;
+    incStCb.disabled = state.mailRunning;
+    incStCb.addEventListener("change", () => {
+      state.mailIncludeStorage = incStCb.checked;
+      writeLs(LS_MAIL_INCLUDE_STORAGE, state.mailIncludeStorage ? "1" : "0");
+      if (!state.mailIncludeStorage) {
+        for (const k of Object.keys(state.mailPicked)) {
+          if (k.startsWith("storage:")) delete state.mailPicked[k];
+        }
+        if (state.mailSource === "storage") state.mailSource = "all";
+      }
+      renderMountedShells();
+    });
+    incStLbl.append(incStCb, document.createTextNode("包含倉庫物品（寄送時自動依剩餘負重分批領出並逐封寄出）"));
+    sendCard.append(incStLbl);
+
+    // Mail item filters
+    const allMailable = listMailableEntries(state.snapshot, state.storage, state.catalogs, {
+      includeStorage: state.mailIncludeStorage,
+    });
+    const mKw = state.mailQuery.trim().toLowerCase();
+    const mTokens = mKw ? mKw.split(/\s+/).filter(Boolean) : [];
+    const filteredMail = allMailable.filter((e) => {
+      if (state.mailSource !== "all" && e.source !== state.mailSource) return false;
+      if (state.mailCategory !== "all" && e.category !== state.mailCategory) return false;
+      if (mTokens.length > 0) {
+        const hay = [e.label, e.meta.name, String(e.item.itemId), ...e.cardNames].join(" ").toLowerCase();
+        if (!mTokens.every((tk) => hay.includes(tk))) return false;
+      }
+      return true;
+    }).sort((a, b) => a.meta.name.localeCompare(b.meta.name, "zh-Hant") || (a.refine - b.refine));
+
+    const mFilterBar = document.createElement("div");
+    mFilterBar.className = "pq-st-mail-filters";
+    const mqIn = document.createElement("input");
+    mqIn.type = "search";
+    mqIn.className = "pq-st-in";
+    mqIn.placeholder = "搜尋可寄道具名稱、ID、插卡…";
+    mqIn.value = state.mailQuery;
+    mqIn.dataset.pqFocusKey = "mail-search";
+    mqIn.addEventListener("input", () => {
+      state.mailQuery = mqIn.value;
+      renderMountedShells({ preserveFocusKey: "mail-search" });
+    });
+
+    const mSrcSel = document.createElement("select");
+    mSrcSel.className = "pq-st-in pq-st-sel";
+    mSrcSel.disabled = !state.mailIncludeStorage;
+    for (const [v, l] of [["all", "全部來源"], ["bag", "背包"], ["storage", "倉庫"]]) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = l;
+      if (state.mailSource === v) o.selected = true;
+      mSrcSel.append(o);
+    }
+    mSrcSel.addEventListener("change", () => { state.mailSource = mSrcSel.value; renderMountedShells(); });
+
+    const mCatSel = document.createElement("select");
+    mCatSel.className = "pq-st-in pq-st-sel";
+    for (const [v, l] of [
+      ["all", "全部種類"], ["material", "材料"], ["consumable", "消耗品"],
+      ["equipment", "裝備"], ["card", "卡片"], ["ammo", "箭矢"], ["etc", "其他"],
+    ]) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = l;
+      if (state.mailCategory === v) o.selected = true;
+      mCatSel.append(o);
+    }
+    mCatSel.addEventListener("change", () => { state.mailCategory = mCatSel.value; renderMountedShells(); });
+
+    const mPickAllBtn = document.createElement("button");
+    mPickAllBtn.type = "button";
+    mPickAllBtn.className = "pq-st-mini-pill";
+    mPickAllBtn.textContent = "全選篩選";
+    mPickAllBtn.disabled = state.mailRunning || filteredMail.length === 0;
+    mPickAllBtn.addEventListener("click", () => {
+      for (const e of filteredMail) state.mailPicked[e.key] = e.item.qty;
+      renderMountedShells();
+    });
+
+    const mClearBtn = document.createElement("button");
+    mClearBtn.type = "button";
+    mClearBtn.className = "pq-st-mini-pill";
+    mClearBtn.textContent = "取消全選";
+    mClearBtn.disabled = state.mailRunning || Object.keys(state.mailPicked).length === 0;
+    mClearBtn.addEventListener("click", () => { state.mailPicked = {}; renderMountedShells(); });
+
+    mFilterBar.append(mqIn, mSrcSel, mCatSel, mPickAllBtn, mClearBtn);
+    sendCard.append(mFilterBar);
+
+    // Mail item list
+    const mListEl = document.createElement("div");
+    mListEl.className = "pq-st-list pq-st-mail-picker-list";
+    mListEl.dataset.pqScrollKey = "mail-picker-list";
+    if (filteredMail.length === 0) {
+      const emp = document.createElement("div");
+      emp.className = "pq-st-empty";
+      emp.textContent = "沒有符合篩選的可寄物品（穿戴中、上鎖、綁定、不可交易物品已自動排除）。";
+      mListEl.append(emp);
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const e of filteredMail) {
+        const isPicked = Object.prototype.hasOwnProperty.call(state.mailPicked, e.key);
+        const curQty = isPicked ? state.mailPicked[e.key] : e.item.qty;
+        const row = document.createElement("div");
+        row.className = `pq-st-row${isPicked ? " is-picked" : ""}`;
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "pq-st-cb";
+        cb.checked = isPicked;
+        cb.disabled = state.mailRunning;
+        const toggle = () => {
+          if (state.mailRunning) return;
+          if (isPicked) delete state.mailPicked[e.key];
+          else state.mailPicked[e.key] = e.item.qty;
+          renderMountedShells();
+        };
+        cb.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(); });
+
+        const main = document.createElement("div");
+        main.className = "pq-st-row-main";
+        main.addEventListener("click", (ev) => { if (!ev.target.closest("input, button")) toggle(); });
+        const top = document.createElement("div");
+        top.className = "pq-st-row-top";
+        top.append(makeItemIconEl(e.item.itemId, e.meta.name));
+        const srcBadge = document.createElement("span");
+        srcBadge.className = `pq-st-tag ${e.source === "storage" ? "is-accent" : "is-ok"}`;
+        srcBadge.textContent = e.source === "storage" ? "倉庫" : "背包";
+        const nm = document.createElement("span");
+        nm.className = "pq-st-row-name";
+        nm.textContent = e.label;
+        top.append(srcBadge, nm);
+        main.append(top);
+        if (e.cardNames.length > 0) {
+          const sub = document.createElement("div");
+          sub.className = "pq-st-row-sub";
+          const ct = document.createElement("span");
+          ct.className = "pq-st-card-chip";
+          ct.textContent = `🃏 ${e.cardNames.join("、")}`;
+          sub.append(ct);
+          main.append(sub);
+        }
+
+        const right = document.createElement("div");
+        right.className = "pq-st-row-right";
+        if (isPicked && e.item.qty > 1) {
+          const qIn = document.createElement("input");
+          qIn.type = "number";
+          qIn.className = "pq-st-num-in";
+          qIn.min = "1";
+          qIn.max = String(e.item.qty);
+          qIn.value = String(curQty);
+          qIn.disabled = state.mailRunning;
+          qIn.addEventListener("click", (ev) => ev.stopPropagation());
+          qIn.addEventListener("change", () => {
+            state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
+            renderMountedShells();
+          });
+          const slash = document.createElement("span");
+          slash.className = "pq-st-wt";
+          slash.textContent = `/ ${e.item.qty.toLocaleString()}`;
+          right.append(qIn, slash);
+        } else {
+          const q = document.createElement("span");
+          q.className = "pq-st-qty";
+          q.textContent = `×${e.item.qty.toLocaleString()}`;
+          right.append(q);
+        }
+        row.append(cb, main, right);
+        frag.append(row);
+      }
+      mListEl.append(frag);
+    }
+    sendCard.append(mListEl);
+
+    // Live Mail Plan Summary + Send Button
+    const byKey = new Map(allMailable.map((e) => [e.key, e]));
+    const selectedEntries = Object.entries(state.mailPicked)
+      .map(([k, qty]) => {
+        const e = byKey.get(k);
+        return e && qty > 0 ? { ...e, qty: Math.min(qty, e.item.qty) } : null;
+      })
+      .filter(Boolean);
+
+    const plan = selectedEntries.length > 0
+      ? simulateFullMailPlan(state.snapshot, state.storage, selectedEntries, {
+        recipient: state.mailTo,
+        note: state.mailNote,
+        mailFee: Number(mail?.fee ?? 0),
+        storageFee: fee,
+        maxItems: maxPerMail,
+        maxNote: Number(mail?.maxNote ?? 200),
+        catalogs: state.catalogs,
+      })
+      : null;
+
+    const sendFoot = document.createElement("div");
+    sendFoot.className = "pq-st-pane-foot";
+    const planText = document.createElement("div");
+    planText.className = `pq-st-foot-meta${plan && !plan.ok ? " is-danger" : ""}`;
+    if (state.mailProgressText) {
+      planText.textContent = state.mailProgressText;
+    } else if (!selectedEntries.length) {
+      planText.textContent = "勾選要寄出的物品（可同時跨背包與倉庫勾選），系統會自動計算封數、分波與費用。";
+    } else if (plan.ok) {
+      const wTxt = plan.storageWaveCount > 0 ? ` · 倉庫分 ${plan.storageWaveCount} 波領出` : "";
+      planText.textContent = `預計寄給「${plan.recipient}」${plan.itemCount} 項（共 ${plan.totalQty.toLocaleString()} 個）→ 分 ${plan.mailCount} 封信${wTxt} · 總費 ${plan.totalFee.toLocaleString()} Zeny`;
+    } else {
+      planText.textContent = plan.error || "請檢查收件人與負重條件";
+    }
+
+    const sendActs = document.createElement("div");
+    sendActs.className = "pq-st-foot-acts";
+    const sendBtn = document.createElement("button");
+    sendBtn.type = "button";
+    sendBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
+    sendBtn.disabled = !canAct || state.busy || state.mailRunning || !plan?.ok;
+    sendBtn.textContent = plan?.ok
+      ? `✉️ 寄出 ${plan.mailCount} 封信（${plan.totalFee.toLocaleString()} z）`
+      : "✉️ 寄出已選物品";
+    sendBtn.addEventListener("click", () => void runBatchMailSend());
+    sendActs.append(sendBtn);
+
+    if (state.mailRunning) {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "pq-st-btn is-danger";
+      stopBtn.textContent = "停止寄信";
+      stopBtn.addEventListener("click", () => { state.mailCancelled = true; });
+      sendActs.append(stopBtn);
+    }
+
+    sendFoot.append(planText, sendActs);
+    sendCard.append(sendFoot);
+    parent.append(sendCard);
+
+    // ── Card 3: Sent Mails (Collapsible) ──
+    const sentList = Array.isArray(mail?.sent) ? mail.sent : [];
+    if (sentList.length > 0) {
+      const det = document.createElement("details");
+      det.className = "pq-st-util-strip";
+      const sum = document.createElement("summary");
+      sum.className = "pq-st-util-title";
+      sum.textContent = `📤 寄出還沒被領的（${sentList.length} 封${claimInfo.returnableCount ? ` · 可取回 ${claimInfo.returnableCount} 封` : ""}）`;
+      det.append(sum);
+      for (const s of sentList) {
+        const row = document.createElement("div");
+        row.className = "pq-st-ore-row";
+        const itemsText = (s.items || []).map((x) => `${formatStorageItemLabel(x, state.catalogs)}×${x.qty}`).join("、");
+        const span = document.createElement("span");
+        span.textContent = `給 ${s.to}：${itemsText}（${s.returnable ? "已退回／過期，可取回" : `${formatExpiry(s.expiresMs)} 到期`}）`;
+        row.append(span);
+        if (s.returnable) {
+          const b1 = document.createElement("button");
+          b1.type = "button";
+          b1.className = "pq-st-mini-pill is-active";
+          b1.textContent = "取回到倉庫";
+          b1.disabled = !canAct || state.busy || state.mailRunning;
+          b1.addEventListener("click", () => void runClaimSingleMail(s.id, { toStorage: true }));
+          const b2 = document.createElement("button");
+          b2.type = "button";
+          b2.className = "pq-st-mini-pill";
+          b2.textContent = "取回到背包";
+          b2.disabled = !canAct || state.busy || state.mailRunning;
+          b2.addEventListener("click", () => void runClaimSingleMail(s.id, { toStorage: false }));
+          row.append(b1, b2);
+        }
+        det.append(row);
+      }
+      parent.append(det);
+    }
+  }
+
+  // ── Modals (Item Detail, Guard Settings, Sell Confirmation) ──────────────
+  function renderModalsInto(shell) {
+    // 1. Item Detail Modal
+    if (state.detailModalItem) {
+      const { where, item } = state.detailModalItem;
+      const meta = getItemMetaFromCatalog(item.itemId, state.catalogs);
+      const isFav = Boolean(Array.isArray(state.guard?.fav) && state.guard.fav.includes(Number(item.itemId)));
+      const indivLockable = isIndividuallyLockable(meta);
+      const isLocked = indivLockable
+        ? Boolean(item.locked)
+        : Boolean(Array.isArray(state.guard?.lock) && state.guard.lock.includes(Number(item.itemId)));
+      const cardNames = resolveCardNames(item, state.catalogs);
+      const ocSell = computeOverchargeSellPrice(state.snapshot?.character, meta.sell);
+
+      const bd = document.createElement("div");
+      bd.className = "pq-st-modal-bd";
+      bd.addEventListener("click", (e) => { if (e.target === bd) { state.detailModalItem = null; renderMountedShells(); } });
+      const dlg = document.createElement("div");
+      dlg.className = "pq-st-modal";
+
+      const hd = document.createElement("div");
+      hd.className = "pq-st-modal-hd";
+      const hdL = document.createElement("div");
+      hdL.className = "pq-st-row-top";
+      hdL.append(makeItemIconEl(item.itemId, meta.name));
+      const tt = document.createElement("b");
+      tt.textContent = `${formatStorageItemLabel(item, state.catalogs)} ×${item.qty}`;
+      hdL.append(tt);
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "pq-st-mini-pill";
+      closeBtn.textContent = "關閉 ✕";
+      closeBtn.addEventListener("click", () => { state.detailModalItem = null; renderMountedShells(); });
+      hd.append(hdL, closeBtn);
+      dlg.append(hd);
+
+      const specs = document.createElement("div");
+      specs.className = "pq-st-spec-grid";
+      const addSpec = (k, v) => {
+        const c = document.createElement("div");
+        c.className = "pq-st-spec-cell";
+        const sk = document.createElement("span");
+        sk.textContent = k;
+        const sv = document.createElement("b");
+        sv.textContent = v;
+        c.append(sk, sv);
+        specs.append(c);
+      };
+      addSpec("編號", `#${item.itemId}`);
+      addSpec("來源", where === "storage" ? "卡普拉倉庫" : "背包");
+      addSpec("單個重量", `${meta.weight}`);
+      addSpec("賣店價", meta.noSell ? "不可販售" : `${ocSell.toLocaleString()} z`);
+      if (meta.atk) addSpec("ATK", String(meta.atk));
+      if (meta.def != null && meta.category === "equipment") addSpec("DEF", String(meta.def));
+      if (meta.wLv > 0) addSpec("武器等級", `Lv.${meta.wLv}`);
+      if (meta.cardSlots > 0) addSpec("插槽", `${meta.cardSlots} 洞`);
+      dlg.append(specs);
+
+      if (cardNames.length > 0) {
+        const cBox = document.createElement("div");
+        cBox.className = "pq-st-desc-box";
+        cBox.textContent = `已鑲嵌卡片：${cardNames.join("、")}`;
+        dlg.append(cBox);
+      }
+      if (meta.desc) {
+        const dBox = document.createElement("div");
+        dBox.className = "pq-st-desc-box";
+        dBox.textContent = meta.desc;
+        dlg.append(dBox);
+      }
+
+      const acts = document.createElement("div");
+      acts.className = "pq-st-modal-acts";
+      const favBtn = document.createElement("button");
+      favBtn.type = "button";
+      favBtn.className = `pq-st-btn${isFav ? " is-warn-on" : ""}`;
+      favBtn.textContent = isFav ? "★ 取消收藏" : "☆ 加入收藏";
+      favBtn.disabled = state.busy;
+      favBtn.addEventListener("click", async () => {
+        state.busy = true; renderMountedShells();
+        try {
+          await postGuardUpdate({ op: "fav", ids: [Number(item.itemId)], on: !isFav });
+          setStatus(isFav ? "已取消收藏" : "★ 已加入收藏", "ok", 2500);
+        } catch (err) { setStatus(`操作失敗：${err?.message || String(err)}`, "error"); }
+        finally { state.busy = false; renderMountedShells(); }
+      });
+
+      const lockBtn = document.createElement("button");
+      lockBtn.type = "button";
+      lockBtn.className = `pq-st-btn${isLocked ? " is-danger" : ""}`;
+      lockBtn.textContent = indivLockable
+        ? (isLocked ? "🔓 解鎖這一件" : "🔒 鎖住這一件")
+        : (isLocked ? "🔓 解除此類上鎖" : "🔒 上鎖此類道具");
+      lockBtn.disabled = state.busy;
+      lockBtn.addEventListener("click", async () => {
+        state.busy = true; renderMountedShells();
+        try {
+          if (indivLockable) {
+            const cmd = where === "storage"
+              ? { type: "lockMany", sids: [item.sid], locked: !isLocked }
+              : { type: "lockMany", uids: [item.uid], locked: !isLocked };
+            const body = await sendCommand(cmd, { maxAttempts: 1 });
+            if (where === "storage" && !body?.storage) await fetchStorage(true);
+            item.locked = !isLocked;
+          } else {
+            await postGuardUpdate({ op: "lock", ids: [Number(item.itemId)], on: !isLocked });
+          }
+          setStatus(isLocked ? "🔓 已解鎖" : "🔒 已上鎖", "ok", 2500);
+        } catch (err) { setStatus(`操作失敗：${err?.message || String(err)}`, "error"); }
+        finally { state.busy = false; renderMountedShells(); }
+      });
+      acts.append(favBtn, lockBtn);
+      dlg.append(acts);
+      bd.append(dlg);
+      shell.append(bd);
+    }
+
+    // 2. Guard Settings Modal
+    if (state.guardModalOpen) {
+      const bd = document.createElement("div");
+      bd.className = "pq-st-modal-bd";
+      bd.addEventListener("click", (e) => { if (e.target === bd) { state.guardModalOpen = false; renderMountedShells(); } });
+      const dlg = document.createElement("div");
+      dlg.className = "pq-st-modal";
+      const hd = document.createElement("div");
+      hd.className = "pq-st-modal-hd";
+      hd.innerHTML = "<b>🛡 帳號物品保護設定（背包與倉庫共用）</b>";
+      const cls = document.createElement("button");
+      cls.type = "button";
+      cls.className = "pq-st-mini-pill";
+      cls.textContent = "關閉 ✕";
+      cls.addEventListener("click", () => { state.guardModalOpen = false; renderMountedShells(); });
+      hd.append(cls);
+      dlg.append(hd);
+
+      const hint = document.createElement("p");
+      hint.className = "pq-st-foot-meta";
+      hint.textContent = "受保護的道具不能手動賣店或丟棄，倉庫「賣出模式」會自動略過它們。";
+      dlg.append(hint);
+
+      const rulesBox = document.createElement("div");
+      rulesBox.className = "pq-st-guard-rules";
+      for (const [ruleKey, ruleLabel] of AUTO_GUARD_RULE_DESCRIPTIONS) {
+        const lbl = document.createElement("label");
+        lbl.className = "pq-st-check-inline";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = isAutoGuardRuleOn(state.guard, ruleKey);
+        cb.disabled = state.busy;
+        cb.addEventListener("change", async () => {
+          state.busy = true; renderMountedShells();
+          try { await postGuardUpdate({ op: "rule", rule: ruleKey, on: cb.checked }); }
+          catch (err) { setStatus(`儲存失敗：${err?.message || String(err)}`, "error"); }
+          finally { state.busy = false; renderMountedShells(); }
+        });
+        lbl.append(cb, document.createTextNode(ruleLabel));
+        rulesBox.append(lbl);
+      }
+      dlg.append(rulesBox);
+
+      const kwRow = document.createElement("div");
+      kwRow.className = "pq-st-field";
+      kwRow.innerHTML = "<span>關鍵字保護（以頓號或空白分隔，最多 20 個）</span>";
+      const kwIn = document.createElement("input");
+      kwIn.type = "text";
+      kwIn.className = "pq-st-in";
+      kwIn.value = (state.guard?.words || []).join("、");
+      kwIn.placeholder = "例如：王卡、波利、神之金屬";
+      const kwSave = document.createElement("button");
+      kwSave.type = "button";
+      kwSave.className = "pq-st-btn is-primary";
+      kwSave.textContent = "儲存關鍵字";
+      kwSave.addEventListener("click", async () => {
+        const words = [...new Set(kwIn.value.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean))].slice(0, 20);
+        state.busy = true; renderMountedShells();
+        try {
+          await postGuardUpdate({ op: "words", words });
+          setStatus("✓ 已更新保護關鍵字", "ok", 2500);
+        } catch (err) { setStatus(`儲存失敗：${err?.message || String(err)}`, "error"); }
+        finally { state.busy = false; renderMountedShells(); }
+      });
+      kwRow.append(kwIn, kwSave);
+      dlg.append(kwRow);
+      bd.append(dlg);
+      shell.append(bd);
+    }
+
+    // 3. Storage Sell Confirmation Modal
+    if (state.sellConfirmModal) {
+      const { lines, total, fee } = state.sellConfirmModal;
+      const bd = document.createElement("div");
+      bd.className = "pq-st-modal-bd";
+      bd.addEventListener("click", (e) => { if (e.target === bd) { state.sellConfirmModal = null; renderMountedShells(); } });
+      const dlg = document.createElement("div");
+      dlg.className = "pq-st-modal";
+      const hd = document.createElement("div");
+      hd.className = "pq-st-modal-hd";
+      hd.innerHTML = `<b>💰 確認從倉庫直接賣掉（${lines.length} 項）</b>`;
+      const cls = document.createElement("button");
+      cls.type = "button";
+      cls.className = "pq-st-mini-pill";
+      cls.textContent = "取消";
+      cls.addEventListener("click", () => { state.sellConfirmModal = null; renderMountedShells(); });
+      hd.append(cls);
+      dlg.append(hd);
+
+      const ul = document.createElement("div");
+      ul.className = "pq-st-confirm-list";
+      for (const l of lines) {
+        const r = document.createElement("div");
+        r.className = "pq-st-confirm-row";
+        const ln = document.createElement("span");
+        ln.textContent = `${l.name} ×${l.qty.toLocaleString()}`;
+        const lg = document.createElement("b");
+        lg.textContent = `+${l.gain.toLocaleString()} z`;
+        r.append(ln, lg);
+        ul.append(r);
+      }
+      dlg.append(ul);
+
+      const sum = document.createElement("div");
+      sum.className = "pq-st-desc-box";
+      sum.textContent = `合計賣得：${total.toLocaleString()} Zeny（倉庫費 ${fee} Zeny）。賣錯可在「最近賣出」原價整筆買回。`;
+      dlg.append(sum);
+
+      const acts = document.createElement("div");
+      acts.className = "pq-st-modal-acts";
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "pq-st-btn is-danger";
+      confirmBtn.textContent = `確認賣掉（+${total.toLocaleString()} z）`;
+      confirmBtn.disabled = state.busy;
+      confirmBtn.addEventListener("click", async () => {
+        state.sellConfirmModal = null;
+        state.busy = true;
+        renderMountedShells();
+        try {
+          const body = await sendCommand({
+            type: "storageSell",
+            items: lines.map((l) => ({ sid: l.sid, qty: l.qty })),
+          }, { maxAttempts: 1 });
+          if (!body?.storage) await fetchStorage(true);
+          state.wdPicked = {};
+          setStatus(`✓ 已從倉庫賣出 ${lines.length} 項（+${total.toLocaleString()} Zeny）`, "ok", 5000);
+        } catch (err) {
+          setStatus(`賣出失敗：${err?.message || String(err)}`, "error");
+        } finally {
+          state.busy = false;
+          renderMountedShells();
+        }
+      });
+      acts.append(confirmBtn);
+      dlg.append(acts);
+      bd.append(dlg);
+      shell.append(bd);
+    }
+  }
+
+  function renderStorageShell(shell, { hasInlineMail = true } = {}) {
+    // Capture scroll & active input caret before re-render
+    const scrollPositions = new Map();
+    for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
+      scrollPositions.set(el.dataset.pqScrollKey, el.scrollTop);
+    }
+
+    shell.replaceChildren();
+
+    if (state.useNativeView) {
+      const bar = document.createElement("div");
+      bar.className = "pq-st-restore-bar";
+      bar.innerHTML = "<span>目前已切換為遊戲原版倉庫介面</span>";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pq-st-btn is-primary";
+      btn.textContent = "✨ 切回強化倉庫介面";
+      btn.addEventListener("click", () => {
+        state.useNativeView = false;
+        syncNativeVisibility();
+        renderMountedShells();
+      });
+      bar.append(btn);
+      shell.append(bar);
+      return;
+    }
+
+    const snap = state.snapshot;
+    const st = state.storage;
+    const fee = getCurrentKafraFee();
+    const dead = snap?.activity === "dead";
+    const curW10 = toWeight10(snap?.weight || 0);
+    const maxW10 = toWeight10(snap?.derived?.weightMax || 0);
+    const wPct = maxW10 > 0 ? Math.min(100, Math.round((curW10 / maxW10) * 100)) : 0;
+    const bagSlots = (snap?.inventory || []).length;
+    const stSlots = (st?.items || []).length;
+    const stCap = Number(st?.capacity ?? 600);
+    const inboxCount = Array.isArray(state.mail?.inbox) ? state.mail.inbox.length : 0;
+
+    // Top Header Bar
+    const header = document.createElement("div");
+    header.className = "pq-st-header";
+
+    const headL = document.createElement("div");
+    headL.className = "pq-st-head-l";
+    const title = document.createElement("strong");
+    title.className = "pq-st-title";
+    title.textContent = "🏦 卡普拉倉庫";
+    const locPill = document.createElement("span");
+    locPill.className = `pq-st-pill-badge${dead || fee === null ? " is-danger" : " is-ok"}`;
+    locPill.textContent = dead
+      ? "死亡狀態（僅查看）"
+      : fee !== null
+        ? `${getMapDisplayName(snap?.mapId)} · ${fee} z/次`
+        : "非卡普拉城鎮（僅查看）";
+    if (fee === null) locPill.title = `有卡普拉服務的城鎮：${getKafraTownNames()}`;
+    headL.append(title, locPill);
+
+    const meters = document.createElement("div");
+    meters.className = "pq-st-meters";
+
+    const wMeter = document.createElement("div");
+    wMeter.className = "pq-st-meter";
+    wMeter.innerHTML = `<span class="pq-st-meter-lbl">負重 ${formatWeight(curW10)} / ${formatWeight(maxW10)} (${wPct}%)</span><div class="pq-st-bar"><div class="pq-st-bar-fill${wPct >= 90 ? " is-danger" : wPct >= 50 ? " is-warn" : ""}" style="width:${wPct}%"></div></div>`;
+
+    const sMeter = document.createElement("span");
+    sMeter.className = "pq-st-pill-badge";
+    sMeter.textContent = `背包 ${bagSlots}/${MAX_INVENTORY_SLOTS} · 倉庫 ${stSlots}/${stCap}`;
+    meters.append(wMeter, sMeter);
+
+    const headR = document.createElement("div");
+    headR.className = "pq-st-head-r";
+
+    const refBtn = document.createElement("button");
+    refBtn.type = "button";
+    refBtn.className = "pq-st-mini-pill";
+    refBtn.textContent = state.busy ? "載入中…" : "↻ 重整";
+    refBtn.disabled = state.busy || state.mailRunning;
+    refBtn.addEventListener("click", () => void refreshAllData());
+
+    const guardBtn = document.createElement("button");
+    guardBtn.type = "button";
+    guardBtn.className = "pq-st-mini-pill";
+    guardBtn.textContent = "🛡 保護設定";
+    guardBtn.addEventListener("click", () => {
+      state.guardModalOpen = true;
+      void fetchGuard();
+      renderMountedShells();
+    });
+
+    const nativeBtn = document.createElement("button");
+    nativeBtn.type = "button";
+    nativeBtn.className = "pq-st-mini-pill";
+    nativeBtn.textContent = "原版介面";
+    nativeBtn.title = "暫時切回遊戲原生倉庫頁面（例如開箱或貼到聊天）";
+    nativeBtn.addEventListener("click", () => {
+      state.useNativeView = true;
+      syncNativeVisibility();
+      renderMountedShells();
+    });
+
+    headR.append(refBtn, guardBtn, nativeBtn);
+    header.append(headL, meters, headR);
+    shell.append(header);
+
+    // Mode Tabs (Storage vs Mail)
+    const tabs = document.createElement("div");
+    tabs.className = "pq-st-mode-tabs";
+    const mkTab = (id, label, badge = 0) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-st-mode-tab${state.mode === id ? " is-active" : ""}`;
+      b.textContent = label;
+      if (badge > 0) {
+        const sp = document.createElement("span");
+        sp.className = "pq-st-tab-badge";
+        sp.textContent = String(badge);
+        b.append(sp);
+      }
+      b.addEventListener("click", () => {
+        state.mode = id;
+        if (id === "mail") void fetchMail();
+        renderMountedShells();
+      });
+      return b;
+    };
+    tabs.append(
+      mkTab("storage", "📦 存取與倉庫管理"),
+      mkTab("mail", hasInlineMail ? "✉️ 好友寄送與收信" : "✉️ 好友寄送（整合工具）", inboxCount)
+    );
+    shell.append(tabs);
+
+    if (state.statusText) {
+      const toast = document.createElement("div");
+      toast.className = `pq-st-status is-${state.statusTone}`;
+      toast.textContent = state.statusText;
+      shell.append(toast);
+    }
+
+    if (state.mode === "mail") {
+      renderMailWorkspace(shell);
+    } else {
+      renderStorageWorkspace(shell);
+    }
+
+    renderModalsInto(shell);
+
+    // Restore list scroll positions
+    for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
+      const prev = scrollPositions.get(el.dataset.pqScrollKey);
+      if (prev != null) el.scrollTop = prev;
+    }
+  }
+
+  function renderStandaloneMailShell(shell) {
+    const scrollPositions = new Map();
+    for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
+      scrollPositions.set(el.dataset.pqScrollKey, el.scrollTop);
+    }
+    shell.replaceChildren();
+    if (state.useNativeView) {
+      const bar = document.createElement("div");
+      bar.className = "pq-st-restore-bar";
+      bar.innerHTML = "<span>目前已切換為遊戲原版信箱介面</span>";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pq-st-btn is-primary";
+      btn.textContent = "✨ 切回強化信箱介面";
+      btn.addEventListener("click", () => {
+        state.useNativeView = false;
+        syncNativeVisibility();
+        renderMountedShells();
+      });
+      bar.append(btn);
+      shell.append(bar);
+      return;
+    }
+
+    const head = document.createElement("div");
+    head.className = "pq-st-header";
+    const hL = document.createElement("div");
+    hL.className = "pq-st-head-l";
+    hL.innerHTML = '<strong class="pq-st-title">✉️ 好友寄送與收信</strong>';
+    const hR = document.createElement("div");
+    hR.className = "pq-st-head-r";
+    const refBtn = document.createElement("button");
+    refBtn.type = "button";
+    refBtn.className = "pq-st-mini-pill";
+    refBtn.textContent = "↻ 重整";
+    refBtn.addEventListener("click", () => void refreshAllData());
+    const natBtn = document.createElement("button");
+    natBtn.type = "button";
+    natBtn.className = "pq-st-mini-pill";
+    natBtn.textContent = "原版介面";
+    natBtn.addEventListener("click", () => {
+      state.useNativeView = true;
+      syncNativeVisibility();
+      renderMountedShells();
+    });
+    hR.append(refBtn, natBtn);
+    head.append(hL, hR);
+    shell.append(head);
+
+    if (state.statusText) {
+      const toast = document.createElement("div");
+      toast.className = `pq-st-status is-${state.statusTone}`;
+      toast.textContent = state.statusText;
+      shell.append(toast);
+    }
+    renderMailWorkspace(shell);
+
+    for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
+      const prev = scrollPositions.get(el.dataset.pqScrollKey);
+      if (prev != null) el.scrollTop = prev;
+    }
+  }
+
+  function syncNativeVisibility() {
+    if (state.mountedStorageContainer?.isConnected) {
+      for (const ch of state.mountedStorageContainer.children) {
+        if (ch.hasAttribute?.("data-pq-storage-shell")) continue;
+        ch.classList.toggle("pq-st-native-hidden", !state.useNativeView);
+      }
+    }
+    if (state.mountedMailContainer?.isConnected) {
+      for (const ch of state.mountedMailContainer.children) {
+        if (ch.hasAttribute?.("data-pq-storage-shell")) continue;
+        ch.classList.toggle("pq-st-native-hidden", !state.useNativeView);
+      }
+    }
+  }
+
+  function renderMountedShells({ preserveFocusKey = "" } = {}) {
+    if (state.enhancing) return;
+    const active = document.activeElement;
+    const focusKey = preserveFocusKey || active?.dataset?.pqFocusKey || "";
+    const selStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+    const selEnd = active && typeof active.selectionEnd === "number" ? active.selectionEnd : null;
+
+    state.enhancing = true;
+    try {
+      if (state.mountedStorageShell?.isConnected) {
+        renderStorageShell(state.mountedStorageShell, {
+          hasInlineMail: state.mountedStorageShell.dataset.pqInlineMail === "1",
+        });
+      }
+      if (state.mountedMailShell?.isConnected) {
+        renderStandaloneMailShell(state.mountedMailShell);
+      }
+      if (focusKey) {
+        const nextFocus = document.querySelector(`[data-pq-storage-shell] [data-pq-focus-key="${focusKey}"]`);
+        if (nextFocus && typeof nextFocus.focus === "function") {
+          nextFocus.focus({ preventScroll: true });
+          if (selStart != null && typeof nextFocus.setSelectionRange === "function") {
+            try { nextFocus.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
+          }
+        }
+      }
+    } finally {
+      if (state.observer) state.observer.takeRecords();
+      state.enhancing = false;
+    }
+  }
+
+  function mountIfPresentSync() {
+    if (state.enhancing) return;
+    const stFound = findStoragePageRoot(document);
+    if (stFound) {
+      const { container, hasInlineMail } = stFound;
+      if (state.mountedStorageContainer !== container || !state.mountedStorageShell?.isConnected) {
+        state.enhancing = true;
+        try {
+          container.setAttribute("data-pq-storage-root", "1");
+          const old = container.querySelector(":scope > [data-pq-storage-shell]");
+          if (old) old.remove();
+          const shell = document.createElement("div");
+          shell.className = "pq-st-shell";
+          shell.setAttribute("data-pq-storage-shell", "1");
+          shell.dataset.pqInlineMail = hasInlineMail ? "1" : "0";
+          container.prepend(shell);
+          state.mountedStorageContainer = container;
+          state.mountedStorageShell = shell;
+          syncNativeVisibility();
+          renderStorageShell(shell, { hasInlineMail });
+        } finally {
+          if (state.observer) state.observer.takeRecords();
+          state.enhancing = false;
+        }
+        // Refresh fresh server state asynchronously right on entry
+        void ensureCatalogs();
+        void fetchFreshSnapshot();
+        void fetchStorage(true);
+        void fetchGuard();
+        void fetchMail(true);
+      } else {
+        syncNativeVisibility();
+      }
+    } else if (state.mountedStorageContainer && !state.mountedStorageContainer.isConnected) {
+      state.mountedStorageContainer = null;
+      state.mountedStorageShell = null;
+    }
+
+    const mailFound = findStandaloneMailRoot(document);
+    if (mailFound) {
+      const { container } = mailFound;
+      if (state.mountedMailContainer !== container || !state.mountedMailShell?.isConnected) {
+        state.enhancing = true;
+        try {
+          const old = container.querySelector(":scope > [data-pq-storage-shell]");
+          if (old) old.remove();
+          const shell = document.createElement("div");
+          shell.className = "pq-st-shell";
+          shell.setAttribute("data-pq-storage-shell", "1");
+          container.prepend(shell);
+          state.mountedMailContainer = container;
+          state.mountedMailShell = shell;
+          syncNativeVisibility();
+          renderStandaloneMailShell(shell);
+        } finally {
+          if (state.observer) state.observer.takeRecords();
+          state.enhancing = false;
+        }
+        void ensureCatalogs();
+        void fetchFreshSnapshot();
+        void fetchStorage(true);
+        void fetchMail(true);
+      } else {
+        syncNativeVisibility();
+      }
+    } else if (state.mountedMailContainer && !state.mountedMailContainer.isConnected) {
+      state.mountedMailContainer = null;
+      state.mountedMailShell = null;
+    }
+  }
+
+  // Listen to SSE snapshots from logs-stream.js / userscript tap
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (!msg || msg.source !== "ro-vault-log-stream") return;
+    if (msg.type === "snapshot" && msg.snapshot && typeof msg.snapshot === "object") {
+      const incomingId = msg.characterId ?? msg.snapshot.character?.id ?? null;
+      const charChanged = state.charId && incomingId != null && String(state.charId) !== String(incomingId);
+      if (incomingId != null) state.charId = String(incomingId);
+      state.snapshot = msg.snapshot;
+      if (charChanged) {
+        state.depPicked = {};
+        state.mailPicked = {};
+        state.mail = null;
+        state.mailLoadedCharId = "";
+        if (state.mountedStorageShell?.isConnected || state.mountedMailShell?.isConnected) {
+          void fetchMail(true);
+        }
+      }
+      pruneStaleSelections();
+      if (state.mountedStorageShell?.isConnected || state.mountedMailShell?.isConnected) {
+        renderMountedShells();
+      }
+    }
+  });
+
+  try {
+    window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
+  } catch {}
+
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.pq_cat_meta_v1) {
+        state.catalogs = null;
+        void ensureCatalogs();
+      }
+    });
+  }
+
+  state.observer = new MutationObserver((mutations) => {
+    if (state.enhancing) return;
+    let relevant = false;
+    for (const m of mutations) {
+      const t = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+      if (t?.closest?.("[data-pq-storage-shell]")) continue;
+      relevant = true;
+      break;
+    }
+    if (!relevant) return;
+    mountIfPresentSync();
+  });
+
+  state.observer.observe(document.body || document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+
+  // Eagerly preload catalogs at page load so opening Storage is instant & zero-flash.
+  void ensureCatalogs();
+  mountIfPresentSync();
+})(typeof globalThis !== "undefined" ? globalThis : this);
