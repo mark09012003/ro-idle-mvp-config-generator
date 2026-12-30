@@ -429,7 +429,10 @@ html.night .pq-st-shell {
 /* Filter Card */
 .pq-st-filter-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--pq-st-border);
   border-radius: 3px;
@@ -441,6 +444,8 @@ html.night .pq-st-shell {
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-st-search-wrap {
@@ -473,6 +478,8 @@ html.night .pq-st-shell {
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Dual Pane */
@@ -1152,12 +1159,17 @@ html.night .pq-st-shell {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 8px;
 }
 
 .pq-st-mail-filter-box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 8px;
 }
 
@@ -1166,6 +1178,8 @@ html.night .pq-st-shell {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pq-st-mail-cat-bar {
@@ -1174,6 +1188,8 @@ html.night .pq-st-shell {
   align-items: center;
   justify-content: space-between;
   gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Modals */
@@ -1311,7 +1327,9 @@ html.night .pq-st-shell {
     height: auto;
     max-height: none;
     min-height: 0;
-    overflow: visible;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
     gap: 4px;
   }
 
@@ -1328,7 +1346,10 @@ html.night .pq-st-shell {
     height: auto;
     max-height: none;
     min-height: 0;
-    overflow: visible;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   .pq-st-list,
@@ -1343,10 +1364,21 @@ html.night .pq-st-shell {
   .pq-st-cats,
   .pq-st-quick-filters,
   .pq-st-recents {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
     padding-bottom: 2px;
+  }
+
+  .pq-st-cats > *,
+  .pq-st-quick-filters > *,
+  .pq-st-recents > * {
+    flex: 0 0 auto;
   }
 
   .pq-st-pane-foot {
@@ -1376,5 +1408,22 @@ html.night .pq-st-shell {
   }
   .pq-st-mail-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .pq-st-search-wrap {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  .pq-st-mail-filters > select,
+  .pq-st-filter-top > select {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .pq-st-to-combo {
+    flex-wrap: wrap;
+  }
+  .pq-st-friend-sel {
+    max-width: 100%;
   }
 }
