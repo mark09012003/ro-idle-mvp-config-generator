@@ -274,16 +274,13 @@ body, button, input, select, textarea {
 }
 .casino-subtabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 2px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
   padding: 3px;
   border-radius: 8px;
   background: var(--surface-3, #e5e9f0);
 }
 .casino-subtab {
-  min-width: 0;
-  padding: 5px 2px;
-  font-size: 11px;
   min-width: 0;
   min-height: 30px;
   padding: 4px 2px;
@@ -694,29 +691,6 @@ body, button, input, select, textarea {
 }
 [data-theme="dark"] .kachua-log .is-rare {
   color: #fbbf24;
-}
-.mj-bridge-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 6px;
-  min-width: 0;
-}
-.mj-bridge-row .badge-soft {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mj-bridge-row .badge-soft.is-online {
-  color: #166534;
-  background: #dcfce7;
-}
-[data-theme="dark"] .mj-bridge-row .badge-soft.is-online {
-  color: #86efac;
-  background: rgba(22, 101, 52, 0.35);
 }
 
 

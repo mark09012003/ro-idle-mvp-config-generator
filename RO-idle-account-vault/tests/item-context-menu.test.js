@@ -47,15 +47,17 @@ test("applyItemMenuActionToSnapshot supports toggle (self), add (all chars), cle
     ],
   };
 
-  // Add 909 to autoDiscard -> keeps autoSell, syncs live + numeric profiles 01 & 02!
+  // Add 909 to autoDiscard -> keeps autoSell, syncs live + active profile 01 only (leaves 02 untouched!)
   const addPlan = Ctx.applyItemMenuActionToSnapshot(M, snapshot, 909, "discard", "add");
   assert.equal(addPlan.ok, true);
   assert.equal(addPlan.changed, true);
-  assert.equal(addPlan.commands.length, 3); // updateConfig + profileSave 01 + profileSave 02
+  assert.equal(addPlan.commands.length, 2); // updateConfig + profileSave 01 (active only)
+  assert.deepEqual(addPlan.syncedProfiles, ["01"]);
   assert.deepEqual(addPlan.commands[0].config.autoDiscard, [909]);
   for (const cmd of addPlan.commands) assert.deepEqual(cmd.config.autoSell, [909]);
+  assert.equal(addPlan.commands[1].name, "01");
   assert.deepEqual(addPlan.commands[1].config.autoDiscard, [909]);
-  assert.equal(addPlan.commands[2].config.lockMap, "gl_knt02"); // preserves profile 02 lockMap!
+  assert.equal(snapshot.profiles[1].config.autoDiscard, undefined); // profile 02 untouched!
 
   // Toggle on a snapshot that ALREADY has 909 in autoDiscard removes it cleanly
   const snapWithDiscard = {

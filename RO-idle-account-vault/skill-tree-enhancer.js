@@ -2291,21 +2291,8 @@
 
   let observer = null;
 
-  async function enhanceVisiblePanel() {
-    if (enhancing) return;
-    const panel = findSkillPanel();
-    if (!panel) {
-      hideTooltip();
-      return;
-    }
-
-    const ok = await ensureCatalogs();
-    if (!ok || !skillTreesCache) return;
-    if (!liveSnapshot?.character?.skills) void ensureFallbackSnapshot();
-
-    const freshPanel = findSkillPanel();
-    if (!freshPanel) return;
-
+  function applyEnhanceSync(freshPanel) {
+    if (!freshPanel || !skillTreesCache) return false;
     const tabTexts = freshPanel.tablist
       ? [...freshPanel.tablist.querySelectorAll('button[role="tab"]')].map((b) => b.textContent || "")
       : [];
@@ -2321,7 +2308,11 @@
       tabTexts,
       rowSkillNames,
     });
-    if (!jobId) return;
+    if (!jobId) {
+      freshPanel.section.classList.remove("pq-sk-hide-native");
+      if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+      return false;
+    }
     if (currentRealJobId && currentRealJobId !== jobId) {
       previewTargetJobId = null;
       simPreviewList = [];
@@ -2335,7 +2326,11 @@
     }
 
     const realGraph = buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId);
-    if (!realGraph) return;
+    if (!realGraph) {
+      freshPanel.section.classList.remove("pq-sk-hide-native");
+      if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+      return false;
+    }
     const isPreviewSim = viewMode === "columns" && Boolean(previewTargetJobId);
     const displayGraph = isPreviewSim
       ? (buildJobSkillGraph(skillTreesCache, skillLabelsCache, previewTargetJobId) || realGraph)
@@ -2365,19 +2360,71 @@
         if (boardWrap) boardWrap.hidden = true;
         enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
+      return true;
     } finally {
       if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
 
-  function scheduleEnhance() {
+  function enhanceVisiblePanel(initialPanel = null) {
+    if (enhancing) return;
+    const panel = initialPanel || findSkillPanel();
+    if (!panel) {
+      hideTooltip();
+      return;
+    }
+
+    if (!liveSnapshot?.character?.skills) void ensureFallbackSnapshot();
+
+    // Fast synchronous path: when catalogs are already warm, swap DOM in the
+    // same MutationObserver microtask BEFORE the browser paints the native UI.
+    if (skillTreesCache && skillLabelsCache && skillDetailsCache) {
+      applyEnhanceSync(panel);
+      return;
+    }
+
+    // Catalogs still loading on first visit: pre-hide native list in columns mode
+    // before paint so old UI never flashes, then restore if catalog load fails.
+    const preHide = viewMode === "columns";
+    if (preHide) {
+      enhancing = true;
+      try {
+        panel.section.classList.add("pq-sk-panel", "pq-sk-hide-native");
+        if (panel.tablist) panel.tablist.classList.add("pq-sk-hidden-tablist");
+      } finally {
+        if (observer) observer.takeRecords();
+        enhancing = false;
+      }
+    }
+
+    void ensureCatalogs().then((ok) => {
+      const freshPanel = findSkillPanel();
+      if (!freshPanel) return;
+      if (!ok || !skillTreesCache) {
+        freshPanel.section.classList.remove("pq-sk-hide-native");
+        if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+        return;
+      }
+      if (!enhancing && !allocating) applyEnhanceSync(freshPanel);
+    });
+  }
+
+  function scheduleEnhance(immediate = false) {
     if (enhancing || allocating) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        window.clearTimeout(scheduleTimer);
+        scheduleTimer = 0;
+      }
+      enhanceVisiblePanel();
+      return;
+    }
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceVisiblePanel();
-    }, 30);
+      enhanceVisiblePanel();
+    }, 16);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -2385,13 +2432,15 @@
       hideTooltip();
       if (pinnedSkillIds.size > 0) {
         pinnedSkillIds.clear();
-        scheduleEnhance();
+        scheduleEnhance(true);
       }
     }
   });
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 
+  // MutationObserver batches React's DOM commits before paint — apply synchronously
+  // whenever the skill panel mounts or updates so native rows never flash for a frame.
   observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
     const panel = findSkillPanel();
@@ -2400,7 +2449,7 @@
       ? panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]')
       : panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!mounted) {
-      scheduleEnhance();
+      enhanceVisiblePanel(panel);
       return;
     }
     for (const m of mutations) {
@@ -2413,7 +2462,7 @@
       }
       // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
       if (panel.container && panel.container.contains(t)) {
-        scheduleEnhance();
+        enhanceVisiblePanel(panel);
         return;
       }
     }
@@ -2425,7 +2474,9 @@
     characterData: false,
   });
 
+  // Preload skill tree catalogs immediately at page startup so entering 「職業」 is 100% synchronous & zero-flash.
+  void ensureCatalogs();
   if (findSkillPanel()) {
-    scheduleEnhance();
+    enhanceVisiblePanel();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

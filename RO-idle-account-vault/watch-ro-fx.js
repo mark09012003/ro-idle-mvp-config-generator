@@ -50,12 +50,13 @@
     const at = Number.isFinite(floater.at) ? floater.at : (Number.isFinite(options.now) ? options.now : 0);
     const idBase = String(floater.id ?? `${floater.uid}:${at}`);
     const target = floater.uid;
-    const baseDir = (Math.abs(Number(floater.id) || 0) % 2 === 0 ? 1 : -1);
+    // Authentic RO client: damage/crit/taken numbers arc in a fixed rightward parabola; miss/guard float straight up.
+    const fixedDir = 1;
 
     if (floater.kind === "miss") {
       const style = floater.label === "guard" ? "guard" : "miss";
       return {
-        pops: [{ id: idBase, target, style, value: 0, at, life: POP_LIFE_MS[style], dir: baseDir }],
+        pops: [{ id: idBase, target, style, value: 0, at, life: POP_LIFE_MS[style], dir: 0 }],
         sparks: [],
         shake: 0,
       };
@@ -74,7 +75,7 @@
 
     if (floater.kind === "taken") {
       return {
-        pops: [{ id: idBase, target, style: "taken", value, at, life: POP_LIFE_MS.taken, dir: -1 }],
+        pops: [{ id: idBase, target, style: "taken", value, at, life: POP_LIFE_MS.taken, dir: fixedDir }],
         sparks: [{ id: `${idBase}:sp`, target, kind: "taken", at, life: SPARK_LIFE_MS.taken, seed: Number(floater.id) || 1 }],
         shake: 0,
       };
@@ -87,7 +88,7 @@
 
     if (hits === 1) {
       return {
-        pops: [{ id: idBase, target, style, value, at, life: POP_LIFE_MS[style], dir: baseDir }],
+        pops: [{ id: idBase, target, style, value, at, life: POP_LIFE_MS[style], dir: fixedDir }],
         sparks: [{ id: `${idBase}:sp`, target, kind: sparkKind, at, life: SPARK_LIFE_MS[sparkKind], seed: seedBase }],
         shake: style === "crit" ? 3.5 : 0,
       };
@@ -105,7 +106,6 @@
       const isFinal = i === hits - 1;
       const hitVal = isFinal ? perHit + remainder : perHit;
       running += hitVal;
-      const dir = i % 2 === 0 ? baseDir : -baseDir;
       pops.push({
         id: `${idBase}:h${i}`,
         target,
@@ -113,7 +113,7 @@
         value: hitVal,
         at: hitAt,
         life: POP_LIFE_MS[style],
-        dir,
+        dir: fixedDir,
         hitIndex: i,
       });
       pops.push({
@@ -178,7 +178,7 @@
 
     if (pop.style === "miss" || pop.style === "guard") {
       return {
-        dx: (pop.dir || 1) * r * 1.1,
+        dx: 0,
         dy: 2.8 + r * 5.2,
         scale: 1.15,
         alpha: Math.max(0, 1 - r * r),
@@ -533,13 +533,13 @@
         return;
       }
       const txt = pop.style === "guard" ? "Guard" : "Miss";
-      ctx.font = `900 ${Math.round(13 * sc)}px "Segoe UI", system-ui, sans-serif`;
+      ctx.font = `900 ${Math.round(15 * sc)}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3.4;
       ctx.strokeStyle = "#000";
       ctx.strokeText(txt, x, y);
-      ctx.fillStyle = pop.style === "guard" ? "#9ee7ff" : "#d8dde6";
+      ctx.fillStyle = pop.style === "guard" ? "#9ee7ff" : "#ff6b6b";
       ctx.fillText(txt, x, y);
       ctx.restore();
       return;
@@ -607,6 +607,7 @@
   // --- Live 2D + 3D Stage Overlay Manager ---
   function createStageFxManager(options = {}) {
     let enabled = options.enabled !== false;
+    let shakeEnabled = options.shakeEnabled !== false;
     const spriteStore = createLocalNumberSpriteStore();
     const seen2DFloaterIds = new Set();
     const handled2DFloaterIds = new Set();
@@ -693,14 +694,14 @@
     }
 
     function triggerShake2D(intensity, nowMs) {
-      if (intensity <= 0) return;
+      if (!shakeEnabled || intensity <= 0) return;
       if (!shake2D || nowMs >= shake2D.endAt || intensity >= shake2D.intensity) {
         shake2D = { startAt: nowMs, endAt: nowMs + 135, intensity };
       }
     }
 
     function triggerShake3D(intensity, nowMs) {
-      if (intensity <= 0) return;
+      if (!shakeEnabled || intensity <= 0) return;
       if (!shake3D || nowMs >= shake3D.endAt || intensity >= shake3D.intensity) {
         shake3D = { startAt: nowMs, endAt: nowMs + 135, intensity };
       }
@@ -960,11 +961,23 @@
       }
     }
 
+    function setShakeEnabled(next) {
+      shakeEnabled = next !== false;
+      if (!shakeEnabled) {
+        shake2D = null;
+        shake3D = null;
+        if (stage2DInner) stage2DInner.style.marginLeft = stage2DInner.style.marginTop = "";
+        if (stage3DRoot) stage3DRoot.style.transform = "";
+      }
+    }
+
     return {
       sync2D,
       ensure3DOverlay,
       setEnabled,
       isEnabled: () => enabled,
+      setShakeEnabled,
+      isShakeEnabled: () => shakeEnabled,
     };
   }
 

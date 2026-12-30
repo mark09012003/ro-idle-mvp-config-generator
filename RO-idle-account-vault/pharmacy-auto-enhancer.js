@@ -3919,18 +3919,8 @@
 
   let observer = null;
 
-  async function enhanceCraftPanels(force = false) {
-    if (enhancing) return;
-    const found = findCraftGroups();
-    if (!found.produce && !found.arrow) return;
-
-    const ok = await ensureCatalog();
-    if (!ok) return;
-    if (!liveSnapshot?.character || !liveCharId || !liveStorage) void ensureFallbackData();
-
-    const fresh = findCraftGroups();
-    if (!fresh.produce && !fresh.arrow) return;
-
+  function applyCraftEnhanceSync(fresh) {
+    if (!fresh || (!fresh.produce && !fresh.arrow)) return;
     enhancing = true;
     try {
       if (fresh.produce) renderProduceBox(fresh.produce);
@@ -3941,13 +3931,40 @@
     }
   }
 
-  function scheduleEnhance() {
+  function enhanceCraftPanels(force = false, initialFound = null) {
     if (enhancing) return;
+    const found = initialFound || findCraftGroups();
+    if (!found.produce && !found.arrow) return;
+
+    if (!liveSnapshot?.character || !liveCharId || !liveStorage) void ensureFallbackData();
+
+    if (craftCatalogCache?.produceRecipes && craftCatalogCache?.arrowRecipes) {
+      applyCraftEnhanceSync(found);
+      return;
+    }
+
+    void ensureCatalog().then((ok) => {
+      if (!ok || enhancing) return;
+      const fresh = findCraftGroups();
+      if (fresh.produce || fresh.arrow) applyCraftEnhanceSync(fresh);
+    });
+  }
+
+  function scheduleEnhance(immediate = false) {
+    if (enhancing) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        window.clearTimeout(scheduleTimer);
+        scheduleTimer = 0;
+      }
+      enhanceCraftPanels(false);
+      return;
+    }
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceCraftPanels(false);
-    }, 45);
+      enhanceCraftPanels(false);
+    }, 16);
   }
 
   if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
@@ -4012,7 +4029,7 @@
     const needProduce = found.produce && !found.produce.group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="produce"]');
     const needArrow = found.arrow && !found.arrow.group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="arrow"]');
     if (needProduce || needArrow) {
-      scheduleEnhance();
+      enhanceCraftPanels(false, found);
       return;
     }
     for (const m of mutations) {
@@ -4024,7 +4041,7 @@
         if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-pharm"))) continue;
       }
       if ((found.produce && found.produce.group.contains(t)) || (found.arrow && found.arrow.group.contains(t))) {
-        scheduleEnhance();
+        enhanceCraftPanels(false, found);
         return;
       }
     }
@@ -4036,6 +4053,8 @@
     characterData: false,
   });
 
+  // Preload craft catalog eagerly so entering 「職業」 renders synchronously before paint.
+  void ensureCatalog();
   const initFound = findCraftGroups();
-  if (initFound.produce || initFound.arrow) scheduleEnhance();
+  if (initFound.produce || initFound.arrow) enhanceCraftPanels(false, initFound);
 })(typeof globalThis !== "undefined" ? globalThis : this);

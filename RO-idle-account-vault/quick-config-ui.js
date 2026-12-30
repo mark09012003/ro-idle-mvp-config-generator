@@ -661,7 +661,10 @@
 
     function saveMode(diff) {
       if (!diff.changedKeys.includes("mapOverrides")) return qstate.syncMode;
-      return qstate.overrideSyncMode || M.recommendSyncMode(qstate.snapshot, diff);
+      if (qstate.overrideSyncMode) return qstate.overrideSyncMode;
+      return ["numeric", "all"].includes(qstate.syncMode)
+        ? M.recommendSyncMode(qstate.snapshot, diff)
+        : qstate.syncMode;
     }
 
     function confirmMapSync(mode, hasOverrides) {

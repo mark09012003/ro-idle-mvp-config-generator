@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 地點與戰況增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.14
+// @version      1.44.15
 // @description  重製 playpq.com 主控台「地點與戰況／地點與目標」面板：零閃爍更新、傳送之陣一鍵前往、隊友輪替防擠壓、點擊目前地圖看詳情、彈出式選圖視窗（支援地圖／怪物／掉落物反查、小地圖預覽、怪物與道具詳情交叉跳轉）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -2892,12 +2892,6 @@
       } else {
         closeMapModal();
       }
-    } else if (e.key === "Enter" && state.modal.mode === "picker" && e.target === state.modal.searchEl) {
-      const sel = state.mapEntryById.get(state.modal.selectedId);
-      if (sel && sel.id !== state.snapshot?.mapId && state.snapshot?.activity !== "dead") {
-        e.preventDefault();
-        void executeModalWarp(sel);
-      }
     }
   }
 
@@ -2906,7 +2900,10 @@
     if (entry.id === state.snapshot?.mapId) return;
     const ok = await warpToMap(entry.id, entry.name);
     if (ok) closeMapModal();
-    else if (state.modal.open) renderMapModalBody();
+    else if (state.modal.open) {
+      if (state.modal.mode === "picker") renderMapModalBody();
+      else renderMapInfoBody();
+    }
   }
 
   function getQuickMapSet() {
@@ -3520,7 +3517,7 @@
         ? "正在載入地圖目錄…"
         : "請從左側選擇一張地圖查看怪物、掉落與傳送費。";
       detail.append(emp);
-      if (state.modal.footInfoEl) state.modal.footInfoEl.textContent = "雙擊地圖或按 Enter 可直接前往";
+      if (state.modal.footInfoEl) state.modal.footInfoEl.textContent = "雙擊地圖或點擊「立即前往」即可傳送";
       if (state.modal.goBtnEl) {
         state.modal.goBtnEl.disabled = true;
         state.modal.goBtnEl.textContent = "立即前往";
@@ -4807,8 +4804,12 @@
         const nextId = nextMapId || state.mapIdByName.get(nextLabel) || "";
         shell.nextMapTarget.id = nextId;
         shell.nextMapTarget.label = nextLabel;
-        shell.rotNextBtn.disabled = !nextId || dead || state.busy || nextId === curMapId;
-        shell.rotNextBtn.title = nextId ? `點擊直接前往下一張「${nextLabel}」` : nextLabel;
+        shell.rotNextBtn.disabled = !nextId;
+        shell.rotNextBtn.title = nextId
+          ? (nextId === curMapId
+            ? `點擊查看下一張「${nextLabel}」（目前所在）地圖資訊`
+            : `點擊查看下一張「${nextLabel}」地圖資訊與前往`)
+          : nextLabel;
       }
 
       const aliveTotal = items.filter((it) => it.mvp.state === "alive").length;
@@ -4837,7 +4838,7 @@
         const shown = state.mvpAliveOnly ? items.filter((it) => it.mvp.state === "alive" || it.isCurrent) : items;
         const hiddenByFilter = items.length - shown.length;
         const listSig = JSON.stringify([
-          dead, state.busy, state.mvpAliveOnly, hiddenByFilter, aliveTotal,
+          state.mvpAliveOnly, hiddenByFilter, aliveTotal,
           shown.map((it) => [it.mapId, it.label, it.isCurrent, it.mvp.state, it.mvp.pillText]),
         ]);
         if (state.sigs.rotList !== listSig) {
@@ -4851,10 +4852,12 @@
             const mapBtn = document.createElement("button");
             mapBtn.type = "button";
             mapBtn.className = "pq-loc-mvp-map-btn";
-            const canGo = Boolean(it.mapId && !it.isCurrent && !dead && !state.busy);
-            mapBtn.disabled = !canGo;
+            const canInspect = Boolean(it.mapId);
+            mapBtn.disabled = !canInspect;
             mapBtn.title = [
-              it.isCurrent ? `${it.label}（目前所在）` : (it.mapId ? `點擊直接前往「${it.label}」` : it.label),
+              it.isCurrent
+                ? `${it.label}（目前所在，點擊查看地圖資訊）`
+                : (it.mapId ? `點擊查看「${it.label}」地圖資訊與前往` : it.label),
               it.mvp.tooltip,
             ].filter(Boolean).join("\n");
             if (it.isCurrent) {
@@ -4866,7 +4869,7 @@
             nm.className = "pq-loc-mvp-map-name";
             nm.textContent = it.label;
             mapBtn.append(nm);
-            if (canGo) mapBtn.addEventListener("click", () => void warpToMap(it.mapId, it.label, { confirm: true }));
+            if (canInspect) mapBtn.addEventListener("click", () => openMapInfoModal(it.mapId));
 
             const pill = document.createElement("span");
             pill.className = `pq-loc-mvp-pill is-${it.mvp.state}`;
@@ -5026,7 +5029,7 @@
   function bindNextBtnOnce(shell) {
     shell.rotNextBtn.addEventListener("click", () => {
       if (shell.nextMapTarget.id) {
-        void warpToMap(shell.nextMapTarget.id, shell.nextMapTarget.label, { confirm: true });
+        openMapInfoModal(shell.nextMapTarget.id);
       }
     });
   }

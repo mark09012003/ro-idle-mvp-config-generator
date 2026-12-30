@@ -75,17 +75,6 @@ import {
   KACHUA_MIN_FREE_WEIGHT,
   planDiamondWithdrawal,
 } from "./kachua.mjs";
-import {
-  buildCreateJpRoomPayload,
-  checkMortalBridge,
-  chooseMahjongAction,
-  createMjaiHandTracker,
-  decideWithMortalBridge,
-  formatTile,
-  logMahjongOutcomeToBridge,
-  summarizeJpHandOutcome,
-  summarizeJpMatchNet,
-} from "./mahjong.mjs";
 import {exportAllSettings, importAllSettings, removeMarketPreset, sanitizeBlackjackPrefs, sanitizeCasinoPrefs, sanitizeKachuaPrefs, sanitizeMailPrefs, sanitizeMarketPreset, sanitizeMarketQuery, sanitizeRefineUi, storageKeys, upsertMarketPreset} from "./settings.mjs";
 
 const $ = id => document.getElementById(id);
@@ -196,14 +185,6 @@ const maryCostNoteEl = $("mary-cost-note");
 const crownBetSelect = $("crown-bet");
 const crownDelayInput = $("crown-delay");
 const crownJpNoteEl = $("crown-jp-note");
-const mjTierSelect = $("mj-tier");
-const mjLengthSelect = $("mj-length");
-const mjStrategySelect = $("mj-strategy");
-const mjDelayInput = $("mj-delay");
-const mjPrivateCheck = $("mj-private");
-const mjBridgeStatusEl = $("mj-bridge-status");
-const mjBridgeCheckBtn = $("mj-bridge-check");
-const mjTierNoteEl = $("mj-tier-note");
 const kachuaFields = $("kachua-fields");
 const kachuaDiamondBadge = $("kachua-diamond-badge");
 const kachuaCategory = $("kachua-category");
@@ -252,8 +233,6 @@ let diceState = null;
 let slotState = null;
 let maryState = null;
 let crownState = null;
-let mahjongState = null;
-let mjPreferredTier = "";
 let activeCasinoGame = "blackjack";
 let bjBalance = null;
 let bjPoints = null;
@@ -795,7 +774,7 @@ async function gameRequest(path, payload) {
         const casinoName = document.querySelector(".cz-brand-sub")?.textContent?.trim() || "";
         const name = classicName || modernName || casinoName;
         const casinoCmds = ["blackjackDeal", "blackjackAct", "diceBet", "slotSpin", "marySpin", "maryDouble", "crownSpin"];
-        const isCasinoCmd = Boolean(body?.command?.type && casinoCmds.includes(body.command.type)) || /\/mahjong(\/|$)/.test(requestPath);
+        const isCasinoCmd = Boolean(body?.command?.type && casinoCmds.includes(body.command.type));
         if (body && (!expectedName || (name && name !== expectedName) || (!name && !isCasinoCmd))) {
           return {error: "遊戲分頁已切換角色。", status: 409};
         }
@@ -3355,53 +3334,7 @@ function readCasinoPrefsFromUi() {
       bet: Number(crownBetSelect?.value),
       delayMs: Number(crownDelayInput?.value),
     },
-    mahjong: {
-      tier: mjTierSelect?.value || mjPreferredTier || "",
-      length: mjLengthSelect?.value,
-      strategy: mjStrategySelect?.value,
-      privateRoom: mjPrivateCheck?.checked !== false,
-      delayMs: Number(mjDelayInput?.value),
-    },
   });
-}
-
-async function refreshMortalBridgeStatus() {
-  if (!mjBridgeStatusEl) return false;
-  mjBridgeStatusEl.textContent = "Mortal 連線檢查中…";
-  mjBridgeStatusEl.classList.remove("is-online");
-  const res = await checkMortalBridge();
-  if (res.ok) {
-    const ver = res.data?.version ? `v${res.data.version}` : "v3";
-    const avg = res.data?.avgMs ? ` · 平均 ${res.data.avgMs}ms` : "";
-    mjBridgeStatusEl.textContent = `● Mortal ${ver} 已連線${avg}`;
-    mjBridgeStatusEl.classList.add("is-online");
-    return true;
-  }
-  mjBridgeStatusEl.textContent = `○ Mortal 本機未連線（將自動用內建 AI）`;
-  mjBridgeStatusEl.classList.remove("is-online");
-  return false;
-}
-
-if (mjBridgeCheckBtn) {
-  mjBridgeCheckBtn.onclick = () => { void refreshMortalBridgeStatus(); };
-}
-
-function populateMahjongTiers(jpTiers = []) {
-  if (!mjTierSelect) return;
-  const list = Array.isArray(jpTiers) ? jpTiers : [];
-  if (list.length === 0) return;
-  const want = mjTierSelect.value || mjPreferredTier || list[0].id;
-  const frag = document.createDocumentFragment();
-  for (const t of list) {
-    const opt = document.createElement("option");
-    opt.value = t.id;
-    opt.textContent = `${t.name}（每點 ${formatChipsShort(t.perPoint)} · 帶入 ${formatChipsShort(t.buyIn)}）`;
-    frag.append(opt);
-  }
-  mjTierSelect.replaceChildren(frag);
-  const hasWant = list.some(t => t.id === want);
-  mjTierSelect.value = hasWant ? want : list[0].id;
-  mjPreferredTier = mjTierSelect.value;
 }
 
 function updateCasinoConfigHelpers() {
@@ -3428,13 +3361,6 @@ function updateCasinoConfigHelpers() {
     crownJpNoteEl.textContent = Number.isFinite(jp) && jp > 0
       ? `目前王冠彩金池：${formatChipsShort(jp)}（${jp.toLocaleString()}）｜冷卻 1.2 秒，中線三王冠拉彩金。`
       : "三軸五線，伺服器冷卻 1.2 秒，中線三王冠拉彩金（200×～500×）。";
-  }
-  if (mjTierNoteEl) {
-    const tiers = mahjongState?.jpTiers || [];
-    const curTier = tiers.find(t => t.id === (mjTierSelect?.value || mjPreferredTier)) || tiers[0];
-    if (curTier) {
-      mjTierNoteEl.textContent = `每點 ${formatChipsShort(curTier.perPoint)} · 帶入 ${formatChipsShort(curTier.buyIn)}（無順位馬，點數直接換算籌碼）。內建精確向聽＋剩餘進張＋役種估值＋現物/筋/壁棄和 AI。`;
-    }
   }
 }
 
@@ -3472,14 +3398,6 @@ function loadCasinoPrefs() {
   if (maryDelayInput) maryDelayInput.value = String(prefs.mary.delayMs);
   if (crownBetSelect) crownBetSelect.value = String(prefs.crown.bet);
   if (crownDelayInput) crownDelayInput.value = String(prefs.crown.delayMs);
-  mjPreferredTier = prefs.mahjong.tier || "";
-  if (mjTierSelect && mjPreferredTier && [...mjTierSelect.options].some(o => o.value === mjPreferredTier)) {
-    mjTierSelect.value = mjPreferredTier;
-  }
-  if (mjLengthSelect) mjLengthSelect.value = prefs.mahjong.length;
-  if (mjStrategySelect) mjStrategySelect.value = prefs.mahjong.strategy;
-  if (mjDelayInput) mjDelayInput.value = String(prefs.mahjong.delayMs);
-  if (mjPrivateCheck) mjPrivateCheck.checked = prefs.mahjong.privateRoom;
   selectCasinoGame(prefs.activeGame, false);
   updateCasinoConfigHelpers();
 }
@@ -3709,25 +3627,6 @@ async function ensureActiveCasinoState() {
         bjTableEl.textContent = Number.isFinite(jp) && jp > 0
           ? `幸運王冠就緒｜目前彩金池 ${formatChipsShort(jp)}，點擊下方「開始自動幸運王冠」開始。`
           : "幸運王冠就緒，點擊下方「開始自動幸運王冠」開始。";
-      }
-    } else if (activeCasinoGame === "mahjong") {
-      mahjongState = data?.mahjong || null;
-      if (mahjongState?.jpTiers) populateMahjongTiers(mahjongState.jpTiers);
-      updateCasinoConfigHelpers();
-      void refreshMortalBridgeStatus();
-      if (!busy) {
-        const mine = mahjongState?.mine;
-        if (mahjongState?.jpEnabled === false) {
-          bjTableEl.textContent = "伺服器目前尚未開放日本麻將。";
-        } else if (mine?.status === "playing" && mine.rules === "jp" && mine.match?.phase !== "matchOver") {
-          const h = mine.match.hand || {};
-          const wName = ["東", "南", "西", "北"][h.roundWind ?? 0] || "東";
-          bjTableEl.textContent = `偵測到進行中的日麻桌（#${mine.id} ${wName}${(h.kyoku ?? 0) + 1}局），點擊「開始自動日本麻將」將自動接續打完。`;
-        } else if (mine?.status === "waiting" && mine.rules === "jp") {
-          bjTableEl.textContent = `偵測到等待中的日麻桌（#${mine.id}），點擊「開始自動日本麻將」將自動補電腦並開打。`;
-        } else {
-          bjTableEl.textContent = "日本麻將就緒，點擊下方「開始自動日本麻將」自動開桌、補滿電腦並以高勝率 AI 開打。";
-        }
       }
     }
     renderBlackjackStats();
@@ -4186,334 +4085,11 @@ async function runCrownAuto() {
   }
 }
 
-async function mahjongRequestWithRetry(roleId, subPath = "", body = null) {
-  const path = `/api/characters/${roleId}/mahjong${subPath ? `/${subPath}` : ""}`;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const reply = body === null ? await gameRequest(path) : await gameRequest(path, body);
-      if (reply?.mahjong) {
-        mahjongState = reply.mahjong;
-        if (mahjongState.jpTiers) populateMahjongTiers(mahjongState.jpTiers);
-      }
-      if (typeof reply?.chipBalance === "number") bjBalance = reply.chipBalance;
-      return reply;
-    } catch (error) {
-      const msg = String(error?.message || "");
-      const retryable = [429, 502, 503, 504].includes(error?.status) ||
-        /忙碌|稍後|RATE_LIMITED|SERVER_BUSY|BUSY/i.test(msg);
-      if (attempt < 3 && retryable && bjStopMode !== "immediate") {
-        await sleepInterruptible(700 * (attempt + 1));
-        continue;
-      }
-      throw error;
-    }
-  }
-  throw new Error("伺服器忙碌，重試後仍未成功。");
-}
-
-async function runMahjongAuto() {
-  if (busy || !activeRole || !casinoReady) return;
-  saveCasinoPrefs();
-  const prefs = readCasinoPrefsFromUi();
-  const mjPrefs = prefs.mahjong;
-  const roleId = activeRole.id;
-  beginCasinoSessionUi("自動日本麻將");
-  if (bjStop) bjStop.textContent = "本場結束後停止";
-
-  let stopReason = "";
-  const settledMatchKeys = new Set();
-  const loggedHandKeys = new Set();
-  const mjaiTracker = createMjaiHandTracker();
-  let lastHandSnap = null; // { roomId, handNo, handKey, kyoku, scores }
-
-  function recordHandIfFinished(mineObj) {
-    const m = mineObj?.match;
-    const h = m?.hand;
-    if (!m || !h) return;
-    const mySeat = mineObj.seat;
-    const wName = ["E", "S", "W", "N"][Number(h.roundWind ?? 0) % 4] || "E";
-    const kyoku = `${wName}${Number(h.kyoku ?? 0) + 1}-${Number(h.honba ?? 0)}`;
-    const handKey = `${mineObj.id}:${m.handNo}:${h.roundWind}:${h.kyoku}:${h.honba}`;
-    const curScores = (m.seats || []).map(s => Number(s?.points ?? s?.stack ?? 25000));
-
-    // If handNo jumped without seeing handOver, infer and log previous hand's score delta!
-    if (lastHandSnap && lastHandSnap.roomId === mineObj.id && lastHandSnap.handKey !== handKey && !loggedHandKeys.has(lastHandSnap.handKey)) {
-      loggedHandKeys.add(lastHandSnap.handKey);
-      const deltas = curScores.map((pt, idx) => pt - (lastHandSnap.scores[idx] ?? 25000));
-      const myDelta = deltas[mySeat] || 0;
-      const maxPos = Math.max(...deltas);
-      const myWon = myDelta > 0 && myDelta === maxPos && myDelta >= 1000;
-      const losers = deltas.filter(d => d < 0).length;
-      const myDealtIn = myDelta < 0 && losers === 1 && myDelta <= -1000;
-      void logMahjongOutcomeToBridge({
-        kind: "hand",
-        inferred: true,
-        roomId: lastHandSnap.roomId,
-        handNo: lastHandSnap.handNo,
-        kyoku: lastHandSnap.kyoku,
-        wallCount: null,
-        mySeat,
-        myDelta,
-        deltas,
-        exhausted: maxPos <= 3000 && deltas.every(d => d === 0 || Math.abs(d) === 1000 || Math.abs(d) === 1500 || Math.abs(d) === 3000),
-        myWon,
-        mySelfDraw: myWon && losers >= 3,
-        myDealtIn,
-        dealInTile: null,
-        winnerYaku: [],
-        wins: [],
-      });
-    }
-
-    if (h.result && !loggedHandKeys.has(handKey)) {
-      loggedHandKeys.add(handKey);
-      const hOut = summarizeJpHandOutcome(h, mySeat, { roomId: mineObj.id, handNo: m.handNo });
-      if (hOut) void logMahjongOutcomeToBridge(hOut);
-    }
-
-    if (m.phase === "playing" && h.stage !== "over") {
-      if (!lastHandSnap || lastHandSnap.roomId !== mineObj.id || lastHandSnap.handKey !== handKey) {
-        lastHandSnap = { roomId: mineObj.id, handNo: m.handNo, handKey, kyoku, scores: curScores };
-      }
-    }
-  }
-
-  try {
-    await mahjongRequestWithRetry(roleId);
-    await syncBlackjackChips(roleId);
-    if (mjPrefs.strategy === "mortal") {
-      await refreshMortalBridgeStatus();
-    }
-    if (!mahjongState) throw new Error("無法讀取麻將大廳狀態。");
-    if (mahjongState.jpEnabled === false) throw new Error("目前伺服器尚未開放日本麻將。");
-
-    const jpTiers = Array.isArray(mahjongState.jpTiers) ? mahjongState.jpTiers : [];
-    const selectedTierId = mjTierSelect?.value || mjPrefs.tier || jpTiers[0]?.id || "";
-    const tierObj = jpTiers.find(t => t.id === selectedTierId) || jpTiers[0];
-    if (!tierObj) throw new Error("找不到可用的日麻級距設定。");
-
-    while (bjStopMode !== "immediate") {
-      const mine = mahjongState?.mine || null;
-
-      // 1. Guard against being stuck in a Taiwanese Mahjong room
-      if (mine && mine.rules === "tw" && mine.match?.phase !== "matchOver") {
-        stopReason = "目前身處台灣麻將牌桌，請先結束或離開該房間再啟動自動日麻。";
-        break;
-      }
-
-      // 2. Active JP Mahjong match
-      if (mine && mine.rules === "jp" && mine.status === "playing" && mine.match) {
-        const match = mine.match;
-        const mySeat = mine.seat;
-        recordHandIfFinished(mine);
-        mjaiTracker.ingest(mine);
-
-        if (match.phase === "matchOver") {
-          mjaiTracker.reset();
-          lastHandSnap = null;
-          const finishKey = `${mine.id}:${match.handNo}:${(match.seats || []).map(s => s?.points ?? s?.stack ?? 0).join(",")}`;
-          if (!settledMatchKeys.has(finishKey)) {
-            settledMatchKeys.add(finishKey);
-            const sum = summarizeJpMatchNet(match, mySeat, mahjongState.jpTiers, mine.tier);
-            void logMahjongOutcomeToBridge({
-              kind: "match",
-              roomId: mine.id,
-              tier: mine.tier,
-              length: mine.length,
-              strategy: mjPrefs.strategy,
-              mySeat,
-              ...sum,
-              seatPoints: (match.seats || []).map(s => Number(s?.points ?? s?.stack ?? 0)),
-            });
-            bjStats.rounds += 1;
-            if (sum.rank === 1) bjStats.blackjacks += 1;
-            if (sum.pointDelta > 0) bjStats.wins += 1;
-            else if (sum.pointDelta === 0) bjStats.pushes += 1;
-            else bjStats.losses += 1;
-            bjStats.net += sum.chipDelta;
-            const wonGain = Math.max(0, sum.chipDelta);
-            bjStats.won = (bjStats.won || 0) + wonGain;
-            if (wonGain > 0) bjAddedWonSinceSync += wonGain;
-            const ptSign = sum.pointDelta > 0 ? "+" : "";
-            const chipSign = sum.chipDelta > 0 ? "+" : "";
-            pushBlackjackLog(
-              `#${bjStats.rounds} [日麻] 第${sum.rank}位 ${sum.finalPoints.toLocaleString()}點(${ptSign}${sum.pointDelta.toLocaleString()}) → ${chipSign}${formatChipsShort(sum.chipDelta)}`,
-              sum.chipDelta,
-            );
-            await syncBlackjackChips(roleId);
-          }
-
-          if (bjStopMode === "after_round") {
-            stopReason = "已於本場日麻結束後停止。";
-            break;
-          }
-          const guardCheck = checkAutoStop({
-            roundsPlayed: bjStats.rounds,
-            maxRounds: prefs.maxRounds,
-            netChips: bjStats.net,
-            stopProfit: prefs.stopProfit,
-            stopLoss: prefs.stopLoss,
-            balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
-            neededBet: tierObj.buyIn,
-          });
-          if (guardCheck.stop) {
-            stopReason = guardCheck.reason;
-            break;
-          }
-          // Fall through below to create the next match!
-        } else {
-          // Match is still playing or handOver
-          if (mine.seats?.[mySeat]?.away) {
-            bjTableEl.textContent = "偵測到託管狀態，正在接手牌局…";
-            await mahjongRequestWithRetry(roleId, "back", {});
-            continue;
-          }
-
-          const hand = match.hand || {};
-          const wName = ["東", "南", "西", "北"][hand.roundWind ?? 0] || "東";
-          const kyokuLabel = `${wName}${(hand.kyoku ?? 0) + 1}局${hand.honba > 0 ? ` ${hand.honba}本場` : ""}`;
-          const myPts = Number(match.seats?.[mySeat]?.points ?? 25000);
-
-          if (match.phase === "handOver" || hand.stage === "over") {
-            bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 結算中（${myPts.toLocaleString()} 點），等待下一局…`;
-            await sleepInterruptible(650);
-            if (bjStopMode === "immediate") break;
-            await mahjongRequestWithRetry(roleId);
-            continue;
-          }
-
-          if (Array.isArray(match.legal) && match.legal.length > 0) {
-            const decision = mjPrefs.strategy === "mortal"
-              ? await decideWithMortalBridge(match, mySeat, {
-                  fallbackStrategy: "balanced",
-                  mjaiEvents: mjaiTracker.getEvents(),
-                  meta: { roomId: mine.id, handNo: match.handNo, tier: mine.tier, length: mine.length },
-                })
-              : chooseMahjongAction(match, mySeat, { strategy: mjPrefs.strategy });
-            if (decision?.action) {
-              bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 剩${hand.wallCount ?? "?"}張｜${myPts.toLocaleString()}點｜${decision.reason}`;
-              await sleepInterruptible(mjPrefs.delayMs);
-              if (bjStopMode === "immediate") break;
-              try {
-                await mahjongRequestWithRetry(roleId, "act", { seq: match.seq, action: decision.action });
-                if (mahjongState?.mine) {
-                  recordHandIfFinished(mahjongState.mine);
-                  mjaiTracker.ingest(mahjongState.mine);
-                }
-              } catch (actErr) {
-                // Stale seq or turn already advanced by server -> refresh state and keep playing
-                await mahjongRequestWithRetry(roleId);
-                if (mahjongState?.mine?.match?.seq === match.seq && !/seq|序|過期|STALE|CONFLICT/i.test(String(actErr?.message || ""))) {
-                  throw actErr;
-                }
-              }
-              continue;
-            }
-          }
-
-          // Waiting for opponents / bots to act
-          const turnSeat = hand.stage === "claim" ? null : hand.turn;
-          const turnName = turnSeat != null ? (mine.seats?.[turnSeat]?.name || `座位${turnSeat + 1}`) : "各家表態";
-          bjTableEl.textContent = `日麻 #${mine.id}｜${kyokuLabel} 剩${hand.wallCount ?? "?"}張｜${myPts.toLocaleString()}點｜等 ${turnName}…`;
-          await sleepInterruptible(420);
-          if (bjStopMode === "immediate") break;
-          await mahjongRequestWithRetry(roleId);
-          continue;
-        }
-      }
-
-      // 3. Waiting room (JP): fill bots and start!
-      if (mine && mine.rules === "jp" && mine.status === "waiting") {
-        const isOwner = Boolean(mine.seats?.[mine.seat]?.owner);
-        const full = Array.isArray(mine.seats) && mine.seats.length === 4 && mine.seats.every(Boolean);
-        if (isOwner) {
-          if (!full) {
-            if (!mine.bots) {
-              bjTableEl.textContent = `日麻 #${mine.id} 等待中（此桌未開放補電腦），等待其他玩家加入…`;
-              await sleepInterruptible(1200);
-              if (bjStopMode === "immediate") break;
-              await mahjongRequestWithRetry(roleId);
-              continue;
-            }
-            const curCount = (mine.seats || []).filter(Boolean).length;
-            bjTableEl.textContent = `日麻 #${mine.id} 補電腦中（${curCount}/4）…`;
-            await mahjongRequestWithRetry(roleId, "bot", { add: true });
-            await sleepInterruptible(220);
-            continue;
-          }
-          bjTableEl.textContent = `日麻 #${mine.id} 人數已滿（4/4），自動開打！`;
-          await mahjongRequestWithRetry(roleId, "start", {});
-          await sleepInterruptible(350);
-          continue;
-        } else {
-          bjTableEl.textContent = `日麻 #${mine.id} 等待房主開打…`;
-          await sleepInterruptible(1000);
-          if (bjStopMode === "immediate") break;
-          await mahjongRequestWithRetry(roleId);
-          continue;
-        }
-      }
-
-      // 4. No active room (or previous matchOver) -> check stop guards and create new JP room!
-      if (bjStopMode === "after_round") {
-        stopReason = "已於本場日麻結束後停止。";
-        break;
-      }
-      const guardCheck = checkAutoStop({
-        roundsPlayed: bjStats.rounds,
-        maxRounds: prefs.maxRounds,
-        netChips: bjStats.net,
-        stopProfit: prefs.stopProfit,
-        stopLoss: prefs.stopLoss,
-        balance: Number.isFinite(bjBalance) ? bjBalance : Infinity,
-        neededBet: tierObj.buyIn,
-      });
-      if (guardCheck.stop) {
-        stopReason = guardCheck.reason;
-        break;
-      }
-
-      const lenLabel = mjPrefs.length === "south" ? "半莊" : "東風戰";
-      bjTableEl.textContent = `正在開新桌：日麻・${tierObj.name}・${lenLabel}（帶入 ${formatChipsShort(tierObj.buyIn)}）…`;
-      const payload = buildCreateJpRoomPayload({
-        tier: tierObj.id,
-        length: mjPrefs.length,
-        privateRoom: mjPrefs.privateRoom,
-      });
-      try {
-        await mahjongRequestWithRetry(roleId, "create", payload);
-      } catch (createErr) {
-        // If server requires leaving finished room before creating a new one, leave once and retry
-        if (mine?.match?.phase === "matchOver") {
-          try { await mahjongRequestWithRetry(roleId, "leave", {}); } catch {}
-          await mahjongRequestWithRetry(roleId, "create", payload);
-        } else {
-          throw createErr;
-        }
-      }
-      await sleepInterruptible(250);
-    }
-
-    if (!stopReason && bjStopMode === "immediate") {
-      stopReason = "已立即停止自動日麻（未主動退桌以免扣逃跑罰分，可隨時再按開始接續打完）。";
-    }
-    bjTableEl.textContent = stopReason || "自動日本麻將已結束。";
-    status(stopReason || "自動日本麻將已結束。", "blackjack");
-  } catch (error) {
-    const msg = error?.message || String(error);
-    bjTableEl.textContent = `已停止：${msg}`;
-    status(`自動日本麻將中斷：${msg}`, "blackjack");
-  } finally {
-    endCasinoSessionUi(roleId);
-  }
-}
-
 function runActiveCasinoAuto() {
   if (activeCasinoGame === "dice") return runDiceAuto();
   if (activeCasinoGame === "slot") return runSlotAuto();
   if (activeCasinoGame === "mary") return runMaryAuto();
   if (activeCasinoGame === "crown") return runCrownAuto();
-  if (activeCasinoGame === "mahjong") return runMahjongAuto();
   return runBlackjackAuto();
 }
 

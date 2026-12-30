@@ -2322,6 +2322,26 @@ if (roDamageFxInput && !preview) {
   });
 }
 
+const roCritShakeInput = document.querySelector("#ro-crit-shake");
+if (roCritShakeInput && !preview) {
+  const RO_CRIT_SHAKE_KEY = "pq_ro_crit_shake_v1";
+  chrome.storage.local.get({ [RO_CRIT_SHAKE_KEY]: true }).then(stored => {
+    roCritShakeInput.checked = stored[RO_CRIT_SHAKE_KEY] !== false;
+  }).catch(() => {});
+  roCritShakeInput.addEventListener("change", async () => {
+    const enabled = roCritShakeInput.checked;
+    try {
+      await chrome.storage.local.set({ [RO_CRIT_SHAKE_KEY]: enabled });
+      setToast(enabled
+        ? "已開啟爆擊晃動：暴擊與多段終結技將微震畫面。"
+        : "已關閉爆擊晃動：畫面維持穩定，保留 RO 跳字與命中閃光。");
+    } catch (error) {
+      roCritShakeInput.checked = !enabled;
+      setToast(error.message);
+    }
+  });
+}
+
 const pointerActivityInput = document.querySelector("#pointer-activity");
 if (pointerActivityInput && !pointerActivityInput.closest("[hidden]") && !preview) {
   chrome.storage.local.get({ pointerActivityEnabled: true }).then(stored => {

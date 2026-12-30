@@ -1058,10 +1058,8 @@
       .sort((a, b) => Number(a.name) - Number(b.name));
   }
 
-  function recommendSyncMode(snapshot, diff) {
+  function recommendSyncMode(snapshot) {
     const profiles = Array.isArray(snapshot?.profiles) ? snapshot.profiles : [];
-    const numeric = listNumericProfiles(profiles);
-    if (numeric.length >= 2 && !diff?.changedKeys?.includes("mapOverrides")) return "numeric";
     if (snapshot?.activeProfile && profiles.some((p) => p && p.name === snapshot.activeProfile)) {
       return "active";
     }

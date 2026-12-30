@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 技能加點與寵物補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.42.5
+// @version      1.44.15
 // @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -1666,7 +1666,7 @@
     { id: "basic.party", label: "組隊協助與輔助", keys: ["partyAssist", "partyAssistSkipEscape", "partyAssistNames", "partySupport"] },
     { id: "basic.stop", label: "復掛／停止條件", keys: ["autoResumeAfterDeath", "deathLimit", "stopOnOverweight", "stopOnNoIncome", "stopAtLv"] },
     { id: "map.lock", label: "固定掛機地圖", keys: ["lockMap"] },
-    { id: "map.rotation", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.rotation", label: "地圖輪替", keys: ["mapRotation"] },
     { id: "map.monsters", label: "選怪／怪控／覆寫", keys: ["targets", "monsterRules", "lureCount", "mapOverrides"] },
     { id: "recovery.potions", label: "藥水與解異常", keys: ["hpPotion", "spPotion", "buffPotion", "cureItems"] },
     { id: "recovery.sit", label: "坐下與回復順序", keys: ["sit", "recovery"] },
@@ -1686,7 +1686,7 @@
 
   const CLEAR_SECTIONS = [
     { id: "map.lock", tab: "map", label: "固定掛機地圖", keys: ["lockMap"] },
-    { id: "map.rotation", tab: "map", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.rotation", tab: "map", label: "地圖輪替", keys: ["mapRotation"] },
     { id: "map.targets", tab: "map", label: "選怪／白黑名單", keys: ["targets", "lureCount"] },
     { id: "map.monsterRules", tab: "map", label: "全域怪物控制", keys: ["monsterRules"] },
     { id: "map.overrides", tab: "map", label: "單一地圖覆寫", keys: ["mapOverrides"] },
@@ -2720,8 +2720,6 @@
 
   function recommendSyncMode(snapshot) {
     const profiles = Array.isArray(snapshot?.profiles) ? snapshot.profiles : [];
-    const numeric = listNumericProfiles(profiles);
-    if (numeric.length >= 2) return "numeric";
     if (snapshot?.activeProfile && profiles.some((p) => p && p.name === snapshot.activeProfile)) {
       return "active";
     }
@@ -2742,6 +2740,15 @@
       return profiles.filter((p) => p && set.has(p.name));
     }
     return [];
+  }
+
+  function profileDraftCommand(snapshot, name, base, draft) {
+    const profile = snapshot?.profiles?.find(p => p.name === name);
+    if (!isPlainObject(profile?.config)) throw new Error("找不到配置內容，請重新讀取");
+    const config = mergeConfigChanges(base, draft, profile.config);
+    // Automatic profile switching is shared by the character, outside individual profiles.
+    delete config.profileSwitch;
+    return { type: "profileSave", name, config };
   }
 
   function buildSaveCommands(snapshot, baseConfig, editedConfig, options = {}) {
@@ -2981,6 +2988,28 @@
     return next;
   }
 
+  function namedProfilePlan(entry, merge) {
+    const name = entry.profileName;
+    const profile = entry.snapshot.profiles?.find(p => p?.name === name);
+    const result = { charId: String(entry.charId ?? entry.id ?? ""), charName: entry.charName || entry.name || "",
+      commands: [], syncedProfiles: [], skippedReason: "" };
+    if (!name || !isPlainObject(profile?.config)) {
+      result.skippedReason = name ? "找不到配置「" + name + "」" : "未選擇配置";
+      return result;
+    }
+    const config = merge(profile.config);
+    delete config.profileSwitch;
+    const original = clone(profile.config);
+    delete original.profileSwitch;
+    if (deepEqual(config, original)) {
+      result.skippedReason = "配置「" + name + "」無變更";
+      return result;
+    }
+    result.commands.push({ type: "profileSave", name, config });
+    result.syncedProfiles.push(name);
+    return result;
+  }
+
   function buildDeltaBatchSyncPlan(baseConfig, editedConfig, targetEntries, syncMode = "live") {
     const diff = diffConfigPaths(baseConfig, editedConfig);
     return (Array.isArray(targetEntries) ? targetEntries : []).map((entry) => {
@@ -2993,6 +3022,7 @@
       if (diff.dirtyCount === 0) {
         return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "目前沒有可同步的變更" };
       }
+      if (syncMode === "named") return namedProfilePlan(entry, config => mergeConfigDelta(baseConfig, editedConfig, config));
       const nextLive = mergeConfigDelta(baseConfig, editedConfig, snap.config);
       const commands = [{ type: "updateConfig", config: nextLive }];
       const targets = resolveTargetProfiles(snap, syncMode);
@@ -3043,8 +3073,65 @@
     };
   }
 
+  function followerMemory(snapshot, account, charId, charName) {
+    const segments = [];
+    if (!readChain(snapshot, segments)) return null;
+    return validateSyncClipboard({
+      mode: "follower", segments, savedAt: Date.now(),
+      sourceAccountId: account?.id, sourceAccountName: account?.name,
+      sourceCharId: charId, sourceCharName: charName,
+    });
+  }
+
+  function followerPlan(clip, entry) {
+    const { charId, charName, snapshot } = entry;
+    const skip = skippedReason => ({ charId, charName, commands: [], skippedReason });
+    if (String(charId) === clip.sourceCharId && (!entry.accountId || !clip.sourceAccountId ||
+        String(entry.accountId) === clip.sourceAccountId)) return skip("略過來源隊長");
+    if (!isPlainObject(snapshot?.config) || !Array.isArray(snapshot.profiles)) return skip("無法讀取角色配置");
+    const profiles = snapshot.profiles;
+    const names = clip.segments.map(s => s.name);
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10) return skip("配置格位不足");
+    const commands = [];
+    const overwritten = [];
+    for (const [i, { name, ids }] of clip.segments.entries()) {
+      const existing = profiles.find(p => p.name === name);
+      if (existing && !isPlainObject(existing.config)) return skip("無法讀取配置 " + name);
+      if (existing) overwritten.push(name);
+      const config = clone(existing ? existing.config : snapshot.config);
+      const macros = (config.macros || []).filter(m => !isHandoff(m));
+      if (macros.length >= 10) return skip(name + " 沒有交接巨集空位");
+      const next = clip.segments[(i + 1) % names.length];
+      const maps = next.ids.filter(id => !ids.includes(id));
+      config.lockMap = ids[0];
+      config.mapRotation = { enabled: false, maps: [] };
+      config.macros = [{
+        name: ("輪替交接_" + next.name + "_" + next.ids[0]).slice(0, 40),
+        cooldownSec: 5, cond: { maps }, steps: [{ do: "profile", name: next.name }],
+      }, ...macros];
+      commands.push({ type: "profileSave", name, config });
+    }
+    commands.push({ type: "profileApply", name: names[0] });
+    return { charId, charName, commands, overwritten };
+  }
+
   function validateSyncClipboard(raw) {
     if (!isPlainObject(raw)) return null;
+    if (raw.mode === "follower") {
+      const parts = raw.segments;
+      if (!raw.sourceCharId || !Array.isArray(parts) || parts.length < 2 || parts.length > 10) return null;
+      if (!parts.every((s, i) => s?.name === String(i + 1).padStart(2, "0") &&
+        Array.isArray(s.ids) && s.ids.length > 0 && s.ids.length <= 11 &&
+        s.ids.every(id => typeof id === "string" && id.trim()) && new Set(s.ids).size === s.ids.length)) return null;
+      if (parts.some((s, i) => s.ids.includes(parts[(i + 1) % parts.length].ids[0]))) return null;
+      return {
+        version: 1, mode: "follower", savedAt: Number(raw.savedAt) || 0,
+        sourceAccountId: String(raw.sourceAccountId || ""), sourceAccountName: String(raw.sourceAccountName || ""),
+        sourceCharId: String(raw.sourceCharId), sourceCharName: String(raw.sourceCharName || ""),
+        label: "隊員巡迴（" + parts.reduce((n, s) => n + s.ids.length, 0) + " 站／" + parts.length + " 份）",
+        segments: parts.map(s => ({ name: s.name, ids: [...s.ids] })),
+      };
+    }
     if (raw.mode === "delta") {
       if (!isPlainObject(raw.baseConfig) || !isPlainObject(raw.editedConfig)) return null;
       return {
@@ -3091,6 +3178,7 @@
         skippedReason: "記憶內容無效",
       }));
     }
+    if (clip.mode === "follower") return targetEntries.map(entry => followerPlan(clip, entry));
     if (clip.mode === "delta") {
       return buildDeltaBatchSyncPlan(clip.baseConfig, clip.editedConfig, targetEntries, syncMode);
     }
@@ -3224,6 +3312,7 @@
       if (!cleanSections.length) {
         return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "未勾選任何同步區塊" };
       }
+      if (syncMode === "named") return namedProfilePlan(entry, config => mergeSectionKeys(config, sourceConfig, cleanSections));
       const nextLive = mergeSectionKeys(snap.config, sourceConfig, cleanSections);
       const commands = [{ type: "updateConfig", config: nextLive }];
       const targets = resolveTargetProfiles(snap, syncMode);
@@ -3954,10 +4043,164 @@
     return cfg.mapRotation;
   }
 
+  function needsChain(cfg) {
+    const maps = cfg?.mapRotation?.maps || [];
+    return maps.length > 12 || new Set(maps.map(s => s.mapId)).size < maps.length;
+  }
+
+  function appendMacroCopy(macros, source) {
+    if (!Array.isArray(macros) || macros.length >= 10) throw new Error("已達 10 條巨集上限");
+    if (!isPlainObject(source) || !Array.isArray(source.steps)) throw new Error("請先複製一條巨集");
+    const copy = clone(source);
+    const names = new Set(macros.map(m => m.name));
+    const original = String(copy.name || "巨集").trim() || "巨集";
+    copy.name = original.slice(0, 40);
+    for (let n = 1; names.has(copy.name); n++) {
+      const prefix = n === 1 ? "副本・" : "副本" + n + "・";
+      copy.name = prefix + original.slice(0, 40 - prefix.length);
+    }
+    macros.push(copy);
+    return copy;
+  }
+
+  function isHandoff(m) {
+    return m?.name?.startsWith("輪替交接_") && m.steps?.[0]?.do === "profile";
+  }
+
+  function rotationPartySize(data, charId) {
+    if (data?.party === null) return 1;
+    const party = data?.party;
+    if (!Array.isArray(party?.members) || !party.members.length || party.leaderId == null ||
+        party.members.some(m => m?.id == null)) throw new Error(data?.error?.message || (typeof data?.error === "string" && data.error) || "無法確認隊伍名單");
+    if (String(party.leaderId) !== String(charId)) throw new Error("目前角色不是隊長，請切換到隊長產生巡迴");
+    const size = new Set([String(charId), ...party.members.map(m => String(m.id))]).size;
+    if (size > 12) throw new Error("隊伍人數超過 12 人");
+    return size;
+  }
+
+  function leaderHandoff(name, mapId, partySize) {
+    return {
+      name: ("輪替交接_" + name + "_" + mapId).slice(0, 40),
+      cooldownSec: 5, cond: { maps: [mapId], ...(partySize > 1 ? { partyAtLeast: partySize - 1 } : {}) },
+      steps: [{ do: "profile", name }],
+    };
+  }
+
+  function rotationPlan(cfg, profiles = [], partySize = 1) {
+    if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("隊伍人數須為 1～12 人");
+    const stops = cfg.mapRotation.maps;
+    const n = stops.length;
+    if (!cfg.mapRotation.enabled) throw new Error("多配置巡迴請先啟用輪替。");
+    if (n > 110) throw new Error("巡迴最多 110 站。");
+    const macros = (cfg.macros || []).filter(m => !isHandoff(m));
+    if (macros.length >= 10) throw new Error("請保留 1 格巨集用於輪替交接。");
+    const groups = [];
+    for (let start = 0; start < n;) {
+      const seen = new Set();
+      let end = start;
+      // The next profile starts on the final (shared) map of this one.
+      while (end < n && end - start < 11) {
+        seen.add(stops[end].mapId);
+        if (seen.has(stops[(end + 1) % n].mapId)) break;
+        end++;
+      }
+      if (end === start) throw new Error("相鄰站點不可同圖（含末站回到首站）。");
+      groups.push(stops.slice(start, end));
+      start = end;
+    }
+    const names = groups.map((_, i) => String(i + 1).padStart(2, "0"));
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10)
+      throw new Error("巡迴需要 " + groups.length + " 份配置，超過 10 格上限，請縮短路線或騰出格位。");
+    const commands = groups.map((group, i) => {
+      const next = (i + 1) % groups.length;
+      const hand = groups[next][0];
+      const config = clone(cfg);
+      // Each numbered profile owns its map rules, including an intentionally empty list.
+      const saved = profiles.find(p => p.name === names[i])?.config;
+      if (saved) {
+        if (Array.isArray(saved.mapOverrides)) config.mapOverrides = clone(saved.mapOverrides);
+        else delete config.mapOverrides;
+      }
+      config.lockMap = group[0].mapId;
+      config.mapRotation.maps = clone([...group, { ...hand, minutes: Math.max(5, hand.minutes || 10) }]);
+      config.macros = [leaderHandoff(names[next], hand.mapId, partySize), ...clone(macros)];
+      return { type: "profileSave", name: names[i], config };
+    });
+    commands.push({ type: "profileApply", name: names[0] });
+    return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
+  }
+
+  function readChain(snapshot, segments = []) {
+    const profiles = snapshot?.profiles || [];
+    const stops = [];
+    let name = "01";
+    const visited = new Set();
+    while (!visited.has(name)) {
+      visited.add(name);
+      const cfg = profiles.find(p => p.name === name)?.config;
+      const maps = cfg?.mapRotation?.maps;
+      const macro = cfg?.macros?.find(isHandoff);
+      if (!macro || !maps || maps.length < 2 || !macro.cond?.maps?.includes(maps.at(-1).mapId)) return null;
+      segments.push({ name, ids: maps.slice(0, -1).map(s => s.mapId) });
+      stops.push(...maps.slice(0, -1));
+      name = macro.steps[0].name;
+      if (profiles.find(p => p.name === name)?.config?.mapRotation?.maps?.[0]?.mapId !== maps.at(-1).mapId) return null;
+    }
+    return name === "01" && visited.has(snapshot.activeProfile) && visited.size > 1 ? clone(stops) : null;
+  }
+
+  function copyLeaderRoute(snapshot, sourceName) {
+    const segments = [];
+    const full = readChain(snapshot, segments);
+    const live = snapshot.config;
+    if (!full && live?.macros?.some(isHandoff)) throw new Error("無法還原完整路線，請確認來源是隊長且各段配置完整。");
+    const rotations = full ? segments.map((part, i) => {
+      if (part.name !== String(i + 1).padStart(2, "0")) throw new Error("僅支援從 01 依序串接的巡迴。");
+      return snapshot.profiles.find(p => p.name === part.name).config.mapRotation;
+    }) : [live?.mapRotation];
+    if (rotations.some(r => !r?.enabled || !r.maps?.length || r.maps.length > 12))
+      throw new Error("來源沒有啟用中的地圖輪替。");
+    return { sourceName, rotations: clone(rotations), count: full ? full.length : rotations[0].maps.length };
+  }
+
+  function leaderTransferPlan(memory, snapshot, partySize) {
+    const rotations = memory.rotations;
+    if (!Array.isArray(rotations) || rotations.length < 2 || rotations.length > 10 ||
+        !Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("輪替或隊伍資料不完整");
+    const names = rotations.map((_, i) => String(i + 1).padStart(2, "0"));
+    const profiles = snapshot.profiles;
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10) throw new Error("新隊長配置格位不足，最多 10 份。");
+    const commands = rotations.map((rotation, i) => {
+      const next = (i + 1) % names.length;
+      const maps = rotation.maps;
+      const hand = maps?.at(-1)?.mapId;
+      if (!rotation.enabled || !hand || maps.length < 2 || maps.length > 12 ||
+          hand !== rotations[next].maps?.[0]?.mapId) throw new Error("配置 " + names[i] + " 交接地圖不完整");
+      const existing = profiles.find(p => p.name === names[i]);
+      const base = existing ? existing.config : snapshot.config;
+      if (!isPlainObject(base)) throw new Error("無法讀取新隊長配置 " + names[i]);
+      const config = clone(base);
+      const macros = (config.macros || []).filter(m => !isHandoff(m));
+      if (macros.length >= 10) throw new Error("配置 " + names[i] + " 沒有交接巨集空位");
+      config.mapRotation = clone(rotation);
+      config.lockMap = maps[0].mapId;
+      config.macros = [leaderHandoff(names[next], hand, partySize), ...macros];
+      return { type: "profileSave", name: names[i], config };
+    });
+    commands.push({ type: "profileApply", name: "01" });
+    return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
+  }
+
   function addRotationStop(cfg, mapId, minutes = 10) {
     const rot = ensureMapRotation(cfg);
+    if (rot.maps.length >= 12 || rot.maps.some(s => s.mapId === String(mapId).trim())) return rot;
+    return addGeneratorStop(cfg, mapId, minutes);
+  }
+
+  function addGeneratorStop(cfg, mapId, minutes = 10) {
+    const rot = ensureMapRotation(cfg);
     const id = String(mapId || "").trim();
-    if (!id || rot.maps.length >= 12) return rot;
+    if (!id || rot.maps.length >= 110) return rot;
     rot.maps.push({ mapId: id, minutes: clampInt(minutes, 1, 1440, 10) });
     return rot;
   }
@@ -4993,6 +5236,7 @@
     listNumericProfiles,
     recommendSyncMode,
     resolveTargetProfiles,
+    profileDraftCommand,
     buildSaveCommands,
     buildBatchSyncPlan,
     buildDeltaBatchSyncPlan,
@@ -5051,6 +5295,16 @@
     stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
+    addGeneratorStop,
+    needsChain,
+    copyLeaderRoute,
+    leaderTransferPlan,
+    rotationPartySize,
+    rotationPlan,
+    readChain,
+    followerMemory,
+    appendMacroCopy,
+    isHandoff,
     cleanCondObject,
     statRaiseCost,
     parseStatCommandText,
@@ -7360,21 +7614,8 @@
 
   let observer = null;
 
-  async function enhanceVisiblePanel() {
-    if (enhancing) return;
-    const panel = findSkillPanel();
-    if (!panel) {
-      hideTooltip();
-      return;
-    }
-
-    const ok = await ensureCatalogs();
-    if (!ok || !skillTreesCache) return;
-    if (!liveSnapshot?.character?.skills) void ensureFallbackSnapshot();
-
-    const freshPanel = findSkillPanel();
-    if (!freshPanel) return;
-
+  function applyEnhanceSync(freshPanel) {
+    if (!freshPanel || !skillTreesCache) return false;
     const tabTexts = freshPanel.tablist
       ? [...freshPanel.tablist.querySelectorAll('button[role="tab"]')].map((b) => b.textContent || "")
       : [];
@@ -7390,7 +7631,11 @@
       tabTexts,
       rowSkillNames,
     });
-    if (!jobId) return;
+    if (!jobId) {
+      freshPanel.section.classList.remove("pq-sk-hide-native");
+      if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+      return false;
+    }
     if (currentRealJobId && currentRealJobId !== jobId) {
       previewTargetJobId = null;
       simPreviewList = [];
@@ -7404,7 +7649,11 @@
     }
 
     const realGraph = buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId);
-    if (!realGraph) return;
+    if (!realGraph) {
+      freshPanel.section.classList.remove("pq-sk-hide-native");
+      if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+      return false;
+    }
     const isPreviewSim = viewMode === "columns" && Boolean(previewTargetJobId);
     const displayGraph = isPreviewSim
       ? (buildJobSkillGraph(skillTreesCache, skillLabelsCache, previewTargetJobId) || realGraph)
@@ -7434,19 +7683,71 @@
         if (boardWrap) boardWrap.hidden = true;
         enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
+      return true;
     } finally {
       if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
 
-  function scheduleEnhance() {
+  function enhanceVisiblePanel(initialPanel = null) {
+    if (enhancing) return;
+    const panel = initialPanel || findSkillPanel();
+    if (!panel) {
+      hideTooltip();
+      return;
+    }
+
+    if (!liveSnapshot?.character?.skills) void ensureFallbackSnapshot();
+
+    // Fast synchronous path: when catalogs are already warm, swap DOM in the
+    // same MutationObserver microtask BEFORE the browser paints the native UI.
+    if (skillTreesCache && skillLabelsCache && skillDetailsCache) {
+      applyEnhanceSync(panel);
+      return;
+    }
+
+    // Catalogs still loading on first visit: pre-hide native list in columns mode
+    // before paint so old UI never flashes, then restore if catalog load fails.
+    const preHide = viewMode === "columns";
+    if (preHide) {
+      enhancing = true;
+      try {
+        panel.section.classList.add("pq-sk-panel", "pq-sk-hide-native");
+        if (panel.tablist) panel.tablist.classList.add("pq-sk-hidden-tablist");
+      } finally {
+        if (observer) observer.takeRecords();
+        enhancing = false;
+      }
+    }
+
+    void ensureCatalogs().then((ok) => {
+      const freshPanel = findSkillPanel();
+      if (!freshPanel) return;
+      if (!ok || !skillTreesCache) {
+        freshPanel.section.classList.remove("pq-sk-hide-native");
+        if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+        return;
+      }
+      if (!enhancing && !allocating) applyEnhanceSync(freshPanel);
+    });
+  }
+
+  function scheduleEnhance(immediate = false) {
     if (enhancing || allocating) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        window.clearTimeout(scheduleTimer);
+        scheduleTimer = 0;
+      }
+      enhanceVisiblePanel();
+      return;
+    }
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceVisiblePanel();
-    }, 30);
+      enhanceVisiblePanel();
+    }, 16);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -7454,13 +7755,15 @@
       hideTooltip();
       if (pinnedSkillIds.size > 0) {
         pinnedSkillIds.clear();
-        scheduleEnhance();
+        scheduleEnhance(true);
       }
     }
   });
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 
+  // MutationObserver batches React's DOM commits before paint — apply synchronously
+  // whenever the skill panel mounts or updates so native rows never flash for a frame.
   observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
     const panel = findSkillPanel();
@@ -7469,7 +7772,7 @@
       ? panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]')
       : panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!mounted) {
-      scheduleEnhance();
+      enhanceVisiblePanel(panel);
       return;
     }
     for (const m of mutations) {
@@ -7482,7 +7785,7 @@
       }
       // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
       if (panel.container && panel.container.contains(t)) {
-        scheduleEnhance();
+        enhanceVisiblePanel(panel);
         return;
       }
     }
@@ -7494,8 +7797,10 @@
     characterData: false,
   });
 
+  // Preload skill tree catalogs immediately at page startup so entering 「職業」 is 100% synchronous & zero-flash.
+  void ensureCatalogs();
   if (findSkillPanel()) {
-    scheduleEnhance();
+    enhanceVisiblePanel();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);
 

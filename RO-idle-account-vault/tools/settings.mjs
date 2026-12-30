@@ -60,9 +60,7 @@ export function sanitizeMailPrefs(raw) {
 
 const validBjBets = new Set([10000, 100000, 1000000, 5000000]);
 const validBjStrategies = new Set(["basic", "basic_no_double", "conservative"]);
-const validCasinoGames = new Set(["blackjack", "dice", "slot", "mary", "crown", "mahjong"]);
-const validMahjongLengths = new Set(["east", "south"]);
-const validMahjongStrategies = new Set(["mortal", "balanced", "aggressive", "defensive"]);
+const validCasinoGames = new Set(["blackjack", "dice", "slot", "mary", "crown"]);
 const validDiceStrategies = new Set(["big", "small", "alternate", "follow_last", "reverse_last"]);
 const validSlotBets = new Set([100000, 1000000]);
 const validMaryUnits = new Set([1000, 10000]);
@@ -111,7 +109,6 @@ export function sanitizeCasinoPrefs(raw) {
     : [50, 50, 50, 50, 50, 50, 50, 50];
   const crownBet = Number(raw?.crown?.bet);
   const crownDelay = Number(raw?.crown?.delayMs);
-  const mjDelay = Number(raw?.mahjong?.delayMs);
   const maxRounds = Number(raw?.maxRounds);
   const stopProfit = Number(raw?.stopProfit);
   const stopLoss = Number(raw?.stopLoss);
@@ -141,13 +138,6 @@ export function sanitizeCasinoPrefs(raw) {
     crown: {
       bet: validCrownBets.has(crownBet) ? crownBet : 1000000,
       delayMs: Number.isFinite(crownDelay) ? Math.min(5000, Math.max(1250, Math.round(crownDelay))) : 1400,
-    },
-    mahjong: {
-      tier: typeof raw?.mahjong?.tier === "string" ? raw.mahjong.tier.slice(0, 32) : "",
-      length: validMahjongLengths.has(raw?.mahjong?.length) ? raw.mahjong.length : "east",
-      strategy: validMahjongStrategies.has(raw?.mahjong?.strategy) ? raw.mahjong.strategy : "mortal",
-      privateRoom: raw?.mahjong?.privateRoom !== false,
-      delayMs: Number.isFinite(mjDelay) ? Math.min(3000, Math.max(250, Math.round(mjDelay))) : 450,
     },
   };
 }

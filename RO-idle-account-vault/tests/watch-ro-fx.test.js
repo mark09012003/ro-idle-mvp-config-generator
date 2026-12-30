@@ -9,22 +9,25 @@ test("expandFloaterToRoPops expands single hit, crit, multi-hit combo cascade, h
   assert.equal(single.pops.length, 1);
   assert.equal(single.pops[0].style, "damage");
   assert.equal(single.pops[0].value, 1234);
+  assert.equal(single.pops[0].dir, 1);
   assert.equal(single.sparks.length, 1);
   assert.equal(single.sparks[0].kind, "normal");
   assert.equal(single.shake, 0);
 
-  // 2. Critical hit triggers crit spark + micro-shake
+  // 2. Critical hit triggers crit spark + micro-shake and fixed rightward arc (even for odd IDs)
   const crit = Fx.expandFloaterToRoPops({ id: 11, uid: 100, kind: "crit", text: "3,456", value: 3456, at: 2000 });
   assert.equal(crit.pops.length, 1);
   assert.equal(crit.pops[0].style, "crit");
+  assert.equal(crit.pops[0].dir, 1);
   assert.equal(crit.sparks[0].kind, "crit");
   assert.ok(crit.shake > 0);
 
-  // 3. Multi-hit skill (e.g. 8-hit Sonic Blow): splits into 8 staggered hits summing to exact total + yellow combo total
+  // 3. Multi-hit skill (e.g. 8-hit Sonic Blow): splits into 8 staggered hits all arcing rightward + yellow combo total
   const multi = Fx.expandFloaterToRoPops({ id: 12, uid: 100, kind: "dmg", text: "8,005", value: 8005, hits: 8, at: 3000 });
   const hitPops = multi.pops.filter(p => p.style === "damage");
   const comboPops = multi.pops.filter(p => p.style === "combo");
   assert.equal(hitPops.length, 8);
+  assert.ok(hitPops.every(p => p.dir === 1), "all multi-hit sub-pops arc rightward like original RO");
   assert.equal(comboPops.length, 8);
   assert.equal(hitPops.reduce((acc, p) => acc + p.value, 0), 8005);
   assert.equal(comboPops[comboPops.length - 1].final, true);
@@ -41,14 +44,18 @@ test("expandFloaterToRoPops expands single hit, crit, multi-hit combo cascade, h
 
   const taken = Fx.expandFloaterToRoPops({ id: 14, uid: "me", kind: "taken", text: "420", value: 420, at: 4100 });
   assert.equal(taken.pops[0].style, "taken");
+  assert.equal(taken.pops[0].dir, 1);
   assert.equal(taken.sparks[0].kind, "taken");
 
   const miss = Fx.expandFloaterToRoPops({ id: 15, uid: 100, kind: "miss", text: "Miss", label: "miss", at: 4200 });
   assert.equal(miss.pops[0].style, "miss");
+  assert.equal(miss.pops[0].dir, 0);
+  assert.equal(Fx.evalRoPopFrame(miss.pops[0], 4500).dx, 0);
   assert.equal(miss.sparks.length, 0);
 
   const guard = Fx.expandFloaterToRoPops({ id: 16, uid: 100, kind: "miss", text: "Miss", label: "guard", at: 4300 });
   assert.equal(guard.pops[0].style, "guard");
+  assert.equal(Fx.evalRoPopFrame(guard.pops[0], 4600).dx, 0);
 
   const skill = Fx.expandFloaterToRoPops({ id: 17, uid: "me", kind: "skill", text: "二連矢", at: 4400 });
   assert.equal(skill.pops.length, 0);

@@ -12,6 +12,7 @@
   // --- Smooth Watch Playback (real-time simTime jitter-buffered SSE pacing) ---
   const WATCH_SMOOTH_LS_KEY = "ro-vault:watch-smooth";
   const RO_DAMAGE_FX_LS_KEY = "ro-vault:ro-damage-fx";
+  const RO_CRIT_SHAKE_LS_KEY = "ro-vault:ro-crit-shake";
   const WATCH_SMOOTH_PREV_SPEED_KEY = "ro-vault:watch-smooth-prev-speed";
   const GAME_DISPLAY_LS_KEY = "ro-idle:display";
   const WATCH_3D_LOOKAHEAD_MS = 850;
@@ -87,9 +88,19 @@
     return true;
   }
 
+  function readLocalRoCritShakeFlag() {
+    try {
+      const raw = localStorage.getItem(RO_CRIT_SHAKE_LS_KEY);
+      if (raw === "0") return false;
+      if (raw === "1") return true;
+    } catch {}
+    return true;
+  }
+
   let roDamageFxEnabled = readLocalRoDamageFxFlag();
+  let roCritShakeEnabled = readLocalRoCritShakeFlag();
   const roFxManager = globalThis.WatchRoFx?.createStageFxManager
-    ? globalThis.WatchRoFx.createStageFxManager({ enabled: roDamageFxEnabled })
+    ? globalThis.WatchRoFx.createStageFxManager({ enabled: roDamageFxEnabled, shakeEnabled: roCritShakeEnabled })
     : null;
 
   function setRoDamageFxEnabled(next) {
@@ -99,6 +110,15 @@
     } catch {}
     roDamageFxEnabled = normalized;
     if (roFxManager) roFxManager.setEnabled(normalized);
+  }
+
+  function setRoCritShakeEnabled(next) {
+    const normalized = next !== false;
+    try {
+      localStorage.setItem(RO_CRIT_SHAKE_LS_KEY, normalized ? "1" : "0");
+    } catch {}
+    roCritShakeEnabled = normalized;
+    if (roFxManager?.setShakeEnabled) roFxManager.setShakeEnabled(normalized);
   }
 
   function syncWatch2DStage(frameNow = performance.now()) {
@@ -740,6 +760,10 @@
     }
     if (event.data?.source === "ro-vault:ro-damage-fx-setting") {
       setRoDamageFxEnabled(event.data.enabled !== false);
+      return;
+    }
+    if (event.data?.source === "ro-vault:ro-crit-shake-setting") {
+      setRoCritShakeEnabled(event.data.enabled !== false);
       return;
     }
     if (event.data?.source === "ro-vault-cmd-view" && event.data?.view && typeof event.data.view === "object") {

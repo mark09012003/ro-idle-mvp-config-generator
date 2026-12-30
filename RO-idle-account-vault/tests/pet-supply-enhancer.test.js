@@ -82,7 +82,7 @@ test("buildPetFoodSupplyPlan upserts restock/townBuy, cleans conflicts, syncs nu
   const bad = PetSup.buildPetFoodSupplyPlan(M, snap, 528, { useRestock: true, below: 50, qty: 20 });
   assert.equal(bad.ok, false);
 
-  // Enable both restock + townBuy -> cleans conflicts and syncs profiles 01 & 02
+  // Enable both restock + townBuy -> cleans conflicts and syncs active profile 01 only (leaves 02 untouched)
   const plan = PetSup.buildPetFoodSupplyPlan(M, snap, 528, {
     useRestock: true,
     useTownBuy: true,
@@ -92,13 +92,15 @@ test("buildPetFoodSupplyPlan upserts restock/townBuy, cleans conflicts, syncs nu
   });
   assert.equal(plan.ok, true);
   assert.equal(plan.changed, true);
-  assert.equal(plan.commands.length, 3); // updateConfig + profileSave 01 + profileSave 02
+  assert.equal(plan.commands.length, 2); // updateConfig + profileSave 01 (active only)
+  assert.deepEqual(plan.syncedProfiles, ["01"]);
   assert.deepEqual(plan.cleanedConflicts, ["回城賣出", "丟棄清單", "自動存倉"]);
   assert.deepEqual(plan.commands[0].config.restock, [{ itemId: 528, below: 10, qty: 60 }]);
   assert.deepEqual(plan.commands[0].config.townBuy, [{ itemId: 528, below: 10, qty: 60 }]);
   assert.deepEqual(plan.commands[0].config.autoSell, [909]);
   assert.deepEqual(plan.commands[0].config.autoStorage.items, [984]);
-  assert.equal(plan.commands[2].config.lockMap, "gl_knt02");
+  assert.equal(plan.commands[1].name, "01");
+  assert.equal(plan.commands[1].config.lockMap, "prt_fild08");
 
   // Non-shop-buyable food ignores useTownBuy=true
   const noShop = PetSup.buildPetFoodSupplyPlan(M, snap, 531, {

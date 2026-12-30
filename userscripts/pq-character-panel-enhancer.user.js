@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 人物頁面與六維儀表板增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.42.7
+// @version      1.44.15
 // @description  強化 playpq.com 人物頁面：整合裝備與形象、新增六維能力雷達圖、快速試算配點（+1／+5／+10／指定目標與批次送出），並以精簡角色儀表板取代冗長原生能力頁（含完整 HP／SP／負重／ATK／ASPD／Buff 細節）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -3062,22 +3062,16 @@
 
   let observer = null;
 
-  async function enhanceCharacterPage(force = false) {
-    if (enhancing) return;
-    const info = findCharacterContainer();
-    if (!info) return;
-
-    await ensureCatalogs();
-    if (!liveSnapshot?.character || !liveCharId) void ensureFallbackSnapshot();
-
-    const freshInfo = findCharacterContainer();
+  function applyCharacterEnhanceSync(freshInfo, force = false) {
     if (!freshInfo) return;
-
     enhancing = true;
     try {
       if (!force && Object.keys(statDraftAdds).length > 0) {
         const existing = freshInfo.grid.querySelector(':scope > .pq-char-panel[data-pq-char="panel"]');
-        if (existing) return;
+        if (existing) {
+          applyCharacterDomMerge(freshInfo);
+          return;
+        }
       }
       renderCharacterDashboard(freshInfo);
     } finally {
@@ -3086,13 +3080,40 @@
     }
   }
 
-  function scheduleEnhance() {
+  function enhanceCharacterPage(force = false, initialInfo = null) {
+    if (enhancing) return;
+    const info = initialInfo || findCharacterContainer();
+    if (!info) return;
+
+    if (!liveSnapshot?.character || !liveCharId) void ensureFallbackSnapshot();
+
+    // Render synchronously before paint so native stat/job cards never flash!
+    applyCharacterEnhanceSync(info, force);
+
+    // If catalogs were not loaded yet, refresh once they resolve so dynamic labels fill in cleanly.
+    if (!catalogsCache) {
+      void ensureCatalogs().then(() => {
+        const freshInfo = findCharacterContainer();
+        if (freshInfo && !enhancing && !committing) applyCharacterEnhanceSync(freshInfo, force);
+      });
+    }
+  }
+
+  function scheduleEnhance(immediate = false) {
     if (enhancing || committing) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        window.clearTimeout(scheduleTimer);
+        scheduleTimer = 0;
+      }
+      enhanceCharacterPage(false);
+      return;
+    }
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceCharacterPage(false);
-    }, 40);
+      enhanceCharacterPage(false);
+    }, 16);
   }
 
   observer = new MutationObserver((mutations) => {
@@ -3101,7 +3122,7 @@
     if (!info) return;
     const existing = info.grid.querySelector(':scope > .pq-char-panel[data-pq-char="panel"]');
     if (!existing) {
-      scheduleEnhance();
+      enhanceCharacterPage(false, info);
       return;
     }
     for (const m of mutations) {
@@ -3113,7 +3134,7 @@
         if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-char"))) continue;
       }
       if (info.grid.contains(t)) {
-        scheduleEnhance();
+        enhanceCharacterPage(false, info);
         return;
       }
     }
@@ -3125,8 +3146,10 @@
     characterData: false,
   });
 
+  // Preload catalogs eagerly at page load so entering the character panel is 100% synchronous & zero-flash.
+  void ensureCatalogs();
   if (findCharacterContainer()) {
-    scheduleEnhance();
+    enhanceCharacterPage(false);
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);
 

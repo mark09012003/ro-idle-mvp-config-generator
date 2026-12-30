@@ -31,24 +31,31 @@ test("mergeConfigChanges applies only modified subfields and preserves untouched
   assert.deepEqual(merged.autoSell, [909, 910]);
 });
 
-test("recommendSyncMode picks numeric when >=2 route profiles exist, active when single active profile, live otherwise", () => {
+test("recommendSyncMode picks active when using an existing profile (even with >=2 numbered profiles), live otherwise", () => {
   assert.equal(
     M.recommendSyncMode({
       activeProfile: "01",
       profiles: [{ name: "01", config: {} }, { name: "02", config: {} }],
     }),
-    "numeric"
+    "active"
   );
   assert.equal(
     M.recommendSyncMode({
       activeProfile: "練功",
-      profiles: [{ name: "練功", config: {} }],
+      profiles: [{ name: "01", config: {} }, { name: "02", config: {} }, { name: "練功", config: {} }],
     }),
     "active"
   );
   assert.equal(
     M.recommendSyncMode({
       activeProfile: null,
+      profiles: [{ name: "01", config: {} }, { name: "02", config: {} }],
+    }),
+    "live"
+  );
+  assert.equal(
+    M.recommendSyncMode({
+      activeProfile: "不存在的檔",
       profiles: [{ name: "01", config: {} }],
     }),
     "live"

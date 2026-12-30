@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com http://127.0.0.1:8789 http://localhost:8789; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://playpq.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>PQ小助手 · 實用工具（精練・寄信）</title>
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="tools.css">
@@ -254,7 +254,6 @@
           <button type="button" class="casino-subtab" data-casino-game="slot" role="tab" aria-selected="false">賽特</button>
           <button type="button" class="casino-subtab" data-casino-game="mary" role="tab" aria-selected="false">小瑪莉</button>
           <button type="button" class="casino-subtab" data-casino-game="crown" role="tab" aria-selected="false">王冠</button>
-          <button type="button" class="casino-subtab" data-casino-game="mahjong" role="tab" aria-selected="false">日麻</button>
         </nav>
 
         <div class="card">
@@ -435,45 +434,6 @@
                 </label>
               </div>
               <p id="crown-jp-note" class="helper-text">三軸五線，伺服器冷卻 1.2 秒，中線三王冠拉彩金（200×～500×）。</p>
-            </div>
-
-            <div id="casino-cfg-mahjong" class="casino-cfg-pane" hidden>
-              <div class="field-grid-2">
-                <label class="field">
-                  <span class="field-label">牌桌級距</span>
-                  <select id="mj-tier">
-                    <option value="">讀取級距中…</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">對局長度</span>
-                  <select id="mj-length">
-                    <option value="east">東風戰（東一～東四）</option>
-                    <option value="south">半莊戰（東＋南）</option>
-                  </select>
-                </label>
-              </div>
-              <div class="field-grid-2">
-                <label class="field">
-                  <span class="field-label">AI 打法策略</span>
-                  <select id="mj-strategy">
-                    <option value="mortal">🧠 Mortal（本機 AI・最強）</option>
-                    <option value="balanced">攻守平衡（內建 JS AI）</option>
-                    <option value="aggressive">快攻速和（積極食斷／役牌）</option>
-                    <option value="defensive">穩健防守（優先棄和降放銃）</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">出牌間隔（毫秒）</span>
-                  <input id="mj-delay" type="number" min="250" max="3000" step="50" value="450">
-                </label>
-              </div>
-              <label class="check-row"><input id="mj-private" type="checkbox" checked><span>設私密密碼（自動補滿 3 名電腦並開打）</span></label>
-              <div class="mj-bridge-row">
-                <span id="mj-bridge-status" class="badge-soft">Mortal 檢查中…</span>
-                <button id="mj-bridge-check" class="btn-ghost btn-sm" type="button">重測連線</button>
-              </div>
-              <p id="mj-tier-note" class="helper-text">選「Mortal v3」時會即時連線本機 127.0.0.1:8789 推理（鳳凰卓水準）；若本機橋接未開則自動降級內建 AI 繼續打完。</p>
             </div>
 
             <div class="bj-guards">
