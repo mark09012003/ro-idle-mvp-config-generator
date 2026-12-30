@@ -309,3 +309,22 @@ test("computeTownWarpInfo & cross-town planBuyingStoreSellFromBagAndStorage plan
   assert.equal(plan.waves.length, 1);
   assert.equal(plan.netProfit, 200000 - 40 - 1000);
 });
+
+test("vending distinguishes zero, unknown and socketed equipment without changing saved price keys", () => {
+  const catalogs = { dropCatalog: { items: {
+    101: ["巨斧", "equipment", 0, 0, 0],
+    102: ["巨斧", "equipment", 0, 0],
+    103: ["巨斧", "equipment", 0, 0],
+    104: ["長劍 [0]", "equipment", 0, 0, 0],
+    105: ["藥水", "consumable", 0, 0, 0],
+  } }, marketSlots: { 102: 4 } };
+  const label = itemId => V.formatItemLabel({itemId}, catalogs);
+  assert.equal(label(101), "巨斧 [0]");
+  assert.equal(label(102), "巨斧 [4]");
+  assert.equal(label(103), "巨斧 [?]");
+  assert.equal(label(104), "長劍 [0]");
+  assert.equal(label(105), "藥水");
+  assert.equal(V.itemPriceSig({itemId:101, refine:7}, catalogs), "101:+7 巨斧");
+  assert.equal(V.itemPriceSig({itemId:102}, catalogs), "102:巨斧 [4]");
+  assert.deepEqual(V.suggestItemNames("巨斧", catalogs).map(x => x.cardSlots), [0,4,null]);
+});

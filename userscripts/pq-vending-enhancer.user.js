@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.55
+// @version      1.44.59
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -2076,11 +2076,8 @@
     const sell = Array.isArray(dropEntry)
       ? (Number(dropEntry[2]) || 0)
       : (Number.isFinite(Number(held?.sell)) ? Number(held.sell) : 0);
-    const cardSlots = Number.isInteger(catalogs?.marketSlots?.[idStr])
-      ? catalogs.marketSlots[idStr]
-      : (Array.isArray(dropEntry)
-        ? Number(dropEntry[4]) || 0
-        : (Number.isInteger(held?.cardSlots) ? held.cardSlots : 0));
+    const cardSlots = [catalogs?.marketSlots?.[idStr], held?.cardSlots, det?.cardSlots, dropEntry?.[4]]
+      .find(n => Number.isInteger(n) && n >= 0) ?? null;
     const slots = Array.isArray(det?.slots)
       ? det.slots
       : (Array.isArray(held?.slots) ? held.slots.map(String) : []);
@@ -2136,21 +2133,31 @@
     });
   }
 
-  function formatItemLabel(item, catalogs) {
+  function equipmentLabel(name, meta) {
+    if (meta.category !== "equipment") return name;
+    const match = name.match(/\s*\[(\d+)\]$/);
+    const count = meta.cardSlots ?? match?.[1] ?? "?";
+    return name.slice(0, match?.index ?? name.length) + " [" + count + "]";
+  }
+
+  function formatItemLabel(item, catalogs, legacyPriceKey = false) {
     const meta = getItemMeta(item.itemId, catalogs);
     const baseName = item.name && meta.name.startsWith("#") ? item.name : meta.name;
     const refine = Number(item.refine) > 0 ? `+${item.refine} ` : "";
-    const slotText = meta.category === "equipment" && meta.cardSlots > 0 ? ` [${meta.cardSlots}]` : "";
+    // Existing saved prices and templates use the original label without [0].
+    const display = legacyPriceKey
+      ? baseName + (meta.category === "equipment" && meta.cardSlots > 0 ? ` [${meta.cardSlots}]` : "")
+      : equipmentLabel(baseName, meta);
     const flags = [
       item.unidentified && "未鑑定",
       item.broken && "損壞",
     ].filter(Boolean);
     const suffix = flags.length ? `（${flags.join("、")}）` : "";
-    return `${refine}${baseName}${slotText}${suffix}`;
+    return `${refine}${display}${suffix}`;
   }
 
   function itemPriceSig(item, catalogs) {
-    return `${Number(item.itemId)}:${formatItemLabel(item, catalogs)}`;
+    return `${Number(item.itemId)}:${formatItemLabel(item, catalogs, true)}`;
   }
 
   // Matches playpq.com BD(): 3% tax on items with unit price >= 1,000,000 Zeny
@@ -2207,16 +2214,17 @@
       const idNum = Number(id);
       if (!Number.isInteger(idNum) || idNum <= 0 || !name) return;
       const cleanName = String(name);
-      const dedupeKey = `${cleanName}|${slots || 0}`;
+      const count = catalogs?.marketSlots?.[idNum] ?? slots ?? null;
+      const dedupeKey = `${cleanName}|${count ?? "?"}`;
       if (seen.has(dedupeKey)) return;
       const low = cleanName.toLowerCase();
       const idStr = String(idNum);
       if (low.startsWith(raw) || idStr === raw) {
         seen.add(dedupeKey);
-        prefixHits.push({ id: idNum, name: cleanName, category: String(category || "etc"), cardSlots: Number(slots) || 0 });
+        prefixHits.push({ id: idNum, name: cleanName, category: String(category || "etc"), cardSlots: count });
       } else if (low.includes(raw)) {
         seen.add(dedupeKey);
-        subHits.push({ id: idNum, name: cleanName, category: String(category || "etc"), cardSlots: Number(slots) || 0 });
+        subHits.push({ id: idNum, name: cleanName, category: String(category || "etc"), cardSlots: count });
       }
     };
 
@@ -2562,7 +2570,7 @@
           String(item.itemId),
           ...cardNames,
           refine > 0 ? `+${refine}` : "",
-          meta.cardSlots > 0 ? `[${meta.cardSlots}]` : "",
+          meta.category === "equipment" ? `[${meta.cardSlots ?? "?"}]` : "",
         ].join(" ").toLowerCase();
         if (!tokens.every((tk) => hay.includes(tk))) continue;
       }
@@ -2720,6 +2728,7 @@
     getItemMeta,
     classifyCategory,
     formatItemLabel,
+    itemPriceSig,
     describePriceDisplay,
     formatPriceByMode,
     computeVendTax,
@@ -4214,7 +4223,7 @@
         opt.className = "pq-vd-ac-item";
         opt.append(makeItemIconEl(sg.id));
         const nm = document.createElement("span");
-        nm.textContent = sg.cardSlots > 0 ? `${sg.name} [${sg.cardSlots}]` : sg.name;
+        nm.textContent = equipmentLabel(sg.name, sg);
         const cat = document.createElement("span");
         cat.className = "pq-vd-ac-cat";
         cat.textContent = `#${sg.id}`;
@@ -5318,7 +5327,7 @@
           tog.append(
             document.createTextNode(expanded ? "▾" : "▸"),
             makeItemIconEl(g.itemId),
-            document.createTextNode(`${g.name}（${g.entries.length} 件）`),
+            document.createTextNode(`${equipmentLabel(g.name, g.entries[0].meta)}（${g.entries.length} 件）`),
           );
           tog.addEventListener("click", () => {
             if (expanded) state.cartExpandedGroups.delete(gKey);
@@ -6618,7 +6627,7 @@
         top.append(makeItemIconEl(line.itemId));
         const nm = document.createElement("span");
         nm.className = "pq-vd-item-name";
-        nm.textContent = getItemMeta(line.itemId, state.catalogs).name;
+        nm.textContent = formatItemLabel(line, state.catalogs);
         nm.addEventListener("click", () => openDetailModal({ itemId: line.itemId, qty: line.qty }, { price: line.price }));
         top.append(nm);
         const sub = document.createElement("div");
@@ -6771,7 +6780,7 @@
         top.append(makeItemIconEl(it.itemId));
         const nm = document.createElement("span");
         nm.className = "pq-vd-item-name";
-        nm.textContent = getItemMeta(it.itemId, state.catalogs).name;
+        nm.textContent = formatItemLabel(it, state.catalogs);
         nm.addEventListener("click", () => openDetailModal({ itemId: it.itemId, qty: it.qty }, { price: it.price }));
         top.append(nm);
         const side = document.createElement("div");
@@ -6926,7 +6935,7 @@
           });
           const nm = document.createElement("span");
           nm.className = "pq-vd-item-name";
-          nm.textContent = `${c.meta.name}（持有 ${c.held.toLocaleString()}）`;
+          nm.textContent = `${equipmentLabel(c.meta.name, c.meta)}（持有 ${c.held.toLocaleString()}）`;
           nm.addEventListener("click", () => openDetailModal({ itemId: c.itemId, qty: c.held }));
           top.append(cb, makeItemIconEl(c.itemId), nm);
           row.append(top);
@@ -7053,7 +7062,7 @@
     if (meta.atk) addSpec("ATK", String(meta.atk));
     if (meta.def != null && meta.category === "equipment") addSpec("DEF", String(meta.def));
     if (meta.wLv > 0) addSpec("武器等級", `Lv.${meta.wLv}`);
-    if (meta.cardSlots > 0) addSpec("插槽", `${meta.cardSlots} 洞`);
+    if (meta.category === "equipment") addSpec("插槽", meta.cardSlots == null ? "洞數未知" : `${meta.cardSlots} 洞`);
     dlg.append(specs);
 
     if (cards.length > 0) {
