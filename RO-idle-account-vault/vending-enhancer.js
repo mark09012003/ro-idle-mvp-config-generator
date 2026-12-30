@@ -2185,14 +2185,23 @@
     }
   }
 
-  // ── Shell Height Locking (Desktop) ────────────────────────────────────────
+  // ── Shell Height Locking & Narrow-Pane Auto-Compact ───────────────────────
+  let shellResizeObserver = null;
+  let shellResizeRaf = 0;
+
   function syncShellMaxHeight(shell) {
     if (!shell || !shell.isConnected) return;
-    if (window.innerWidth <= 780 || window.innerHeight <= 620) {
+    if (shell.classList.contains("is-native-mode")) {
+      shell.classList.remove("is-compact-scroll", "is-narrow");
       shell.style.removeProperty("--pq-vd-max-h");
       return;
     }
+
     const rect = shell.getBoundingClientRect();
+    const paneW = rect.width || shell.parentElement?.getBoundingClientRect?.().width || window.innerWidth;
+    const isNarrow = window.innerWidth <= 780 || (paneW > 0 && paneW <= 780);
+    shell.classList.toggle("is-narrow", isNarrow);
+
     let bottom = window.innerHeight - 10;
     for (let el = shell.parentElement; el && el !== document.body; el = el.parentElement) {
       const ov = getComputedStyle(el).overflowY;
@@ -2201,8 +2210,43 @@
         if (er.height > 120) bottom = Math.min(bottom, er.top + el.clientHeight - 6);
       }
     }
-    const h = Math.max(320, Math.floor(bottom - rect.top));
-    shell.style.setProperty("--pq-vd-max-h", `${h}px`);
+    const availH = Math.floor(bottom - rect.top);
+
+    // Check whether header + top filter/meter bars leave enough vertical space for the main results card
+    let fixedChromeH = 0;
+    for (const sel of [".pq-vd-header", ".pq-vd-status", ".pq-vd-filter-card", ".pq-vd-meters", ".pq-vd-util-strip"]) {
+      const node = shell.querySelector(sel);
+      if (node) fixedChromeH += node.getBoundingClientRect().height + 6;
+    }
+    const cramped = availH - fixedChromeH < 240;
+    const isCompact = isNarrow || window.innerHeight <= 620 || cramped;
+
+    shell.classList.toggle("is-compact-scroll", isCompact);
+    if (isCompact) {
+      shell.style.removeProperty("--pq-vd-max-h");
+    } else {
+      const h = Math.max(320, availH);
+      shell.style.setProperty("--pq-vd-max-h", `${h}px`);
+    }
+
+    if (typeof ResizeObserver === "function" && shell.parentElement) {
+      if (!shellResizeObserver) {
+        shellResizeObserver = new ResizeObserver(() => {
+          if (shellResizeRaf) return;
+          shellResizeRaf = requestAnimationFrame(() => {
+            shellResizeRaf = 0;
+            if (state.mountedShell?.isConnected) syncShellMaxHeight(state.mountedShell);
+          });
+        });
+      }
+      if (shell.__pqObservedParent !== shell.parentElement) {
+        if (shell.__pqObservedParent) {
+          try { shellResizeObserver.unobserve(shell.__pqObservedParent); } catch {}
+        }
+        shell.__pqObservedParent = shell.parentElement;
+        try { shellResizeObserver.observe(shell.parentElement); } catch {}
+      }
+    }
   }
 
   // ── Rendering Helpers ─────────────────────────────────────────────────────
