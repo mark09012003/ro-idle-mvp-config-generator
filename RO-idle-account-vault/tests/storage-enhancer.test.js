@@ -403,3 +403,11 @@ test("storage pinned items sort to the top in configured order and support toggl
   });
   assert.deepEqual(pinnedOnly.map((e) => e.item.itemId), [7053, 601]);
 });
+
+test("storage defaults to numeric item ID order after pinned items", () => {
+  const items = [1201, 7053, 756, 2405].map((itemId, sid) => ({ sid, itemId, qty: 1 }));
+  const rows = SE.filterAndSortStorageItems(items, {
+    keyField: "sid", catalogs: mockCatalogs, pinnedIds: [7053],
+  });
+  assert.deepEqual(rows.map(row => row.item.itemId), [7053, 756, 1201, 2405]);
+});

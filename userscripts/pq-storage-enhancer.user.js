@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 卡普拉倉庫與好友寄送增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.53
+// @version      1.44.57
 // @description  全面重製 playpq.com 個人卡普拉倉庫與好友寄送介面：同名裝備分組折疊、強大搜尋／分類／篩選／排序、雙欄快捷存取與即時負重格數計算、自動縮減至可拿上限、安全倉庫賣出模式，並整合工具級一鍵收信進倉與跨背包＋倉庫自動分批寄信。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -2334,6 +2334,8 @@
     return out;
   }
 
+  const DEFAULT_STORAGE_SORT = "id";
+
   function filterAndSortStorageItems(items, {
     keyField = "sid",
     category = "all",
@@ -2342,7 +2344,7 @@
     pinnedOnly = false,
     lockFilter = "all", // "all" | "locked" | "unlocked"
     traitFilter = "all", // "all" | "carded" | "refined" | "sellable"
-    sortBy = "name", // "name" | "qty" | "weight" | "refine" | "id"
+    sortBy = DEFAULT_STORAGE_SORT, // "name" | "qty" | "weight" | "refine" | "id"
     guard = null,
     character = null,
     catalogs = null,
@@ -3092,7 +3094,7 @@
     lockFilter: "all",
     traitFilter: "all",
     groupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
-    sortBy: readLs(LS_SORT_BY, "name"),
+    sortBy: readLs(LS_SORT_BY, DEFAULT_STORAGE_SORT),
     expandedGroups: new Set(),
     // Selections
     depPicked: {}, // uid -> qty

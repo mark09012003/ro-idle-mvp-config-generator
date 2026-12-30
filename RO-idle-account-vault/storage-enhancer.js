@@ -679,6 +679,8 @@
     return out;
   }
 
+  const DEFAULT_STORAGE_SORT = "id";
+
   function filterAndSortStorageItems(items, {
     keyField = "sid",
     category = "all",
@@ -687,7 +689,7 @@
     pinnedOnly = false,
     lockFilter = "all", // "all" | "locked" | "unlocked"
     traitFilter = "all", // "all" | "carded" | "refined" | "sellable"
-    sortBy = "name", // "name" | "qty" | "weight" | "refine" | "id"
+    sortBy = DEFAULT_STORAGE_SORT, // "name" | "qty" | "weight" | "refine" | "id"
     guard = null,
     character = null,
     catalogs = null,
@@ -1437,7 +1439,7 @@
     lockFilter: "all",
     traitFilter: "all",
     groupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
-    sortBy: readLs(LS_SORT_BY, "name"),
+    sortBy: readLs(LS_SORT_BY, DEFAULT_STORAGE_SORT),
     expandedGroups: new Set(),
     // Selections
     depPicked: {}, // uid -> qty
