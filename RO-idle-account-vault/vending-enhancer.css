@@ -459,6 +459,7 @@ html.night .pq-vd-shell {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 6px 8px;
+  container-type: inline-size;
 }
 
 .pq-vd-scroll > * + * {
@@ -767,7 +768,13 @@ html.night .pq-vd-shell {
 }
 
 .pq-vd-table.is-nested {
-  min-width: min(100%, 540px);
+  width: 100%;
+  min-width: 0;
+}
+
+.pq-vd-table.is-nested thead th,
+.pq-vd-table.is-nested tbody td {
+  padding: 5px 7px;
 }
 
 .pq-vd-table thead th {
@@ -910,12 +917,32 @@ html.night .pq-vd-price-val.is-tier-yi {
   font-variant-numeric: tabular-nums;
 }
 
-/* Town Stall Card */
+/* Town Stall Grid & Card (2 stalls per row when panel width >= 960px) */
+.pq-vd-stall-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+@container (min-width: 960px) {
+  .pq-vd-stall-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .pq-vd-stall-card {
+  min-width: 0;
   border: 1px solid var(--pq-vd-border);
   border-radius: 3px;
   background: var(--pq-vd-bg2);
   overflow: hidden;
+}
+
+.pq-vd-stall-grid > .pq-vd-stall-card + .pq-vd-stall-card {
+  margin-top: 0;
 }
 
 .pq-vd-stall-card + .pq-vd-stall-card {

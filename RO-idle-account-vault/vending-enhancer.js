@@ -2744,6 +2744,8 @@
       return;
     }
 
+    const grid = document.createElement("div");
+    grid.className = "pq-vd-stall-grid";
     const frag = document.createDocumentFragment();
     for (const shop of stalls) {
       const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
@@ -2877,7 +2879,8 @@
       card.append(ft);
       frag.append(card);
     }
-    scroll.append(frag);
+    grid.append(frag);
+    scroll.append(grid);
   }
 
   function renderCartTab(body) {
