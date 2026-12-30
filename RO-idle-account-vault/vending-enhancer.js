@@ -670,6 +670,74 @@
     return order;
   }
 
+  function sellEntrySpecKey(e) {
+    const it = e.item;
+    const cards = getSocketedCardIds(it).slice().sort((a, b) => a - b).join(",");
+    return `${Number(it.itemId)}|${Number(it.refine) || 0}|${cards}|${it.broken ? 1 : 0}|${it.unidentified ? 1 : 0}|${it.forged ? 1 : 0}`;
+  }
+
+  function groupSellEntries(entries) {
+    const byKey = new Map();
+    const order = [];
+    for (const e of Array.isArray(entries) ? entries : []) {
+      const specKey = sellEntrySpecKey(e);
+      if (!byKey.has(specKey)) {
+        const g = {
+          specKey,
+          itemId: Number(e.item.itemId),
+          label: e.label,
+          refine: e.refine,
+          cardNames: e.cardNames,
+          entries: [],
+        };
+        byKey.set(specKey, g);
+        order.push(g);
+      }
+      byKey.get(specKey).entries.push(e);
+    }
+    return order;
+  }
+
+  function setSellGroupSelection(sellPicked, groupEntries, targetCount, maxSlots, defaultPrice = "") {
+    const next = { ...(sellPicked || {}) };
+    const list = Array.isArray(groupEntries) ? groupEntries : [];
+    const groupUidSet = new Set(list.map((e) => String(e.item.uid)));
+    const otherCount = Object.keys(next).filter((k) => !groupUidSet.has(String(k))).length;
+    const maxAllowed = Math.max(0, Math.min(list.length, (Number(maxSlots) || 0) - otherCount));
+    const want = Math.max(0, Math.min(maxAllowed, Math.floor(Number(targetCount) || 0)));
+
+    // Keep already-picked items first so their existing prices/qty are preserved
+    const pickedNow = list.filter((e) => Object.prototype.hasOwnProperty.call(next, e.item.uid));
+    const unpickedNow = list.filter((e) => !Object.prototype.hasOwnProperty.call(next, e.item.uid));
+    const ordered = [...pickedNow, ...unpickedNow];
+
+    // Inherit existing group price if any item in this group already has a price set
+    const existingPrice = pickedNow.map((e) => Number(next[e.item.uid]?.price) || 0).find((p) => p > 0) || defaultPrice;
+
+    for (let i = 0; i < ordered.length; i += 1) {
+      const it = ordered[i].item;
+      if (i < want) {
+        if (!Object.prototype.hasOwnProperty.call(next, it.uid)) {
+          next[it.uid] = { qty: it.qty, price: existingPrice };
+        }
+      } else {
+        delete next[it.uid];
+      }
+    }
+    return next;
+  }
+
+  function applyBatchPriceToSellPicked(sellPicked, uids, price) {
+    const p = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(price) || 0)));
+    const next = { ...(sellPicked || {}) };
+    for (const uid of Array.isArray(uids) ? uids : []) {
+      if (Object.prototype.hasOwnProperty.call(next, uid)) {
+        next[uid] = { ...next[uid], price: p };
+      }
+    }
+    return next;
+  }
+
   function findVendingPageRoot(doc) {
     if (!doc) return null;
     // 1. UI2 (gK): nav[aria-label="設定分類"] with 手推車 / 開攤與銷售 / 逛攤位／搜尋 / 收購商店
@@ -728,6 +796,9 @@
     listPurifiableOresInCart,
     filterAndSortItems,
     groupEntriesByName,
+    groupSellEntries,
+    setSellGroupSelection,
+    applyBatchPriceToSellPicked,
     findVendingPageRoot,
   };
 
@@ -836,6 +907,9 @@
     sellTitle: "",
     sellQuery: "",
     sellCategory: "all",
+    sellGroupBySpec: true,
+    sellExpandedGroups: new Set(),
+    sellBatchPrice: "",
     sellPicked: {}, // cartUid -> { qty, price }
     sellMarketCache: {}, // key -> { loading, stats, error }
     sellTemplates: readJsonLs(LS_SELL_TEMPLATES, []),
@@ -3054,6 +3128,12 @@
       }
       body.append(card);
     } else {
+      const nativePrices = loadNativeVendPrices(state.charId);
+      const vendableItems = filterAndSortItems(
+        (snap.cart?.items || []).filter((it) => !it.locked && !getItemMeta(it.itemId, state.catalogs).noTrade),
+        { query: state.sellQuery, category: state.sellCategory, catalogs: state.catalogs, keyField: "uid" },
+      );
+
       // 2. Open Stall Setup Card
       const card = document.createElement("div");
       card.className = "pq-vd-card is-grow";
@@ -3068,7 +3148,36 @@
       const tools = document.createElement("div");
       tools.className = "pq-vd-card-tools";
 
-      // Batch price check for all selected items
+      const pickFullBtn = document.createElement("button");
+      pickFullBtn.type = "button";
+      pickFullBtn.className = "pq-vd-pill";
+      pickFullBtn.disabled = !vendableItems.length || pickedCount >= maxSlots;
+      pickFullBtn.textContent = "全選至滿格";
+      pickFullBtn.title = "依目前篩選順序一次勾選到擺攤格數上限";
+      pickFullBtn.addEventListener("click", () => {
+        const next = { ...state.sellPicked };
+        for (const e of vendableItems) {
+          if (Object.keys(next).length >= maxSlots) break;
+          if (!Object.prototype.hasOwnProperty.call(next, e.item.uid)) {
+            const savedPrice = nativePrices[itemPriceSig(e.item, state.catalogs)] || "";
+            next[e.item.uid] = { qty: e.item.qty, price: savedPrice };
+          }
+        }
+        state.sellPicked = next;
+        renderShell();
+      });
+
+      const clearPickedBtn = document.createElement("button");
+      clearPickedBtn.type = "button";
+      clearPickedBtn.className = "pq-vd-pill";
+      clearPickedBtn.disabled = !pickedCount;
+      clearPickedBtn.textContent = "清空勾選";
+      clearPickedBtn.addEventListener("click", () => {
+        state.sellPicked = {};
+        renderShell();
+      });
+
+      // Batch price check for all selected items (deduplicated by spec so 10 identical weapons only send 1 API!)
       const batchPriceBtn = document.createElement("button");
       batchPriceBtn.type = "button";
       batchPriceBtn.className = "pq-vd-pill is-active";
@@ -3076,9 +3185,14 @@
       batchPriceBtn.textContent = "批次查已選市價";
       batchPriceBtn.addEventListener("click", async () => {
         const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
+        const seenKeys = new Set();
         for (const uidStr of Object.keys(state.sellPicked)) {
           const it = cartByUid.get(Number(uidStr));
-          if (it) await lookupItemMarketPrice(it);
+          if (!it) continue;
+          const mktKey = `${it.itemId}:${Number(it.refine) || 0}:${getSocketedCardIds(it).length}`;
+          if (seenKeys.has(mktKey)) continue;
+          seenKeys.add(mktKey);
+          await lookupItemMarketPrice(it);
         }
       });
 
@@ -3102,11 +3216,11 @@
         setStatus(`已儲存上架範本「${name}」（${items.length} 項）`, "ok", 2500);
       });
 
-      tools.append(batchPriceBtn, saveTplBtn);
+      tools.append(pickFullBtn, clearPickedBtn, batchPriceBtn, saveTplBtn);
       hd.append(tt, tools);
       card.append(hd);
 
-      // Title + templates + filter strip
+      // Title + templates + filter + batch price strip
       const topBar = document.createElement("div");
       topBar.className = "pq-vd-filter-card";
       topBar.style.border = "0";
@@ -3123,9 +3237,12 @@
       titleIn.placeholder = "攤位名稱（1–36 字）";
       titleIn.value = state.sellTitle;
       titleIn.dataset.pqFocusKey = "vd-sell-title";
+      let tComp = false;
+      titleIn.addEventListener("compositionstart", () => { tComp = true; });
+      titleIn.addEventListener("compositionend", () => { tComp = false; state.sellTitle = titleIn.value; renderShell({ preserveFocusKey: "vd-sell-title" }); });
       titleIn.addEventListener("input", () => {
         state.sellTitle = titleIn.value;
-        renderShell({ preserveFocusKey: "vd-sell-title" });
+        if (!tComp) renderShell({ preserveFocusKey: "vd-sell-title" });
       });
 
       const qIn = document.createElement("input");
@@ -3135,12 +3252,101 @@
       qIn.placeholder = "篩選手推車商品…";
       qIn.value = state.sellQuery;
       qIn.dataset.pqFocusKey = "vd-sell-q";
+      let qComp = false;
+      qIn.addEventListener("compositionstart", () => { qComp = true; });
+      qIn.addEventListener("compositionend", () => { qComp = false; state.sellQuery = qIn.value; renderShell({ preserveFocusKey: "vd-sell-q" }); });
       qIn.addEventListener("input", () => {
         state.sellQuery = qIn.value;
-        renderShell({ preserveFocusKey: "vd-sell-q" });
+        if (!qComp) renderShell({ preserveFocusKey: "vd-sell-q" });
       });
-      titleRow.append(titleIn, qIn);
+
+      const grpToggle = document.createElement("button");
+      grpToggle.type = "button";
+      grpToggle.className = `pq-vd-chip${state.sellGroupBySpec ? " is-active" : ""}`;
+      grpToggle.textContent = "同規格分組";
+      grpToggle.title = "把相同名稱／精煉／插卡的武器與裝備折疊成同組，一次勾選與統一設價";
+      grpToggle.addEventListener("click", () => {
+        state.sellGroupBySpec = !state.sellGroupBySpec;
+        renderShell();
+      });
+
+      titleRow.append(titleIn, qIn, grpToggle);
       topBar.append(titleRow);
+
+      // Category chips for quick filtering (e.g. jump straight to 武器)
+      const catStrip = document.createElement("div");
+      catStrip.className = "pq-vd-chip-strip";
+      for (const c of STORAGE_CATEGORIES) {
+        const cbBtn = document.createElement("button");
+        cbBtn.type = "button";
+        cbBtn.className = `pq-vd-chip${state.sellCategory === c.id ? " is-active" : ""}`;
+        cbBtn.textContent = c.label;
+        cbBtn.addEventListener("click", () => {
+          state.sellCategory = c.id;
+          renderShell();
+        });
+        catStrip.append(cbBtn);
+      }
+      topBar.append(catStrip);
+
+      // Global batch price bar when 2+ items selected
+      if (pickedCount >= 2) {
+        const batchRow = document.createElement("div");
+        batchRow.className = "pq-vd-filter-row";
+        const bLbl = document.createElement("span");
+        bLbl.className = "pq-vd-dim";
+        bLbl.textContent = "批次統一設價：";
+        const bpIn = document.createElement("input");
+        bpIn.type = "number";
+        bpIn.className = "pq-vd-in pq-vd-price-in";
+        bpIn.min = "1";
+        bpIn.max = String(MAX_PRICE);
+        bpIn.placeholder = "輸入統一單價";
+        bpIn.value = state.sellBatchPrice;
+        bpIn.dataset.pqFocusKey = "vd-sell-batch-p";
+        bpIn.addEventListener("input", () => { state.sellBatchPrice = bpIn.value; });
+
+        const applyAllBtn = document.createElement("button");
+        applyAllBtn.type = "button";
+        applyAllBtn.className = "pq-vd-pill is-ok";
+        applyAllBtn.textContent = `套用到已選 ${pickedCount} 項`;
+        applyAllBtn.addEventListener("click", () => {
+          const p = Math.floor(Number(state.sellBatchPrice) || 0);
+          if (p < 1) { setStatus("請先輸入大於 0 的統一單價", "warn", 2500); return; }
+          state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, Object.keys(state.sellPicked), p);
+          setStatus(`已將已選 ${pickedCount} 項商品統一設價為 ${p.toLocaleString()} z`, "ok", 2500);
+        });
+
+        const applyMktBtn = document.createElement("button");
+        applyMktBtn.type = "button";
+        applyMktBtn.className = "pq-vd-pill is-active";
+        applyMktBtn.textContent = "全套用各自市價 (-1z)";
+        applyMktBtn.title = "依已查到的市價，把所有已選商品設為全服最低價 -1z";
+        applyMktBtn.addEventListener("click", () => {
+          const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
+          let updated = 0;
+          const next = { ...state.sellPicked };
+          for (const uidStr of Object.keys(next)) {
+            const it = cartByUid.get(Number(uidStr));
+            if (!it) continue;
+            const mktKey = `${it.itemId}:${Number(it.refine) || 0}:${getSocketedCardIds(it).length}`;
+            const minP = state.sellMarketCache[mktKey]?.stats?.min;
+            if (minP && minP > 1) {
+              next[uidStr] = { ...next[uidStr], price: Math.max(1, minP - 1) };
+              updated += 1;
+            }
+          }
+          if (!updated) {
+            setStatus("尚未查到市價，請先點「批次查已選市價」", "warn", 3000);
+            return;
+          }
+          state.sellPicked = next;
+          setStatus(`已依市價 (-1z) 更新 ${updated} 項商品定價`, "ok", 2500);
+        });
+
+        batchRow.append(bLbl, bpIn, applyAllBtn, applyMktBtn);
+        topBar.append(batchRow);
+      }
 
       if (state.sellTemplates.length > 0) {
         const tplStrip = document.createElement("div");
@@ -3182,93 +3388,284 @@
       }
       card.append(topBar);
 
-      // Cart items list for pricing
+      // Cart items list for pricing (grouped by identical spec or flat)
       const scroll = document.createElement("div");
       scroll.className = "pq-vd-scroll";
-      const nativePrices = loadNativeVendPrices(state.charId);
-      const vendableItems = filterAndSortItems(
-        (snap.cart?.items || []).filter((it) => !it.locked && !getItemMeta(it.itemId, state.catalogs).noTrade),
-        { query: state.sellQuery, category: state.sellCategory, catalogs: state.catalogs, keyField: "uid" },
-      );
+
+      const renderSingleSellRow = (e) => {
+        const it = e.item;
+        const cfg = state.sellPicked[it.uid];
+        const isPicked = Boolean(cfg);
+        const mktKey = `${it.itemId}:${e.refine}:${e.cardNames.length}`;
+        const mkt = state.sellMarketCache[mktKey];
+
+        const row = document.createElement("div");
+        row.className = `pq-vd-setup-row${isPicked ? " is-picked" : ""}`;
+
+        const top = document.createElement("div");
+        top.className = "pq-vd-setup-top";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = isPicked;
+        cb.disabled = !isPicked && pickedCount >= maxSlots;
+        cb.addEventListener("change", () => {
+          if (isPicked) {
+            delete state.sellPicked[it.uid];
+          } else if (Object.keys(state.sellPicked).length < maxSlots) {
+            const savedPrice = nativePrices[itemPriceSig(it, state.catalogs)] || "";
+            state.sellPicked[it.uid] = { qty: it.qty, price: savedPrice };
+          }
+          renderShell();
+        });
+
+        const nm = document.createElement("span");
+        nm.className = "pq-vd-item-name";
+        nm.textContent = `${e.label} ×${it.qty}`;
+        nm.addEventListener("click", () => openDetailModal(it));
+
+        const chkBtn = document.createElement("button");
+        chkBtn.type = "button";
+        chkBtn.className = "pq-vd-pill";
+        chkBtn.style.marginLeft = "auto";
+        chkBtn.disabled = Boolean(mkt?.loading);
+        chkBtn.textContent = mkt?.loading ? "查價中…" : "查市價";
+        chkBtn.addEventListener("click", () => void lookupItemMarketPrice(it));
+
+        top.append(cb, makeItemIconEl(it.itemId), nm);
+        if (e.cardNames.length > 0) {
+          const cTag = document.createElement("span");
+          cTag.className = "pq-vd-tag is-card";
+          cTag.textContent = e.cardNames.join("／");
+          top.append(cTag);
+        }
+        top.append(chkBtn);
+        row.append(top);
+
+        if (mkt && !mkt.loading) {
+          const hint = document.createElement("div");
+          hint.className = "pq-vd-mkt-hint";
+          if (mkt.stats) {
+            hint.innerHTML = `<span>全服最低 <b style="color:var(--pq-vd-ok)">${mkt.stats.min.toLocaleString()} z</b></span>`
+              + `<span>· 中位 ${mkt.stats.median.toLocaleString()} z（${mkt.stats.listingCount} 筆 / ${mkt.stats.totalQty.toLocaleString()} 件）</span>`;
+            const applyPrice = (val) => {
+              const p = Math.max(1, Math.min(MAX_PRICE, Math.floor(val)));
+              if (!state.sellPicked[it.uid]) {
+                if (Object.keys(state.sellPicked).length >= maxSlots) return;
+                state.sellPicked[it.uid] = { qty: it.qty, price: p };
+              } else {
+                state.sellPicked[it.uid].price = p;
+              }
+              renderShell();
+            };
+            const bEq = document.createElement("button");
+            bEq.type = "button"; bEq.className = "pq-vd-pill"; bEq.textContent = "同低價";
+            bEq.addEventListener("click", () => applyPrice(mkt.stats.min));
+            const bM1 = document.createElement("button");
+            bM1.type = "button"; bM1.className = "pq-vd-pill is-ok"; bM1.textContent = "-1z";
+            bM1.addEventListener("click", () => applyPrice(mkt.stats.min - 1));
+            const bM1p = document.createElement("button");
+            bM1p.type = "button"; bM1p.className = "pq-vd-pill"; bM1p.textContent = "-1%";
+            bM1p.addEventListener("click", () => applyPrice(Math.floor(mkt.stats.min * 0.99)));
+            hint.append(bEq, bM1, bM1p);
+          } else {
+            hint.textContent = mkt.error || "目前無同規格在售";
+          }
+          row.append(hint);
+        }
+
+        if (isPicked) {
+          const ctrl = document.createElement("div");
+          ctrl.className = "pq-vd-setup-controls";
+          const qLbl = document.createElement("span"); qLbl.textContent = "數量";
+          const qIn = document.createElement("input");
+          qIn.type = "number";
+          qIn.className = "pq-vd-in pq-vd-qty-in";
+          qIn.min = "1"; qIn.max = String(it.qty);
+          qIn.value = String(cfg.qty);
+          qIn.dataset.pqFocusKey = `vd-sq-${it.uid}`;
+          qIn.addEventListener("input", () => {
+            cfg.qty = Math.max(1, Math.min(it.qty, Math.floor(Number(qIn.value) || 1)));
+            renderShell({ preserveFocusKey: `vd-sq-${it.uid}` });
+          });
+
+          const pLbl = document.createElement("span"); pLbl.textContent = "單價";
+          const pIn = document.createElement("input");
+          pIn.type = "number";
+          pIn.className = "pq-vd-in pq-vd-price-in";
+          pIn.min = "1"; pIn.max = String(MAX_PRICE);
+          pIn.placeholder = "Zeny";
+          pIn.value = cfg.price ? String(cfg.price) : "";
+          pIn.dataset.pqFocusKey = `vd-sp-${it.uid}`;
+          pIn.addEventListener("input", () => {
+            cfg.price = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
+            renderShell({ preserveFocusKey: `vd-sp-${it.uid}` });
+          });
+
+          ctrl.append(qLbl, qIn, pLbl, pIn);
+          for (const [lbl, add] of [["+1萬", 10000], ["+10萬", 100000], ["+100萬", 1000000]]) {
+            const qb = document.createElement("button");
+            qb.type = "button";
+            qb.className = "pq-vd-pill";
+            qb.textContent = lbl;
+            qb.addEventListener("click", () => {
+              cfg.price = Math.min(MAX_PRICE, (Number(cfg.price) || 0) + add);
+              renderShell();
+            });
+            ctrl.append(qb);
+          }
+          const subTax = computeVendTax([{ qty: cfg.qty, price: cfg.price }]);
+          if (subTax.total > 0) {
+            const subSp = document.createElement("span");
+            subSp.className = "pq-vd-dim";
+            subSp.style.marginLeft = "auto";
+            subSp.textContent = `實收 ${formatZenyShort(subTax.received)} z${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
+            ctrl.append(subSp);
+          }
+          row.append(ctrl);
+        }
+        return row;
+      };
 
       if (!vendableItems.length) {
         scroll.innerHTML = '<div class="pq-vd-empty">手推車裡沒有可擺攤的商品（已上鎖或不可交易物品已自動排除）。</div>';
-      } else {
+      } else if (state.sellGroupBySpec) {
+        const groups = groupSellEntries(vendableItems);
         const frag = document.createDocumentFragment();
-        for (const e of vendableItems) {
-          const it = e.item;
-          const cfg = state.sellPicked[it.uid];
-          const isPicked = Boolean(cfg);
-          const mktKey = `${it.itemId}:${e.refine}:${e.cardNames.length}`;
+        for (const g of groups) {
+          if (g.entries.length === 1) {
+            frag.append(renderSingleSellRow(g.entries[0]));
+            continue;
+          }
+          const sample = g.entries[0];
+          const pickedInGrp = g.entries.filter((e) => Object.prototype.hasOwnProperty.call(state.sellPicked, e.item.uid));
+          const selCnt = pickedInGrp.length;
+          const otherCnt = pickedCount - selCnt;
+          const maxCanSelect = Math.max(0, Math.min(g.entries.length, maxSlots - otherCnt));
+          const defaultPrice = nativePrices[itemPriceSig(sample.item, state.catalogs)] || "";
+          const mktKey = `${sample.item.itemId}:${sample.refine}:${sample.cardNames.length}`;
           const mkt = state.sellMarketCache[mktKey];
+          const expanded = state.sellExpandedGroups.has(g.specKey);
 
           const row = document.createElement("div");
-          row.className = `pq-vd-setup-row${isPicked ? " is-picked" : ""}`;
+          row.className = `pq-vd-setup-row${selCnt > 0 ? " is-picked" : ""}`;
 
           const top = document.createElement("div");
           top.className = "pq-vd-setup-top";
-          const cb = document.createElement("input");
-          cb.type = "checkbox";
-          cb.checked = isPicked;
-          cb.disabled = !isPicked && pickedCount >= maxSlots;
-          cb.addEventListener("change", () => {
-            if (isPicked) {
-              delete state.sellPicked[it.uid];
-            } else if (Object.keys(state.sellPicked).length < maxSlots) {
-              const savedPrice = nativePrices[itemPriceSig(it, state.catalogs)] || "";
-              state.sellPicked[it.uid] = { qty: it.qty, price: savedPrice };
-            }
+
+          const gCb = document.createElement("input");
+          gCb.type = "checkbox";
+          gCb.checked = selCnt > 0;
+          gCb.indeterminate = selCnt > 0 && selCnt < maxCanSelect;
+          gCb.disabled = selCnt === 0 && maxCanSelect === 0;
+          gCb.addEventListener("change", () => {
+            state.sellPicked = setSellGroupSelection(
+              state.sellPicked,
+              g.entries,
+              selCnt > 0 ? 0 : maxCanSelect,
+              maxSlots,
+              defaultPrice,
+            );
             renderShell();
           });
 
-          const nm = document.createElement("span");
-          nm.className = "pq-vd-item-name";
-          nm.textContent = `${e.label} ×${it.qty}`;
-          nm.addEventListener("click", () => openDetailModal(it));
+          const togBtn = document.createElement("button");
+          togBtn.type = "button";
+          togBtn.className = "pq-vd-group-toggle";
+          togBtn.style.flex = "0 1 auto";
+          togBtn.append(
+            document.createTextNode(expanded ? "▾" : "▸"),
+            makeItemIconEl(g.itemId),
+            document.createTextNode(g.label),
+          );
+          togBtn.addEventListener("click", () => {
+            if (expanded) state.sellExpandedGroups.delete(g.specKey);
+            else state.sellExpandedGroups.add(g.specKey);
+            renderShell();
+          });
+
+          const cntTag = document.createElement("span");
+          cntTag.className = `pq-vd-tag${selCnt > 0 ? " is-ok" : ""}`;
+          cntTag.textContent = selCnt > 0 ? `已選 ${selCnt} / ${g.entries.length} 件` : `共 ${g.entries.length} 件`;
+
+          top.append(gCb, togBtn, cntTag);
+          if (g.cardNames.length > 0) {
+            const cTag = document.createElement("span");
+            cTag.className = "pq-vd-tag is-card";
+            cTag.textContent = g.cardNames.join("／");
+            top.append(cTag);
+          }
+
+          // Quick +/-/選滿 buttons right on the group header!
+          const stepWrap = document.createElement("div");
+          stepWrap.className = "pq-vd-card-tools";
+          stepWrap.style.marginLeft = "auto";
+
+          const bMinus = document.createElement("button");
+          bMinus.type = "button"; bMinus.className = "pq-vd-pill"; bMinus.textContent = "−";
+          bMinus.disabled = selCnt <= 0;
+          bMinus.title = "減少 1 件";
+          bMinus.addEventListener("click", () => {
+            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, selCnt - 1, maxSlots, defaultPrice);
+            renderShell();
+          });
+
+          const bPlus = document.createElement("button");
+          bPlus.type = "button"; bPlus.className = "pq-vd-pill"; bPlus.textContent = "+";
+          bPlus.disabled = selCnt >= maxCanSelect;
+          bPlus.title = "增加 1 件";
+          bPlus.addEventListener("click", () => {
+            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, selCnt + 1, maxSlots, defaultPrice);
+            renderShell();
+          });
+
+          const bFill = document.createElement("button");
+          bFill.type = "button";
+          bFill.className = `pq-vd-pill${selCnt === maxCanSelect && maxCanSelect > 0 ? " is-active" : ""}`;
+          bFill.textContent = selCnt === maxCanSelect && maxCanSelect > 0 ? "全取消" : `選滿 (${maxCanSelect})`;
+          bFill.disabled = maxCanSelect === 0 && selCnt === 0;
+          bFill.addEventListener("click", () => {
+            const nextCount = selCnt === maxCanSelect ? 0 : maxCanSelect;
+            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, nextCount, maxSlots, defaultPrice);
+            renderShell();
+          });
 
           const chkBtn = document.createElement("button");
           chkBtn.type = "button";
           chkBtn.className = "pq-vd-pill";
-          chkBtn.style.marginLeft = "auto";
           chkBtn.disabled = Boolean(mkt?.loading);
           chkBtn.textContent = mkt?.loading ? "查價中…" : "查市價";
-          chkBtn.addEventListener("click", () => void lookupItemMarketPrice(it));
+          chkBtn.addEventListener("click", () => void lookupItemMarketPrice(sample.item));
 
-          top.append(cb, makeItemIconEl(it.itemId), nm);
-          if (e.cardNames.length > 0) {
-            const cTag = document.createElement("span");
-            cTag.className = "pq-vd-tag is-card";
-            cTag.textContent = e.cardNames.join("／");
-            top.append(cTag);
-          }
-          top.append(chkBtn);
+          stepWrap.append(bMinus, bPlus, bFill, chkBtn);
+          top.append(stepWrap);
           row.append(top);
 
+          // Market price hint (1 click sets price for ALL selected copies in group, or auto-selects up to maxCanSelect!)
           if (mkt && !mkt.loading) {
             const hint = document.createElement("div");
             hint.className = "pq-vd-mkt-hint";
             if (mkt.stats) {
               hint.innerHTML = `<span>全服最低 <b style="color:var(--pq-vd-ok)">${mkt.stats.min.toLocaleString()} z</b></span>`
                 + `<span>· 中位 ${mkt.stats.median.toLocaleString()} z（${mkt.stats.listingCount} 筆 / ${mkt.stats.totalQty.toLocaleString()} 件）</span>`;
-              const applyPrice = (val) => {
+              const applyGrpPrice = (val) => {
                 const p = Math.max(1, Math.min(MAX_PRICE, Math.floor(val)));
-                if (!state.sellPicked[it.uid]) {
-                  if (Object.keys(state.sellPicked).length >= maxSlots) return;
-                  state.sellPicked[it.uid] = { qty: it.qty, price: p };
-                } else {
-                  state.sellPicked[it.uid].price = p;
+                let next = state.sellPicked;
+                if (selCnt === 0 && maxCanSelect > 0) {
+                  next = setSellGroupSelection(next, g.entries, maxCanSelect, maxSlots, p);
                 }
+                const uids = g.entries.map((e) => e.item.uid).filter((u) => Object.prototype.hasOwnProperty.call(next, u));
+                state.sellPicked = applyBatchPriceToSellPicked(next, uids, p);
                 renderShell();
               };
               const bEq = document.createElement("button");
               bEq.type = "button"; bEq.className = "pq-vd-pill"; bEq.textContent = "同低價";
-              bEq.addEventListener("click", () => applyPrice(mkt.stats.min));
+              bEq.addEventListener("click", () => applyGrpPrice(mkt.stats.min));
               const bM1 = document.createElement("button");
               bM1.type = "button"; bM1.className = "pq-vd-pill is-ok"; bM1.textContent = "-1z";
-              bM1.addEventListener("click", () => applyPrice(mkt.stats.min - 1));
+              bM1.addEventListener("click", () => applyGrpPrice(mkt.stats.min - 1));
               const bM1p = document.createElement("button");
               bM1p.type = "button"; bM1p.className = "pq-vd-pill"; bM1p.textContent = "-1%";
-              bM1p.addEventListener("click", () => applyPrice(Math.floor(mkt.stats.min * 0.99)));
+              bM1p.addEventListener("click", () => applyGrpPrice(Math.floor(mkt.stats.min * 0.99)));
               hint.append(bEq, bM1, bM1p);
             } else {
               hint.textContent = mkt.error || "目前無同規格在售";
@@ -3276,58 +3673,84 @@
             row.append(hint);
           }
 
-          if (isPicked) {
+          // Group unified pricing bar (one price input updates ALL selected items in this group at once!)
+          if (selCnt > 0) {
+            const groupUids = pickedInGrp.map((e) => e.item.uid);
+            const firstPrice = Number(state.sellPicked[groupUids[0]]?.price) || 0;
+            const allSamePrice = groupUids.every((u) => (Number(state.sellPicked[u]?.price) || 0) === firstPrice);
+
             const ctrl = document.createElement("div");
             ctrl.className = "pq-vd-setup-controls";
-            const qLbl = document.createElement("span"); qLbl.textContent = "數量";
-            const qIn = document.createElement("input");
-            qIn.type = "number";
-            qIn.className = "pq-vd-in pq-vd-qty-in";
-            qIn.min = "1"; qIn.max = String(it.qty);
-            qIn.value = String(cfg.qty);
-            qIn.dataset.pqFocusKey = `vd-sq-${it.uid}`;
-            qIn.addEventListener("input", () => {
-              cfg.qty = Math.max(1, Math.min(it.qty, Math.floor(Number(qIn.value) || 1)));
-              renderShell({ preserveFocusKey: `vd-sq-${it.uid}` });
+
+            const cntLbl = document.createElement("span");
+            cntLbl.textContent = "上架件數";
+            const cntIn = document.createElement("input");
+            cntIn.type = "number";
+            cntIn.className = "pq-vd-in pq-vd-qty-in";
+            cntIn.min = "0";
+            cntIn.max = String(maxCanSelect);
+            cntIn.value = String(selCnt);
+            cntIn.dataset.pqFocusKey = `vd-gc-${g.specKey}`;
+            cntIn.addEventListener("input", () => {
+              const v = Math.max(0, Math.min(maxCanSelect, Math.floor(Number(cntIn.value) || 0)));
+              state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, v, maxSlots, firstPrice || defaultPrice);
+              renderShell({ preserveFocusKey: `vd-gc-${g.specKey}` });
             });
 
-            const pLbl = document.createElement("span"); pLbl.textContent = "單價";
+            const pLbl = document.createElement("span");
+            pLbl.textContent = "每件單價";
             const pIn = document.createElement("input");
             pIn.type = "number";
             pIn.className = "pq-vd-in pq-vd-price-in";
-            pIn.min = "1"; pIn.max = String(MAX_PRICE);
-            pIn.placeholder = "Zeny";
-            pIn.value = cfg.price ? String(cfg.price) : "";
-            pIn.dataset.pqFocusKey = `vd-sp-${it.uid}`;
+            pIn.min = "1";
+            pIn.max = String(MAX_PRICE);
+            pIn.placeholder = allSamePrice ? "統一單價 Zeny" : "（各件不同價）";
+            pIn.value = allSamePrice && firstPrice > 0 ? String(firstPrice) : "";
+            pIn.dataset.pqFocusKey = `vd-gp-${g.specKey}`;
             pIn.addEventListener("input", () => {
-              cfg.price = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
-              renderShell({ preserveFocusKey: `vd-sp-${it.uid}` });
+              const p = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
+              state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, groupUids, p);
+              renderShell({ preserveFocusKey: `vd-gp-${g.specKey}` });
             });
 
-            ctrl.append(qLbl, qIn, pLbl, pIn);
+            ctrl.append(cntLbl, cntIn, pLbl, pIn);
             for (const [lbl, add] of [["+1萬", 10000], ["+10萬", 100000], ["+100萬", 1000000]]) {
               const qb = document.createElement("button");
               qb.type = "button";
               qb.className = "pq-vd-pill";
               qb.textContent = lbl;
               qb.addEventListener("click", () => {
-                cfg.price = Math.min(MAX_PRICE, (Number(cfg.price) || 0) + add);
+                const nextP = Math.min(MAX_PRICE, (allSamePrice ? firstPrice : 0) + add);
+                state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, groupUids, nextP);
                 renderShell();
               });
               ctrl.append(qb);
             }
-            const subTax = computeVendTax([{ qty: cfg.qty, price: cfg.price }]);
+
+            const grpLines = groupUids.map((u) => state.sellPicked[u]);
+            const subTax = computeVendTax(grpLines);
             if (subTax.total > 0) {
               const subSp = document.createElement("span");
               subSp.className = "pq-vd-dim";
               subSp.style.marginLeft = "auto";
-              subSp.textContent = `實收 ${formatZenyShort(subTax.received)} z${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
+              subSp.textContent = `小計實收 ${formatZenyShort(subTax.received)} z${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
               ctrl.append(subSp);
             }
             row.append(ctrl);
           }
+
+          if (expanded) {
+            const gb = document.createElement("div");
+            gb.className = "pq-vd-group-body";
+            for (const e of g.entries) gb.append(renderSingleSellRow(e));
+            row.append(gb);
+          }
           frag.append(row);
         }
+        scroll.append(frag);
+      } else {
+        const frag = document.createDocumentFragment();
+        for (const e of vendableItems) frag.append(renderSingleSellRow(e));
         scroll.append(frag);
       }
       card.append(scroll);

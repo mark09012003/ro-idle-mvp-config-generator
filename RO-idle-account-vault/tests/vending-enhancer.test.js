@@ -156,3 +156,33 @@ test("getCartRentFee and getReturnCartBlocker enforce Kafra cart rental and retu
   assert.match(V.getReturnCartBlocker({ cart: { items: [] }, buyStore: { title: "b" } }), /收購商店/);
   assert.equal(V.getReturnCartBlocker({ cart: { items: [] } }), "");
 });
+
+test("groupSellEntries, setSellGroupSelection, and applyBatchPriceToSellPicked enable 1-click multi-weapon setup", () => {
+  const cartItems = [
+    { uid: 1, itemId: 1201, qty: 1, refine: 0 },
+    { uid: 2, itemId: 1201, qty: 1, refine: 0 },
+    { uid: 3, itemId: 1201, qty: 1, refine: 0 },
+    { uid: 4, itemId: 1201, qty: 1, refine: 7 }, // different refine -> separate group
+    { uid: 5, itemId: 1201, qty: 1, refine: 0, cards: [4001] }, // carded -> separate group
+  ];
+  const entries = V.filterAndSortItems(cartItems, { catalogs: mockCatalogs, keyField: "uid" });
+  const groups = V.groupSellEntries(entries);
+  assert.equal(groups.length, 3);
+  const plainGroup = groups.find((g) => g.entries.length === 3);
+  assert.ok(plainGroup);
+
+  // Already picked 1 other item (uid 4), maxSlots = 3 -> selecting plainGroup caps at 2 copies!
+  let picked = { 4: { qty: 1, price: 999999 } };
+  picked = V.setSellGroupSelection(picked, plainGroup.entries, 3, 3, 250000);
+  assert.equal(Object.keys(picked).length, 3);
+  assert.equal(picked[4].price, 999999);
+  assert.equal(picked[1].price, 250000);
+  assert.equal(picked[2].price, 250000);
+
+  // Batch price update applies to all selected copies in plainGroup at once
+  picked = V.applyBatchPriceToSellPicked(picked, [1, 2, 3], 300000);
+  assert.equal(picked[1].price, 300000);
+  assert.equal(picked[2].price, 300000);
+  assert.equal(picked[3], undefined);
+  assert.equal(picked[4].price, 999999);
+});
