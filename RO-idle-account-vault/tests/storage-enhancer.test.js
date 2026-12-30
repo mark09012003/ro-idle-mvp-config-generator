@@ -308,3 +308,34 @@ test("toItemIconBlob & collectItemIconEntriesFromPack handle Blob, ArrayBuffer, 
   assert.deepEqual(new Uint8Array(await artEntries.get("collection:900042")().arrayBuffer()), pngC);
   assert.deepEqual(new Uint8Array(await artEntries.get("card:4140")().arrayBuffer()), pngD);
 });
+
+test("filterBagDepositAllEntries excludes locked items and configured supplies while keeping unlocked non-supplies", () => {
+  const supplyIds = SE.collectSupplyItemIds({
+    hpPotion: { enabled: true, items: [501] },
+    autoBuy: { wings: true, glass: true },
+  });
+  assert.equal(supplyIds.has(501), true);
+  assert.equal(supplyIds.has(601), true);
+  assert.equal(supplyIds.has(602), true);
+  assert.equal(supplyIds.has(611), true);
+
+  const guard = { lock: [756], fav: [7053], on: ["card"], off: [] };
+  const bagItems = [
+    { uid: 1, itemId: 501, qty: 20 },                  // configured supply -> skip
+    { uid: 2, itemId: 601, qty: 10 },                  // autoBuy wings supply -> skip
+    { uid: 3, itemId: 756, qty: 5 },                   // guard.lock (strong locked) -> skip
+    { uid: 4, itemId: 1201, qty: 1, locked: true },    // item.locked -> skip
+    { uid: 5, itemId: 1201, qty: 1, locked: false },   // unlocked gear -> pick
+    { uid: 6, itemId: 4001, qty: 1, locked: false },   // unlocked card (soft auto-guard only) -> pick
+    { uid: 7, itemId: 7053, qty: 30 },                 // fav (not locked, not supply) -> pick
+  ];
+  const entries = SE.filterAndSortStorageItems(bagItems, {
+    keyField: "uid",
+    sortBy: "id",
+    guard,
+    catalogs: mockCatalogs,
+    supplyIds,
+  });
+  const picked = SE.filterBagDepositAllEntries(entries);
+  assert.deepEqual(picked.map((e) => e.key).sort((a, b) => a - b), [5, 6, 7]);
+});

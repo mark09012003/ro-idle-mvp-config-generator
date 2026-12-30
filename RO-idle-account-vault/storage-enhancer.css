@@ -453,10 +453,18 @@ html.night .pq-st-shell {
   max-width: 100%;
 }
 
+.pq-st-search-group {
+  flex: 1 1 240px;
+  min-width: 180px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .pq-st-search-wrap {
   position: relative;
-  flex: 1 1 200px;
-  min-width: 150px;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
 }
 
@@ -476,6 +484,10 @@ html.night .pq-st-shell {
   cursor: pointer;
   font-size: 11px;
   padding: 2px 4px;
+}
+
+.pq-st-search-clr[hidden] {
+  display: none;
 }
 
 .pq-st-quick-filters,
@@ -1414,10 +1426,14 @@ html.night .pq-st-shell {
   .pq-st-mail-form {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pq-st-search-wrap {
+  .pq-st-search-group {
     flex: 1 1 100%;
     min-width: 0;
     width: 100%;
+  }
+  .pq-st-search-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .pq-st-mail-filters > select,
   .pq-st-filter-top > select {

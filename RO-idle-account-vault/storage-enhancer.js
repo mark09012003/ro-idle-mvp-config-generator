@@ -300,6 +300,13 @@
     for (const id of (config.autoBuy?.quivers || [])) {
       if (id != null) set.add(Number(id));
     }
+    if (config.autoBuy?.wings) {
+      set.add(FLY_WING_ID);
+      set.add(BUTTERFLY_WING_ID);
+    }
+    if (config.autoBuy?.glass) {
+      set.add(611);
+    }
     for (const slot of [config.hpPotion, config.spPotion, config.buffPotion]) {
       if (slot?.enabled && Array.isArray(slot.items)) {
         for (const id of slot.items) if (id != null) set.add(Number(id));
@@ -698,6 +705,10 @@
         || (a.key - b.key);
     });
     return enriched;
+  }
+
+  function filterBagDepositAllEntries(entries) {
+    return (entries || []).filter((e) => Boolean(e) && !e.isSupply && !e.isStrongLocked && !e.item?.locked);
   }
 
   function groupStorageEntries(entries) {
@@ -1254,6 +1265,7 @@
     pickRangeSelection,
     listPurifiableOres,
     filterAndSortStorageItems,
+    filterBagDepositAllEntries,
     groupStorageEntries,
     listMailableEntries,
     planNextStorageMailWave,
@@ -1333,6 +1345,7 @@
     mobilePane: "storage", // "bag" | "storage" on narrow screens
     // Shared storage filters
     query: "",
+    queryDraft: "",
     category: "all",
     favOnly: false,
     lockFilter: "all",
@@ -1354,6 +1367,7 @@
     mailNote: readLs(LS_MAIL_NOTE, ""),
     mailIncludeStorage: readLs(LS_MAIL_INCLUDE_STORAGE, "1") !== "0",
     mailQuery: "",
+    mailQueryDraft: "",
     mailSource: "all",
     mailCategory: "all",
     mailFavOnly: false,
@@ -2651,7 +2665,7 @@
       const b = document.createElement("span");
       b.className = "pq-st-tag is-accent";
       b.textContent = "補給";
-      b.title = "掛機補給設定用到的道具（全選非補給時會自動跳過）";
+      b.title = "掛機補給設定用到的道具（全選時會自動跳過）";
       topLine.append(b);
     }
     main.append(topLine);
@@ -2932,6 +2946,88 @@
     container.append(frag);
   }
 
+  function buildSearchBar({
+    draftValue = "",
+    activeQuery = "",
+    placeholder = "",
+    focusKey = "",
+    onDraftChange,
+    onCommit,
+    onClear,
+  }) {
+    const group = document.createElement("div");
+    group.className = "pq-st-search-group";
+
+    const wrap = document.createElement("div");
+    wrap.className = "pq-st-search-wrap";
+
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.enterKeyHint = "search";
+    inp.autocomplete = "off";
+    inp.spellcheck = false;
+    inp.className = "pq-st-in pq-st-search";
+    inp.placeholder = placeholder;
+    inp.value = draftValue;
+    if (focusKey) inp.dataset.pqFocusKey = focusKey;
+
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "pq-st-search-clr";
+    clr.textContent = "✕";
+    clr.title = "清除搜尋";
+    clr.hidden = !draftValue;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pq-st-btn is-primary";
+    btn.textContent = "搜尋";
+
+    let composing = false;
+    const syncClearBtn = () => {
+      clr.hidden = !inp.value;
+    };
+
+    inp.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    inp.addEventListener("compositionend", () => {
+      composing = false;
+      onDraftChange?.(inp.value);
+      syncClearBtn();
+      if (inp.value === "" && activeQuery !== "") {
+        onClear?.();
+      }
+    });
+    inp.addEventListener("input", () => {
+      onDraftChange?.(inp.value);
+      syncClearBtn();
+      if (!composing && inp.value === "" && activeQuery !== "") {
+        onClear?.();
+      }
+    });
+    inp.addEventListener("keydown", (e) => {
+      if (e.isComposing || composing || e.keyCode === 229) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onCommit?.(inp.value);
+      } else if (e.key === "Escape" && (inp.value || activeQuery)) {
+        e.preventDefault();
+        onClear?.();
+      }
+    });
+    clr.addEventListener("click", () => {
+      onClear?.();
+    });
+    btn.addEventListener("click", () => {
+      onCommit?.(inp.value);
+    });
+
+    wrap.append(inp, clr);
+    group.append(wrap, btn);
+    return group;
+  }
+
   function renderStorageWorkspace(parent) {
     const snap = state.snapshot;
     const st = state.storage;
@@ -3040,30 +3136,23 @@
     const fTop = document.createElement("div");
     fTop.className = "pq-st-filter-top";
 
-    const searchWrap = document.createElement("div");
-    searchWrap.className = "pq-st-search-wrap";
-    const searchIn = document.createElement("input");
-    searchIn.type = "search";
-    searchIn.className = "pq-st-in pq-st-search";
-    searchIn.placeholder = "搜尋道具名稱、ID、插卡名、+精煉、洞數…";
-    searchIn.value = state.query;
-    searchIn.dataset.pqFocusKey = "storage-search";
-    searchIn.addEventListener("input", () => {
-      state.query = searchIn.value;
-      renderMountedShells({ preserveFocusKey: "storage-search" });
-    });
-    searchWrap.append(searchIn);
-    if (state.query) {
-      const clr = document.createElement("button");
-      clr.type = "button";
-      clr.className = "pq-st-search-clr";
-      clr.textContent = "✕";
-      clr.addEventListener("click", () => {
+    const searchBar = buildSearchBar({
+      draftValue: state.queryDraft,
+      activeQuery: state.query,
+      placeholder: "搜尋道具名稱、ID、插卡名、+精煉、洞數（按 Enter 或點搜尋）…",
+      focusKey: "storage-search",
+      onDraftChange: (v) => { state.queryDraft = v; },
+      onCommit: (v) => {
+        state.queryDraft = v;
+        state.query = String(v || "").trim();
+        renderMountedShells({ preserveFocusKey: "storage-search" });
+      },
+      onClear: () => {
+        state.queryDraft = "";
         state.query = "";
-        renderMountedShells();
-      });
-      searchWrap.append(clr);
-    }
+        renderMountedShells({ preserveFocusKey: "storage-search" });
+      },
+    });
 
     const sortSel = document.createElement("select");
     sortSel.className = "pq-st-in pq-st-sel";
@@ -3125,7 +3214,7 @@
       }, "把相同名稱的裝備或道具折疊成同一組（比照工具頁）")
     );
 
-    fTop.append(searchWrap, sortSel, quickFilters);
+    fTop.append(searchBar, sortSel, quickFilters);
 
     const catRow = document.createElement("div");
     catRow.className = "pq-st-cats";
@@ -3171,15 +3260,15 @@
     const bagTools = document.createElement("div");
     bagTools.className = "pq-st-pane-tools";
 
-    const nonSupplyBag = bagEntries.filter((e) => !e.isSupply);
-    const pickNonSupBtn = document.createElement("button");
-    pickNonSupBtn.type = "button";
-    pickNonSupBtn.className = "pq-st-mini-pill";
-    pickNonSupBtn.textContent = "全選非補給";
-    pickNonSupBtn.title = "勾選目前顯示的所有非補給道具（跳過藥水、箭矢、翅膀等，最多 100 項）";
-    pickNonSupBtn.disabled = !canAct || state.busy || nonSupplyBag.length === 0;
-    pickNonSupBtn.addEventListener("click", () => {
-      for (const e of nonSupplyBag) {
+    const eligibleAllBag = filterBagDepositAllEntries(bagEntries);
+    const pickAllBagBtn = document.createElement("button");
+    pickAllBagBtn.type = "button";
+    pickAllBagBtn.className = "pq-st-mini-pill";
+    pickAllBagBtn.textContent = "全選";
+    pickAllBagBtn.title = "勾選目前顯示的所有非鎖定且非已設定補給道具（自動跳過已上鎖與掛機補給，最多 100 項）";
+    pickAllBagBtn.disabled = !canAct || state.busy || eligibleAllBag.length === 0;
+    pickAllBagBtn.addEventListener("click", () => {
+      for (const e of eligibleAllBag) {
         if (Object.keys(state.depPicked).length >= MAX_BATCH_ITEMS && !(e.key in state.depPicked)) break;
         state.depPicked[e.key] = e.item.qty;
       }
@@ -3211,7 +3300,7 @@
     lockBagBtn.disabled = state.busy || bagEntries.length === 0;
     lockBagBtn.addEventListener("click", () => void runBulkLock("bag", bagEntries, true));
 
-    bagTools.append(pickNonSupBtn, invBagBtn, clearBagBtn, lockBagBtn);
+    bagTools.append(pickAllBagBtn, invBagBtn, clearBagBtn, lockBagBtn);
     bagHead.append(bagTitle, bagTools);
 
     const bagList = document.createElement("div");
@@ -3973,27 +4062,23 @@
     const mFilterBar = document.createElement("div");
     mFilterBar.className = "pq-st-mail-filters";
 
-    const mqWrap = document.createElement("div");
-    mqWrap.className = "pq-st-search-wrap";
-    const mqIn = document.createElement("input");
-    mqIn.type = "search";
-    mqIn.className = "pq-st-in pq-st-search";
-    mqIn.placeholder = "搜尋可寄道具名稱、ID、插卡名、+精煉、洞數…";
-    mqIn.value = state.mailQuery;
-    mqIn.dataset.pqFocusKey = "mail-search";
-    mqIn.addEventListener("input", () => {
-      state.mailQuery = mqIn.value;
-      renderMountedShells({ preserveFocusKey: "mail-search" });
+    const mqBar = buildSearchBar({
+      draftValue: state.mailQueryDraft,
+      activeQuery: state.mailQuery,
+      placeholder: "搜尋可寄道具名稱、ID、插卡名、+精煉、洞數（按 Enter 或點搜尋）…",
+      focusKey: "mail-search",
+      onDraftChange: (v) => { state.mailQueryDraft = v; },
+      onCommit: (v) => {
+        state.mailQueryDraft = v;
+        state.mailQuery = String(v || "").trim();
+        renderMountedShells({ preserveFocusKey: "mail-search" });
+      },
+      onClear: () => {
+        state.mailQueryDraft = "";
+        state.mailQuery = "";
+        renderMountedShells({ preserveFocusKey: "mail-search" });
+      },
     });
-    mqWrap.append(mqIn);
-    if (state.mailQuery) {
-      const mClr = document.createElement("button");
-      mClr.type = "button";
-      mClr.className = "pq-st-search-clr";
-      mClr.textContent = "✕";
-      mClr.addEventListener("click", () => { state.mailQuery = ""; renderMountedShells(); });
-      mqWrap.append(mClr);
-    }
 
     const mSrcSel = document.createElement("select");
     mSrcSel.className = "pq-st-in pq-st-sel";
@@ -4041,7 +4126,7 @@
       }, "同名裝備／道具折疊成同組，勾一次選整組")
     );
 
-    mFilterBar.append(mqWrap, mSrcSel, mSortSel, mQuickChips);
+    mFilterBar.append(mqBar, mSrcSel, mSortSel, mQuickChips);
 
     const mCatRow = document.createElement("div");
     mCatRow.className = "pq-st-mail-cat-bar";
