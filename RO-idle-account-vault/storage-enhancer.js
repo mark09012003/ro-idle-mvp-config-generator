@@ -1108,6 +1108,14 @@
   }
 
   const ITEM_ICON_PATH_RE = /^\/?client\/item\/(\d+)\.(png|webp|jpg|jpeg)$/i;
+  const ITEM_DETAIL_ART_PATH_RE = /^\/?client\/(collection|card)\/(\d+)\.(png|webp|jpg|jpeg)$/i;
+
+  function mimeFromImageExt(ext) {
+    const e = String(ext || "").toLowerCase();
+    if (e === "webp") return "image/webp";
+    if (e === "jpg" || e === "jpeg") return "image/jpeg";
+    return "image/png";
+  }
 
   function toItemIconBlob(raw, mimeType = "image/png") {
     if (!raw || typeof Blob === "undefined") return null;
@@ -1134,12 +1142,6 @@
 
   function collectItemIconEntriesFromPack({ baseRecord = null, watchEntries = [] } = {}) {
     const entries = new Map();
-    const mimeFromExt = (ext) => {
-      const e = String(ext || "").toLowerCase();
-      if (e === "webp") return "image/webp";
-      if (e === "jpg" || e === "jpeg") return "image/jpeg";
-      return "image/png";
-    };
 
     if (baseRecord && baseRecord.enabled !== false) {
       const rawSource = baseRecord.files ?? baseRecord.data ?? null;
@@ -1152,7 +1154,7 @@
         if (!m) continue;
         const id = Number(m[1]);
         if (!Number.isInteger(id) || id <= 0) continue;
-        const mime = mimeFromExt(m[2]);
+        const mime = mimeFromImageExt(m[2]);
         entries.set(id, () => toItemIconBlob(raw, mime));
       }
     }
@@ -1173,8 +1175,53 @@
         const start = Number(range[0]);
         const size = Number(range[1]);
         if (!Number.isFinite(start) || !Number.isFinite(size) || start < 0 || size <= 0) continue;
-        const mime = mimeFromExt(m[2]);
+        const mime = mimeFromImageExt(m[2]);
         entries.set(id, () => archive.slice(start, start + size, mime));
+      }
+    }
+    return entries;
+  }
+
+  function collectItemDetailArtEntriesFromPack({ baseRecord = null, watchEntries = [] } = {}) {
+    const entries = new Map(); // "collection:<id>" | "card:<id>" -> () => Blob | null
+
+    if (baseRecord && baseRecord.enabled !== false) {
+      const rawSource = baseRecord.files ?? baseRecord.data ?? null;
+      const pairs = rawSource instanceof Map
+        ? rawSource.entries()
+        : (rawSource && typeof rawSource === "object" ? Object.entries(rawSource) : []);
+      for (const [p, raw] of pairs) {
+        if (typeof p !== "string") continue;
+        const m = p.match(ITEM_DETAIL_ART_PATH_RE);
+        if (!m) continue;
+        const kind = m[1].toLowerCase();
+        const id = Number(m[2]);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        const mime = mimeFromImageExt(m[3]);
+        entries.set(`${kind}:${id}`, () => toItemIconBlob(raw, mime));
+      }
+    }
+
+    const sortedWatch = (Array.isArray(watchEntries) ? watchEntries : [])
+      .slice()
+      .sort((a, b) => String(a?.group || "").localeCompare(String(b?.group || "")));
+    for (const w of sortedWatch) {
+      const archive = w?.archive;
+      const table = w?.indexTable;
+      if (!archive || typeof archive.slice !== "function" || !table || typeof table !== "object") continue;
+      for (const [p, range] of Object.entries(table)) {
+        const m = String(p || "").match(ITEM_DETAIL_ART_PATH_RE);
+        if (!m) continue;
+        const kind = m[1].toLowerCase();
+        const id = Number(m[2]);
+        const key = `${kind}:${id}`;
+        if (!Number.isInteger(id) || id <= 0 || entries.has(key)) continue;
+        if (!Array.isArray(range) || range.length < 2) continue;
+        const start = Number(range[0]);
+        const size = Number(range[1]);
+        if (!Number.isFinite(start) || !Number.isFinite(size) || start < 0 || size <= 0) continue;
+        const mime = mimeFromImageExt(m[3]);
+        entries.set(key, () => archive.slice(start, start + size, mime));
       }
     }
     return entries;
@@ -1187,6 +1234,7 @@
     BUILTIN_CUSTOM_ITEMS,
     toItemIconBlob,
     collectItemIconEntriesFromPack,
+    collectItemDetailArtEntriesFromPack,
     mergeHeldItemsIntoMap,
     getItemMetaFromCatalog,
     classifyStorageCategory,
@@ -1276,8 +1324,10 @@
     watchManifest: {},
     iconPackPromise: null,
     iconPackMap: null,
+    detailArtPackMap: null,
     iconPackKey: "",
     iconUrlCache: new Map(),
+    detailArtUrlCache: new Map(),
     useNativeView: false,
     mode: "storage", // "storage" | "mail"
     mobilePane: "storage", // "bag" | "storage" on narrow screens
@@ -1400,18 +1450,22 @@
     for (const [id, url] of state.iconUrlCache.entries()) {
       if (!url) state.iconUrlCache.delete(id);
     }
+    for (const [k, url] of state.detailArtUrlCache.entries()) {
+      if (!url) state.detailArtUrlCache.delete(k);
+    }
   }
 
   async function loadLocalIconPack() {
     const key = Object.keys(state.watchManifest || {}).sort().join(",");
     if (state.iconPackPromise && state.iconPackKey === key) return state.iconPackPromise;
     state.iconPackKey = key;
+    const emptyPack = () => ({ icons: new Map(), detailArt: new Map() });
     const p = (async () => {
-      if (typeof indexedDB === "undefined") return new Map();
+      if (typeof indexedDB === "undefined") return emptyPack();
       try {
         if (typeof indexedDB.databases === "function") {
           const dbs = await indexedDB.databases().catch(() => null);
-          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) return new Map();
+          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) return emptyPack();
         }
         const records = await new Promise((resolve) => {
           let aborted = false;
@@ -1440,7 +1494,7 @@
             } catch { db.close(); resolve(null); }
           };
         });
-        if (!records || records.size === 0) return new Map();
+        if (!records || records.size === 0) return emptyPack();
 
         const baseRecord = records.get("current") || null;
         const watchEntries = [];
@@ -1463,15 +1517,18 @@
             }
           } catch {}
         }
-        return collectItemIconEntriesFromPack({ baseRecord, watchEntries });
+        const icons = collectItemIconEntriesFromPack({ baseRecord, watchEntries });
+        const detailArt = collectItemDetailArtEntriesFromPack({ baseRecord, watchEntries });
+        return { icons, detailArt };
       } catch {
-        return new Map();
+        return emptyPack();
       }
     })();
     state.iconPackPromise = p;
     const res = await p;
-    if (res.size > 0) {
-      state.iconPackMap = res;
+    if (res.icons.size > 0 || res.detailArt.size > 0) {
+      state.iconPackMap = res.icons;
+      state.detailArtPackMap = res.detailArt;
       clearNegativeIconCache();
     } else if (state.iconPackPromise === p) {
       state.iconPackPromise = null;
@@ -1507,8 +1564,83 @@
     const syncHit = resolveItemIconUrl(id);
     if (syncHit !== undefined) return syncHit || "";
     const pack = await loadLocalIconPack();
-    if (!pack || pack.size === 0) return "";
+    if (!pack?.icons?.size) return "";
     return resolveItemIconUrl(id) || "";
+  }
+
+  function resolveItemDetailArtUrl(itemId, isCard) {
+    const id = Number(itemId);
+    if (!id) return null;
+    const primaryKey = `${isCard ? "card" : "collection"}:${id}`;
+    if (state.detailArtUrlCache.has(primaryKey)) {
+      return state.detailArtUrlCache.get(primaryKey);
+    }
+    if (state.detailArtPackMap && (state.detailArtPackMap.size > 0 || (state.iconPackMap && state.iconPackMap.size > 0))) {
+      const candidates = isCard ? [`card:${id}`, `collection:${id}`] : [`collection:${id}`];
+      for (const k of candidates) {
+        const getter = state.detailArtPackMap.get(k);
+        if (typeof getter !== "function") continue;
+        const blob = getter();
+        if (blob && blob.size) {
+          const url = URL.createObjectURL(blob);
+          state.detailArtUrlCache.set(primaryKey, url);
+          return url;
+        }
+      }
+      // Graceful fallback to small icon if no collection/card artwork exists
+      const small = resolveItemIconUrl(id) || "";
+      state.detailArtUrlCache.set(primaryKey, small);
+      return small;
+    }
+    return undefined;
+  }
+
+  async function ensureItemDetailArtUrl(itemId, isCard) {
+    const id = Number(itemId);
+    if (!id) return "";
+    const syncHit = resolveItemDetailArtUrl(id, isCard);
+    if (syncHit !== undefined) return syncHit || "";
+    await loadLocalIconPack();
+    if (!state.detailArtPackMap && !state.iconPackMap) return "";
+    return resolveItemDetailArtUrl(id, isCard) || "";
+  }
+
+  function makeItemDetailArtEl(itemId, isCard) {
+    const meta = getItemMetaFromCatalog(itemId, state.catalogs);
+    const iconId = meta.iconId || Number(itemId);
+    const wrap = document.createElement("div");
+    wrap.className = `pq-st-detail-art${isCard ? " is-card" : ""}`;
+    wrap.hidden = true;
+
+    const mountImg = (url) => {
+      if (!url) {
+        wrap.hidden = true;
+        wrap.replaceChildren();
+        return;
+      }
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      img.decoding = "async";
+      img.draggable = false;
+      img.addEventListener("error", () => {
+        wrap.hidden = true;
+        wrap.replaceChildren();
+      });
+      wrap.replaceChildren(img);
+      wrap.hidden = false;
+    };
+
+    const cached = resolveItemDetailArtUrl(iconId, isCard);
+    if (cached) {
+      mountImg(cached);
+    } else if (cached === undefined) {
+      void ensureItemDetailArtUrl(iconId, isCard).then((url) => {
+        if (!wrap.isConnected) return;
+        mountImg(url);
+      });
+    }
+    return wrap;
   }
 
   function createIconImg(wrap, iconId, url) {
@@ -4189,6 +4321,10 @@
       hd.append(hdL, closeBtn);
       dlg.append(hd);
 
+      if (!item.unidentified) {
+        dlg.append(makeItemDetailArtEl(item.itemId, meta.category === "card"));
+      }
+
       const specs = document.createElement("div");
       specs.className = "pq-st-spec-grid";
       const addSpec = (k, v) => {
@@ -4889,6 +5025,10 @@
       if (u) { try { URL.revokeObjectURL(u); } catch {} }
     }
     state.iconUrlCache.clear();
+    for (const u of state.detailArtUrlCache.values()) {
+      if (u) { try { URL.revokeObjectURL(u); } catch {} }
+    }
+    state.detailArtUrlCache.clear();
   });
 
   // Eagerly preload catalogs and local icon pack at page load so opening Storage is instant & zero-flash.

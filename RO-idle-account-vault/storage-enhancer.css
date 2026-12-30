@@ -1211,6 +1211,34 @@ html.night .pq-st-shell {
   border-bottom: 1px solid var(--pq-st-border);
 }
 
+.pq-st-detail-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--pq-st-border-soft);
+  background: var(--pq-st-bg2);
+}
+
+.pq-st-detail-art[hidden] {
+  display: none !important;
+}
+
+.pq-st-detail-art img {
+  display: block;
+  max-height: 112px;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.pq-st-detail-art.is-card img {
+  max-height: 192px;
+  border-radius: 3px;
+}
+
 .pq-st-spec-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

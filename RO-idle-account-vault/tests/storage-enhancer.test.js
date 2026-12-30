@@ -282,4 +282,29 @@ test("toItemIconBlob & collectItemIconEntriesFromPack handle Blob, ArrayBuffer, 
   });
   assert.equal(watchOnly.size, 2);
   assert.equal(watchOnly.has(900042), true);
+
+  // Detail modal artwork: client/collection/<id>.png & client/card/<id>.png (base + watch:*)
+  const artBase = {
+    enabled: true,
+    data: new Map([
+      ["client/collection/501.png", { type: "image/png", bytes: pngA.buffer }],
+      ["client/card/4001.png", new Blob([pngB], { type: "image/png" })],
+    ]),
+  };
+  const artWatch = [
+    {
+      group: "items",
+      archive,
+      indexTable: {
+        "client/collection/900042.png": [0, 8],
+        "client/card/4140.png": [8, 8],
+      },
+    },
+  ];
+  const artEntries = SE.collectItemDetailArtEntriesFromPack({ baseRecord: artBase, watchEntries: artWatch });
+  assert.equal(artEntries.size, 4);
+  assert.deepEqual(new Uint8Array(await artEntries.get("collection:501")().arrayBuffer()), pngA);
+  assert.deepEqual(new Uint8Array(await artEntries.get("card:4001")().arrayBuffer()), pngB);
+  assert.deepEqual(new Uint8Array(await artEntries.get("collection:900042")().arrayBuffer()), pngC);
+  assert.deepEqual(new Uint8Array(await artEntries.get("card:4140")().arrayBuffer()), pngD);
 });
