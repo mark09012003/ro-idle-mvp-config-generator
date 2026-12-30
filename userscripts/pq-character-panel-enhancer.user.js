@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 人物頁面與六維儀表板增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.15
+// @version      1.44.16
 // @description  強化 playpq.com 人物頁面：整合裝備與形象、新增六維能力雷達圖、快速試算配點（+1／+5／+10／指定目標與批次送出），並以精簡角色儀表板取代冗長原生能力頁（含完整 HP／SP／負重／ATK／ASPD／Buff 細節）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 技能加點與寵物補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.15
+// @version      1.44.16
 // @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // @author       Mark Jheng
 // @match        https://playpq.com/*

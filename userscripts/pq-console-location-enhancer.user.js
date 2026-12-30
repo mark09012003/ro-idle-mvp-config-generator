@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 地點與戰況增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.15
+// @version      1.44.16
 // @description  重製 playpq.com 主控台「地點與戰況／地點與目標」面板：零閃爍更新、傳送之陣一鍵前往、隊友輪替防擠壓、點擊目前地圖看詳情、彈出式選圖視窗（支援地圖／怪物／掉落物反查、小地圖預覽、怪物與道具詳情交叉跳轉）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*

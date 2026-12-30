@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 背包物品資訊與快速補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.15
+// @version      1.44.16
 // @description  重製 playpq.com 背包「物品資訊」面板（緊湊規格卡、自然比例物品圖、統一快捷動作列、淺色／夜間高對比），整合掛機用途・順位・補給快速設定，並支援點「進階設定」自動展開與聚焦道具規則。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -6279,9 +6279,8 @@
     if (!contentGrid) return res;
 
     const nativeChildren = [...contentGrid.children].filter((el) => !el.hasAttribute("data-pq-bag-cfg"));
-    for (const el of nativeChildren) {
-      el.classList.remove("pq-bi-native-hidden", "pq-bi-trade-row");
-    }
+    const hideSet = new Set();
+    const tradeSet = new Set();
 
     const PRIMARY_KINDS = new Set(["use", "equip", "equipLeft", "unequip", "repair"]);
 
@@ -6295,7 +6294,7 @@
         res.titleText = txt;
         const ico = el.querySelector("img[src]");
         if (ico) res.iconSrc = String(ico.getAttribute("src") || "");
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
@@ -6322,7 +6321,7 @@
             if (lines.length) res.extraBlocks.push({ title: headLine, lines });
           }
         }
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
@@ -6330,7 +6329,7 @@
       if (tag === "P" && txt.startsWith("未鑑定的裝備")) {
         res.unidentified = true;
         res.descText = txt;
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
@@ -6368,13 +6367,13 @@
           inDiscardList,
           discardDisabled: Boolean(discardListBtn?.disabled),
         };
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
       // 4. Static boilerplate paragraphs (keep actual warnings/errors visible!)
       if (tag === "P" && isBoilerplateHintText(txt)) {
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
@@ -6390,7 +6389,7 @@
         const k = classifyItemInfoButton(b.textContent);
         return k === "sell" || k === "discard";
       })) {
-        el.classList.add("pq-bi-trade-row");
+        tradeSet.add(el);
         continue;
       }
 
@@ -6409,7 +6408,7 @@
             el: btns[i],
           });
         }
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
@@ -6418,7 +6417,7 @@
         const b = btns[0];
         res.lockBtn = b;
         res.lockOn = b.getAttribute("aria-pressed") === "true" || /解鎖/.test(b.textContent || "");
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
@@ -6440,15 +6439,26 @@
           if (pm) res.protectLabel = pm[1].trim();
           else if (pt) res.guardErr = pt;
         }
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
       }
 
       // 8. Paste to chat row
       if (kinds.length === 1 && kinds[0] === "paste") {
         res.pasteBtn = btns[0];
-        el.classList.add("pq-bi-native-hidden");
+        hideSet.add(el);
         continue;
+      }
+    }
+
+    for (const el of nativeChildren) {
+      const shouldHide = hideSet.has(el);
+      if (el.classList.contains("pq-bi-native-hidden") !== shouldHide) {
+        el.classList.toggle("pq-bi-native-hidden", shouldHide);
+      }
+      const shouldTrade = !shouldHide && tradeSet.has(el);
+      if (el.classList.contains("pq-bi-trade-row") !== shouldTrade) {
+        el.classList.toggle("pq-bi-trade-row", shouldTrade);
       }
     }
 
@@ -7480,17 +7490,8 @@
 
   let observer = null;
 
-  async function enhanceBagPanel(force = false) {
-    if (enhancing) return;
-    const panelInfo = findBagItemInfoPanel();
-    if (!panelInfo) return;
-
-    await ensureCatalog();
-    if (!liveSnapshot?.config || !liveCharId) void ensureFallbackSnapshot();
-
-    const freshPanel = findBagItemInfoPanel();
+  function applyBagEnhanceSync(freshPanel, force = false) {
     if (!freshPanel) return;
-
     enhancing = true;
     try {
       const scanned = scanNativeItemInfoDom(freshPanel.panelCard, freshPanel.contentGrid, freshPanel.cfgSummary);
@@ -7518,15 +7519,45 @@
     }
   }
 
-  function scheduleEnhance() {
+  function enhanceBagPanel(force = false, initialPanel = null) {
+    if (enhancing) return;
+    const panelInfo = initialPanel || findBagItemInfoPanel();
+    if (!panelInfo) return;
+
+    if (!liveSnapshot?.config || !liveCharId) void ensureFallbackSnapshot();
+
+    // Render synchronously before paint so native item-info DOM never flashes!
+    applyBagEnhanceSync(panelInfo, force);
+
+    // If item catalog wasn't loaded yet on first visit, refresh seamlessly once ready.
+    if (!itemSupplyMetaCache || Object.keys(itemSupplyMetaCache).length === 0) {
+      void ensureCatalog().then((ok) => {
+        if (!ok || enhancing || saving) return;
+        const freshPanel = findBagItemInfoPanel();
+        if (freshPanel) applyBagEnhanceSync(freshPanel, force);
+      });
+    }
+  }
+
+  function scheduleEnhance(immediate = false) {
     if (enhancing || saving) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        window.clearTimeout(scheduleTimer);
+        scheduleTimer = 0;
+      }
+      enhanceBagPanel(false);
+      return;
+    }
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceBagPanel(false);
-    }, 35);
+      enhanceBagPanel(false);
+    }, 16);
   }
 
+  // MutationObserver runs in the microtask queue right after React commits DOM mutations
+  // and BEFORE browser paint — applying synchronously prevents native panel flicker!
   observer = new MutationObserver((mutations) => {
     if (pendingConfigFocus) drivePendingConfigFocus();
     if (enhancing || saving) return;
@@ -7535,7 +7566,7 @@
     const existing = panelInfo.panelCard.querySelector(':scope > .pq-bag-cfg-box[data-pq-bag-cfg="panel"]');
     const hero = panelInfo.contentGrid?.querySelector(':scope > .pq-bi-hero[data-pq-bag-cfg="hero"]');
     if (!existing || !hero) {
-      scheduleEnhance();
+      enhanceBagPanel(false, panelInfo);
       return;
     }
     for (const m of mutations) {
@@ -7547,7 +7578,7 @@
         if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-bag-cfg"))) continue;
       }
       if (panelInfo.panelCard.contains(t)) {
-        scheduleEnhance();
+        enhanceBagPanel(false, panelInfo);
         return;
       }
     }
@@ -7561,8 +7592,10 @@
     attributeFilter: ["aria-pressed", "disabled", "checked", "aria-label"],
   });
 
+  // Preload item catalogs eagerly at page startup so clicking any bag item is 100% synchronous & zero-flash.
+  void ensureCatalog();
   if (findBagItemInfoPanel()) {
-    scheduleEnhance();
+    enhanceBagPanel(false);
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
