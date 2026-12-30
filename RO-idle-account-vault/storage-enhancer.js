@@ -68,26 +68,105 @@
     return item.cards.map((c) => Number(c)).filter((id) => Number.isInteger(id) && id > 0);
   }
 
+  const BUILTIN_CUSTOM_ITEMS = {
+    900001: { name: "全服廣播", category: "consumable", noTrade: true, noSell: true },
+    900002: { name: "廣播組合20個", category: "consumable", noTrade: true, noSell: true },
+    900003: { name: "廣播組合50個", category: "consumable", noTrade: true, noSell: true },
+    900004: { name: "廣播組合100個", category: "consumable", noTrade: true, noSell: true },
+    900005: { name: "贊助幣", category: "etc", noTrade: true, noSell: true },
+    900010: { name: "新髮型券", category: "etc", noTrade: false, noSell: true },
+    900011: { name: "染髮券", category: "etc", noTrade: false, noSell: true },
+    900012: { name: "名字顏色券", category: "etc", noTrade: false, noSell: true },
+    900013: { name: "稱號「幸運星」", category: "etc", noTrade: false, noSell: true },
+    900014: { name: "稱號「轉蛋達人」", category: "etc", noTrade: false, noSell: true },
+    900015: { name: "稱號「斐揚貴族」", category: "etc", noTrade: false, noSell: true },
+    900017: { name: "技能重置棒", category: "etc", noTrade: true, noSell: true },
+    900018: { name: "更名券", category: "etc", noTrade: false, noSell: true },
+    900020: { name: "名字顏色券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900021: { name: "稱號「幸運星」（綁定）", category: "etc", noTrade: true, noSell: true },
+    900022: { name: "自訂稱號券", category: "etc", noTrade: false, noSell: true },
+    900023: { name: "名字色塊券", category: "etc", noTrade: false, noSell: true },
+    900024: { name: "自訂稱號券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900025: { name: "名字色塊券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900026: { name: "衣服染色券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900037: { name: "更名券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900040: { name: "同系轉職券", category: "etc", noTrade: true, noSell: true },
+    900041: { name: "任意轉職券", category: "etc", noTrade: true, noSell: true },
+    900042: { name: "新髮型券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900043: { name: "染髮券（綁定）", category: "etc", noTrade: true, noSell: true },
+    900100: { name: "薑餅城太太的煎餅（綁定）", category: "consumable", noTrade: true, noSell: true, iconId: 12045 },
+    900101: { name: "蝙蝠翅膀南瓜蒸（綁定）", category: "consumable", noTrade: true, noSell: true, iconId: 12060 },
+    900102: { name: "烤煎包（綁定）", category: "consumable", noTrade: true, noSell: true, iconId: 12055 },
+    900103: { name: "瑪絲黛拉酒（綁定）", category: "consumable", noTrade: true, noSell: true, iconId: 12050 },
+    900104: { name: "綠色沙拉（綁定）", category: "consumable", noTrade: true, noSell: true, iconId: 12065 },
+    900105: { name: "蠍子熱炒（綁定）", category: "consumable", noTrade: true, noSell: true, iconId: 12070 },
+    900110: { name: "無限天地樹果實", category: "consumable", noTrade: true, noSell: true, iconId: 607 },
+    900111: { name: "無限毒藥瓶", category: "consumable", noTrade: true, noSell: true, iconId: 678 },
+  };
+
+  function mergeHeldItemsIntoMap(targetMap, ...sources) {
+    let added = false;
+    for (const src of sources) {
+      const list = Array.isArray(src) ? src : (Array.isArray(src?.heldItems) ? src.heldItems : null);
+      if (!list) continue;
+      for (const def of list) {
+        const id = Number(def?.id);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        targetMap.set(id, def);
+        added = true;
+      }
+    }
+    return added;
+  }
+
   function getItemMetaFromCatalog(itemId, catalogs) {
+    const idNum = Number(itemId);
     const idStr = String(itemId);
     const dropEntry = catalogs?.dropCatalog?.items?.[idStr];
     const det = catalogs?.itemDetails?.[idStr] || null;
+    const held = catalogs?.heldItemsById instanceof Map
+      ? catalogs.heldItemsById.get(idNum) || null
+      : (catalogs?.heldItemsById?.[idStr] || null);
+    const builtin = BUILTIN_CUSTOM_ITEMS[idNum] || null;
+
     const mailName = catalogs?.mailItems?.names?.[idStr];
     const mailCat = catalogs?.mailItems?.categories?.[idStr];
     const weight = Number.isFinite(Number(catalogs?.marketWeights?.[idStr]))
       ? Number(catalogs.marketWeights[idStr])
-      : (Array.isArray(dropEntry) ? Number(dropEntry[3]) || 0 : 0);
-    const name = String(mailName || (Array.isArray(dropEntry) ? dropEntry[0] : "") || `#${idStr}`);
-    const category = String(mailCat || (Array.isArray(dropEntry) ? dropEntry[1] : "") || "etc");
-    const sell = Array.isArray(dropEntry) ? (Number(dropEntry[2]) || 0) : 0;
+      : (Array.isArray(dropEntry)
+        ? Number(dropEntry[3]) || 0
+        : (Number.isFinite(Number(held?.weight)) ? Number(held.weight) : 0));
+    const name = String(
+      mailName
+      || (Array.isArray(dropEntry) ? dropEntry[0] : "")
+      || held?.name
+      || builtin?.name
+      || `#${idStr}`
+    );
+    const category = String(
+      mailCat
+      || (Array.isArray(dropEntry) ? dropEntry[1] : "")
+      || held?.category
+      || builtin?.category
+      || "etc"
+    );
+    const sell = Array.isArray(dropEntry)
+      ? (Number(dropEntry[2]) || 0)
+      : (Number.isFinite(Number(held?.sell)) ? Number(held.sell) : 0);
     const cardSlots = Number.isInteger(catalogs?.marketSlots?.[idStr])
       ? catalogs.marketSlots[idStr]
-      : (Array.isArray(dropEntry) ? Number(dropEntry[4]) || 0 : 0);
-    const slots = Array.isArray(det?.slots) ? det.slots : [];
-    const noSell = Boolean(det?.noSell);
-    const noTrade = Boolean(det?.noTrade);
+      : (Array.isArray(dropEntry)
+        ? Number(dropEntry[4]) || 0
+        : (Number.isInteger(held?.cardSlots) ? held.cardSlots : 0));
+    const slots = Array.isArray(det?.slots)
+      ? det.slots
+      : (Array.isArray(held?.slots) ? held.slots.map(String) : []);
+    const noSell = Boolean(det?.noSell ?? held?.noSell ?? builtin?.noSell);
+    const noTrade = Boolean(det?.noTrade ?? held?.noTrade ?? builtin?.noTrade);
+    const iconId = Number(held?.iconId ?? held?.orig ?? held?.of ?? builtin?.iconId ?? 0) || idNum;
     return {
-      id: Number(itemId),
+      id: idNum,
+      iconId,
       name,
       category,
       sell,
@@ -96,15 +175,15 @@
       slots,
       noSell,
       noTrade,
-      desc: det?.desc || "",
-      atk: det?.atk ?? null,
-      def: det?.def ?? null,
-      wLv: det?.wLv ?? 0,
-      ele: det?.ele || "",
-      slotType: det?.slotType || "",
-      buy: det?.buy ?? 0,
-      refineable: Boolean(det?.refineable),
-      useLv: det?.useLv ?? 0,
+      desc: det?.desc || held?.desc || "",
+      atk: det?.atk ?? held?.atk ?? null,
+      def: det?.def ?? held?.def ?? null,
+      wLv: det?.wLv ?? held?.weaponLevel ?? 0,
+      ele: det?.ele || held?.element || "",
+      slotType: det?.slotType || held?.slotType || "",
+      buy: det?.buy ?? held?.buy ?? 0,
+      refineable: Boolean(det?.refineable ?? held?.refineable),
+      useLv: det?.useLv ?? held?.useLevel ?? 0,
     };
   }
 
@@ -1028,6 +1107,8 @@
     STORAGE_CATEGORIES,
     AUTO_GUARD_RULE_DESCRIPTIONS,
     ORE_RECIPES,
+    BUILTIN_CUSTOM_ITEMS,
+    mergeHeldItemsIntoMap,
     getItemMetaFromCatalog,
     classifyStorageCategory,
     isIndividuallyLockable,
@@ -1103,6 +1184,7 @@
     guard: {},
     mail: null,
     mailLoadedCharId: "",
+    heldItemsById: new Map(),
     catalogs: null,
     catalogPromise: null,
     storageFetching: null,
@@ -1186,6 +1268,15 @@
     writeJsonLs(LS_RECENT_MAIL_TO, state.recentRecipients);
   }
 
+  function ingestHeldItems(...sources) {
+    const changed = mergeHeldItemsIntoMap(state.heldItemsById, ...sources);
+    if (!state.catalogs) state.catalogs = { heldItemsById: state.heldItemsById };
+    else if (state.catalogs.heldItemsById !== state.heldItemsById) {
+      state.catalogs.heldItemsById = state.heldItemsById;
+    }
+    return changed;
+  }
+
   // ── Catalog & Resource Pack Icons ────────────────────────────────────────
   async function ensureCatalogs() {
     if (state.catalogs?.dropCatalog?.items) return state.catalogs;
@@ -1197,7 +1288,7 @@
           keys: ["dropCatalog", "itemDetails", "mailItems", "marketSlots", "marketWeights", "marketTowns", "equipReq", "jobLabels"],
         });
         if (res?.ok && res.catalogs) {
-          state.catalogs = res.catalogs;
+          state.catalogs = { ...res.catalogs, heldItemsById: state.heldItemsById };
           if (res.meta?.watchManifest) {
             const nextKey = Object.keys(res.meta.watchManifest).sort().join(",");
             if (nextKey !== state.iconPackKey) {
@@ -1291,9 +1382,11 @@
   }
 
   function makeItemIconEl(itemId, alt = "") {
+    const meta = getItemMetaFromCatalog(itemId, state.catalogs);
+    const iconId = meta.iconId || Number(itemId);
     const wrap = document.createElement("span");
     wrap.className = "pq-st-ico";
-    const cached = resolveItemIconUrl(itemId);
+    const cached = resolveItemIconUrl(iconId);
     if (cached) {
       const img = document.createElement("img");
       img.src = cached;
@@ -1301,7 +1394,7 @@
       wrap.append(img);
     } else if (cached === undefined) {
       wrap.classList.add("is-placeholder");
-      void ensureItemIconUrl(itemId).then((url) => {
+      void ensureItemIconUrl(iconId).then((url) => {
         if (!url || !wrap.isConnected) return;
         wrap.classList.remove("is-placeholder");
         const img = document.createElement("img");
@@ -1360,6 +1453,7 @@
       if (!res.ok) return state.snapshot;
       const data = await res.json().catch(() => ({}));
       const snap = data?.view?.snapshot || data?.snapshot || null;
+      ingestHeldItems(data, data?.view, snap);
       if (snap && typeof snap === "object") {
         state.snapshot = snap;
         renderMountedShells();
@@ -1376,6 +1470,7 @@
         const res = await fetch("/api/storage", { credentials: "same-origin", signal: AbortSignal.timeout(12000) });
         if (!res.ok) return state.storage;
         const data = await res.json().catch(() => ({}));
+        ingestHeldItems(data, data?.storage);
         if (data?.storage && typeof data.storage === "object") {
           state.storage = data.storage;
           pruneStaleSelections();
@@ -1441,6 +1536,7 @@
         });
         if (!res.ok) return state.mail;
         const data = await res.json().catch(() => ({}));
+        ingestHeldItems(data, data?.mail);
         if (data && typeof data === "object") {
           state.mail = data;
           state.mailLoadedCharId = cid;
@@ -1478,6 +1574,7 @@
       if (res.ok) {
         const view = body?.view && typeof body.view === "object" ? body.view : null;
         const snap = view?.snapshot || body?.snapshot || null;
+        ingestHeldItems(body, view, snap, body?.storage, body?.mail);
         if (snap && typeof snap === "object") {
           state.snapshot = snap;
           try {
@@ -4213,6 +4310,7 @@
           container.prepend(shell);
           state.mountedStorageContainer = container;
           state.mountedStorageShell = shell;
+          ingestHeldItems(state.snapshot, state.storage, state.mail);
           syncNativeVisibility();
           renderStorageShell(shell, { hasInlineMail });
         } finally {
@@ -4275,6 +4373,7 @@
       const incomingId = msg.characterId ?? msg.snapshot.character?.id ?? null;
       const charChanged = state.charId && incomingId != null && String(state.charId) !== String(incomingId);
       if (incomingId != null) state.charId = String(incomingId);
+      ingestHeldItems(msg, msg.snapshot);
       state.snapshot = msg.snapshot;
       if (charChanged) {
         state.depPicked = {};

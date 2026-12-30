@@ -206,3 +206,24 @@ test("invertSelection, pickRangeSelection, and pickEntriesUpToCarryLimit support
   const fitPicked = SE.pickEntriesUpToCarryLimit(snapshot, storage, entries, {}, mockCatalogs);
   assert.deepEqual(fitPicked, { 3: 3, 1: 1 });
 });
+
+test("getItemMetaFromCatalog resolves server heldItems (#900044) and built-in custom items", () => {
+  const heldMap = new Map();
+  SE.mergeHeldItemsIntoMap(heldMap, {
+    heldItems: [
+      { id: 900044, name: "限時強化武器", category: "equipment", weight: 50, cardSlots: 4, slots: ["weapon"], noTrade: true, noSell: true },
+    ],
+  });
+  const catalogsWithHeld = { ...mockCatalogs, heldItemsById: heldMap };
+  const dynMeta = SE.getItemMetaFromCatalog(900044, catalogsWithHeld);
+  assert.equal(dynMeta.name, "限時強化武器");
+  assert.equal(SE.classifyStorageCategory(dynMeta), "weapon");
+  assert.equal(dynMeta.cardSlots, 4);
+  assert.equal(dynMeta.weight, 50);
+
+  const customTicket = SE.getItemMetaFromCatalog(900040, catalogsWithHeld);
+  assert.equal(customTicket.name, "同系轉職券");
+  const infBerry = SE.getItemMetaFromCatalog(900110, catalogsWithHeld);
+  assert.equal(infBerry.name, "無限天地樹果實");
+  assert.equal(infBerry.iconId, 607);
+});
