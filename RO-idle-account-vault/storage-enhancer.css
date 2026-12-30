@@ -4,6 +4,13 @@
   display: none !important;
 }
 
+body.pq-st-dragging,
+body.pq-st-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  cursor: ns-resize !important;
+}
+
 .pq-st-shell {
   --pq-st-bg: var(--face, #ffffff);
   --pq-st-bg2: var(--face-2, #f4f6fb);

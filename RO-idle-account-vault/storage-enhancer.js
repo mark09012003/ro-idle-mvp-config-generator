@@ -394,6 +394,121 @@
     return next;
   }
 
+  function pickEntriesUpToCarryLimit(snapshot, storage, entries, pickedMap, catalogs) {
+    const inventory = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    const nonStackableSet = new Set(catalogs?.mailItems?.nonStackableIds || []);
+    const curWeight10 = toWeight10(snapshot?.weight || 0);
+    const maxWeight10 = toWeight10(snapshot?.derived?.weightMax || 0);
+    let remWeight10 = maxWeight10 > 0 ? Math.max(0, maxWeight10 - curWeight10) : Infinity;
+    let remSlots = Math.max(0, MAX_INVENTORY_SLOTS - inventory.length);
+
+    const bagStacks = new Map();
+    for (const inv of inventory) {
+      const m = getItemMetaFromCatalog(inv.itemId, catalogs);
+      if (!isStackableStorageItem(inv, m, nonStackableSet)) continue;
+      const k = stackKeyOf(inv);
+      bagStacks.set(k, (bagStacks.get(k) || 0) + (Number(inv.qty) || 0));
+    }
+
+    const storageBySid = new Map((storage?.items || []).map((it) => [Number(it.sid), it]));
+    const opened = new Set();
+    const next = {};
+    let pickedCount = 0;
+
+    const tryAdd = (sid, it, wantQty) => {
+      if (!it || !(wantQty > 0) || pickedCount >= MAX_BATCH_ITEMS) return;
+      if (Object.prototype.hasOwnProperty.call(next, sid)) return;
+      const m = getItemMetaFromCatalog(it.itemId, catalogs);
+      const heldW = storage?.heldItems?.find((d) => Number(d?.id) === Number(it.itemId))?.weight;
+      const unitW10 = toWeight10(Number.isFinite(Number(heldW)) ? Number(heldW) : m.weight);
+      const stackable = isStackableStorageItem(it, m, nonStackableSet);
+      if (!stackable) {
+        if (remSlots < 1 || unitW10 > remWeight10) return;
+        remSlots -= 1;
+        remWeight10 -= unitW10;
+        next[sid] = 1;
+        pickedCount += 1;
+      } else {
+        const k = stackKeyOf(it);
+        const curQty = bagStacks.get(k) || 0;
+        const needsSlot = curQty === 0 && !opened.has(k);
+        if (needsSlot && remSlots < 1) return;
+        const stackRoom = Math.max(0, MAX_STACK - curQty);
+        const weightRoom = unitW10 > 0 ? Math.floor(remWeight10 / unitW10) : wantQty;
+        const take = Math.min(wantQty, it.qty, stackRoom, weightRoom);
+        if (take < 1) return;
+        if (needsSlot) {
+          remSlots -= 1;
+          opened.add(k);
+        }
+        bagStacks.set(k, curQty + take);
+        remWeight10 -= unitW10 * take;
+        next[sid] = take;
+        pickedCount += 1;
+      }
+    };
+
+    // Preserve already-picked entries first (trimmed if needed), then fill in visible display order
+    for (const [sidStr, rawQty] of Object.entries(pickedMap || {})) {
+      const sid = Number(sidStr);
+      tryAdd(sid, storageBySid.get(sid), Math.floor(Number(rawQty) || 0));
+    }
+    for (const e of (entries || [])) {
+      if (!e?.item) continue;
+      tryAdd(Number(e.key), e.item, e.item.qty);
+    }
+    return next;
+  }
+
+  function invertSelection(entries, pickedMap, { maxItems = MAX_BATCH_ITEMS, canPick = () => true } = {}) {
+    const next = { ...(pickedMap || {}) };
+    const toSelect = [];
+    for (const e of (entries || [])) {
+      if (!e || !canPick(e)) continue;
+      const k = String(e.key);
+      if (Object.prototype.hasOwnProperty.call(next, k)) {
+        delete next[k];
+      } else {
+        toSelect.push(e);
+      }
+    }
+    let count = Object.keys(next).length;
+    for (const e of toSelect) {
+      if (count >= maxItems) break;
+      next[e.key] = e.item.qty;
+      count += 1;
+    }
+    return next;
+  }
+
+  function pickRangeSelection(entries, pickedMap, anchorKey, targetKey, targetChecked, {
+    maxItems = MAX_BATCH_ITEMS,
+    canPick = () => true,
+  } = {}) {
+    const list = entries || [];
+    const idxA = list.findIndex((x) => String(x.key) === String(anchorKey));
+    const idxB = list.findIndex((x) => String(x.key) === String(targetKey));
+    if (idxA < 0 || idxB < 0) return false;
+    const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+    let changed = false;
+    for (let i = lo; i <= hi; i += 1) {
+      const target = list[i];
+      if (!target || !canPick(target)) continue;
+      const k = String(target.key);
+      if (targetChecked) {
+        if (!Object.prototype.hasOwnProperty.call(pickedMap, k)) {
+          if (Object.keys(pickedMap).length >= maxItems) break;
+          pickedMap[target.key] = target.item.qty;
+          changed = true;
+        }
+      } else if (Object.prototype.hasOwnProperty.call(pickedMap, k)) {
+        delete pickedMap[target.key];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function listPurifiableOres(storageItems, catalogs) {
     const unlockedCountById = new Map();
     for (const it of (storageItems || [])) {
@@ -926,6 +1041,9 @@
     evaluateStorageSellItem,
     computeWithdrawFootprint,
     trimWithdrawSelectionToFitWeight,
+    pickEntriesUpToCarryLimit,
+    invertSelection,
+    pickRangeSelection,
     listPurifiableOres,
     filterAndSortStorageItems,
     groupStorageEntries,
@@ -1022,6 +1140,8 @@
     mailSource: "all",
     mailCategory: "all",
     mailPicked: {}, // "bag:uid" | "storage:sid" -> qty
+    mailAnchor: null,
+    mailGroupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
     mailExpandedGroups: new Set(),
     mailClaimReturnable: false,
     mailPartialOpenId: null,
@@ -1813,6 +1933,103 @@
     }
   }
 
+  // ── Drag-Paint Multi-Select Engine (60fps in-place DOM highlight, zero jank) ──
+  const dragRegistry = new Map(); // listKind -> { container, entries, pickedMap, maxItems, canPick, setAnchor }
+  let dragSession = null;
+  let suppressClickUntil = 0;
+
+  function syncListDragVisuals(reg) {
+    if (!reg?.container) return;
+    for (const rowEl of reg.container.querySelectorAll("[data-pq-sel-key]")) {
+      const k = rowEl.dataset.pqSelKey;
+      const picked = Object.prototype.hasOwnProperty.call(reg.pickedMap, k);
+      rowEl.classList.toggle("is-picked", picked);
+      const cb = rowEl.querySelector(":scope > .pq-st-cb");
+      if (cb) cb.checked = picked;
+    }
+  }
+
+  function applyDragHoverRow(rowEl) {
+    if (!dragSession || !rowEl) return;
+    const listKind = rowEl.dataset.pqSelList;
+    const key = rowEl.dataset.pqSelKey;
+    if (!listKind || listKind !== dragSession.listKind || !key) return;
+    if (rowEl.classList.contains("is-muted")) return;
+    const reg = dragRegistry.get(listKind);
+    if (!reg) return;
+
+    if (key === dragSession.lastKey && dragSession.active) return;
+    if (!dragSession.active) {
+      if (key === dragSession.startKey) return;
+      dragSession.active = true;
+      document.body.classList.add("pq-st-dragging");
+    }
+    const changed = pickRangeSelection(
+      reg.entries,
+      reg.pickedMap,
+      dragSession.lastKey,
+      key,
+      dragSession.targetChecked,
+      { maxItems: reg.maxItems, canPick: reg.canPick }
+    );
+    dragSession.lastKey = key;
+    if (changed) {
+      dragSession.changed = true;
+      syncListDragVisuals(reg);
+    }
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.pointerType === "touch" || state.busy || state.mailRunning) return;
+    if (e.target?.closest?.("button, select, a, input:not(.pq-st-cb)")) return;
+    const rowEl = e.target?.closest?.("[data-pq-sel-key]");
+    if (!rowEl || rowEl.classList.contains("is-muted")) return;
+    const listKind = rowEl.dataset.pqSelList;
+    const key = rowEl.dataset.pqSelKey;
+    const reg = dragRegistry.get(listKind);
+    if (!reg) return;
+    const isPicked = Object.prototype.hasOwnProperty.call(reg.pickedMap, key);
+    dragSession = {
+      listKind,
+      startKey: key,
+      lastKey: key,
+      targetChecked: !isPicked,
+      active: false,
+      changed: false,
+    };
+  }, true);
+
+  document.addEventListener("pointermove", (e) => {
+    if (!dragSession) return;
+    if ((e.buttons & 1) === 0) {
+      // Mouse button released outside window
+      const wasActive = dragSession.active;
+      dragSession = null;
+      document.body.classList.remove("pq-st-dragging");
+      if (wasActive) renderMountedShells();
+      return;
+    }
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const rowEl = el?.closest?.("[data-pq-sel-key]");
+    if (rowEl) applyDragHoverRow(rowEl);
+  }, true);
+
+  function finishDragSession() {
+    if (!dragSession) return;
+    const sess = dragSession;
+    dragSession = null;
+    document.body.classList.remove("pq-st-dragging");
+    if (sess.active) {
+      suppressClickUntil = Date.now() + 90;
+      const reg = dragRegistry.get(sess.listKind);
+      if (reg?.setAnchor) reg.setAnchor(sess.lastKey);
+      renderMountedShells();
+    }
+  }
+
+  document.addEventListener("pointerup", finishDragSession, true);
+  document.addEventListener("pointercancel", finishDragSession, true);
+
   // ── UI Builders ──────────────────────────────────────────────────────────
   function renderItemRow(entry, {
     where, // "bag" | "storage"
@@ -1832,6 +2049,8 @@
 
     const row = document.createElement("div");
     row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}${rowDisabled ? " is-muted" : ""}`;
+    row.dataset.pqSelList = where;
+    row.dataset.pqSelKey = String(key);
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
@@ -1839,30 +2058,24 @@
     cb.checked = isPicked;
     cb.disabled = rowDisabled || state.busy;
     const toggleThis = (shiftKey) => {
+      if (Date.now() < suppressClickUntil) return;
       if (rowDisabled || state.busy) return;
       const anchor = where === "bag" ? state.depAnchor : state.wdAnchor;
-      if (shiftKey && anchor != null) {
-        const idxA = entriesOrder.findIndex((x) => x.key === anchor);
-        const idxB = entriesOrder.findIndex((x) => x.key === key);
-        if (idxA >= 0 && idxB >= 0) {
-          const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
-          const targetChecked = !isPicked;
-          for (let i = lo; i <= hi; i += 1) {
-            const target = entriesOrder[i];
-            if (where === "storage" && sellMode) {
-              const sc = evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta);
-              if (!sc.ok) continue;
-            }
-            if (targetChecked) {
-              if (Object.keys(pickedMap).length >= MAX_BATCH_ITEMS && !(target.key in pickedMap)) break;
-              pickedMap[target.key] = target.item.qty;
-            } else {
-              delete pickedMap[target.key];
-            }
-          }
-          renderMountedShells();
-          return;
+      const canPickFn = (target) => {
+        if (where === "storage" && sellMode) {
+          return evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta).ok;
         }
+        return true;
+      };
+      if (shiftKey && anchor != null) {
+        pickRangeSelection(entriesOrder, pickedMap, anchor, key, !isPicked, {
+          maxItems: MAX_BATCH_ITEMS,
+          canPick: canPickFn,
+        });
+        if (where === "bag") state.depAnchor = key;
+        else state.wdAnchor = key;
+        renderMountedShells();
+        return;
       }
       if (where === "bag") state.depAnchor = key;
       else state.wdAnchor = key;
@@ -2077,6 +2290,24 @@
   }
 
   function renderPaneList(container, entries, { where, pickedMap, canAct, sellMode }) {
+    dragRegistry.set(where, {
+      container,
+      entries,
+      pickedMap,
+      maxItems: MAX_BATCH_ITEMS,
+      canPick: (target) => {
+        if (!canAct) return false;
+        if (where === "storage" && sellMode) {
+          return evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta).ok;
+        }
+        return true;
+      },
+      setAnchor: (k) => {
+        const numK = Number(k);
+        if (where === "bag") state.depAnchor = numK;
+        else state.wdAnchor = numK;
+      },
+    });
     container.replaceChildren();
     if (!entries.length) {
       const emp = document.createElement("div");
@@ -2445,6 +2676,17 @@
       renderMountedShells();
     });
 
+    const invBagBtn = document.createElement("button");
+    invBagBtn.type = "button";
+    invBagBtn.className = "pq-st-mini-pill";
+    invBagBtn.textContent = "反選";
+    invBagBtn.title = "反轉目前顯示清單的勾選狀態（先勾想保留的再按反選超快！）";
+    invBagBtn.disabled = !canAct || state.busy || bagEntries.length === 0;
+    invBagBtn.addEventListener("click", () => {
+      state.depPicked = invertSelection(bagEntries, state.depPicked, { maxItems: MAX_BATCH_ITEMS });
+      renderMountedShells();
+    });
+
     const clearBagBtn = document.createElement("button");
     clearBagBtn.type = "button";
     clearBagBtn.className = "pq-st-mini-pill";
@@ -2459,7 +2701,7 @@
     lockBagBtn.disabled = state.busy || bagEntries.length === 0;
     lockBagBtn.addEventListener("click", () => void runBulkLock("bag", bagEntries, true));
 
-    bagTools.append(pickNonSupBtn, clearBagBtn, lockBagBtn);
+    bagTools.append(pickNonSupBtn, invBagBtn, clearBagBtn, lockBagBtn);
     bagHead.append(bagTitle, bagTools);
 
     const bagList = document.createElement("div");
@@ -2484,7 +2726,7 @@
     bagSummary.className = "pq-st-foot-meta";
     bagSummary.textContent = depCount > 0
       ? `已選 ${depCount} 項（共 ${depQtySum.toLocaleString()} 個 · 減輕 ${formatWeight(depWeight10)} 負重）`
-      : "點列勾選多項批次存倉，或按右側「存→」單項一鍵存入";
+      : "可按住拖曳滑選、Shift 連選，或按右側「存→」單項一鍵存入";
     const depBtn = document.createElement("button");
     depBtn.type = "button";
     depBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
@@ -2523,7 +2765,19 @@
         }
         renderMountedShells();
       });
-      stTools.append(pickAllStBtn);
+
+      const pickFitBtn = document.createElement("button");
+      pickFitBtn.type = "button";
+      pickFitBtn.className = "pq-st-mini-pill is-active";
+      pickFitBtn.textContent = "選滿負重";
+      pickFitBtn.title = "依目前顯示順序自動勾選到背包剩餘負重與空格上限為止";
+      pickFitBtn.disabled = !canAct || state.busy || stEntries.length === 0;
+      pickFitBtn.addEventListener("click", () => {
+        state.wdPicked = pickEntriesUpToCarryLimit(snap, st, stEntries, state.wdPicked, state.catalogs);
+        renderMountedShells();
+      });
+
+      stTools.append(pickAllStBtn, pickFitBtn);
     } else {
       const pickSellBtn = document.createElement("button");
       pickSellBtn.type = "button";
@@ -2541,6 +2795,20 @@
       });
       stTools.append(pickSellBtn);
     }
+
+    const invStBtn = document.createElement("button");
+    invStBtn.type = "button";
+    invStBtn.className = "pq-st-mini-pill";
+    invStBtn.textContent = "反選";
+    invStBtn.title = "反轉目前顯示清單的勾選狀態";
+    invStBtn.disabled = !canAct || state.busy || stEntries.length === 0;
+    invStBtn.addEventListener("click", () => {
+      state.wdPicked = invertSelection(stEntries, state.wdPicked, {
+        maxItems: MAX_BATCH_ITEMS,
+        canPick: (e) => !state.sellMode || evaluateStorageSellItem(snap?.character, state.guard, e.item, e.item.qty, e.meta).ok,
+      });
+      renderMountedShells();
+    });
 
     const clearStBtn = document.createElement("button");
     clearStBtn.type = "button";
@@ -2567,7 +2835,7 @@
       renderMountedShells();
     });
 
-    stTools.append(clearStBtn, lockStBtn, sellModeBtn);
+    stTools.append(invStBtn, clearStBtn, lockStBtn, sellModeBtn);
     stHead.append(stTitle, stTools);
 
     if (state.sellMode) {
@@ -2601,7 +2869,7 @@
         if (foot.stackOverflow) parts.push("單格超過 30,000 上限");
         stSummary.textContent = parts.join(" · ");
       } else {
-        stSummary.textContent = "點列勾選多項批次領出，或按右側「←取」單項一鍵領出";
+        stSummary.textContent = "可按住拖曳滑選、Shift 連選，或按右側「←取」單項一鍵領出";
       }
 
       const footActs = document.createElement("div");
@@ -3105,97 +3373,230 @@
       renderMountedShells();
     });
 
+    const mAdd5Btn = document.createElement("button");
+    mAdd5Btn.type = "button";
+    mAdd5Btn.className = "pq-st-mini-pill";
+    mAdd5Btn.textContent = `+${maxPerMail}項`;
+    mAdd5Btn.title = `快速加選下 ${maxPerMail} 項未選物品（剛好 1 封信）`;
+    mAdd5Btn.disabled = state.mailRunning || filteredMail.length === 0;
+    mAdd5Btn.addEventListener("click", () => {
+      let added = 0;
+      for (const e of filteredMail) {
+        if (added >= maxPerMail) break;
+        if (!Object.prototype.hasOwnProperty.call(state.mailPicked, e.key)) {
+          state.mailPicked[e.key] = e.item.qty;
+          added += 1;
+        }
+      }
+      renderMountedShells();
+    });
+
+    const mInvBtn = document.createElement("button");
+    mInvBtn.type = "button";
+    mInvBtn.className = "pq-st-mini-pill";
+    mInvBtn.textContent = "反選";
+    mInvBtn.title = "反轉目前篩選清單的勾選狀態";
+    mInvBtn.disabled = state.mailRunning || filteredMail.length === 0;
+    mInvBtn.addEventListener("click", () => {
+      state.mailPicked = invertSelection(filteredMail, state.mailPicked, { maxItems: 500 });
+      renderMountedShells();
+    });
+
+    const mGrpBtn = document.createElement("button");
+    mGrpBtn.type = "button";
+    mGrpBtn.className = `pq-st-mini-pill${state.mailGroupByName ? " is-active" : ""}`;
+    mGrpBtn.textContent = "🗂 分組";
+    mGrpBtn.title = "同名裝備／道具折疊成同組，勾一次選整組";
+    mGrpBtn.addEventListener("click", () => {
+      state.mailGroupByName = !state.mailGroupByName;
+      renderMountedShells();
+    });
+
     const mClearBtn = document.createElement("button");
     mClearBtn.type = "button";
     mClearBtn.className = "pq-st-mini-pill";
-    mClearBtn.textContent = "取消全選";
+    mClearBtn.textContent = "取消";
     mClearBtn.disabled = state.mailRunning || Object.keys(state.mailPicked).length === 0;
     mClearBtn.addEventListener("click", () => { state.mailPicked = {}; renderMountedShells(); });
 
-    mFilterBar.append(mqIn, mSrcSel, mCatSel, mPickAllBtn, mClearBtn);
+    mFilterBar.append(mqIn, mSrcSel, mCatSel, mPickAllBtn, mAdd5Btn, mInvBtn, mGrpBtn, mClearBtn);
     sendCard.append(mFilterBar);
 
-    // Mail item list
+    // Mail item list (supports drag-paint select, Shift range select, and same-name grouping!)
     const mListEl = document.createElement("div");
     mListEl.className = "pq-st-list pq-st-mail-picker-list";
     mListEl.dataset.pqScrollKey = "mail-picker-list";
+    dragRegistry.set("mail", {
+      container: mListEl,
+      entries: filteredMail,
+      pickedMap: state.mailPicked,
+      maxItems: 500,
+      canPick: () => !state.mailRunning,
+      setAnchor: (k) => { state.mailAnchor = k; },
+    });
+
+    const renderMailEntryRow = (e, inGroup = false) => {
+      const isPicked = Object.prototype.hasOwnProperty.call(state.mailPicked, e.key);
+      const curQty = isPicked ? state.mailPicked[e.key] : e.item.qty;
+      const row = document.createElement("div");
+      row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}`;
+      row.dataset.pqSelList = "mail";
+      row.dataset.pqSelKey = String(e.key);
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "pq-st-cb";
+      cb.checked = isPicked;
+      cb.disabled = state.mailRunning;
+      const toggle = (shiftKey) => {
+        if (Date.now() < suppressClickUntil || state.mailRunning) return;
+        if (shiftKey && state.mailAnchor != null) {
+          pickRangeSelection(filteredMail, state.mailPicked, state.mailAnchor, e.key, !isPicked, { maxItems: 500 });
+          state.mailAnchor = e.key;
+          renderMountedShells();
+          return;
+        }
+        state.mailAnchor = e.key;
+        if (isPicked) delete state.mailPicked[e.key];
+        else state.mailPicked[e.key] = e.item.qty;
+        renderMountedShells();
+      };
+      cb.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(ev.shiftKey); });
+
+      const main = document.createElement("div");
+      main.className = "pq-st-row-main";
+      main.addEventListener("click", (ev) => { if (!ev.target.closest("input, button")) toggle(ev.shiftKey); });
+      const top = document.createElement("div");
+      top.className = "pq-st-row-top";
+      top.append(makeItemIconEl(e.item.itemId, e.meta.name));
+      const srcBadge = document.createElement("span");
+      srcBadge.className = `pq-st-tag ${e.source === "storage" ? "is-accent" : "is-ok"}`;
+      srcBadge.textContent = e.source === "storage" ? "倉庫" : "背包";
+      const nm = document.createElement("span");
+      nm.className = "pq-st-row-name";
+      nm.textContent = e.label;
+      top.append(srcBadge, nm);
+      main.append(top);
+      if (e.cardNames.length > 0) {
+        const sub = document.createElement("div");
+        sub.className = "pq-st-row-sub";
+        const ct = document.createElement("span");
+        ct.className = "pq-st-card-chip";
+        ct.textContent = `🃏 ${e.cardNames.join("、")}`;
+        sub.append(ct);
+        main.append(sub);
+      }
+
+      const right = document.createElement("div");
+      right.className = "pq-st-row-right";
+      if (isPicked && e.item.qty > 1) {
+        const qIn = document.createElement("input");
+        qIn.type = "number";
+        qIn.className = "pq-st-num-in";
+        qIn.min = "1";
+        qIn.max = String(e.item.qty);
+        qIn.value = String(curQty);
+        qIn.disabled = state.mailRunning;
+        qIn.addEventListener("click", (ev) => ev.stopPropagation());
+        qIn.addEventListener("change", () => {
+          state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
+          renderMountedShells();
+        });
+        const slash = document.createElement("span");
+        slash.className = "pq-st-wt";
+        slash.textContent = `/ ${e.item.qty.toLocaleString()}`;
+        right.append(qIn, slash);
+      } else {
+        const q = document.createElement("span");
+        q.className = "pq-st-qty";
+        q.textContent = `×${e.item.qty.toLocaleString()}`;
+        right.append(q);
+      }
+      row.append(cb, main, right);
+      return row;
+    };
+
     if (filteredMail.length === 0) {
       const emp = document.createElement("div");
       emp.className = "pq-st-empty";
       emp.textContent = "沒有符合篩選的可寄物品（穿戴中、上鎖、綁定、不可交易物品已自動排除）。";
       mListEl.append(emp);
+    } else if (!state.mailGroupByName) {
+      const frag = document.createDocumentFragment();
+      for (const e of filteredMail) frag.append(renderMailEntryRow(e));
+      mListEl.append(frag);
     } else {
       const frag = document.createDocumentFragment();
-      for (const e of filteredMail) {
-        const isPicked = Object.prototype.hasOwnProperty.call(state.mailPicked, e.key);
-        const curQty = isPicked ? state.mailPicked[e.key] : e.item.qty;
-        const row = document.createElement("div");
-        row.className = `pq-st-row${isPicked ? " is-picked" : ""}`;
+      const groups = groupStorageEntries(filteredMail.map((e) => ({
+        ...e,
+        hasCards: e.cardNames.length > 0,
+        isStrongLocked: false,
+        isFav: false,
+        totalWeight10: toWeight10(e.meta.weight) * e.item.qty,
+      })));
+      for (const g of groups) {
+        if (g.entries.length === 1) {
+          frag.append(renderMailEntryRow(g.entries[0]));
+          continue;
+        }
+        const gId = `mail:${g.key}`;
+        const isOpen = state.mailExpandedGroups.has(gId);
+        const pickedCount = g.entries.filter((e) => Object.prototype.hasOwnProperty.call(state.mailPicked, e.key)).length;
+        const wrap = document.createElement("div");
+        wrap.className = `pq-st-group${isOpen ? " is-open" : ""}`;
+        const head = document.createElement("div");
+        head.className = "pq-st-group-head";
 
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.className = "pq-st-cb";
-        cb.checked = isPicked;
-        cb.disabled = state.mailRunning;
-        const toggle = () => {
-          if (state.mailRunning) return;
-          if (isPicked) delete state.mailPicked[e.key];
-          else state.mailPicked[e.key] = e.item.qty;
+        const gCb = document.createElement("input");
+        gCb.type = "checkbox";
+        gCb.className = "pq-st-cb";
+        gCb.checked = pickedCount === g.entries.length;
+        gCb.indeterminate = pickedCount > 0 && pickedCount < g.entries.length;
+        gCb.disabled = state.mailRunning;
+        gCb.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const wantCheck = pickedCount < g.entries.length;
+          for (const it of g.entries) {
+            if (wantCheck) state.mailPicked[it.key] = it.item.qty;
+            else delete state.mailPicked[it.key];
+          }
           renderMountedShells();
-        };
-        cb.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(); });
+        });
 
-        const main = document.createElement("div");
-        main.className = "pq-st-row-main";
-        main.addEventListener("click", (ev) => { if (!ev.target.closest("input, button")) toggle(); });
-        const top = document.createElement("div");
-        top.className = "pq-st-row-top";
-        top.append(makeItemIconEl(e.item.itemId, e.meta.name));
-        const srcBadge = document.createElement("span");
-        srcBadge.className = `pq-st-tag ${e.source === "storage" ? "is-accent" : "is-ok"}`;
-        srcBadge.textContent = e.source === "storage" ? "倉庫" : "背包";
+        const tog = document.createElement("button");
+        tog.type = "button";
+        tog.className = "pq-st-group-toggle";
+        tog.addEventListener("click", () => {
+          if (state.mailExpandedGroups.has(gId)) state.mailExpandedGroups.delete(gId);
+          else state.mailExpandedGroups.add(gId);
+          renderMountedShells();
+        });
+        const chev = document.createElement("span");
+        chev.className = "pq-st-chev";
+        chev.textContent = isOpen ? "▾" : "▸";
         const nm = document.createElement("span");
-        nm.className = "pq-st-row-name";
-        nm.textContent = e.label;
-        top.append(srcBadge, nm);
-        main.append(top);
-        if (e.cardNames.length > 0) {
-          const sub = document.createElement("div");
-          sub.className = "pq-st-row-sub";
-          const ct = document.createElement("span");
-          ct.className = "pq-st-card-chip";
-          ct.textContent = `🃏 ${e.cardNames.join("、")}`;
-          sub.append(ct);
-          main.append(sub);
+        nm.className = "pq-st-group-name";
+        nm.textContent = g.name;
+        const cnt = document.createElement("span");
+        cnt.className = "pq-st-tag is-accent";
+        cnt.textContent = `${g.entries.length} 項`;
+        tog.append(chev, makeItemIconEl(g.itemId, g.name), nm, cnt);
+        if (pickedCount > 0) {
+          const pb = document.createElement("span");
+          pb.className = "pq-st-tag is-ok";
+          pb.textContent = `已選 ${pickedCount}`;
+          tog.append(pb);
         }
+        head.append(gCb, tog);
+        wrap.append(head);
 
-        const right = document.createElement("div");
-        right.className = "pq-st-row-right";
-        if (isPicked && e.item.qty > 1) {
-          const qIn = document.createElement("input");
-          qIn.type = "number";
-          qIn.className = "pq-st-num-in";
-          qIn.min = "1";
-          qIn.max = String(e.item.qty);
-          qIn.value = String(curQty);
-          qIn.disabled = state.mailRunning;
-          qIn.addEventListener("click", (ev) => ev.stopPropagation());
-          qIn.addEventListener("change", () => {
-            state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
-            renderMountedShells();
-          });
-          const slash = document.createElement("span");
-          slash.className = "pq-st-wt";
-          slash.textContent = `/ ${e.item.qty.toLocaleString()}`;
-          right.append(qIn, slash);
-        } else {
-          const q = document.createElement("span");
-          q.className = "pq-st-qty";
-          q.textContent = `×${e.item.qty.toLocaleString()}`;
-          right.append(q);
+        if (isOpen) {
+          const body = document.createElement("div");
+          body.className = "pq-st-group-body";
+          for (const e of g.entries) body.append(renderMailEntryRow(e, true));
+          wrap.append(body);
         }
-        row.append(cb, main, right);
-        frag.append(row);
+        frag.append(wrap);
       }
       mListEl.append(frag);
     }

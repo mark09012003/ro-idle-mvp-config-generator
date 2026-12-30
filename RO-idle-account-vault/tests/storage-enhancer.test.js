@@ -175,3 +175,34 @@ test("simulateFullMailPlan splits bag + storage items into weight-aware waves an
   assert.equal(plan.mailFeeTotal, 3 * 2540);
   assert.equal(plan.totalFee, 80 + 3 * 2540);
 });
+
+test("invertSelection, pickRangeSelection, and pickEntriesUpToCarryLimit support fast multi-select", () => {
+  const snapshot = {
+    weight: 900,
+    derived: { weightMax: 1000 }, // 100w remaining
+    inventory: [],
+  };
+  const storage = {
+    items: [
+      { sid: 1, itemId: 1201, qty: 1 }, // 40w (id 1201)
+      { sid: 2, itemId: 2405, qty: 1 }, // 60w (id 2405)
+      { sid: 3, itemId: 756, qty: 3 },  // 60w (id 756 -> first when sorted by id)
+      { sid: 4, itemId: 7053, qty: 10 }, // 10w (id 7053 -> last)
+    ],
+  };
+  // Display order when sorted by id: [sid 3 (756), sid 1 (1201), sid 2 (2405), sid 4 (7053)]
+  const entries = SE.filterAndSortStorageItems(storage.items, { keyField: "sid", sortBy: "id", catalogs: mockCatalogs });
+
+  // Range select rows sid 3..sid 2 -> covers [3, 1, 2]
+  const picked = {};
+  SE.pickRangeSelection(entries, picked, 3, 2, true);
+  assert.deepEqual(Object.keys(picked).map(Number).sort(), [1, 2, 3]);
+
+  // Invert selection -> leaves only sid 4
+  const inverted = SE.invertSelection(entries, picked);
+  assert.deepEqual(Object.keys(inverted).map(Number), [4]);
+
+  // Pick up to carry limit in display order: sid 3 (60w) + sid 1 (40w) = 100w exact!
+  const fitPicked = SE.pickEntriesUpToCarryLimit(snapshot, storage, entries, {}, mockCatalogs);
+  assert.deepEqual(fitPicked, { 3: 3, 1: 1 });
+});

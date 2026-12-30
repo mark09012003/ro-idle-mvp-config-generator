@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 卡普拉倉庫與好友寄送增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.17
+// @version      1.44.18
 // @description  全面重製 playpq.com 個人卡普拉倉庫與好友寄送介面：同名裝備分組折疊、強大搜尋／分類／篩選／排序、雙欄快捷存取與即時負重格數計算、自動縮減至可拿上限、安全倉庫賣出模式，並整合工具級一鍵收信進倉與跨背包＋倉庫自動分批寄信。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -88,7 +88,7 @@
     if (!document.getElementById("pq-tm-storage-enhancer-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-storage-enhancer-style";
-      style.textContent = "/* PQ小助手：卡普拉倉庫與好友寄送頁面強化樣式（淺色／夜間高對比＋雙欄 RWD＋零閃爍） */\n\n.pq-st-native-hidden {\n  display: none !important;\n}\n\n.pq-st-shell {\n  --pq-st-bg: var(--face, #ffffff);\n  --pq-st-bg2: var(--face-2, #f4f6fb);\n  --pq-st-inset: #edf2fb;\n  --pq-st-border: var(--edge-mid, #b4c0da);\n  --pq-st-border-soft: rgba(127, 143, 181, 0.38);\n  --pq-st-text: var(--text, #1b1b1b);\n  --pq-st-dim: #4a5366;\n  --pq-st-accent: #1d4ed8;\n  --pq-st-accent-bg: #dbeafe;\n  --pq-st-accent-bd: #60a5fa;\n  --pq-st-ok: #047857;\n  --pq-st-ok-bg: #d1fae5;\n  --pq-st-ok-bd: #10b981;\n  --pq-st-warn: #9a3412;\n  --pq-st-warn-bg: #fef3c7;\n  --pq-st-warn-bd: #d97706;\n  --pq-st-danger: #b91c1c;\n  --pq-st-danger-bg: #fee2e2;\n  --pq-st-danger-bd: #ef4444;\n  --pq-st-card: #6d28d9;\n  --pq-st-card-bg: #ede9fe;\n  --pq-st-card-bd: #8b5cf6;\n  --pq-st-hover: #e4eeff;\n  --pq-st-picked: #d4e4ff;\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  color: var(--pq-st-text);\n  font-size: 12px;\n  line-height: 1.4;\n}\n\nhtml.night .pq-st-shell {\n  --pq-st-bg: var(--face, #1e222b);\n  --pq-st-bg2: var(--face-2, #252a35);\n  --pq-st-inset: rgba(10, 14, 24, 0.56);\n  --pq-st-border: var(--edge-mid, #444d63);\n  --pq-st-border-soft: rgba(148, 163, 184, 0.22);\n  --pq-st-text: var(--text, #dde2ec);\n  --pq-st-dim: var(--text-dim, #98a0b3);\n  --pq-st-accent: #93c5fd;\n  --pq-st-accent-bg: rgba(59, 130, 246, 0.18);\n  --pq-st-accent-bd: rgba(96, 165, 250, 0.52);\n  --pq-st-ok: #34d399;\n  --pq-st-ok-bg: rgba(16, 185, 129, 0.16);\n  --pq-st-ok-bd: rgba(52, 211, 153, 0.48);\n  --pq-st-warn: #fbbf24;\n  --pq-st-warn-bg: rgba(245, 158, 11, 0.16);\n  --pq-st-warn-bd: rgba(251, 191, 36, 0.48);\n  --pq-st-danger: #f87171;\n  --pq-st-danger-bg: rgba(239, 68, 68, 0.18);\n  --pq-st-danger-bd: rgba(248, 113, 113, 0.54);\n  --pq-st-card: #d8b4fe;\n  --pq-st-card-bg: rgba(168, 85, 247, 0.18);\n  --pq-st-card-bd: rgba(192, 132, 252, 0.5);\n  --pq-st-hover: rgba(59, 130, 246, 0.14);\n  --pq-st-picked: rgba(59, 130, 246, 0.22);\n}\n\n.pq-st-shell,\n.pq-st-shell * {\n  box-sizing: border-box;\n}\n\n/* Header & Meters */\n.pq-st-header,\n.pq-st-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px 10px;\n  padding: 7px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-head-l,\n.pq-st-head-r,\n.pq-st-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-title {\n  font-size: 13.5px;\n  font-weight: 800;\n}\n\n.pq-st-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 7px;\n  height: 20px;\n  border-radius: 999px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-st-pill-badge.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-pill-badge.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 148px;\n}\n\n.pq-st-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-bar {\n  width: 100%;\n  height: 6px;\n  border-radius: 999px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n  overflow: hidden;\n}\n\n.pq-st-bar-fill {\n  height: 100%;\n  background: var(--pq-st-accent);\n  transition: width 150ms ease;\n}\n\n.pq-st-bar-fill.is-warn {\n  background: var(--pq-st-warn-bd);\n}\n\n.pq-st-bar-fill.is-danger {\n  background: var(--pq-st-danger-bd);\n}\n\n/* Mode Tabs */\n.pq-st-mode-tabs {\n  display: flex;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n\n.pq-st-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 5px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-mode-tab:hover {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mode-tab.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--pq-st-danger-bd);\n  color: #ffffff;\n  font-size: 10.5px;\n  font-weight: 800;\n}\n\n/* Status Banner */\n.pq-st-status {\n  padding: 6px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-st-status.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-status.is-error {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Zeny Bar */\n.pq-st-zeny-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px 10px;\n  padding: 6px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-zeny-info {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-zeny-lbl,\n.pq-st-zeny-sep {\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n.pq-st-zeny-ctrls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-zeny-in {\n  width: 122px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Inputs & Buttons */\n.pq-st-in {\n  height: 26px;\n  padding: 2px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-st-in:focus {\n  outline: 2px solid var(--pq-st-accent-bd);\n  outline-offset: -1px;\n}\n\n.pq-st-sel {\n  cursor: pointer;\n}\n\n.pq-st-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 27px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-btn:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-btn.is-primary {\n  border-color: #1d4ed8;\n  background: linear-gradient(180deg, #2563eb, #1d4ed8);\n  color: #ffffff;\n}\n\n.pq-st-btn.is-primary:hover:not(:disabled) {\n  background: linear-gradient(180deg, #3b82f6, #2563eb);\n  color: #ffffff;\n}\n\n.pq-st-btn.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-btn.is-danger:hover:not(:disabled) {\n  background: #dc2626;\n  color: #ffffff;\n}\n\n.pq-st-btn.is-warn-on {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-btn:disabled,\n.pq-st-mini-pill:disabled,\n.pq-st-quick-move:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-st-mini-pill,\n.pq-st-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 22px;\n  padding: 0 7px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-mini-pill:hover:not(:disabled),\n.pq-st-chip:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-mini-pill.is-active,\n.pq-st-chip.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-weight: 700;\n}\n\n.pq-st-mini-pill.is-danger,\n.pq-st-mini-pill.is-danger-on {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Filter Card */\n.pq-st-filter-card {\n  display: grid;\n  gap: 6px;\n  padding: 7px 9px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-filter-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-search-wrap {\n  position: relative;\n  flex: 1 1 210px;\n  min-width: 160px;\n  display: flex;\n}\n\n.pq-st-search {\n  width: 100%;\n  padding-right: 24px;\n}\n\n.pq-st-search-clr {\n  position: absolute;\n  right: 4px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-st-quick-filters,\n.pq-st-cats {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n/* Dual Pane */\n.pq-st-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px;\n}\n\n.pq-st-mob-btn {\n  padding: 6px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-mob-btn.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-dual {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n}\n\n.pq-st-pane,\n.pq-st-mail-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-pane.is-sell-mode {\n  border-color: var(--pq-st-danger-bd);\n}\n\n.pq-st-pane-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 7px 9px;\n  border-bottom: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-pane-title {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-st-count {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-pane-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-sell-banner {\n  padding: 5px 9px;\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  border-bottom: 1px solid var(--pq-st-danger-bd);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n/* Item List */\n.pq-st-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 5px;\n  max-height: 440px;\n  min-height: 180px;\n  overflow-y: auto;\n  background: var(--pq-st-inset);\n}\n\n.pq-st-mail-picker-list {\n  max-height: 320px;\n  min-height: 120px;\n  margin: 0 9px;\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 6px;\n}\n\n.pq-st-empty {\n  padding: 20px 10px;\n  text-align: center;\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n/* Group */\n.pq-st-group {\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 5px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  text-align: left;\n  cursor: pointer;\n  padding: 1px 0;\n}\n\n.pq-st-chev {\n  color: var(--pq-st-dim);\n  width: 11px;\n  text-align: center;\n  flex-shrink: 0;\n}\n\n.pq-st-group-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-st-group-body {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  padding: 3px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n}\n\n/* Item Row */\n.pq-st-row {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 5px 6px;\n  padding: 4px 6px;\n  border-radius: 5px;\n  border: 1px solid transparent;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-row:hover {\n  border-color: var(--pq-st-border-soft);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-row.is-picked {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-picked);\n}\n\n.pq-st-row.is-muted {\n  opacity: 0.62;\n}\n\n.pq-st-cb {\n  margin: 0;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-st-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-st-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-st-ico.is-placeholder {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--pq-st-border);\n  opacity: 0.55;\n}\n\n.pq-st-row-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  cursor: pointer;\n}\n\n.pq-st-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-row-name {\n  font-weight: 600;\n  font-size: 11.5px;\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-st-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  font-size: 10.5px;\n}\n\n.pq-st-card-chip {\n  padding: 0 5px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n  font-weight: 600;\n}\n\n.pq-st-sell-gain {\n  color: var(--pq-st-ok);\n  font-weight: 700;\n}\n\n.pq-st-sell-block {\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag {\n  display: inline-flex;\n  align-items: center;\n  height: 16px;\n  padding: 0 4px;\n  border-radius: 3px;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n}\n\n.pq-st-tag.is-accent {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tag.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-tag.is-warn {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-tag.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag.is-card {\n  border-color: var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n}\n\n.pq-st-row-right {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-shrink: 0;\n}\n\n.pq-st-qty-meta {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-qty {\n  font-weight: 700;\n  font-size: 11.5px;\n}\n\n.pq-st-wt {\n  font-size: 10px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-row-acts {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-icon-btn {\n  width: 21px;\n  height: 21px;\n  padding: 0;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.pq-st-icon-btn:hover {\n  border-color: var(--pq-st-accent-bd);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-quick-move {\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-family: inherit;\n  font-size: 10.5px;\n  font-weight: 700;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-quick-move:hover:not(:disabled) {\n  background: #2563eb;\n  color: #ffffff;\n}\n\n/* Inline Qty Editor */\n.pq-st-qty-editor {\n  grid-column: 1 / -1;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding-top: 4px;\n  margin-top: 2px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-num-in {\n  width: 68px;\n  height: 22px;\n  padding: 1px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Sticky Pane Footer */\n.pq-st-pane-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 7px 9px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-foot-meta {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  flex: 1 1 160px;\n}\n\n.pq-st-foot-meta.is-danger {\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-foot-acts {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n/* Utility Strips (Ore / Buyback / Sent) */\n.pq-st-util-strip {\n  display: grid;\n  gap: 5px;\n  padding: 7px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11.5px;\n}\n\n/* Mail Cards */\n.pq-st-mail-card {\n  gap: 7px;\n  padding-bottom: 0;\n}\n\n.pq-st-check-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0 9px;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-mail-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 0 9px 9px;\n}\n\n.pq-st-mail-row {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  padding: 7px 8px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-mail-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px;\n}\n\n.pq-st-mail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-mail-note {\n  color: var(--pq-st-accent);\n  font-size: 11.5px;\n}\n\n.pq-st-mail-items {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-st-mail-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg);\n  font-size: 11px;\n}\n\n.pq-st-partial-box {\n  display: grid;\n  gap: 4px;\n  padding-top: 6px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n}\n\n.pq-st-partial-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 11.5px;\n}\n\n.pq-st-partial-row > span:first-child {\n  flex: 1 1 auto;\n}\n\n.pq-st-mail-form {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n  padding: 0 9px;\n}\n\n.pq-st-field {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-recents {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 9px;\n}\n\n.pq-st-mail-filters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding: 0 9px;\n}\n\n.pq-st-mail-filters > input {\n  flex: 1 1 160px;\n}\n\n/* Modals */\n.pq-st-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(15, 23, 42, 0.55);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-st-modal {\n  width: min(440px, 100%);\n  max-height: 85vh;\n  overflow-y: auto;\n  display: grid;\n  gap: 8px;\n  padding: 10px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.35);\n}\n\n.pq-st-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 6px;\n  border-bottom: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-st-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 7px;\n  border-radius: 4px;\n  background: var(--pq-st-bg2);\n  border: 1px solid var(--pq-st-border-soft);\n  font-size: 11px;\n}\n\n.pq-st-spec-cell span {\n  color: var(--pq-st-dim);\n}\n\n.pq-st-desc-box {\n  padding: 6px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-st-guard-rules {\n  display: grid;\n  gap: 5px;\n}\n\n.pq-st-confirm-list {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  max-height: 240px;\n  overflow-y: auto;\n  padding: 5px;\n  border-radius: 5px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-confirm-row {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n}\n\n.pq-st-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 6px;\n  padding-top: 4px;\n}\n\n@media (max-width: 780px) {\n  .pq-st-mobile-switch {\n    display: grid;\n  }\n  .pq-st-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .pq-st-dual.is-mob-bag .pq-st-pane.is-storage {\n    display: none;\n  }\n  .pq-st-dual.is-mob-storage .pq-st-pane.is-bag {\n    display: none;\n  }\n  .pq-st-mail-form {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}";
+      style.textContent = "/* PQ小助手：卡普拉倉庫與好友寄送頁面強化樣式（淺色／夜間高對比＋雙欄 RWD＋零閃爍） */\n\n.pq-st-native-hidden {\n  display: none !important;\n}\n\nbody.pq-st-dragging,\nbody.pq-st-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-st-shell {\n  --pq-st-bg: var(--face, #ffffff);\n  --pq-st-bg2: var(--face-2, #f4f6fb);\n  --pq-st-inset: #edf2fb;\n  --pq-st-border: var(--edge-mid, #b4c0da);\n  --pq-st-border-soft: rgba(127, 143, 181, 0.38);\n  --pq-st-text: var(--text, #1b1b1b);\n  --pq-st-dim: #4a5366;\n  --pq-st-accent: #1d4ed8;\n  --pq-st-accent-bg: #dbeafe;\n  --pq-st-accent-bd: #60a5fa;\n  --pq-st-ok: #047857;\n  --pq-st-ok-bg: #d1fae5;\n  --pq-st-ok-bd: #10b981;\n  --pq-st-warn: #9a3412;\n  --pq-st-warn-bg: #fef3c7;\n  --pq-st-warn-bd: #d97706;\n  --pq-st-danger: #b91c1c;\n  --pq-st-danger-bg: #fee2e2;\n  --pq-st-danger-bd: #ef4444;\n  --pq-st-card: #6d28d9;\n  --pq-st-card-bg: #ede9fe;\n  --pq-st-card-bd: #8b5cf6;\n  --pq-st-hover: #e4eeff;\n  --pq-st-picked: #d4e4ff;\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  color: var(--pq-st-text);\n  font-size: 12px;\n  line-height: 1.4;\n}\n\nhtml.night .pq-st-shell {\n  --pq-st-bg: var(--face, #1e222b);\n  --pq-st-bg2: var(--face-2, #252a35);\n  --pq-st-inset: rgba(10, 14, 24, 0.56);\n  --pq-st-border: var(--edge-mid, #444d63);\n  --pq-st-border-soft: rgba(148, 163, 184, 0.22);\n  --pq-st-text: var(--text, #dde2ec);\n  --pq-st-dim: var(--text-dim, #98a0b3);\n  --pq-st-accent: #93c5fd;\n  --pq-st-accent-bg: rgba(59, 130, 246, 0.18);\n  --pq-st-accent-bd: rgba(96, 165, 250, 0.52);\n  --pq-st-ok: #34d399;\n  --pq-st-ok-bg: rgba(16, 185, 129, 0.16);\n  --pq-st-ok-bd: rgba(52, 211, 153, 0.48);\n  --pq-st-warn: #fbbf24;\n  --pq-st-warn-bg: rgba(245, 158, 11, 0.16);\n  --pq-st-warn-bd: rgba(251, 191, 36, 0.48);\n  --pq-st-danger: #f87171;\n  --pq-st-danger-bg: rgba(239, 68, 68, 0.18);\n  --pq-st-danger-bd: rgba(248, 113, 113, 0.54);\n  --pq-st-card: #d8b4fe;\n  --pq-st-card-bg: rgba(168, 85, 247, 0.18);\n  --pq-st-card-bd: rgba(192, 132, 252, 0.5);\n  --pq-st-hover: rgba(59, 130, 246, 0.14);\n  --pq-st-picked: rgba(59, 130, 246, 0.22);\n}\n\n.pq-st-shell,\n.pq-st-shell * {\n  box-sizing: border-box;\n}\n\n/* Header & Meters */\n.pq-st-header,\n.pq-st-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px 10px;\n  padding: 7px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-head-l,\n.pq-st-head-r,\n.pq-st-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-title {\n  font-size: 13.5px;\n  font-weight: 800;\n}\n\n.pq-st-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 7px;\n  height: 20px;\n  border-radius: 999px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-st-pill-badge.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-pill-badge.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 148px;\n}\n\n.pq-st-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-bar {\n  width: 100%;\n  height: 6px;\n  border-radius: 999px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n  overflow: hidden;\n}\n\n.pq-st-bar-fill {\n  height: 100%;\n  background: var(--pq-st-accent);\n  transition: width 150ms ease;\n}\n\n.pq-st-bar-fill.is-warn {\n  background: var(--pq-st-warn-bd);\n}\n\n.pq-st-bar-fill.is-danger {\n  background: var(--pq-st-danger-bd);\n}\n\n/* Mode Tabs */\n.pq-st-mode-tabs {\n  display: flex;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n\n.pq-st-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 5px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-mode-tab:hover {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-mode-tab.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--pq-st-danger-bd);\n  color: #ffffff;\n  font-size: 10.5px;\n  font-weight: 800;\n}\n\n/* Status Banner */\n.pq-st-status {\n  padding: 6px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-st-status.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-status.is-error {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Zeny Bar */\n.pq-st-zeny-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px 10px;\n  padding: 6px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-zeny-info {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-zeny-lbl,\n.pq-st-zeny-sep {\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n.pq-st-zeny-ctrls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-zeny-in {\n  width: 122px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Inputs & Buttons */\n.pq-st-in {\n  height: 26px;\n  padding: 2px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-st-in:focus {\n  outline: 2px solid var(--pq-st-accent-bd);\n  outline-offset: -1px;\n}\n\n.pq-st-sel {\n  cursor: pointer;\n}\n\n.pq-st-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 27px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-btn:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-btn.is-primary {\n  border-color: #1d4ed8;\n  background: linear-gradient(180deg, #2563eb, #1d4ed8);\n  color: #ffffff;\n}\n\n.pq-st-btn.is-primary:hover:not(:disabled) {\n  background: linear-gradient(180deg, #3b82f6, #2563eb);\n  color: #ffffff;\n}\n\n.pq-st-btn.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-btn.is-danger:hover:not(:disabled) {\n  background: #dc2626;\n  color: #ffffff;\n}\n\n.pq-st-btn.is-warn-on {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-btn:disabled,\n.pq-st-mini-pill:disabled,\n.pq-st-quick-move:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-st-mini-pill,\n.pq-st-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 22px;\n  padding: 0 7px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-mini-pill:hover:not(:disabled),\n.pq-st-chip:hover:not(:disabled) {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-hover);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-mini-pill.is-active,\n.pq-st-chip.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-weight: 700;\n}\n\n.pq-st-mini-pill.is-danger,\n.pq-st-mini-pill.is-danger-on {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n/* Filter Card */\n.pq-st-filter-card {\n  display: grid;\n  gap: 6px;\n  padding: 7px 9px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-filter-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-search-wrap {\n  position: relative;\n  flex: 1 1 210px;\n  min-width: 160px;\n  display: flex;\n}\n\n.pq-st-search {\n  width: 100%;\n  padding-right: 24px;\n}\n\n.pq-st-search-clr {\n  position: absolute;\n  right: 4px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-st-quick-filters,\n.pq-st-cats {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n/* Dual Pane */\n.pq-st-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px;\n}\n\n.pq-st-mob-btn {\n  padding: 6px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-st-mob-btn.is-active {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-dual {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n}\n\n.pq-st-pane,\n.pq-st-mail-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-pane.is-sell-mode {\n  border-color: var(--pq-st-danger-bd);\n}\n\n.pq-st-pane-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 7px 9px;\n  border-bottom: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-pane-title {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-st-count {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-pane-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-st-sell-banner {\n  padding: 5px 9px;\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n  border-bottom: 1px solid var(--pq-st-danger-bd);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n/* Item List */\n.pq-st-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 5px;\n  max-height: 440px;\n  min-height: 180px;\n  overflow-y: auto;\n  background: var(--pq-st-inset);\n}\n\n.pq-st-mail-picker-list {\n  max-height: 320px;\n  min-height: 120px;\n  margin: 0 9px;\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 6px;\n}\n\n.pq-st-empty {\n  padding: 20px 10px;\n  text-align: center;\n  color: var(--pq-st-dim);\n  font-size: 11.5px;\n}\n\n/* Group */\n.pq-st-group {\n  border: 1px solid var(--pq-st-border-soft);\n  border-radius: 5px;\n  background: var(--pq-st-bg);\n  overflow: hidden;\n}\n\n.pq-st-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  text-align: left;\n  cursor: pointer;\n  padding: 1px 0;\n}\n\n.pq-st-chev {\n  color: var(--pq-st-dim);\n  width: 11px;\n  text-align: center;\n  flex-shrink: 0;\n}\n\n.pq-st-group-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-st-group-body {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  padding: 3px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n}\n\n/* Item Row */\n.pq-st-row {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 5px 6px;\n  padding: 4px 6px;\n  border-radius: 5px;\n  border: 1px solid transparent;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-row:hover {\n  border-color: var(--pq-st-border-soft);\n  background: var(--pq-st-hover);\n}\n\n.pq-st-row.is-picked {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-picked);\n}\n\n.pq-st-row.is-muted {\n  opacity: 0.62;\n}\n\n.pq-st-cb {\n  margin: 0;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-st-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-st-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-st-ico.is-placeholder {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--pq-st-border);\n  opacity: 0.55;\n}\n\n.pq-st-row-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  cursor: pointer;\n}\n\n.pq-st-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-st-row-name {\n  font-weight: 600;\n  font-size: 11.5px;\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-st-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  font-size: 10.5px;\n}\n\n.pq-st-card-chip {\n  padding: 0 5px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n  font-weight: 600;\n}\n\n.pq-st-sell-gain {\n  color: var(--pq-st-ok);\n  font-weight: 700;\n}\n\n.pq-st-sell-block {\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag {\n  display: inline-flex;\n  align-items: center;\n  height: 16px;\n  padding: 0 4px;\n  border-radius: 3px;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n}\n\n.pq-st-tag.is-accent {\n  border-color: var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-tag.is-ok {\n  border-color: var(--pq-st-ok-bd);\n  background: var(--pq-st-ok-bg);\n  color: var(--pq-st-ok);\n}\n\n.pq-st-tag.is-warn {\n  border-color: var(--pq-st-warn-bd);\n  background: var(--pq-st-warn-bg);\n  color: var(--pq-st-warn);\n}\n\n.pq-st-tag.is-danger {\n  border-color: var(--pq-st-danger-bd);\n  background: var(--pq-st-danger-bg);\n  color: var(--pq-st-danger);\n}\n\n.pq-st-tag.is-card {\n  border-color: var(--pq-st-card-bd);\n  background: var(--pq-st-card-bg);\n  color: var(--pq-st-card);\n}\n\n.pq-st-row-right {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-shrink: 0;\n}\n\n.pq-st-qty-meta {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-st-qty {\n  font-weight: 700;\n  font-size: 11.5px;\n}\n\n.pq-st-wt {\n  font-size: 10px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-row-acts {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.pq-st-icon-btn {\n  width: 21px;\n  height: 21px;\n  padding: 0;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg2);\n  color: var(--pq-st-dim);\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.pq-st-icon-btn:hover {\n  border-color: var(--pq-st-accent-bd);\n  color: var(--pq-st-accent);\n}\n\n.pq-st-quick-move {\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-accent-bd);\n  background: var(--pq-st-accent-bg);\n  color: var(--pq-st-accent);\n  font-family: inherit;\n  font-size: 10.5px;\n  font-weight: 700;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-st-quick-move:hover:not(:disabled) {\n  background: #2563eb;\n  color: #ffffff;\n}\n\n/* Inline Qty Editor */\n.pq-st-qty-editor {\n  grid-column: 1 / -1;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding-top: 4px;\n  margin-top: 2px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-num-in {\n  width: 68px;\n  height: 22px;\n  padding: 1px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Sticky Pane Footer */\n.pq-st-pane-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 7px 9px;\n  border-top: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-foot-meta {\n  font-size: 11px;\n  color: var(--pq-st-dim);\n  flex: 1 1 160px;\n}\n\n.pq-st-foot-meta.is-danger {\n  color: var(--pq-st-danger);\n  font-weight: 700;\n}\n\n.pq-st-foot-acts {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n/* Utility Strips (Ore / Buyback / Sent) */\n.pq-st-util-strip {\n  display: grid;\n  gap: 5px;\n  padding: 7px 10px;\n  border: 1px solid var(--pq-st-border);\n  border-radius: 7px;\n  background: var(--pq-st-bg);\n}\n\n.pq-st-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n  font-size: 11.5px;\n}\n\n/* Mail Cards */\n.pq-st-mail-card {\n  gap: 7px;\n  padding-bottom: 0;\n}\n\n.pq-st-check-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0 9px;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-st-mail-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 0 9px 9px;\n}\n\n.pq-st-mail-row {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  padding: 7px 8px;\n  border-radius: 6px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg2);\n}\n\n.pq-st-mail-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px;\n}\n\n.pq-st-mail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-st-mail-note {\n  color: var(--pq-st-accent);\n  font-size: 11.5px;\n}\n\n.pq-st-mail-items {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-st-mail-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-bg);\n  font-size: 11px;\n}\n\n.pq-st-partial-box {\n  display: grid;\n  gap: 4px;\n  padding-top: 6px;\n  border-top: 1px dashed var(--pq-st-border-soft);\n}\n\n.pq-st-partial-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 11.5px;\n}\n\n.pq-st-partial-row > span:first-child {\n  flex: 1 1 auto;\n}\n\n.pq-st-mail-form {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n  padding: 0 9px;\n}\n\n.pq-st-field {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  color: var(--pq-st-dim);\n}\n\n.pq-st-recents {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 0 9px;\n}\n\n.pq-st-mail-filters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding: 0 9px;\n}\n\n.pq-st-mail-filters > input {\n  flex: 1 1 160px;\n}\n\n/* Modals */\n.pq-st-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(15, 23, 42, 0.55);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-st-modal {\n  width: min(440px, 100%);\n  max-height: 85vh;\n  overflow-y: auto;\n  display: grid;\n  gap: 8px;\n  padding: 10px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--pq-st-border);\n  background: var(--pq-st-bg);\n  color: var(--pq-st-text);\n  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.35);\n}\n\n.pq-st-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 6px;\n  border-bottom: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-st-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 7px;\n  border-radius: 4px;\n  background: var(--pq-st-bg2);\n  border: 1px solid var(--pq-st-border-soft);\n  font-size: 11px;\n}\n\n.pq-st-spec-cell span {\n  color: var(--pq-st-dim);\n}\n\n.pq-st-desc-box {\n  padding: 6px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--pq-st-border-soft);\n  background: var(--pq-st-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-st-guard-rules {\n  display: grid;\n  gap: 5px;\n}\n\n.pq-st-confirm-list {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  max-height: 240px;\n  overflow-y: auto;\n  padding: 5px;\n  border-radius: 5px;\n  background: var(--pq-st-inset);\n  border: 1px solid var(--pq-st-border-soft);\n}\n\n.pq-st-confirm-row {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n}\n\n.pq-st-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 6px;\n  padding-top: 4px;\n}\n\n@media (max-width: 780px) {\n  .pq-st-mobile-switch {\n    display: grid;\n  }\n  .pq-st-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .pq-st-dual.is-mob-bag .pq-st-pane.is-storage {\n    display: none;\n  }\n  .pq-st-dual.is-mob-storage .pq-st-pane.is-bag {\n    display: none;\n  }\n  .pq-st-mail-form {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
@@ -2049,6 +2049,121 @@
     return next;
   }
 
+  function pickEntriesUpToCarryLimit(snapshot, storage, entries, pickedMap, catalogs) {
+    const inventory = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    const nonStackableSet = new Set(catalogs?.mailItems?.nonStackableIds || []);
+    const curWeight10 = toWeight10(snapshot?.weight || 0);
+    const maxWeight10 = toWeight10(snapshot?.derived?.weightMax || 0);
+    let remWeight10 = maxWeight10 > 0 ? Math.max(0, maxWeight10 - curWeight10) : Infinity;
+    let remSlots = Math.max(0, MAX_INVENTORY_SLOTS - inventory.length);
+
+    const bagStacks = new Map();
+    for (const inv of inventory) {
+      const m = getItemMetaFromCatalog(inv.itemId, catalogs);
+      if (!isStackableStorageItem(inv, m, nonStackableSet)) continue;
+      const k = stackKeyOf(inv);
+      bagStacks.set(k, (bagStacks.get(k) || 0) + (Number(inv.qty) || 0));
+    }
+
+    const storageBySid = new Map((storage?.items || []).map((it) => [Number(it.sid), it]));
+    const opened = new Set();
+    const next = {};
+    let pickedCount = 0;
+
+    const tryAdd = (sid, it, wantQty) => {
+      if (!it || !(wantQty > 0) || pickedCount >= MAX_BATCH_ITEMS) return;
+      if (Object.prototype.hasOwnProperty.call(next, sid)) return;
+      const m = getItemMetaFromCatalog(it.itemId, catalogs);
+      const heldW = storage?.heldItems?.find((d) => Number(d?.id) === Number(it.itemId))?.weight;
+      const unitW10 = toWeight10(Number.isFinite(Number(heldW)) ? Number(heldW) : m.weight);
+      const stackable = isStackableStorageItem(it, m, nonStackableSet);
+      if (!stackable) {
+        if (remSlots < 1 || unitW10 > remWeight10) return;
+        remSlots -= 1;
+        remWeight10 -= unitW10;
+        next[sid] = 1;
+        pickedCount += 1;
+      } else {
+        const k = stackKeyOf(it);
+        const curQty = bagStacks.get(k) || 0;
+        const needsSlot = curQty === 0 && !opened.has(k);
+        if (needsSlot && remSlots < 1) return;
+        const stackRoom = Math.max(0, MAX_STACK - curQty);
+        const weightRoom = unitW10 > 0 ? Math.floor(remWeight10 / unitW10) : wantQty;
+        const take = Math.min(wantQty, it.qty, stackRoom, weightRoom);
+        if (take < 1) return;
+        if (needsSlot) {
+          remSlots -= 1;
+          opened.add(k);
+        }
+        bagStacks.set(k, curQty + take);
+        remWeight10 -= unitW10 * take;
+        next[sid] = take;
+        pickedCount += 1;
+      }
+    };
+
+    // Preserve already-picked entries first (trimmed if needed), then fill in visible display order
+    for (const [sidStr, rawQty] of Object.entries(pickedMap || {})) {
+      const sid = Number(sidStr);
+      tryAdd(sid, storageBySid.get(sid), Math.floor(Number(rawQty) || 0));
+    }
+    for (const e of (entries || [])) {
+      if (!e?.item) continue;
+      tryAdd(Number(e.key), e.item, e.item.qty);
+    }
+    return next;
+  }
+
+  function invertSelection(entries, pickedMap, { maxItems = MAX_BATCH_ITEMS, canPick = () => true } = {}) {
+    const next = { ...(pickedMap || {}) };
+    const toSelect = [];
+    for (const e of (entries || [])) {
+      if (!e || !canPick(e)) continue;
+      const k = String(e.key);
+      if (Object.prototype.hasOwnProperty.call(next, k)) {
+        delete next[k];
+      } else {
+        toSelect.push(e);
+      }
+    }
+    let count = Object.keys(next).length;
+    for (const e of toSelect) {
+      if (count >= maxItems) break;
+      next[e.key] = e.item.qty;
+      count += 1;
+    }
+    return next;
+  }
+
+  function pickRangeSelection(entries, pickedMap, anchorKey, targetKey, targetChecked, {
+    maxItems = MAX_BATCH_ITEMS,
+    canPick = () => true,
+  } = {}) {
+    const list = entries || [];
+    const idxA = list.findIndex((x) => String(x.key) === String(anchorKey));
+    const idxB = list.findIndex((x) => String(x.key) === String(targetKey));
+    if (idxA < 0 || idxB < 0) return false;
+    const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+    let changed = false;
+    for (let i = lo; i <= hi; i += 1) {
+      const target = list[i];
+      if (!target || !canPick(target)) continue;
+      const k = String(target.key);
+      if (targetChecked) {
+        if (!Object.prototype.hasOwnProperty.call(pickedMap, k)) {
+          if (Object.keys(pickedMap).length >= maxItems) break;
+          pickedMap[target.key] = target.item.qty;
+          changed = true;
+        }
+      } else if (Object.prototype.hasOwnProperty.call(pickedMap, k)) {
+        delete pickedMap[target.key];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function listPurifiableOres(storageItems, catalogs) {
     const unlockedCountById = new Map();
     for (const it of (storageItems || [])) {
@@ -2581,6 +2696,9 @@
     evaluateStorageSellItem,
     computeWithdrawFootprint,
     trimWithdrawSelectionToFitWeight,
+    pickEntriesUpToCarryLimit,
+    invertSelection,
+    pickRangeSelection,
     listPurifiableOres,
     filterAndSortStorageItems,
     groupStorageEntries,
@@ -2677,6 +2795,8 @@
     mailSource: "all",
     mailCategory: "all",
     mailPicked: {}, // "bag:uid" | "storage:sid" -> qty
+    mailAnchor: null,
+    mailGroupByName: readLs(LS_GROUP_BY_NAME, "1") !== "0",
     mailExpandedGroups: new Set(),
     mailClaimReturnable: false,
     mailPartialOpenId: null,
@@ -3468,6 +3588,103 @@
     }
   }
 
+  // ── Drag-Paint Multi-Select Engine (60fps in-place DOM highlight, zero jank) ──
+  const dragRegistry = new Map(); // listKind -> { container, entries, pickedMap, maxItems, canPick, setAnchor }
+  let dragSession = null;
+  let suppressClickUntil = 0;
+
+  function syncListDragVisuals(reg) {
+    if (!reg?.container) return;
+    for (const rowEl of reg.container.querySelectorAll("[data-pq-sel-key]")) {
+      const k = rowEl.dataset.pqSelKey;
+      const picked = Object.prototype.hasOwnProperty.call(reg.pickedMap, k);
+      rowEl.classList.toggle("is-picked", picked);
+      const cb = rowEl.querySelector(":scope > .pq-st-cb");
+      if (cb) cb.checked = picked;
+    }
+  }
+
+  function applyDragHoverRow(rowEl) {
+    if (!dragSession || !rowEl) return;
+    const listKind = rowEl.dataset.pqSelList;
+    const key = rowEl.dataset.pqSelKey;
+    if (!listKind || listKind !== dragSession.listKind || !key) return;
+    if (rowEl.classList.contains("is-muted")) return;
+    const reg = dragRegistry.get(listKind);
+    if (!reg) return;
+
+    if (key === dragSession.lastKey && dragSession.active) return;
+    if (!dragSession.active) {
+      if (key === dragSession.startKey) return;
+      dragSession.active = true;
+      document.body.classList.add("pq-st-dragging");
+    }
+    const changed = pickRangeSelection(
+      reg.entries,
+      reg.pickedMap,
+      dragSession.lastKey,
+      key,
+      dragSession.targetChecked,
+      { maxItems: reg.maxItems, canPick: reg.canPick }
+    );
+    dragSession.lastKey = key;
+    if (changed) {
+      dragSession.changed = true;
+      syncListDragVisuals(reg);
+    }
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.pointerType === "touch" || state.busy || state.mailRunning) return;
+    if (e.target?.closest?.("button, select, a, input:not(.pq-st-cb)")) return;
+    const rowEl = e.target?.closest?.("[data-pq-sel-key]");
+    if (!rowEl || rowEl.classList.contains("is-muted")) return;
+    const listKind = rowEl.dataset.pqSelList;
+    const key = rowEl.dataset.pqSelKey;
+    const reg = dragRegistry.get(listKind);
+    if (!reg) return;
+    const isPicked = Object.prototype.hasOwnProperty.call(reg.pickedMap, key);
+    dragSession = {
+      listKind,
+      startKey: key,
+      lastKey: key,
+      targetChecked: !isPicked,
+      active: false,
+      changed: false,
+    };
+  }, true);
+
+  document.addEventListener("pointermove", (e) => {
+    if (!dragSession) return;
+    if ((e.buttons & 1) === 0) {
+      // Mouse button released outside window
+      const wasActive = dragSession.active;
+      dragSession = null;
+      document.body.classList.remove("pq-st-dragging");
+      if (wasActive) renderMountedShells();
+      return;
+    }
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const rowEl = el?.closest?.("[data-pq-sel-key]");
+    if (rowEl) applyDragHoverRow(rowEl);
+  }, true);
+
+  function finishDragSession() {
+    if (!dragSession) return;
+    const sess = dragSession;
+    dragSession = null;
+    document.body.classList.remove("pq-st-dragging");
+    if (sess.active) {
+      suppressClickUntil = Date.now() + 90;
+      const reg = dragRegistry.get(sess.listKind);
+      if (reg?.setAnchor) reg.setAnchor(sess.lastKey);
+      renderMountedShells();
+    }
+  }
+
+  document.addEventListener("pointerup", finishDragSession, true);
+  document.addEventListener("pointercancel", finishDragSession, true);
+
   // ── UI Builders ──────────────────────────────────────────────────────────
   function renderItemRow(entry, {
     where, // "bag" | "storage"
@@ -3487,6 +3704,8 @@
 
     const row = document.createElement("div");
     row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}${rowDisabled ? " is-muted" : ""}`;
+    row.dataset.pqSelList = where;
+    row.dataset.pqSelKey = String(key);
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
@@ -3494,30 +3713,24 @@
     cb.checked = isPicked;
     cb.disabled = rowDisabled || state.busy;
     const toggleThis = (shiftKey) => {
+      if (Date.now() < suppressClickUntil) return;
       if (rowDisabled || state.busy) return;
       const anchor = where === "bag" ? state.depAnchor : state.wdAnchor;
-      if (shiftKey && anchor != null) {
-        const idxA = entriesOrder.findIndex((x) => x.key === anchor);
-        const idxB = entriesOrder.findIndex((x) => x.key === key);
-        if (idxA >= 0 && idxB >= 0) {
-          const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
-          const targetChecked = !isPicked;
-          for (let i = lo; i <= hi; i += 1) {
-            const target = entriesOrder[i];
-            if (where === "storage" && sellMode) {
-              const sc = evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta);
-              if (!sc.ok) continue;
-            }
-            if (targetChecked) {
-              if (Object.keys(pickedMap).length >= MAX_BATCH_ITEMS && !(target.key in pickedMap)) break;
-              pickedMap[target.key] = target.item.qty;
-            } else {
-              delete pickedMap[target.key];
-            }
-          }
-          renderMountedShells();
-          return;
+      const canPickFn = (target) => {
+        if (where === "storage" && sellMode) {
+          return evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta).ok;
         }
+        return true;
+      };
+      if (shiftKey && anchor != null) {
+        pickRangeSelection(entriesOrder, pickedMap, anchor, key, !isPicked, {
+          maxItems: MAX_BATCH_ITEMS,
+          canPick: canPickFn,
+        });
+        if (where === "bag") state.depAnchor = key;
+        else state.wdAnchor = key;
+        renderMountedShells();
+        return;
       }
       if (where === "bag") state.depAnchor = key;
       else state.wdAnchor = key;
@@ -3732,6 +3945,24 @@
   }
 
   function renderPaneList(container, entries, { where, pickedMap, canAct, sellMode }) {
+    dragRegistry.set(where, {
+      container,
+      entries,
+      pickedMap,
+      maxItems: MAX_BATCH_ITEMS,
+      canPick: (target) => {
+        if (!canAct) return false;
+        if (where === "storage" && sellMode) {
+          return evaluateStorageSellItem(state.snapshot?.character, state.guard, target.item, target.item.qty, target.meta).ok;
+        }
+        return true;
+      },
+      setAnchor: (k) => {
+        const numK = Number(k);
+        if (where === "bag") state.depAnchor = numK;
+        else state.wdAnchor = numK;
+      },
+    });
     container.replaceChildren();
     if (!entries.length) {
       const emp = document.createElement("div");
@@ -4100,6 +4331,17 @@
       renderMountedShells();
     });
 
+    const invBagBtn = document.createElement("button");
+    invBagBtn.type = "button";
+    invBagBtn.className = "pq-st-mini-pill";
+    invBagBtn.textContent = "反選";
+    invBagBtn.title = "反轉目前顯示清單的勾選狀態（先勾想保留的再按反選超快！）";
+    invBagBtn.disabled = !canAct || state.busy || bagEntries.length === 0;
+    invBagBtn.addEventListener("click", () => {
+      state.depPicked = invertSelection(bagEntries, state.depPicked, { maxItems: MAX_BATCH_ITEMS });
+      renderMountedShells();
+    });
+
     const clearBagBtn = document.createElement("button");
     clearBagBtn.type = "button";
     clearBagBtn.className = "pq-st-mini-pill";
@@ -4114,7 +4356,7 @@
     lockBagBtn.disabled = state.busy || bagEntries.length === 0;
     lockBagBtn.addEventListener("click", () => void runBulkLock("bag", bagEntries, true));
 
-    bagTools.append(pickNonSupBtn, clearBagBtn, lockBagBtn);
+    bagTools.append(pickNonSupBtn, invBagBtn, clearBagBtn, lockBagBtn);
     bagHead.append(bagTitle, bagTools);
 
     const bagList = document.createElement("div");
@@ -4139,7 +4381,7 @@
     bagSummary.className = "pq-st-foot-meta";
     bagSummary.textContent = depCount > 0
       ? `已選 ${depCount} 項（共 ${depQtySum.toLocaleString()} 個 · 減輕 ${formatWeight(depWeight10)} 負重）`
-      : "點列勾選多項批次存倉，或按右側「存→」單項一鍵存入";
+      : "可按住拖曳滑選、Shift 連選，或按右側「存→」單項一鍵存入";
     const depBtn = document.createElement("button");
     depBtn.type = "button";
     depBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
@@ -4178,7 +4420,19 @@
         }
         renderMountedShells();
       });
-      stTools.append(pickAllStBtn);
+
+      const pickFitBtn = document.createElement("button");
+      pickFitBtn.type = "button";
+      pickFitBtn.className = "pq-st-mini-pill is-active";
+      pickFitBtn.textContent = "選滿負重";
+      pickFitBtn.title = "依目前顯示順序自動勾選到背包剩餘負重與空格上限為止";
+      pickFitBtn.disabled = !canAct || state.busy || stEntries.length === 0;
+      pickFitBtn.addEventListener("click", () => {
+        state.wdPicked = pickEntriesUpToCarryLimit(snap, st, stEntries, state.wdPicked, state.catalogs);
+        renderMountedShells();
+      });
+
+      stTools.append(pickAllStBtn, pickFitBtn);
     } else {
       const pickSellBtn = document.createElement("button");
       pickSellBtn.type = "button";
@@ -4196,6 +4450,20 @@
       });
       stTools.append(pickSellBtn);
     }
+
+    const invStBtn = document.createElement("button");
+    invStBtn.type = "button";
+    invStBtn.className = "pq-st-mini-pill";
+    invStBtn.textContent = "反選";
+    invStBtn.title = "反轉目前顯示清單的勾選狀態";
+    invStBtn.disabled = !canAct || state.busy || stEntries.length === 0;
+    invStBtn.addEventListener("click", () => {
+      state.wdPicked = invertSelection(stEntries, state.wdPicked, {
+        maxItems: MAX_BATCH_ITEMS,
+        canPick: (e) => !state.sellMode || evaluateStorageSellItem(snap?.character, state.guard, e.item, e.item.qty, e.meta).ok,
+      });
+      renderMountedShells();
+    });
 
     const clearStBtn = document.createElement("button");
     clearStBtn.type = "button";
@@ -4222,7 +4490,7 @@
       renderMountedShells();
     });
 
-    stTools.append(clearStBtn, lockStBtn, sellModeBtn);
+    stTools.append(invStBtn, clearStBtn, lockStBtn, sellModeBtn);
     stHead.append(stTitle, stTools);
 
     if (state.sellMode) {
@@ -4256,7 +4524,7 @@
         if (foot.stackOverflow) parts.push("單格超過 30,000 上限");
         stSummary.textContent = parts.join(" · ");
       } else {
-        stSummary.textContent = "點列勾選多項批次領出，或按右側「←取」單項一鍵領出";
+        stSummary.textContent = "可按住拖曳滑選、Shift 連選，或按右側「←取」單項一鍵領出";
       }
 
       const footActs = document.createElement("div");
@@ -4760,97 +5028,230 @@
       renderMountedShells();
     });
 
+    const mAdd5Btn = document.createElement("button");
+    mAdd5Btn.type = "button";
+    mAdd5Btn.className = "pq-st-mini-pill";
+    mAdd5Btn.textContent = `+${maxPerMail}項`;
+    mAdd5Btn.title = `快速加選下 ${maxPerMail} 項未選物品（剛好 1 封信）`;
+    mAdd5Btn.disabled = state.mailRunning || filteredMail.length === 0;
+    mAdd5Btn.addEventListener("click", () => {
+      let added = 0;
+      for (const e of filteredMail) {
+        if (added >= maxPerMail) break;
+        if (!Object.prototype.hasOwnProperty.call(state.mailPicked, e.key)) {
+          state.mailPicked[e.key] = e.item.qty;
+          added += 1;
+        }
+      }
+      renderMountedShells();
+    });
+
+    const mInvBtn = document.createElement("button");
+    mInvBtn.type = "button";
+    mInvBtn.className = "pq-st-mini-pill";
+    mInvBtn.textContent = "反選";
+    mInvBtn.title = "反轉目前篩選清單的勾選狀態";
+    mInvBtn.disabled = state.mailRunning || filteredMail.length === 0;
+    mInvBtn.addEventListener("click", () => {
+      state.mailPicked = invertSelection(filteredMail, state.mailPicked, { maxItems: 500 });
+      renderMountedShells();
+    });
+
+    const mGrpBtn = document.createElement("button");
+    mGrpBtn.type = "button";
+    mGrpBtn.className = `pq-st-mini-pill${state.mailGroupByName ? " is-active" : ""}`;
+    mGrpBtn.textContent = "🗂 分組";
+    mGrpBtn.title = "同名裝備／道具折疊成同組，勾一次選整組";
+    mGrpBtn.addEventListener("click", () => {
+      state.mailGroupByName = !state.mailGroupByName;
+      renderMountedShells();
+    });
+
     const mClearBtn = document.createElement("button");
     mClearBtn.type = "button";
     mClearBtn.className = "pq-st-mini-pill";
-    mClearBtn.textContent = "取消全選";
+    mClearBtn.textContent = "取消";
     mClearBtn.disabled = state.mailRunning || Object.keys(state.mailPicked).length === 0;
     mClearBtn.addEventListener("click", () => { state.mailPicked = {}; renderMountedShells(); });
 
-    mFilterBar.append(mqIn, mSrcSel, mCatSel, mPickAllBtn, mClearBtn);
+    mFilterBar.append(mqIn, mSrcSel, mCatSel, mPickAllBtn, mAdd5Btn, mInvBtn, mGrpBtn, mClearBtn);
     sendCard.append(mFilterBar);
 
-    // Mail item list
+    // Mail item list (supports drag-paint select, Shift range select, and same-name grouping!)
     const mListEl = document.createElement("div");
     mListEl.className = "pq-st-list pq-st-mail-picker-list";
     mListEl.dataset.pqScrollKey = "mail-picker-list";
+    dragRegistry.set("mail", {
+      container: mListEl,
+      entries: filteredMail,
+      pickedMap: state.mailPicked,
+      maxItems: 500,
+      canPick: () => !state.mailRunning,
+      setAnchor: (k) => { state.mailAnchor = k; },
+    });
+
+    const renderMailEntryRow = (e, inGroup = false) => {
+      const isPicked = Object.prototype.hasOwnProperty.call(state.mailPicked, e.key);
+      const curQty = isPicked ? state.mailPicked[e.key] : e.item.qty;
+      const row = document.createElement("div");
+      row.className = `pq-st-row${isPicked ? " is-picked" : ""}${inGroup ? " is-sub" : ""}`;
+      row.dataset.pqSelList = "mail";
+      row.dataset.pqSelKey = String(e.key);
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "pq-st-cb";
+      cb.checked = isPicked;
+      cb.disabled = state.mailRunning;
+      const toggle = (shiftKey) => {
+        if (Date.now() < suppressClickUntil || state.mailRunning) return;
+        if (shiftKey && state.mailAnchor != null) {
+          pickRangeSelection(filteredMail, state.mailPicked, state.mailAnchor, e.key, !isPicked, { maxItems: 500 });
+          state.mailAnchor = e.key;
+          renderMountedShells();
+          return;
+        }
+        state.mailAnchor = e.key;
+        if (isPicked) delete state.mailPicked[e.key];
+        else state.mailPicked[e.key] = e.item.qty;
+        renderMountedShells();
+      };
+      cb.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(ev.shiftKey); });
+
+      const main = document.createElement("div");
+      main.className = "pq-st-row-main";
+      main.addEventListener("click", (ev) => { if (!ev.target.closest("input, button")) toggle(ev.shiftKey); });
+      const top = document.createElement("div");
+      top.className = "pq-st-row-top";
+      top.append(makeItemIconEl(e.item.itemId, e.meta.name));
+      const srcBadge = document.createElement("span");
+      srcBadge.className = `pq-st-tag ${e.source === "storage" ? "is-accent" : "is-ok"}`;
+      srcBadge.textContent = e.source === "storage" ? "倉庫" : "背包";
+      const nm = document.createElement("span");
+      nm.className = "pq-st-row-name";
+      nm.textContent = e.label;
+      top.append(srcBadge, nm);
+      main.append(top);
+      if (e.cardNames.length > 0) {
+        const sub = document.createElement("div");
+        sub.className = "pq-st-row-sub";
+        const ct = document.createElement("span");
+        ct.className = "pq-st-card-chip";
+        ct.textContent = `🃏 ${e.cardNames.join("、")}`;
+        sub.append(ct);
+        main.append(sub);
+      }
+
+      const right = document.createElement("div");
+      right.className = "pq-st-row-right";
+      if (isPicked && e.item.qty > 1) {
+        const qIn = document.createElement("input");
+        qIn.type = "number";
+        qIn.className = "pq-st-num-in";
+        qIn.min = "1";
+        qIn.max = String(e.item.qty);
+        qIn.value = String(curQty);
+        qIn.disabled = state.mailRunning;
+        qIn.addEventListener("click", (ev) => ev.stopPropagation());
+        qIn.addEventListener("change", () => {
+          state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
+          renderMountedShells();
+        });
+        const slash = document.createElement("span");
+        slash.className = "pq-st-wt";
+        slash.textContent = `/ ${e.item.qty.toLocaleString()}`;
+        right.append(qIn, slash);
+      } else {
+        const q = document.createElement("span");
+        q.className = "pq-st-qty";
+        q.textContent = `×${e.item.qty.toLocaleString()}`;
+        right.append(q);
+      }
+      row.append(cb, main, right);
+      return row;
+    };
+
     if (filteredMail.length === 0) {
       const emp = document.createElement("div");
       emp.className = "pq-st-empty";
       emp.textContent = "沒有符合篩選的可寄物品（穿戴中、上鎖、綁定、不可交易物品已自動排除）。";
       mListEl.append(emp);
+    } else if (!state.mailGroupByName) {
+      const frag = document.createDocumentFragment();
+      for (const e of filteredMail) frag.append(renderMailEntryRow(e));
+      mListEl.append(frag);
     } else {
       const frag = document.createDocumentFragment();
-      for (const e of filteredMail) {
-        const isPicked = Object.prototype.hasOwnProperty.call(state.mailPicked, e.key);
-        const curQty = isPicked ? state.mailPicked[e.key] : e.item.qty;
-        const row = document.createElement("div");
-        row.className = `pq-st-row${isPicked ? " is-picked" : ""}`;
+      const groups = groupStorageEntries(filteredMail.map((e) => ({
+        ...e,
+        hasCards: e.cardNames.length > 0,
+        isStrongLocked: false,
+        isFav: false,
+        totalWeight10: toWeight10(e.meta.weight) * e.item.qty,
+      })));
+      for (const g of groups) {
+        if (g.entries.length === 1) {
+          frag.append(renderMailEntryRow(g.entries[0]));
+          continue;
+        }
+        const gId = `mail:${g.key}`;
+        const isOpen = state.mailExpandedGroups.has(gId);
+        const pickedCount = g.entries.filter((e) => Object.prototype.hasOwnProperty.call(state.mailPicked, e.key)).length;
+        const wrap = document.createElement("div");
+        wrap.className = `pq-st-group${isOpen ? " is-open" : ""}`;
+        const head = document.createElement("div");
+        head.className = "pq-st-group-head";
 
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.className = "pq-st-cb";
-        cb.checked = isPicked;
-        cb.disabled = state.mailRunning;
-        const toggle = () => {
-          if (state.mailRunning) return;
-          if (isPicked) delete state.mailPicked[e.key];
-          else state.mailPicked[e.key] = e.item.qty;
+        const gCb = document.createElement("input");
+        gCb.type = "checkbox";
+        gCb.className = "pq-st-cb";
+        gCb.checked = pickedCount === g.entries.length;
+        gCb.indeterminate = pickedCount > 0 && pickedCount < g.entries.length;
+        gCb.disabled = state.mailRunning;
+        gCb.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const wantCheck = pickedCount < g.entries.length;
+          for (const it of g.entries) {
+            if (wantCheck) state.mailPicked[it.key] = it.item.qty;
+            else delete state.mailPicked[it.key];
+          }
           renderMountedShells();
-        };
-        cb.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(); });
+        });
 
-        const main = document.createElement("div");
-        main.className = "pq-st-row-main";
-        main.addEventListener("click", (ev) => { if (!ev.target.closest("input, button")) toggle(); });
-        const top = document.createElement("div");
-        top.className = "pq-st-row-top";
-        top.append(makeItemIconEl(e.item.itemId, e.meta.name));
-        const srcBadge = document.createElement("span");
-        srcBadge.className = `pq-st-tag ${e.source === "storage" ? "is-accent" : "is-ok"}`;
-        srcBadge.textContent = e.source === "storage" ? "倉庫" : "背包";
+        const tog = document.createElement("button");
+        tog.type = "button";
+        tog.className = "pq-st-group-toggle";
+        tog.addEventListener("click", () => {
+          if (state.mailExpandedGroups.has(gId)) state.mailExpandedGroups.delete(gId);
+          else state.mailExpandedGroups.add(gId);
+          renderMountedShells();
+        });
+        const chev = document.createElement("span");
+        chev.className = "pq-st-chev";
+        chev.textContent = isOpen ? "▾" : "▸";
         const nm = document.createElement("span");
-        nm.className = "pq-st-row-name";
-        nm.textContent = e.label;
-        top.append(srcBadge, nm);
-        main.append(top);
-        if (e.cardNames.length > 0) {
-          const sub = document.createElement("div");
-          sub.className = "pq-st-row-sub";
-          const ct = document.createElement("span");
-          ct.className = "pq-st-card-chip";
-          ct.textContent = `🃏 ${e.cardNames.join("、")}`;
-          sub.append(ct);
-          main.append(sub);
+        nm.className = "pq-st-group-name";
+        nm.textContent = g.name;
+        const cnt = document.createElement("span");
+        cnt.className = "pq-st-tag is-accent";
+        cnt.textContent = `${g.entries.length} 項`;
+        tog.append(chev, makeItemIconEl(g.itemId, g.name), nm, cnt);
+        if (pickedCount > 0) {
+          const pb = document.createElement("span");
+          pb.className = "pq-st-tag is-ok";
+          pb.textContent = `已選 ${pickedCount}`;
+          tog.append(pb);
         }
+        head.append(gCb, tog);
+        wrap.append(head);
 
-        const right = document.createElement("div");
-        right.className = "pq-st-row-right";
-        if (isPicked && e.item.qty > 1) {
-          const qIn = document.createElement("input");
-          qIn.type = "number";
-          qIn.className = "pq-st-num-in";
-          qIn.min = "1";
-          qIn.max = String(e.item.qty);
-          qIn.value = String(curQty);
-          qIn.disabled = state.mailRunning;
-          qIn.addEventListener("click", (ev) => ev.stopPropagation());
-          qIn.addEventListener("change", () => {
-            state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
-            renderMountedShells();
-          });
-          const slash = document.createElement("span");
-          slash.className = "pq-st-wt";
-          slash.textContent = `/ ${e.item.qty.toLocaleString()}`;
-          right.append(qIn, slash);
-        } else {
-          const q = document.createElement("span");
-          q.className = "pq-st-qty";
-          q.textContent = `×${e.item.qty.toLocaleString()}`;
-          right.append(q);
+        if (isOpen) {
+          const body = document.createElement("div");
+          body.className = "pq-st-group-body";
+          for (const e of g.entries) body.append(renderMailEntryRow(e, true));
+          wrap.append(body);
         }
-        row.append(cb, main, right);
-        frag.append(row);
+        frag.append(wrap);
       }
       mListEl.append(frag);
     }
