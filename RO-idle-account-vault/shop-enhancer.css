@@ -2,30 +2,194 @@
 fieldset.pq-store {
   min-width: 0;
   margin: 0;
-  padding: 6px 8px 9px;
+  padding: 6px 8px 10px;
   color: var(--text, inherit);
   font-size: 12px;
 }
-.pq-store-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.pq-store-title { overflow-wrap: anywhere; }
+.pq-store-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pq-store-title {
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 .pq-store-bar .pq-store-link:last-child { margin-left: auto; }
-.pq-store-category { margin: 7px 0 3px; font-weight: bold; color: var(--text-dim, inherit); }
-.pq-store-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 4px; }
-.pq-store .pq-store-merchant {
+.pq-store-back {
+  font-weight: 600;
+  padding-inline: 8px;
+}
+
+/* Unified top-level section tabs (通用商人 / 城鎮商店 / NPC 服務) */
+.pq-store-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 8px 0 6px;
+  padding: 3px;
+  background: var(--face-2, rgba(127, 145, 173, 0.12));
+  border: 1px solid var(--edge-mid, #b6becb);
+  border-radius: 5px;
+}
+.pq-store .pq-store-tab {
   min-width: 0;
   min-height: 30px;
   height: auto;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: 12px;
+  text-align: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pq-store .pq-store-tab[aria-current="page"] {
+  font-weight: 700;
+}
+
+/* Mobile portal cards for square landing (預設不進入通用商店) */
+.pq-store-portal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  margin-top: 8px;
+}
+.pq-store .pq-store-portal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 50px;
+  height: auto;
+  margin: 0;
+  padding: 9px 12px;
+  text-align: left;
+  border-radius: 5px;
+  border-left: 3px solid var(--title-3, var(--edge-dark, #7084a1));
+}
+.pq-store-portal-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.pq-store-portal-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-dim, #68758b);
+  line-height: 1.35;
+}
+
+/* Quick merchant/NPC filter input */
+.pq-store-filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0 4px;
+}
+.pq-store-filter-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.pq-store .pq-store-filter-clear {
+  flex: 0 0 auto;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+.pq-store-empty {
+  padding: 14px 8px;
+  text-align: center;
+  color: var(--text-dim, #68758b);
+  font-size: 12px;
+}
+
+/* Categorized merchant sections & uniform aligned button grids */
+.pq-store-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pq-store-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 7px 7px;
+  background: var(--face-2, rgba(127, 145, 173, 0.08));
+  border: 1px solid var(--edge-mid, rgba(127, 145, 173, 0.35));
+  border-radius: 5px;
+}
+.pq-store-category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0;
+  padding: 0 1px 3px;
+  border-bottom: 1px solid var(--edge-mid, rgba(127, 145, 173, 0.28));
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-dim, inherit);
+}
+.pq-store-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--face, rgba(127, 145, 173, 0.14));
+  border: 1px solid var(--edge-mid, rgba(127, 145, 173, 0.35));
+  color: var(--text-dim, inherit);
+  font-variant-numeric: tabular-nums;
+}
+.pq-store-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+@media (max-width: 320px) {
+  .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 520px) {
+  .pq-store-grid { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
+}
+.pq-store .pq-store-merchant {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  margin: 0;
+  padding: 6px 8px;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
   justify-content: flex-start;
+  line-height: 1.3;
+  border-radius: 4px;
+  border-left: 2px solid var(--edge-dark, #7084a1);
 }
-.pq-store-merchant::before { content: "▸ "; }
+.pq-store .pq-store-merchant[aria-current="page"] {
+  font-weight: 700;
+  border-left-width: 3px;
+}
 
 nav.pq-store-native-hidden { display: none !important; }
 .pq-store-wide {
   display: grid !important;
-  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-columns: 188px minmax(0, 1fr);
   grid-template-rows: repeat(5, max-content);
   gap: 0 8px;
   align-items: start;
@@ -65,9 +229,30 @@ nav.pq-store-native-hidden { display: none !important; }
 }
 .pq-store-wide > fieldset.xp-group:not(.pq-store) > legend.legend { top: 0 !important; }
 .pq-shop-balance .pq-shop-original { float: right; margin-inline-start: 8px; }
-.pq-store-wide .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
-.pq-store-wide .pq-store-bar { margin-bottom: 6px; }
-.pq-store-wide .pq-store-merchant[aria-current="page"] { font-weight: bold; }
+.pq-store-wide .pq-store-tabs {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  margin: 4px 0 6px;
+}
+.pq-store-wide .pq-store-tab {
+  min-height: 26px;
+  padding: 3px 6px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.pq-store-wide .pq-store-section {
+  padding: 5px 5px 6px;
+  gap: 4px;
+}
+.pq-store-wide .pq-store-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.pq-store-wide .pq-store-merchant {
+  min-height: 28px;
+  padding: 4px 7px;
+}
+.pq-store-wide .pq-store-bar { margin-bottom: 4px; }
 
 /* Keep the original balance and active shop caption visible while scrolling. */
 .pq-shop-balance {
@@ -267,6 +452,7 @@ nav.pq-store-native-hidden { display: none !important; }
 .pq-shop-layout div > .pq-buy-step + button.xp-btn { flex: 0 0 auto; }
 
 .pq-shop-view { display: inline-flex; gap: 2px; vertical-align: middle; }
+.pq-shop-view[hidden] { display: none !important; }
 .pq-shop-balance .pq-shop-view { float: right; }
 .pq-shop-view .pq-view-option { font-size: 12px; padding-inline: 8px; }
 .pq-shop-view .pq-view-option[aria-pressed="true"] { font-weight: bold; }
