@@ -463,8 +463,8 @@
   }
 
   const viewKey = "pq-shop-view";
-  let compact = false;
-  try { compact = localStorage.getItem(viewKey) === "list"; } catch {}
+  let compact = true;
+  try { compact = localStorage.getItem(viewKey) !== "cards"; } catch {}
 
   function placeView(root, state, balance) {
     if (!state.view) {

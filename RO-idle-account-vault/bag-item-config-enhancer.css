@@ -116,8 +116,8 @@ html.night .pq-bag-cfg-box {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 7px 8px;
-  border-radius: 6px;
+  padding: 5px 6px;
+  border-radius: 3px;
   border: 1px solid var(--pq-bi-border);
   background: var(--pq-bi-surface);
   color: var(--pq-bi-text);
@@ -142,7 +142,7 @@ html.night .pq-bag-cfg-box {
   width: fit-content;
   max-width: 100%;
   padding: 4px;
-  border-radius: 6px;
+  border-radius: 3px;
   border: 1px solid var(--pq-bi-border);
   background: var(--pq-bi-art-bg);
   cursor: zoom-in;
@@ -160,7 +160,7 @@ html.night .pq-bag-cfg-box {
   max-width: 100%;
   max-height: 180px;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .pq-bi-art-btn.is-zoomed .pq-bi-art-img {
@@ -192,7 +192,7 @@ html.night .pq-bag-cfg-box {
 }
 
 .pq-bi-name {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--pq-bi-text);
   word-break: break-word;
@@ -278,7 +278,7 @@ html.night .pq-bag-cfg-box {
   justify-content: space-between;
   gap: 5px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--pq-bi-surface-2);
   border: 1px solid var(--pq-bi-border-soft);
   font-size: 10.5px;
@@ -316,7 +316,7 @@ html.night .pq-bag-cfg-box {
 
 .pq-bi-extra-box {
   padding: 4px 7px;
-  border-radius: 4px;
+  border-radius: 3px;
   border: 1px solid var(--pq-bi-border-soft);
   background: var(--pq-bi-surface-2);
   font-size: 10.5px;
@@ -347,7 +347,7 @@ html.night .pq-bag-cfg-box {
   gap: 3px;
   padding: 3px 8px;
   min-height: 24px;
-  border-radius: 4px;
+  border-radius: 3px;
   border: 1px solid var(--pq-bi-border);
   background: var(--pq-bi-surface-2);
   color: var(--pq-bi-text);
@@ -359,10 +359,12 @@ html.night .pq-bag-cfg-box {
   white-space: nowrap;
 }
 
-.pq-bi-btn:hover:not(:disabled) {
-  border-color: var(--pq-bi-accent-border);
-  background: var(--pq-bi-hover);
-  color: var(--pq-bi-accent);
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-bi-btn:hover:not(:disabled) {
+    border-color: var(--pq-bi-accent-border);
+    background: var(--pq-bi-hover);
+    color: var(--pq-bi-accent);
+  }
 }
 
 .pq-bi-btn:disabled {
@@ -372,13 +374,15 @@ html.night .pq-bag-cfg-box {
 
 .pq-bi-btn.is-primary {
   border-color: #1d4ed8;
-  background: linear-gradient(180deg, #2563eb, #1d4ed8);
-  color: #ffffff;
+  background: var(--pq-bi-accent-bg);
+  color: var(--pq-bi-text);
 }
 
-.pq-bi-btn.is-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #3b82f6, #2563eb);
-  color: #ffffff;
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-bi-btn.is-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #3b82f6, #2563eb);
+    color: #ffffff;
+  }
 }
 
 .pq-bi-btn.is-active {
@@ -422,13 +426,13 @@ html.night .pq-bag-cfg-box {
  * ========================================================================= */
 .pq-bag-cfg-box {
   margin-top: 6px;
-  padding: 7px 8px;
+  padding: 5px 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 11px;
   line-height: 1.4;
-  border-radius: 6px;
+  border-radius: 3px;
   border: 1px solid var(--pq-bi-border);
   background: var(--pq-bi-surface);
   color: var(--pq-bi-text);
@@ -506,22 +510,24 @@ html.night .pq-bag-cfg-box {
   padding: 2px 7px !important;
   min-height: 22px;
   font-family: inherit;
-  font-size: 10.5px !important;
+  font-size: 11.5px !important;
   font-weight: 600;
   line-height: 1.25 !important;
-  border-radius: 4px !important;
+  border-radius: 3px !important;
   border: 1px solid var(--pq-bi-border) !important;
   background: var(--pq-bi-surface-2) !important;
   color: var(--pq-bi-text) !important;
   cursor: pointer;
 }
 
-.pq-bag-pill:hover:not(:disabled),
-.pq-bag-preset:hover:not(:disabled),
-.pq-bag-step-btn:hover:not(:disabled) {
-  border-color: var(--pq-bi-accent-border) !important;
-  background: var(--pq-bi-hover) !important;
-  color: var(--pq-bi-accent) !important;
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-bag-pill:hover:not(:disabled),
+  .pq-bag-preset:hover:not(:disabled),
+  .pq-bag-step-btn:hover:not(:disabled) {
+    border-color: var(--pq-bi-accent-border) !important;
+    background: var(--pq-bi-hover) !important;
+    color: var(--pq-bi-accent) !important;
+  }
 }
 
 .pq-bag-pill.is-active,
@@ -556,7 +562,7 @@ html.night .pq-bag-cfg-box {
   font-size: 10.5px;
   line-height: 1.45;
   padding: 3px 6px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--pq-bi-inset);
   color: var(--pq-bi-dim);
   word-break: break-word;
@@ -624,7 +630,7 @@ html.night .pq-bag-cfg-box {
   font-size: 10.5px;
   font-weight: 600;
   padding: 4px 6px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--pq-bi-warn-bg);
   border: 1px solid var(--pq-bi-warn-border);
   color: var(--pq-bi-warn);
@@ -634,7 +640,7 @@ html.night .pq-bag-cfg-box {
   padding: 3px 10px !important;
   font-size: 11px !important;
   font-weight: 700;
-  border-radius: 4px !important;
+  border-radius: 3px !important;
 }
 
 .pq-bag-save-btn.is-dirty {
@@ -651,7 +657,7 @@ html.night .pq-bag-cfg-box {
   font-size: 10.5px;
   font-weight: 600;
   padding: 4px 6px;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .pq-bag-notice.is-ok {
@@ -709,6 +715,88 @@ html.night .pq-bag-cfg-box {
 }
 
 .pq-bag-focus-hit {
-  border-radius: 4px;
+  border-radius: 3px;
   animation: pq-bag-focus-flash 2.5s ease-out;
+}
+
+/* Inventory only. Count from the right so the optional sale checkbox stays intact. */
+div:has(> div > input[aria-label="搜尋物品"]) {
+  --pq-inv-edge: var(--edge-mid, #aca899);
+  --pq-inv-selected: color-mix(in srgb, var(--accent, #2b5b9e) 14%, var(--face, #fff));
+  min-width: 0;
+  font-size: 12px;
+}
+div:has(> div > input[aria-label="搜尋物品"]) > :is([role="tablist"],div:has(>input[aria-label="搜尋物品"])) :is(button,select,input) {
+  font-size: 11.5px;
+  border-radius: 3px;
+  min-height: 24px;
+  max-width: 100%;
+}
+div:has(> div > input[aria-label="搜尋物品"]) > .xp-sunken:has(> table.xp-table) {
+  min-width: 0;
+  border: 1px solid var(--pq-inv-edge);
+  border-radius: 3px;
+  box-shadow: none;
+  container-type: inline-size;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table {
+  width: 100%;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th) {
+  padding: 4px 6px;
+  line-height: 1.35;
+  border: none;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table th {
+  background: var(--face-2, #f5f3ea);
+  font-size: 11.5px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected] td {
+  background: var(--face, #fff);
+  color: var(--text, inherit);
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected="true"] td,
+div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] [role="option"][aria-selected="true"] {
+  background: var(--pq-inv-selected);
+  color: var(--text, inherit);
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 var(--accent, #2b5b9e);
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected] td:nth-last-child(6) {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th):nth-last-child(2),
+div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] [role="option"] > span > .tabular-nums:last-child {
+  display: none;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th):nth-last-child(3),
+div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] .tabular-nums {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table td:nth-last-child(3)::before { content: "×"; }
+div:has(> div > input[aria-label="搜尋物品"]) [role="listbox"][aria-label="道具"] [role="option"] {
+  padding: 4px 6px;
+  border-radius: 3px;
+}
+@container (max-width: 480px) {
+  div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(tr[aria-selected] td,th):last-child { display: none; }
+  div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table :is(td,th) { padding-inline: 3px; }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  div:has(> input[aria-label="搜尋物品"]) ~ .xp-sunken > table.xp-table tr[aria-selected="false"]:hover td {
+    background: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));
+  }
 }
