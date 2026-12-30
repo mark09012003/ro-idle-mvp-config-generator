@@ -143,3 +143,16 @@ test("computeCartRemainingTakeQty, listPurifiableOresInCart, and collectPackAsse
   assert.deepEqual(new Uint8Array(await assets.icons.get(504)().arrayBuffer()), pngA);
   assert.deepEqual(new Uint8Array(await assets.detailArt.get("card:4001")().arrayBuffer()), pngB);
 });
+
+test("getCartRentFee and getReturnCartBlocker enforce Kafra cart rental and return rules", () => {
+  assert.equal(V.getCartRentFee("prontera"), 800);
+  assert.equal(V.getCartRentFee("aldebaran"), 600);
+  assert.equal(V.getCartRentFee("pay_arche"), 1200);
+  assert.equal(V.getCartRentFee("prt_fild08"), 0);
+
+  assert.equal(V.getReturnCartBlocker({ cart: null }), "尚未租用手推車");
+  assert.match(V.getReturnCartBlocker({ cart: { items: [{ uid: 1 }] } }), /清空/);
+  assert.match(V.getReturnCartBlocker({ cart: { items: [] }, vend: { title: "a" } }), /收攤/);
+  assert.match(V.getReturnCartBlocker({ cart: { items: [] }, buyStore: { title: "b" } }), /收購商店/);
+  assert.equal(V.getReturnCartBlocker({ cart: { items: [] } }), "");
+});

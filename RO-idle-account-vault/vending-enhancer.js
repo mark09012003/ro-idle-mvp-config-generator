@@ -16,6 +16,41 @@
     { toId: 985, oreId: 757, fallbackTo: "鋁", fallbackOre: "鋁原石" },
   ];
 
+  const CART_RENT_FEES = {
+    alberta: 850,
+    aldebaran: 600,
+    amatsu: 700,
+    ayothaya: 700,
+    comodo: 1000,
+    einbech: 850,
+    einbroch: 800,
+    geffen: 750,
+    gonryun: 700,
+    izlude: 820,
+    hugel: 800,
+    rachel: 800,
+    lighthalzen: 800,
+    louyang: 700,
+    moc_ruins: 1200,
+    morocc: 930,
+    pay_arche: 1200,
+    payon: 930,
+    prontera: 800,
+    yuno: 800,
+  };
+
+  function getCartRentFee(mapId) {
+    const fee = CART_RENT_FEES[String(mapId || "")];
+    return Number.isFinite(fee) && fee > 0 ? fee : 0;
+  }
+
+  function getReturnCartBlocker(snapshot) {
+    if (!snapshot?.cart) return "尚未租用手推車";
+    if (snapshot.vend || snapshot.buyStore) return "要先收攤、收掉收購商店才能歸還。";
+    if (Array.isArray(snapshot.cart.items) && snapshot.cart.items.length > 0) return "要先把手推車清空才能歸還。";
+    return "";
+  }
+
   const STORAGE_CATEGORIES = [
     { id: "all", label: "全部" },
     { id: "consumable", label: "消耗品" },
@@ -668,8 +703,11 @@
     VENDING_KINDS,
     BUYING_KINDS,
     STORAGE_CATEGORIES,
+    CART_RENT_FEES,
     VEND_TAX_THRESHOLD,
     VEND_TAX_BPS,
+    getCartRentFee,
+    getReturnCartBlocker,
     toAssetBlob,
     collectPackAssets,
     mergeHeldItemsIntoMap,
@@ -1564,6 +1602,30 @@
     }
   }
 
+  async function runReturnCart() {
+    if (state.busy) return;
+    const blocker = getReturnCartBlocker(state.snapshot);
+    if (blocker) {
+      setStatus(blocker, "warn");
+      return;
+    }
+    if (!window.confirm("歸還手推車？\n歸還不退費，之後要再用需要重新付租金。")) return;
+    state.busy = true;
+    renderShell();
+    try {
+      await sendCommand({ type: "returnCart" }, { maxAttempts: 1 });
+      state.cartPutPicked = {};
+      state.cartTakePicked = {};
+      state.sellPicked = {};
+      setStatus("已歸還手推車", "ok");
+    } catch (err) {
+      setStatus(`歸還手推車失敗：${err?.message || String(err)}`, "error");
+    } finally {
+      state.busy = false;
+      renderShell();
+    }
+  }
+
   async function runPurifyCartOre(toId, qty) {
     if (state.busy || !(qty > 0)) return;
     state.busy = true;
@@ -2431,20 +2493,25 @@
     }
 
     const hasSkill = (snap.character?.skills?.MC_PUSHCART || 0) > 0;
+    const rentFee = getCartRentFee(snap.mapId);
     if (!snap.cart) {
       const card = document.createElement("div");
       card.className = "pq-vd-card is-pad";
       const msg = document.createElement("div");
-      msg.textContent = hasSkill
-        ? (isInTown(snap.mapId) ? "目前尚未租用手推車，可直接向本城卡普拉租用。" : "請先前往有卡普拉的城鎮再租用手推車。")
-        : "需要學會商人的「手推車使用」技能才能使用手推車。";
+      msg.textContent = !hasSkill
+        ? "需要學會商人的「手推車使用」技能才能使用手推車。"
+        : (rentFee > 0
+          ? `目前尚未租用手推車，可向「${townLabel(snap.mapId)}」卡普拉租用（租金 ${rentFee.toLocaleString()} Zeny）。`
+          : "到有卡普拉的城鎮即可租用手推車（例如普隆德拉 800 z、艾爾帕蘭 600 z）。");
       card.append(msg);
-      if (hasSkill && isInTown(snap.mapId)) {
+      if (hasSkill && rentFee > 0) {
+        const zeny = Number(snap.character?.zeny || 0);
         const rentBtn = document.createElement("button");
         rentBtn.type = "button";
         rentBtn.className = "pq-vd-btn is-primary";
-        rentBtn.disabled = state.busy;
-        rentBtn.textContent = "向卡普拉租用手推車";
+        rentBtn.style.alignSelf = "flex-start";
+        rentBtn.disabled = state.busy || zeny < rentFee;
+        rentBtn.textContent = `向卡普拉租用手推車（${rentFee.toLocaleString()} Zeny）`;
         rentBtn.addEventListener("click", () => void runRentCart());
         card.append(rentBtn);
       }
@@ -2486,6 +2553,16 @@
       warn.textContent = "擺攤營業中，暫停存取";
       meters.append(warn);
     }
+    const returnBlocker = getReturnCartBlocker(snap);
+    const returnBtn = document.createElement("button");
+    returnBtn.type = "button";
+    returnBtn.className = "pq-vd-pill is-danger";
+    returnBtn.style.marginLeft = "auto";
+    returnBtn.disabled = state.busy || Boolean(returnBlocker);
+    returnBtn.textContent = "歸還手推車";
+    returnBtn.title = returnBlocker || "歸還不退費；使用轉職券前須先歸還手推車";
+    returnBtn.addEventListener("click", () => void runReturnCart());
+    meters.append(returnBtn);
     body.append(meters);
 
     // Filter card
@@ -2958,7 +3035,23 @@
         : snap.buyStore
           ? "目前開著收購商店，無法同時擺攤（請先收店）。"
           : "需要先租用手推車；擺攤商品取自手推車內物品。";
-      card.innerHTML = `<div class="pq-vd-empty">${reason}</div>`;
+      const msg = document.createElement("div");
+      msg.className = "pq-vd-empty";
+      msg.textContent = reason;
+      card.append(msg);
+      const rentFee = getCartRentFee(snap.mapId);
+      if (vendLv >= 1 && !snap.buyStore && !snap.cart && (snap.character?.skills?.MC_PUSHCART || 0) > 0 && rentFee > 0) {
+        const rentWrap = document.createElement("div");
+        rentWrap.style.textAlign = "center";
+        const rentBtn = document.createElement("button");
+        rentBtn.type = "button";
+        rentBtn.className = "pq-vd-btn is-primary";
+        rentBtn.disabled = state.busy || Number(snap.character?.zeny || 0) < rentFee;
+        rentBtn.textContent = `向卡普拉租用手推車（${rentFee.toLocaleString()} Zeny）`;
+        rentBtn.addEventListener("click", () => void runRentCart());
+        rentWrap.append(rentBtn);
+        card.append(rentWrap);
+      }
       body.append(card);
     } else {
       // 2. Open Stall Setup Card
