@@ -1386,6 +1386,66 @@
     observer: null,
   };
 
+  let pointerDownInShell = false;
+  let pointerDownSafetyTimer = null;
+  let pendingDeferredRender = false;
+  let lastRenderedSnapSig = "";
+
+  function storageSnapshotSig(snap) {
+    if (!snap || typeof snap !== "object") return "";
+    const inv = Array.isArray(snap.inventory)
+      ? snap.inventory.map((i) => `${i.uid}:${i.itemId}:${i.qty}:${i.locked ? 1 : 0}:${i.refine || 0}`).join(",")
+      : "";
+    return `${snap.character?.id ?? ""}|${snap.mapId ?? ""}|${snap.activity ?? ""}|${snap.weight ?? ""}|${snap.derived?.weightMax ?? ""}|${snap.character?.zeny ?? ""}|${inv}`;
+  }
+
+  function isEditingInShell() {
+    const active = document.activeElement;
+    if (!active || !/^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName)) return false;
+    if (active.type === "checkbox" || active.type === "radio") return false;
+    return Boolean(
+      (state.mountedStorageShell?.isConnected && state.mountedStorageShell.contains(active))
+      || (state.mountedMailShell?.isConnected && state.mountedMailShell.contains(active))
+    );
+  }
+
+  function scheduleDeferredRender() {
+    if (pointerDownInShell) {
+      pendingDeferredRender = true;
+      return;
+    }
+    renderMountedShells();
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target?.closest?.("[data-pq-storage-shell]")) {
+      pointerDownInShell = true;
+      clearTimeout(pointerDownSafetyTimer);
+      pointerDownSafetyTimer = window.setTimeout(() => {
+        pointerDownInShell = false;
+        if (pendingDeferredRender) {
+          pendingDeferredRender = false;
+          renderMountedShells();
+        }
+      }, 800);
+    }
+  }, true);
+
+  function releasePointerGuard() {
+    if (!pointerDownInShell) return;
+    clearTimeout(pointerDownSafetyTimer);
+    window.setTimeout(() => {
+      pointerDownInShell = false;
+      if (pendingDeferredRender && !state.busy) {
+        pendingDeferredRender = false;
+        renderMountedShells();
+      }
+    }, 0);
+  }
+
+  document.addEventListener("pointerup", releasePointerGuard, true);
+  document.addEventListener("pointercancel", releasePointerGuard, true);
+
   function setStatus(text, tone = "ok", ttlMs = 4500) {
     state.statusText = text || "";
     state.statusTone = tone || "ok";
@@ -1393,7 +1453,12 @@
     if (text && ttlMs > 0) {
       state.statusTimer = window.setTimeout(() => {
         state.statusText = "";
-        renderMountedShells();
+        // Remove toast in-place instead of rebuilding the whole DOM (never eats a click in progress!)
+        for (const sh of [state.mountedStorageShell, state.mountedMailShell]) {
+          if (sh?.isConnected) {
+            for (const el of sh.querySelectorAll(".pq-st-status")) el.remove();
+          }
+        }
       }, ttlMs);
     }
     renderMountedShells();
@@ -2034,7 +2099,7 @@
       const cmd = direction === "deposit"
         ? { type: "storageDeposit", items }
         : { type: "storageWithdraw", items };
-      const body = await sendCommand(cmd, { maxAttempts: 1 });
+      const body = await sendCommand(cmd, { maxAttempts: 2 });
       if (!body?.storage) await fetchStorage(true);
       if (!customItems) {
         if (direction === "deposit") state.depPicked = {};
@@ -2620,10 +2685,24 @@
       inp.title = `輸入數量（1～${entry.item.qty}）`;
       inp.addEventListener("pointerdown", (e) => e.stopPropagation());
       inp.addEventListener("click", (e) => e.stopPropagation());
+      inp.addEventListener("input", () => {
+        const raw = Math.floor(Number(inp.value));
+        if (Number.isFinite(raw) && raw >= 1) {
+          pickedMap[key] = Math.max(1, Math.min(entry.item.qty, raw));
+          if (where === "storage" && !sellMode && state.mountedStorageShell?.isConnected) {
+            const footNow = computeWithdrawFootprint(state.snapshot, state.storage, state.wdPicked, state.catalogs);
+            const wdBtnEl = state.mountedStorageShell.querySelector("[data-pq-wd-btn]");
+            if (wdBtnEl) {
+              wdBtnEl.disabled = !canUseKafraNow() || state.busy || footNow.itemCount === 0 || footNow.itemCount > MAX_BATCH_ITEMS || !footNow.fits;
+            }
+          }
+        }
+      });
       inp.addEventListener("change", () => {
         const v = Math.max(1, Math.min(entry.item.qty, Math.floor(Number(inp.value) || 1)));
         pickedMap[key] = v;
-        renderMountedShells();
+        inp.value = String(v);
+        scheduleDeferredRender();
       });
       const maxSp = document.createElement("span");
       maxSp.className = "pq-st-wt";
@@ -2670,7 +2749,9 @@
           : `一鍵存入全部（${entry.item.qty.toLocaleString()} 個）`;
         moveBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          void runStorageTransfer("deposit", [{ uid: entry.item.uid, qty: isPicked ? pickedQty : entry.item.qty }]);
+          const livePicked = Object.prototype.hasOwnProperty.call(pickedMap, key);
+          const liveQty = livePicked ? Math.max(1, Math.min(entry.item.qty, Math.floor(Number(pickedMap[key]) || 1))) : entry.item.qty;
+          void runStorageTransfer("deposit", [{ uid: entry.item.uid, qty: liveQty }]);
         });
       } else {
         moveBtn.textContent = "←取";
@@ -2679,8 +2760,9 @@
           : `一鍵取出（自動依負重上限計算）`;
         moveBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          let qtyToTake = isPicked ? pickedQty : entry.item.qty;
-          if (!isPicked && entry.item.qty > 1) {
+          const livePicked = Object.prototype.hasOwnProperty.call(pickedMap, key);
+          let qtyToTake = livePicked ? Math.max(1, Math.min(entry.item.qty, Math.floor(Number(pickedMap[key]) || 1))) : entry.item.qty;
+          if (!livePicked && entry.item.qty > 1) {
             const fitted = trimWithdrawSelectionToFitWeight(
               state.snapshot,
               state.storage,
@@ -3323,6 +3405,7 @@
 
       const wdBtn = document.createElement("button");
       wdBtn.type = "button";
+      wdBtn.dataset.pqWdBtn = "1";
       wdBtn.className = "pq-st-btn is-primary pq-st-foot-btn";
       wdBtn.disabled = !canAct || state.busy || foot.itemCount === 0 || foot.itemCount > MAX_BATCH_ITEMS || !foot.fits;
       wdBtn.textContent = foot.itemCount > 0
@@ -3629,9 +3712,17 @@
             qIn.min = "0";
             qIn.max = String(it.qty);
             qIn.value = String(state.mailPartialQty[it.sid] ?? it.qty);
+            qIn.addEventListener("input", () => {
+              const raw = Math.floor(Number(qIn.value));
+              if (Number.isFinite(raw) && raw >= 0) {
+                state.mailPartialQty[it.sid] = Math.max(0, Math.min(it.qty, raw));
+              }
+            });
             qIn.addEventListener("change", () => {
-              state.mailPartialQty[it.sid] = Math.max(0, Math.min(it.qty, Math.floor(Number(qIn.value) || 0)));
-              renderMountedShells();
+              const v = Math.max(0, Math.min(it.qty, Math.floor(Number(qIn.value) || 0)));
+              state.mailPartialQty[it.sid] = v;
+              qIn.value = String(v);
+              scheduleDeferredRender();
             });
             pRow.append(nm, qIn, document.createTextNode(`/ ${it.qty}`));
             pBox.append(pRow);
@@ -4083,9 +4174,17 @@
         qIn.value = String(curQty);
         qIn.disabled = state.mailRunning;
         qIn.addEventListener("click", (ev) => ev.stopPropagation());
+        qIn.addEventListener("input", () => {
+          const raw = Math.floor(Number(qIn.value));
+          if (Number.isFinite(raw) && raw >= 1) {
+            state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, raw));
+          }
+        });
         qIn.addEventListener("change", () => {
-          state.mailPicked[e.key] = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
-          renderMountedShells();
+          const v = Math.max(1, Math.min(e.item.qty, Math.floor(Number(qIn.value) || 1)));
+          state.mailPicked[e.key] = v;
+          qIn.value = String(v);
+          scheduleDeferredRender();
         });
         const slash = document.createElement("span");
         slash.className = "pq-st-wt";
@@ -4864,6 +4963,7 @@
     state.enhancing = true;
     try {
       if (state.mountedStorageShell?.isConnected) {
+        lastRenderedSnapSig = storageSnapshotSig(state.snapshot);
         renderStorageShell(state.mountedStorageShell, {
           hasInlineMail: state.mountedStorageShell.dataset.pqInlineMail === "1",
         });
@@ -4984,6 +5084,12 @@
       }
       pruneStaleSelections();
       if (state.mountedStorageShell?.isConnected || state.mountedMailShell?.isConnected) {
+        const nextSig = storageSnapshotSig(state.snapshot);
+        if (!charChanged && nextSig === lastRenderedSnapSig) return;
+        if (pointerDownInShell || isEditingInShell()) {
+          pendingDeferredRender = true;
+          return;
+        }
         renderMountedShells();
       }
     }
