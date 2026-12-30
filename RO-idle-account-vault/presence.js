@@ -105,7 +105,9 @@
   async function rawEntryToDataUrl(raw) {
     try {
       let bytes = null;
+      let mime = "image/png";
       if (raw instanceof Blob) {
+        if (raw.type) mime = raw.type;
         bytes = new Uint8Array(await raw.arrayBuffer());
       } else if (raw instanceof Uint8Array) {
         bytes = raw;
@@ -113,6 +115,16 @@
         bytes = new Uint8Array(raw);
       } else if (ArrayBuffer.isView(raw)) {
         bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      } else if (raw && typeof raw === "object") {
+        if (raw.blob instanceof Blob) {
+          if (raw.blob.type) mime = raw.blob.type;
+          bytes = new Uint8Array(await raw.blob.arrayBuffer());
+        } else if (raw.bytes) {
+          if (raw.type) mime = raw.type;
+          if (raw.bytes instanceof Uint8Array) bytes = raw.bytes;
+          else if (raw.bytes instanceof ArrayBuffer) bytes = new Uint8Array(raw.bytes);
+          else if (ArrayBuffer.isView(raw.bytes)) bytes = new Uint8Array(raw.bytes.buffer, raw.bytes.byteOffset, raw.bytes.byteLength);
+        }
       }
       if (!bytes || !bytes.length) return "";
       let binary = "";
@@ -120,7 +132,7 @@
       for (let i = 0; i < bytes.length; i += chunk) {
         binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
       }
-      return "data:image/png;base64," + btoa(binary);
+      return `data:${mime};base64,` + btoa(binary);
     } catch {
       return "";
     }

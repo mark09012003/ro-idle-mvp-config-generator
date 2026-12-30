@@ -1107,11 +1107,86 @@
     return { container };
   }
 
+  const ITEM_ICON_PATH_RE = /^\/?client\/item\/(\d+)\.(png|webp|jpg|jpeg)$/i;
+
+  function toItemIconBlob(raw, mimeType = "image/png") {
+    if (!raw || typeof Blob === "undefined") return null;
+    if (raw instanceof Blob) {
+      if (!raw.size) return null;
+      return raw.type ? raw : raw.slice(0, raw.size, mimeType);
+    }
+    if (raw instanceof Uint8Array || raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+      const b = new Blob([raw], { type: mimeType });
+      return b.size ? b : null;
+    }
+    if (typeof raw === "object") {
+      if (raw.blob instanceof Blob) {
+        if (!raw.blob.size) return null;
+        return raw.blob.type ? raw.blob : raw.blob.slice(0, raw.blob.size, mimeType);
+      }
+      if (raw.bytes) {
+        const b = new Blob([raw.bytes], { type: raw.type || mimeType });
+        return b.size ? b : null;
+      }
+    }
+    return null;
+  }
+
+  function collectItemIconEntriesFromPack({ baseRecord = null, watchEntries = [] } = {}) {
+    const entries = new Map();
+    const mimeFromExt = (ext) => {
+      const e = String(ext || "").toLowerCase();
+      if (e === "webp") return "image/webp";
+      if (e === "jpg" || e === "jpeg") return "image/jpeg";
+      return "image/png";
+    };
+
+    if (baseRecord && baseRecord.enabled !== false) {
+      const rawSource = baseRecord.files ?? baseRecord.data ?? null;
+      const pairs = rawSource instanceof Map
+        ? rawSource.entries()
+        : (rawSource && typeof rawSource === "object" ? Object.entries(rawSource) : []);
+      for (const [p, raw] of pairs) {
+        if (typeof p !== "string") continue;
+        const m = p.match(ITEM_ICON_PATH_RE);
+        if (!m) continue;
+        const id = Number(m[1]);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        const mime = mimeFromExt(m[2]);
+        entries.set(id, () => toItemIconBlob(raw, mime));
+      }
+    }
+
+    const sortedWatch = (Array.isArray(watchEntries) ? watchEntries : [])
+      .slice()
+      .sort((a, b) => String(a?.group || "").localeCompare(String(b?.group || "")));
+    for (const w of sortedWatch) {
+      const archive = w?.archive;
+      const table = w?.indexTable;
+      if (!archive || typeof archive.slice !== "function" || !table || typeof table !== "object") continue;
+      for (const [p, range] of Object.entries(table)) {
+        const m = String(p || "").match(ITEM_ICON_PATH_RE);
+        if (!m) continue;
+        const id = Number(m[1]);
+        if (!Number.isInteger(id) || id <= 0 || entries.has(id)) continue;
+        if (!Array.isArray(range) || range.length < 2) continue;
+        const start = Number(range[0]);
+        const size = Number(range[1]);
+        if (!Number.isFinite(start) || !Number.isFinite(size) || start < 0 || size <= 0) continue;
+        const mime = mimeFromExt(m[2]);
+        entries.set(id, () => archive.slice(start, start + size, mime));
+      }
+    }
+    return entries;
+  }
+
   const exported = {
     STORAGE_CATEGORIES,
     AUTO_GUARD_RULE_DESCRIPTIONS,
     ORE_RECIPES,
     BUILTIN_CUSTOM_ITEMS,
+    toItemIconBlob,
+    collectItemIconEntriesFromPack,
     mergeHeldItemsIntoMap,
     getItemMetaFromCatalog,
     classifyStorageCategory,
@@ -1200,6 +1275,7 @@
     guardFetching: null,
     watchManifest: {},
     iconPackPromise: null,
+    iconPackMap: null,
     iconPackKey: "",
     iconUrlCache: new Map(),
     useNativeView: false,
@@ -1306,6 +1382,8 @@
             if (nextKey !== state.iconPackKey) {
               state.watchManifest = res.meta.watchManifest;
               state.iconPackPromise = null;
+              clearNegativeIconCache();
+              void loadLocalIconPack().then(() => hydratePendingIcons());
             }
           }
         }
@@ -1316,6 +1394,12 @@
       renderMountedShells();
     });
     return state.catalogPromise;
+  }
+
+  function clearNegativeIconCache() {
+    for (const [id, url] of state.iconUrlCache.entries()) {
+      if (!url) state.iconUrlCache.delete(id);
+    }
   }
 
   async function loadLocalIconPack() {
@@ -1329,7 +1413,7 @@
           const dbs = await indexedDB.databases().catch(() => null);
           if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) return new Map();
         }
-        const cur = await new Promise((resolve) => {
+        const records = await new Promise((resolve) => {
           let aborted = false;
           const req = indexedDB.open("norn-resource-pack", 1);
           req.onupgradeneeded = () => { aborted = true; try { req.transaction?.abort(); } catch {} };
@@ -1340,23 +1424,58 @@
             if (aborted || !db.objectStoreNames.contains("packs")) { db.close(); resolve(null); return; }
             try {
               const tx = db.transaction("packs", "readonly");
-              const getReq = tx.objectStore("packs").get("current");
-              tx.oncomplete = () => { db.close(); resolve(getReq.result || null); };
+              const store = tx.objectStore("packs");
+              const keysReq = store.getAllKeys();
+              const valsReq = store.getAll();
+              tx.oncomplete = () => {
+                db.close();
+                const keys = keysReq.result || [];
+                const vals = valsReq.result || [];
+                const map = new Map();
+                for (let i = 0; i < keys.length; i += 1) map.set(String(keys[i]), vals[i]);
+                resolve(map);
+              };
               tx.onerror = () => { db.close(); resolve(null); };
               tx.onabort = () => { db.close(); resolve(null); };
             } catch { db.close(); resolve(null); }
           };
         });
-        if (!cur || cur.enabled === false) return new Map();
-        const fileMap = cur.files instanceof Map ? cur.files : (cur.data instanceof Map ? cur.data : null);
-        return fileMap || new Map();
+        if (!records || records.size === 0) return new Map();
+
+        const baseRecord = records.get("current") || null;
+        const watchEntries = [];
+        const wm = state.watchManifest && typeof state.watchManifest === "object" ? state.watchManifest : {};
+        const watchKeys = [...records.keys()].filter((k) => k.startsWith("watch:")).sort();
+        for (const wk of watchKeys) {
+          const entry = records.get(wk);
+          if (!entry || typeof entry !== "object") continue;
+          const group = String(entry.group || wk.slice(6));
+          const meta = wm[group];
+          const archive = entry.archive instanceof Blob
+            ? entry.archive
+            : (entry.bytes ? new Blob([entry.bytes], { type: "application/zip" }) : null);
+          if (!archive || !meta || !Number.isFinite(meta.offset) || !Number.isFinite(meta.length)) continue;
+          if (archive.size < meta.offset + meta.length) continue;
+          try {
+            const indexTable = JSON.parse(await archive.slice(meta.offset, meta.offset + meta.length).text());
+            if (indexTable && typeof indexTable === "object") {
+              watchEntries.push({ group, archive, indexTable });
+            }
+          } catch {}
+        }
+        return collectItemIconEntriesFromPack({ baseRecord, watchEntries });
       } catch {
         return new Map();
       }
     })();
     state.iconPackPromise = p;
     const res = await p;
-    if (res.size === 0 && state.iconPackPromise === p) state.iconPackPromise = null;
+    if (res.size > 0) {
+      state.iconPackMap = res;
+      clearNegativeIconCache();
+    } else if (state.iconPackPromise === p) {
+      state.iconPackPromise = null;
+    }
     return res;
   }
 
@@ -1364,58 +1483,101 @@
     const id = Number(itemId);
     if (!id) return null;
     if (state.iconUrlCache.has(id)) return state.iconUrlCache.get(id);
+    if (state.iconPackMap && state.iconPackMap.size > 0) {
+      const getter = state.iconPackMap.get(id);
+      if (typeof getter !== "function") {
+        state.iconUrlCache.set(id, "");
+        return "";
+      }
+      const blob = getter();
+      if (!blob || !blob.size) {
+        state.iconUrlCache.set(id, "");
+        return "";
+      }
+      const url = URL.createObjectURL(blob);
+      state.iconUrlCache.set(id, url);
+      return url;
+    }
     return undefined;
   }
 
   async function ensureItemIconUrl(itemId) {
     const id = Number(itemId);
     if (!id) return "";
-    if (state.iconUrlCache.has(id)) return state.iconUrlCache.get(id) || "";
+    const syncHit = resolveItemIconUrl(id);
+    if (syncHit !== undefined) return syncHit || "";
     const pack = await loadLocalIconPack();
-    const raw = pack.get(`client/item/${id}.png`);
-    if (!raw) {
-      state.iconUrlCache.set(id, "");
-      return "";
-    }
-    const blob = raw instanceof Blob
-      ? raw
-      : (raw?.buffer instanceof ArrayBuffer || ArrayBuffer.isView(raw) ? new Blob([raw], { type: "image/png" }) : null);
-    if (!blob) {
-      state.iconUrlCache.set(id, "");
-      return "";
-    }
-    if (state.iconUrlCache.size >= 400) {
-      for (const u of state.iconUrlCache.values()) { if (u) { try { URL.revokeObjectURL(u); } catch {} } }
-      state.iconUrlCache.clear();
-    }
-    const url = URL.createObjectURL(blob);
-    state.iconUrlCache.set(id, url);
-    return url;
+    if (!pack || pack.size === 0) return "";
+    return resolveItemIconUrl(id) || "";
   }
 
-  function makeItemIconEl(itemId, alt = "") {
+  function createIconImg(wrap, iconId, url) {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.draggable = false;
+    img.addEventListener("error", () => {
+      if (img.dataset.pqRetried === "1") {
+        wrap.classList.add("is-placeholder");
+        wrap.replaceChildren();
+        return;
+      }
+      img.dataset.pqRetried = "1";
+      const prev = state.iconUrlCache.get(iconId);
+      if (prev && prev === url) {
+        try { URL.revokeObjectURL(prev); } catch {}
+        state.iconUrlCache.delete(iconId);
+      }
+      void ensureItemIconUrl(iconId).then((freshUrl) => {
+        if (!wrap.isConnected) return;
+        if (freshUrl && freshUrl !== url) {
+          img.src = freshUrl;
+        } else {
+          wrap.classList.add("is-placeholder");
+          wrap.replaceChildren();
+        }
+      });
+    });
+    return img;
+  }
+
+  function hydratePendingIcons() {
+    const shells = [state.mountedStorageShell, state.mountedMailShell].filter((s) => s && s.isConnected);
+    for (const shell of shells) {
+      for (const wrap of shell.querySelectorAll(".pq-st-ico.is-placeholder[data-pq-ico-id]")) {
+        const iconId = Number(wrap.dataset.pqIcoId);
+        if (!iconId) continue;
+        const url = resolveItemIconUrl(iconId);
+        if (!url) continue;
+        wrap.classList.remove("is-placeholder");
+        delete wrap.dataset.pqIcoId;
+        wrap.replaceChildren(createIconImg(wrap, iconId, url));
+      }
+    }
+  }
+
+  function makeItemIconEl(itemId, _alt = "") {
     const meta = getItemMetaFromCatalog(itemId, state.catalogs);
     const iconId = meta.iconId || Number(itemId);
     const wrap = document.createElement("span");
     wrap.className = "pq-st-ico";
     const cached = resolveItemIconUrl(iconId);
     if (cached) {
-      const img = document.createElement("img");
-      img.src = cached;
-      img.alt = alt;
-      wrap.append(img);
+      wrap.append(createIconImg(wrap, iconId, cached));
     } else if (cached === undefined) {
       wrap.classList.add("is-placeholder");
+      wrap.dataset.pqIcoId = String(iconId);
       void ensureItemIconUrl(iconId).then((url) => {
         if (!url || !wrap.isConnected) return;
         wrap.classList.remove("is-placeholder");
-        const img = document.createElement("img");
-        img.src = url;
-        img.alt = alt;
-        wrap.replaceChildren(img);
+        delete wrap.dataset.pqIcoId;
+        wrap.replaceChildren(createIconImg(wrap, iconId, url));
       });
     } else {
       wrap.classList.add("is-placeholder");
+      wrap.dataset.pqIcoId = String(iconId);
     }
     return wrap;
   }
@@ -4722,7 +4884,15 @@
     subtree: true,
   });
 
-  // Eagerly preload catalogs at page load so opening Storage is instant & zero-flash.
+  window.addEventListener("pagehide", () => {
+    for (const u of state.iconUrlCache.values()) {
+      if (u) { try { URL.revokeObjectURL(u); } catch {} }
+    }
+    state.iconUrlCache.clear();
+  });
+
+  // Eagerly preload catalogs and local icon pack at page load so opening Storage is instant & zero-flash.
   void ensureCatalogs();
+  void loadLocalIconPack().then(() => hydratePendingIcons());
   mountIfPresentSync();
 })(typeof globalThis !== "undefined" ? globalThis : this);

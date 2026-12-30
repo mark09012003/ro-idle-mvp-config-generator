@@ -227,3 +227,59 @@ test("getItemMetaFromCatalog resolves server heldItems (#900044) and built-in cu
   assert.equal(infBerry.name, "無限天地樹果實");
   assert.equal(infBerry.iconId, 607);
 });
+
+test("toItemIconBlob & collectItemIconEntriesFromPack handle Blob, ArrayBuffer, cur.data {type,bytes}, and watch:* packs", async () => {
+  const pngA = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+  const pngB = new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8]);
+  const pngC = new Uint8Array([137, 80, 78, 71, 9, 10, 11, 12]);
+  const pngD = new Uint8Array([137, 80, 78, 71, 13, 14, 15, 16]);
+
+  // Direct blob conversion shapes
+  assert.equal(SE.toItemIconBlob(null), null);
+  assert.equal(SE.toItemIconBlob(new Blob([])), null);
+  assert.equal(SE.toItemIconBlob(pngA.buffer)?.size, 8);
+  assert.equal(SE.toItemIconBlob({ type: "image/png", bytes: pngB.buffer })?.type, "image/png");
+  assert.equal(SE.toItemIconBlob({ blob: new Blob([pngC]) })?.type, "image/png");
+
+  // Base cur.data fallback format (Safari / mobile IDB fallback: Map<path, {type, bytes}>)
+  const baseDataRecord = {
+    enabled: true,
+    data: new Map([
+      ["client/item/501.png", { type: "image/png", bytes: pngA.buffer }],
+      ["/client/item/502.png", pngB],
+      ["client/map/prontera.png", new Blob([pngC], { type: "image/png" })],
+    ]),
+  };
+
+  // Watch extra pack (e.g. watch:items / watch:supplement)
+  const archive = new Blob([pngC, pngD], { type: "application/zip" });
+  const watchEntries = [
+    {
+      group: "items",
+      archive,
+      indexTable: {
+        "client/item/501.png": [0, 8],      // should not override base
+        "client/item/900042.png": [8, 8],   // only in watch:items
+      },
+    },
+  ];
+
+  const entries = SE.collectItemIconEntriesFromPack({ baseRecord: baseDataRecord, watchEntries });
+  assert.equal(entries.size, 3);
+  assert.equal(entries.has(501), true);
+  assert.equal(entries.has(502), true);
+  assert.equal(entries.has(900042), true);
+
+  const b501 = entries.get(501)();
+  assert.deepEqual(new Uint8Array(await b501.arrayBuffer()), pngA);
+  const b900042 = entries.get(900042)();
+  assert.deepEqual(new Uint8Array(await b900042.arrayBuffer()), pngD);
+
+  // Even when baseRecord is disabled, watch:* extra packs still resolve item icons
+  const watchOnly = SE.collectItemIconEntriesFromPack({
+    baseRecord: { enabled: false, data: baseDataRecord.data },
+    watchEntries,
+  });
+  assert.equal(watchOnly.size, 2);
+  assert.equal(watchOnly.has(900042), true);
+});
