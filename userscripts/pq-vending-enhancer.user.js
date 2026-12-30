@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.44
+// @version      1.44.45
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -86,7 +86,7 @@
     if (!document.getElementById("pq-tm-vending-enhancer-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-vending-enhancer-style";
-      style.textContent = "/* PQ小助手：手推車與攤位頁面全面重製樣式（貼近遊戲原生 Classic / Night 色票，兼顧手機窄螢幕與短視窗） */\n\n.pq-vd-native-hidden {\n  display: none !important;\n}\n\nbody.pq-vd-dragging,\nbody.pq-vd-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-vd-shell {\n  --pq-vd-bg: var(--face, #ece9d8);\n  --pq-vd-bg2: var(--face-2, #f5f3ea);\n  --pq-vd-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-vd-border: var(--edge-mid, #aca899);\n  --pq-vd-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-vd-text: var(--text, #1b1b1b);\n  --pq-vd-dim: var(--text-dim, #575757);\n  --pq-vd-accent: var(--accent, #2b5b9e);\n  --pq-vd-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-vd-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-vd-tab-on: var(--tab-on, #d4d0c8);\n  --pq-vd-ok: #1f6f43;\n  --pq-vd-ok-bg: rgba(31, 111, 67, 0.11);\n  --pq-vd-ok-bd: rgba(31, 111, 67, 0.44);\n  --pq-vd-warn: #8a5300;\n  --pq-vd-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-vd-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-vd-danger: var(--danger, #a61d1d);\n  --pq-vd-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-vd-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-vd-card: #5b3b8c;\n  --pq-vd-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-vd-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-vd-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-vd-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  color: var(--pq-vd-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\n.pq-vd-shell.is-native-mode {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow: visible;\n}\n\n.pq-vd-shell,\n.pq-vd-shell * {\n  box-sizing: border-box;\n}\n\nhtml.night .pq-vd-shell {\n  --pq-vd-bg: var(--face, #1e222b);\n  --pq-vd-bg2: var(--face-2, #252a35);\n  --pq-vd-inset: rgba(8, 11, 18, 0.42);\n  --pq-vd-border: var(--edge-mid, #444d63);\n  --pq-vd-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-vd-text: var(--text, #dde2ec);\n  --pq-vd-dim: var(--text-dim, #98a0b3);\n  --pq-vd-accent: var(--accent, #8ab4f8);\n  --pq-vd-tab-on: var(--tab-on, #313847);\n  --pq-vd-ok: #5ec28f;\n  --pq-vd-ok-bg: rgba(94, 194, 143, 0.13);\n  --pq-vd-ok-bd: rgba(94, 194, 143, 0.4);\n  --pq-vd-warn: #e2b053;\n  --pq-vd-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-vd-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-vd-danger: var(--danger, #e57373);\n  --pq-vd-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-vd-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-vd-card: #c4a7f5;\n  --pq-vd-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-vd-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-vd-hover: rgba(255, 255, 255, 0.05);\n  --pq-vd-picked: rgba(138, 180, 248, 0.16);\n}\n\n/* Header & Navigation Tabs */\n.pq-vd-header,\n.pq-vd-restore-bar {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-head-l,\n.pq-vd-head-r {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px 7px;\n  min-width: 0;\n}\n\n.pq-vd-title {\n  font-size: 13px;\n  font-weight: 700;\n  letter-spacing: 0.2px;\n}\n\n.pq-vd-town-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-town-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-zeny-pill {\n  font-size: 11.5px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-fmt-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n}\n\n.pq-vd-mode-tabs {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 3px;\n  min-width: 0;\n}\n\n.pq-vd-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-mode-tab:hover {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-mode-tab.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 15px;\n  border-radius: 999px;\n  font-size: 10px;\n  font-weight: 700;\n  background: var(--pq-vd-ok-bg);\n  border: 1px solid var(--pq-vd-ok-bd);\n  color: var(--pq-vd-ok);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-tab-badge.is-warn {\n  background: var(--pq-vd-warn-bg);\n  border-color: var(--pq-vd-warn-bd);\n  color: var(--pq-vd-warn);\n}\n\n/* Status Toast */\n.pq-vd-status {\n  flex: 0 0 auto;\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-vd-status.is-error {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-status.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n/* Main Body Wrapper */\n.pq-vd-body {\n  flex: 1 1 0;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  overflow: hidden;\n}\n\n/* Common Controls */\n.pq-vd-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-vd-in:focus {\n  outline: 1px solid var(--pq-vd-accent);\n  outline-offset: -1px;\n}\n\n.pq-vd-sel {\n  cursor: pointer;\n}\n\n.pq-vd-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-btn:hover:not(:disabled) {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-btn.is-primary {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-accent-bg);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 700;\n}\n\n.pq-vd-btn:disabled,\n.pq-vd-pill:disabled,\n.pq-vd-chip:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-vd-pill,\n.pq-vd-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-pill:hover:not(:disabled),\n.pq-vd-chip:hover:not(:disabled) {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-pill.is-active,\n.pq-vd-chip.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-text);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n  font-weight: 600;\n}\n\n.pq-vd-pill.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 600;\n}\n\n.pq-vd-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-vd-icon-btn:hover {\n  border-color: var(--pq-vd-accent-bd);\n  color: var(--pq-vd-text);\n}\n\n/* Panels & Cards */\n.pq-vd-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  max-width: 100%;\n  min-height: 0;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  overflow: hidden;\n  container-type: inline-size;\n}\n\n.pq-vd-card.is-grow {\n  flex: 1 1 0;\n}\n\n.pq-vd-card.is-pad {\n  padding: 6px 8px;\n  gap: 5px;\n}\n\n.pq-vd-card-head {\n  position: relative;\n  z-index: 2;\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-card-title {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-weight: 700;\n  font-size: 12px;\n}\n\n.pq-vd-card-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-card-foot {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 6px 8px;\n  border-top: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-scroll {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 6px 8px;\n}\n\n/* Flush top padding for sticky table headers so scrolling rows NEVER peek above <thead> */\n.pq-vd-scroll.is-table-scroll {\n  padding: 0 8px 6px;\n}\n\n.pq-vd-scroll.is-table-scroll > * + * {\n  margin-top: 0;\n}\n\n.pq-vd-scroll > * + * {\n  margin-top: 4px;\n}\n\n.pq-vd-dim {\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n}\n\n.pq-vd-danger-txt {\n  color: var(--pq-vd-danger);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-ok-txt {\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-empty {\n  padding: 18px 8px;\n  text-align: center;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n}\n\n/* Search Box & Autocomplete */\n.pq-vd-filter-card {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-filter-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 140px;\n  display: flex;\n}\n\n.pq-vd-search-in {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-vd-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-vd-ac-menu {\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: calc(100% + 2px);\n  z-index: 40;\n  max-height: 220px;\n  overflow-y: auto;\n  border: 1px solid var(--pq-vd-accent-bd);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);\n  padding: 2px;\n}\n\n.pq-vd-ac-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border: 0;\n  border-radius: 2px;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-vd-ac-item:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-ac-cat {\n  margin-left: auto;\n  font-size: 10.5px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-chip-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-check-lbl {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n/* Item Icons */\n.pq-vd-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-vd-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-vd-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-vd-border);\n  opacity: 0.45;\n}\n\n/* Tags / Badges */\n.pq-vd-tag {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 16px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  color: var(--pq-vd-dim);\n  white-space: nowrap;\n}\n\n.pq-vd-tag.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n}\n\n.pq-vd-tag.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-tag.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-tag.is-card {\n  border-color: var(--pq-vd-card-bd);\n  background: var(--pq-vd-card-bg);\n  color: var(--pq-vd-card);\n}\n\n/* Browse Summary Strip */\n.pq-vd-stats-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 12px;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Listing & Search Rows */\n.pq-vd-listing-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 6px 10px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-row:hover {\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-listing-row.is-match {\n  border-color: var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-vd-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-item-name {\n  font-weight: 700;\n  font-size: 12px;\n  cursor: pointer;\n  overflow-wrap: anywhere;\n}\n\n.pq-vd-item-name:hover {\n  text-decoration: underline dotted;\n}\n\n.pq-vd-submeta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 8px;\n  font-size: 11px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-listing-side {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-col {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.25;\n  min-width: 78px;\n}\n\n.pq-vd-price {\n  font-weight: 700;\n  font-size: 12px;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-price.is-low {\n  color: var(--pq-vd-ok);\n}\n\n/* Compact Centered Listing Table */\n.pq-vd-table {\n  width: 100%;\n  min-width: 0;\n  max-width: 880px;\n  margin: 0 auto;\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-table.is-nested {\n  width: 100%;\n  min-width: 0;\n  max-width: none;\n  margin: 0;\n}\n\n.pq-vd-table.is-nested thead th {\n  position: static;\n}\n\n.pq-vd-table.is-nested thead th,\n.pq-vd-table.is-nested tbody td {\n  padding: 5px 7px;\n}\n\n.pq-vd-table thead th {\n  position: sticky;\n  top: 0;\n  z-index: 5;\n  padding: 6px 8px;\n  background: var(--pq-vd-bg);\n  background-clip: padding-box;\n  box-shadow: inset 0 -1px 0 var(--pq-vd-border);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  font-weight: 700;\n  text-align: left;\n  white-space: nowrap;\n}\n\n.pq-vd-table thead th.is-col-price,\n.pq-vd-table thead th.is-col-qty,\n.pq-vd-table thead th.is-col-act {\n  text-align: right;\n}\n\n.pq-vd-table tbody td {\n  padding: 6px 8px;\n  vertical-align: middle;\n  background: transparent;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  transition: background-color 0.08s ease;\n}\n\n.pq-vd-table tbody tr:last-child td {\n  border-bottom: 0;\n}\n\n.pq-vd-table tbody tr:hover td,\n.pq-vd-table tbody tr:focus-within td {\n  background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));\n}\n\n.pq-vd-table tbody tr:hover td:first-child,\n.pq-vd-table tbody tr:focus-within td:first-child {\n  box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n}\n\n.pq-vd-table tbody td.is-col-item {\n  width: 100%;\n}\n\n.pq-vd-table tbody td.is-col-price {\n  text-align: right;\n  white-space: nowrap;\n  padding-left: 12px;\n}\n\n.pq-vd-table tbody td.is-col-qty {\n  text-align: right;\n  white-space: nowrap;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n  padding-left: 10px;\n}\n\n.pq-vd-table tbody td.is-col-act {\n  text-align: right;\n  white-space: nowrap;\n  padding-left: 10px;\n}\n\n.pq-vd-act-cell {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n}\n\n.pq-vd-qty-stock {\n  font-size: 10.5px;\n  color: var(--pq-vd-ok);\n  font-weight: 600;\n  margin-top: 1px;\n}\n\n/* Color-Coded Price Text (no background fill) */\n.pq-vd-price-val {\n  font-weight: 700;\n  font-size: 12.5px;\n  color: var(--pq-vd-text);\n  white-space: nowrap;\n}\n\n.pq-vd-price-val.is-low {\n  text-decoration: underline dotted;\n  text-underline-offset: 3px;\n}\n\n/* 1萬 ~ 99萬: Blue */\n.pq-vd-price-val.is-tier-wan {\n  color: #214e8a;\n}\n\n/* 100萬 ~ 999萬: Gold / Amber */\n.pq-vd-price-val.is-tier-baiwan {\n  color: #8a5300;\n}\n\n/* 1,000萬 ~ 9,999萬: Orange / Coral */\n.pq-vd-price-val.is-tier-qianwan {\n  color: #b5380d;\n}\n\n/* 1億+: Purple / Magenta */\n.pq-vd-price-val.is-tier-yi {\n  color: #771f94;\n}\n\nhtml.night .pq-vd-price-val.is-tier-wan {\n  color: #8cc4ff;\n}\n\nhtml.night .pq-vd-price-val.is-tier-baiwan {\n  color: #f3ca6b;\n}\n\nhtml.night .pq-vd-price-val.is-tier-qianwan {\n  color: #ff9c73;\n}\n\nhtml.night .pq-vd-price-val.is-tier-yi {\n  color: #e0a6ff;\n}\n\n.pq-vd-qty-in {\n  width: 54px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-in {\n  width: 102px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Town Stall Grid & Card (2 stalls per row when panel width >= 960px) */\n.pq-vd-stall-grid {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n@container (min-width: 960px) {\n  .pq-vd-stall-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n}\n\n.pq-vd-stall-card {\n  min-width: 0;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n  overflow: hidden;\n}\n\n.pq-vd-stall-grid > .pq-vd-stall-card + .pq-vd-stall-card {\n  margin-top: 0;\n}\n\n.pq-vd-stall-card + .pq-vd-stall-card {\n  margin-top: 6px;\n}\n\n.pq-vd-stall-hd {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-stall-items {\n  display: block;\n  padding: 4px 6px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row {\n  border: 0;\n  border-bottom: 1px dashed var(--pq-vd-border-soft);\n  border-radius: 0;\n  background: transparent;\n  padding: 4px 2px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-stall-ft {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 4px 8px;\n  border-top: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n}\n\n/* Cart Dual-Pane & Meters */\n.pq-vd-meters {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 14px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-meter-box {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-bar {\n  width: 72px;\n  height: 7px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  overflow: hidden;\n}\n\n.pq-vd-bar-fill {\n  height: 100%;\n  background: var(--pq-vd-accent);\n}\n\n.pq-vd-bar-fill.is-warn {\n  background: var(--pq-vd-warn);\n}\n\n.pq-vd-bar-fill.is-danger {\n  background: var(--pq-vd-danger);\n}\n\n.pq-vd-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n  flex: 0 0 auto;\n}\n\n.pq-vd-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-vd-mob-btn.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  font-weight: 700;\n}\n\n.pq-vd-dual {\n  flex: 1 1 0;\n  min-height: 140px;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-vd-item-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n  min-width: 0;\n}\n\n.pq-vd-item-row:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-item-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-item-row-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n.pq-vd-item-row-right {\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-group {\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  text-align: left;\n  padding: 0;\n}\n\n.pq-vd-group-body {\n  display: block;\n  padding: 3px 4px 4px 14px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-group-body > * + * {\n  margin-top: 3px;\n}\n\n/* Ore Purification & Utility Strip */\n.pq-vd-util-strip {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-vd-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-start;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11.5px;\n}\n\n.pq-vd-ore-row > span:first-child {\n  margin-right: auto;\n}\n\n/* Sell & Buying Setup Rows */\n.pq-vd-setup-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-setup-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-setup-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-setup-controls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-mkt-hint {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-log-list {\n  display: block;\n  max-height: 130px;\n  overflow-y: auto;\n  font-size: 11px;\n  margin-top: 4px;\n}\n\n.pq-vd-log-row {\n  padding: 2px 0;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n/* Buying Dual Split */\n.pq-vd-buying-tabs {\n  display: inline-flex;\n  gap: 4px;\n}\n\n/* Item Detail Modal */\n.pq-vd-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-vd-modal {\n  width: min(420px, 100%);\n  max-height: 86dvh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg);\n  color: var(--pq-vd-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-vd-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-vd-border);\n}\n\n.pq-vd-detail-art {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-detail-art[hidden] {\n  display: none !important;\n}\n\n.pq-vd-detail-art img {\n  display: block;\n  max-height: 112px;\n  max-width: 100%;\n  width: auto;\n  height: auto;\n  object-fit: contain;\n}\n\n.pq-vd-detail-art.is-card img {\n  max-height: 192px;\n  border-radius: 3px;\n}\n\n.pq-vd-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-vd-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-spec-cell span {\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-vd-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n/* Compact Scroll Mode (Mobile, Short Y-Axis, OR Narrow Desktop Pane) */\n.pq-vd-shell.is-compact-scroll {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow-x: clip;\n  overflow-y: visible;\n  gap: 4px;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-body,\n.pq-vd-shell.is-compact-scroll .pq-vd-card,\n.pq-vd-shell.is-compact-scroll .pq-vd-card.is-grow,\n.pq-vd-shell.is-compact-scroll .pq-vd-dual {\n  flex: none;\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  overflow-x: clip;\n  overflow-y: visible;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-scroll {\n  flex: none;\n  min-height: 160px;\n  max-height: clamp(220px, 52dvh, 460px);\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-chip-strip {\n  flex: 1 1 100%;\n  width: 100%;\n  min-width: 0;\n  max-width: 100%;\n  flex-wrap: nowrap;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  -webkit-overflow-scrolling: touch;\n  padding-bottom: 2px;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-chip-strip > * {\n  flex: 0 0 auto;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-card-foot {\n  position: sticky;\n  bottom: 0;\n  z-index: 6;\n}\n\n/* Narrow Pane Layout (applies both on narrow viewport and narrow split-pane container — horizontal only, never caps tall Y height) */\n.pq-vd-shell.is-narrow .pq-vd-chip-strip {\n  flex: 1 1 100%;\n  width: 100%;\n  min-width: 0;\n  max-width: 100%;\n  flex-wrap: nowrap;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  -webkit-overflow-scrolling: touch;\n  padding-bottom: 2px;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-chip-strip > * {\n  flex: 0 0 auto;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-mobile-switch {\n  display: grid;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-dual {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-dual.is-mob-bag .pq-vd-card.is-cart-pane {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-dual.is-mob-cart .pq-vd-card.is-bag-pane {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-search-wrap {\n  flex: 1 1 100%;\n  min-width: 0;\n  width: 100%;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-filter-row > select {\n  flex: 1 1 calc(50% - 4px);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-listing-row {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-listing-side {\n  justify-content: space-between;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-price-col {\n  align-items: flex-start;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table,\n.pq-vd-shell.is-narrow .pq-vd-table.is-nested {\n  min-width: 0;\n  max-width: none;\n  width: 100%;\n  margin: 0;\n  display: block;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table thead {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody {\n  display: block;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 4px 8px;\n  padding: 6px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:hover,\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:focus-within {\n  background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));\n  box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:hover td,\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:focus-within td,\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:hover td:first-child,\n.pq-vd-shell.is-narrow .pq-vd-table tbody tr:focus-within td:first-child {\n  background: transparent;\n  box-shadow: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody td {\n  display: block;\n  padding: 0 !important;\n  max-width: none !important;\n  text-align: left !important;\n  border-bottom: 0 !important;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-item {\n  grid-column: 1 / -1;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-price {\n  align-self: center;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-qty {\n  text-align: right !important;\n  align-self: center;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-act {\n  grid-column: 1 / -1;\n  padding-top: 4px !important;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-act-cell {\n  width: 100%;\n  justify-content: flex-end;\n}\n\n/* Short Y-Axis Responsive Rules (height-only: never caps tall narrow desktop windows) */\n@media (max-height: 620px) {\n  .pq-vd-shell {\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    overflow-x: clip;\n    overflow-y: visible;\n    gap: 4px;\n  }\n\n  .pq-vd-body,\n  .pq-vd-card,\n  .pq-vd-card.is-grow,\n  .pq-vd-dual {\n    flex: none;\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-x: clip;\n    overflow-y: visible;\n  }\n\n  .pq-vd-scroll {\n    flex: none;\n    min-height: 160px;\n    max-height: clamp(220px, 52dvh, 440px);\n    overflow-y: auto;\n    -webkit-overflow-scrolling: touch;\n  }\n\n  .pq-vd-chip-strip {\n    flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    flex-wrap: nowrap;\n    overflow-x: auto;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    padding-bottom: 2px;\n  }\n\n  .pq-vd-chip-strip > * {\n    flex: 0 0 auto;\n  }\n\n  .pq-vd-card-foot {\n    position: sticky;\n    bottom: 0;\n    z-index: 6;\n  }\n\n  .pq-vd-modal {\n    max-height: 92dvh;\n    padding: 7px 9px;\n  }\n}\n\n@media (max-width: 780px) {\n  .pq-vd-chip-strip {\n    flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    flex-wrap: nowrap;\n    overflow-x: auto;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    padding-bottom: 2px;\n  }\n\n  .pq-vd-chip-strip > * {\n    flex: 0 0 auto;\n  }\n\n  .pq-vd-modal {\n    max-height: 92dvh;\n    padding: 7px 9px;\n  }\n\n  .pq-vd-mobile-switch {\n    display: grid;\n  }\n\n  .pq-vd-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n\n  .pq-vd-dual.is-mob-bag .pq-vd-card.is-cart-pane {\n    display: none;\n  }\n\n  .pq-vd-dual.is-mob-cart .pq-vd-card.is-bag-pane {\n    display: none;\n  }\n\n  .pq-vd-search-wrap {\n    flex: 1 1 100%;\n    min-width: 0;\n    width: 100%;\n  }\n\n  .pq-vd-filter-row > select {\n    flex: 1 1 calc(50% - 4px);\n    min-width: 0;\n    max-width: 100%;\n  }\n\n  .pq-vd-listing-row {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 5px;\n  }\n\n  .pq-vd-listing-side {\n    justify-content: space-between;\n    padding-top: 4px;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-price-col {\n    align-items: flex-start;\n  }\n\n  .pq-vd-table,\n  .pq-vd-table.is-nested {\n    min-width: 0;\n    max-width: none;\n    width: 100%;\n    margin: 0;\n    display: block;\n  }\n\n  .pq-vd-table thead {\n    display: none;\n  }\n\n  .pq-vd-table tbody {\n    display: block;\n  }\n\n  .pq-vd-table tbody tr {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    gap: 4px 8px;\n    padding: 6px;\n    border-bottom: 1px solid var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-table tbody tr:last-child {\n    border-bottom: 0;\n  }\n\n  .pq-vd-table tbody tr:hover,\n  .pq-vd-table tbody tr:focus-within {\n    background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));\n    box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n  }\n\n  .pq-vd-table tbody tr:hover td,\n  .pq-vd-table tbody tr:focus-within td,\n  .pq-vd-table tbody tr:hover td:first-child,\n  .pq-vd-table tbody tr:focus-within td:first-child {\n    background: transparent;\n    box-shadow: none;\n  }\n\n  .pq-vd-table tbody td {\n    display: block;\n    padding: 0 !important;\n    max-width: none !important;\n    text-align: left !important;\n    border-bottom: 0 !important;\n  }\n\n  .pq-vd-table tbody td.is-col-item {\n    grid-column: 1 / -1;\n  }\n\n  .pq-vd-table tbody td.is-col-price {\n    align-self: center;\n  }\n\n  .pq-vd-table tbody td.is-col-qty {\n    text-align: right !important;\n    align-self: center;\n  }\n\n  .pq-vd-table tbody td.is-col-act {\n    grid-column: 1 / -1;\n    padding-top: 4px !important;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-act-cell {\n    width: 100%;\n    justify-content: flex-end;\n  }\n}";
+      style.textContent = "/* PQ小助手：手推車與攤位頁面全面重製樣式（貼近遊戲原生 Classic / Night 色票，兼顧手機窄螢幕與短視窗） */\n\n.pq-vd-native-hidden {\n  display: none !important;\n}\n\nbody.pq-vd-dragging,\nbody.pq-vd-dragging * {\n  user-select: none !important;\n  -webkit-user-select: none !important;\n  cursor: ns-resize !important;\n}\n\n.pq-vd-shell {\n  --pq-vd-bg: var(--face, #ece9d8);\n  --pq-vd-bg2: var(--face-2, #f5f3ea);\n  --pq-vd-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-vd-border: var(--edge-mid, #aca899);\n  --pq-vd-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-vd-text: var(--text, #1b1b1b);\n  --pq-vd-dim: var(--text-dim, #575757);\n  --pq-vd-accent: var(--accent, #2b5b9e);\n  --pq-vd-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-vd-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-vd-tab-on: var(--tab-on, #d4d0c8);\n  --pq-vd-ok: #1f6f43;\n  --pq-vd-ok-bg: rgba(31, 111, 67, 0.11);\n  --pq-vd-ok-bd: rgba(31, 111, 67, 0.44);\n  --pq-vd-warn: #8a5300;\n  --pq-vd-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-vd-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-vd-danger: var(--danger, #a61d1d);\n  --pq-vd-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-vd-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-vd-card: #5b3b8c;\n  --pq-vd-card-bg: rgba(91, 59, 140, 0.1);\n  --pq-vd-card-bd: rgba(91, 59, 140, 0.36);\n  --pq-vd-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-vd-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  max-height: var(--pq-vd-max-h, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  color: var(--pq-vd-text);\n  font-size: 12px;\n  line-height: 1.38;\n}\n\n.pq-vd-shell.is-native-mode {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow: visible;\n}\n\n.pq-vd-shell,\n.pq-vd-shell * {\n  box-sizing: border-box;\n}\n\nhtml.night .pq-vd-shell {\n  --pq-vd-bg: var(--face, #1e222b);\n  --pq-vd-bg2: var(--face-2, #252a35);\n  --pq-vd-inset: rgba(8, 11, 18, 0.42);\n  --pq-vd-border: var(--edge-mid, #444d63);\n  --pq-vd-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-vd-text: var(--text, #dde2ec);\n  --pq-vd-dim: var(--text-dim, #98a0b3);\n  --pq-vd-accent: var(--accent, #8ab4f8);\n  --pq-vd-tab-on: var(--tab-on, #313847);\n  --pq-vd-ok: #5ec28f;\n  --pq-vd-ok-bg: rgba(94, 194, 143, 0.13);\n  --pq-vd-ok-bd: rgba(94, 194, 143, 0.4);\n  --pq-vd-warn: #e2b053;\n  --pq-vd-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-vd-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-vd-danger: var(--danger, #e57373);\n  --pq-vd-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-vd-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-vd-card: #c4a7f5;\n  --pq-vd-card-bg: rgba(196, 167, 245, 0.12);\n  --pq-vd-card-bd: rgba(196, 167, 245, 0.36);\n  --pq-vd-hover: rgba(255, 255, 255, 0.05);\n  --pq-vd-picked: rgba(138, 180, 248, 0.16);\n}\n\n/* Header & Navigation Tabs */\n.pq-vd-header,\n.pq-vd-restore-bar {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-head-l,\n.pq-vd-head-r {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px 7px;\n  min-width: 0;\n}\n\n.pq-vd-title {\n  font-size: 13px;\n  font-weight: 700;\n  letter-spacing: 0.2px;\n}\n\n.pq-vd-town-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-town-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-zeny-pill {\n  font-size: 11.5px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-fmt-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n}\n\n.pq-vd-mode-tabs {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 3px;\n  min-width: 0;\n}\n\n.pq-vd-mode-tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-mode-tab:hover {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-mode-tab.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 15px;\n  border-radius: 999px;\n  font-size: 10px;\n  font-weight: 700;\n  background: var(--pq-vd-ok-bg);\n  border: 1px solid var(--pq-vd-ok-bd);\n  color: var(--pq-vd-ok);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-tab-badge.is-warn {\n  background: var(--pq-vd-warn-bg);\n  border-color: var(--pq-vd-warn-bd);\n  color: var(--pq-vd-warn);\n}\n\n/* Status Toast */\n.pq-vd-status {\n  flex: 0 0 auto;\n  padding: 4px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.pq-vd-status.is-error {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-status.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n/* Main Body Wrapper */\n.pq-vd-body {\n  flex: 1 1 0;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  overflow: hidden;\n  container-type: inline-size;\n}\n\n/* Common Controls */\n.pq-vd-in {\n  height: 24px;\n  padding: 1px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  min-width: 0;\n}\n\n.pq-vd-in:focus {\n  outline: 1px solid var(--pq-vd-accent);\n  outline-offset: -1px;\n}\n\n.pq-vd-sel {\n  cursor: pointer;\n}\n\n.pq-vd-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 24px;\n  padding: 0 9px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-btn:hover:not(:disabled) {\n  background: var(--pq-vd-hover);\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-btn.is-primary {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-accent-bg);\n  color: var(--pq-vd-accent);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-btn.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 700;\n}\n\n.pq-vd-btn:disabled,\n.pq-vd-pill:disabled,\n.pq-vd-chip:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-vd-pill,\n.pq-vd-chip {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  height: 21px;\n  padding: 0 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-vd-pill:hover:not(:disabled),\n.pq-vd-chip:hover:not(:disabled) {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-pill.is-active,\n.pq-vd-chip.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  color: var(--pq-vd-text);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n  font-weight: 700;\n}\n\n.pq-vd-pill.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n  font-weight: 600;\n}\n\n.pq-vd-pill.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n  font-weight: 600;\n}\n\n.pq-vd-icon-btn {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n.pq-vd-icon-btn:hover {\n  border-color: var(--pq-vd-accent-bd);\n  color: var(--pq-vd-text);\n}\n\n/* Panels & Cards */\n.pq-vd-card {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  max-width: 100%;\n  min-height: 0;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  overflow: hidden;\n  container-type: inline-size;\n}\n\n.pq-vd-card.is-grow {\n  flex: 1 1 0;\n}\n\n.pq-vd-card.is-pad {\n  padding: 6px 8px;\n  gap: 5px;\n}\n\n.pq-vd-card-head {\n  position: relative;\n  z-index: 2;\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-card-title {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-weight: 700;\n  font-size: 12px;\n}\n\n.pq-vd-card-tools {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-card-foot {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 6px 8px;\n  border-top: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-scroll {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 6px 8px;\n}\n\n/* Flush top padding for sticky table headers so scrolling rows NEVER peek above <thead> */\n.pq-vd-scroll.is-table-scroll {\n  padding: 0 8px 6px;\n}\n\n.pq-vd-scroll.is-table-scroll > * + * {\n  margin-top: 0;\n}\n\n.pq-vd-scroll > * + * {\n  margin-top: 4px;\n}\n\n.pq-vd-dim {\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n}\n\n.pq-vd-danger-txt {\n  color: var(--pq-vd-danger);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-ok-txt {\n  color: var(--pq-vd-ok);\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-vd-empty {\n  padding: 18px 8px;\n  text-align: center;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n}\n\n/* Search Box & Autocomplete */\n.pq-vd-filter-card {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-filter-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-search-wrap {\n  position: relative;\n  flex: 1 1 200px;\n  min-width: 140px;\n  display: flex;\n}\n\n.pq-vd-search-in {\n  width: 100%;\n  padding-right: 22px;\n}\n\n.pq-vd-search-clr {\n  position: absolute;\n  right: 3px;\n  top: 50%;\n  transform: translateY(-50%);\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-dim);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n}\n\n.pq-vd-ac-menu {\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: calc(100% + 2px);\n  z-index: 40;\n  max-height: 220px;\n  overflow-y: auto;\n  border: 1px solid var(--pq-vd-accent-bd);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);\n  padding: 2px;\n}\n\n.pq-vd-ac-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border: 0;\n  border-radius: 2px;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-vd-ac-item:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-ac-cat {\n  margin-left: auto;\n  font-size: 10.5px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-chip-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 3px;\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-check-lbl {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n/* Item Icons */\n.pq-vd-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.pq-vd-ico img {\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-vd-ico.is-placeholder {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--pq-vd-border);\n  opacity: 0.45;\n}\n\n/* Tags / Badges */\n.pq-vd-tag {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  height: 16px;\n  border-radius: 2px;\n  font-size: 10px;\n  font-weight: 600;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  color: var(--pq-vd-dim);\n  white-space: nowrap;\n}\n\n.pq-vd-tag.is-ok {\n  border-color: var(--pq-vd-ok-bd);\n  background: var(--pq-vd-ok-bg);\n  color: var(--pq-vd-ok);\n}\n\n.pq-vd-tag.is-warn {\n  border-color: var(--pq-vd-warn-bd);\n  background: var(--pq-vd-warn-bg);\n  color: var(--pq-vd-warn);\n}\n\n.pq-vd-tag.is-danger {\n  border-color: var(--pq-vd-danger-bd);\n  background: var(--pq-vd-danger-bg);\n  color: var(--pq-vd-danger);\n}\n\n.pq-vd-tag.is-card {\n  border-color: var(--pq-vd-card-bd);\n  background: var(--pq-vd-card-bg);\n  color: var(--pq-vd-card);\n}\n\n/* Browse Summary Strip */\n.pq-vd-stats-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 12px;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Listing & Search Rows */\n.pq-vd-listing-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 6px 10px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-row:hover {\n  border-color: var(--pq-vd-accent-bd);\n}\n\n.pq-vd-listing-row.is-match {\n  border-color: var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-listing-main {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-vd-row-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.pq-vd-item-name {\n  font-weight: 700;\n  font-size: 12px;\n  cursor: pointer;\n  overflow-wrap: anywhere;\n}\n\n.pq-vd-item-name:hover {\n  text-decoration: underline dotted;\n}\n\n.pq-vd-submeta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 8px;\n  font-size: 11px;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-listing-side {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-col {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  line-height: 1.25;\n  min-width: 78px;\n}\n\n.pq-vd-price {\n  font-weight: 700;\n  font-size: 12px;\n  color: var(--pq-vd-text);\n}\n\n.pq-vd-price.is-low {\n  color: var(--pq-vd-ok);\n}\n\n/* Compact Centered Listing Table */\n.pq-vd-table {\n  width: 100%;\n  min-width: 0;\n  max-width: 880px;\n  margin: 0 auto;\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-table.is-nested {\n  width: 100%;\n  min-width: 0;\n  max-width: none;\n  margin: 0;\n}\n\n.pq-vd-table.is-nested thead th {\n  position: static;\n}\n\n.pq-vd-table.is-nested thead th,\n.pq-vd-table.is-nested tbody td {\n  padding: 5px 7px;\n}\n\n.pq-vd-table thead th {\n  position: sticky;\n  top: 0;\n  z-index: 5;\n  padding: 6px 8px;\n  background: var(--pq-vd-bg);\n  background-clip: padding-box;\n  box-shadow: inset 0 -1px 0 var(--pq-vd-border);\n  color: var(--pq-vd-dim);\n  font-size: 11px;\n  font-weight: 700;\n  text-align: left;\n  white-space: nowrap;\n}\n\n.pq-vd-table thead th.is-col-price,\n.pq-vd-table thead th.is-col-qty,\n.pq-vd-table thead th.is-col-act {\n  text-align: right;\n}\n\n.pq-vd-table tbody td {\n  padding: 6px 8px;\n  vertical-align: middle;\n  background: transparent;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  transition: background-color 0.08s ease;\n}\n\n.pq-vd-table tbody tr:last-child td {\n  border-bottom: 0;\n}\n\n.pq-vd-table tbody tr:hover td,\n.pq-vd-table tbody tr:focus-within td {\n  background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));\n}\n\n.pq-vd-table tbody tr:hover td:first-child,\n.pq-vd-table tbody tr:focus-within td:first-child {\n  box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n}\n\n.pq-vd-table tbody td.is-col-item {\n  width: 100%;\n}\n\n.pq-vd-table tbody td.is-col-price {\n  text-align: right;\n  white-space: nowrap;\n  padding-left: 12px;\n}\n\n.pq-vd-table tbody td.is-col-qty {\n  text-align: right;\n  white-space: nowrap;\n  color: var(--pq-vd-dim);\n  font-size: 11.5px;\n  padding-left: 10px;\n}\n\n.pq-vd-table tbody td.is-col-act {\n  text-align: right;\n  white-space: nowrap;\n  padding-left: 10px;\n}\n\n.pq-vd-act-cell {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 5px;\n}\n\n.pq-vd-qty-stock {\n  font-size: 10.5px;\n  color: var(--pq-vd-ok);\n  font-weight: 600;\n  margin-top: 1px;\n}\n\n/* Color-Coded Price Text (no background fill) */\n.pq-vd-price-val {\n  font-weight: 700;\n  font-size: 12.5px;\n  color: var(--pq-vd-text);\n  white-space: nowrap;\n}\n\n.pq-vd-price-val.is-low {\n  text-decoration: underline dotted;\n  text-underline-offset: 3px;\n}\n\n/* 1萬 ~ 99萬: Blue */\n.pq-vd-price-val.is-tier-wan {\n  color: #214e8a;\n}\n\n/* 100萬 ~ 999萬: Gold / Amber */\n.pq-vd-price-val.is-tier-baiwan {\n  color: #8a5300;\n}\n\n/* 1,000萬 ~ 9,999萬: Orange / Coral */\n.pq-vd-price-val.is-tier-qianwan {\n  color: #b5380d;\n}\n\n/* 1億+: Purple / Magenta */\n.pq-vd-price-val.is-tier-yi {\n  color: #771f94;\n}\n\nhtml.night .pq-vd-price-val.is-tier-wan {\n  color: #8cc4ff;\n}\n\nhtml.night .pq-vd-price-val.is-tier-baiwan {\n  color: #f3ca6b;\n}\n\nhtml.night .pq-vd-price-val.is-tier-qianwan {\n  color: #ff9c73;\n}\n\nhtml.night .pq-vd-price-val.is-tier-yi {\n  color: #e0a6ff;\n}\n\n.pq-vd-qty-in {\n  width: 54px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-price-in {\n  width: 102px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Town Stall Grid & Card (2 stalls per row when panel width >= 960px) */\n.pq-vd-stall-grid {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n@container (min-width: 960px) {\n  .pq-vd-stall-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n}\n\n.pq-vd-stall-card {\n  min-width: 0;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n  overflow: hidden;\n}\n\n.pq-vd-stall-grid > .pq-vd-stall-card + .pq-vd-stall-card {\n  margin-top: 0;\n}\n\n.pq-vd-stall-card + .pq-vd-stall-card {\n  margin-top: 6px;\n}\n\n.pq-vd-stall-hd {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 8px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-stall-items {\n  display: block;\n  padding: 4px 6px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row {\n  border: 0;\n  border-bottom: 1px dashed var(--pq-vd-border-soft);\n  border-radius: 0;\n  background: transparent;\n  padding: 4px 2px;\n}\n\n.pq-vd-stall-items > .pq-vd-listing-row:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-stall-ft {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 4px 8px;\n  border-top: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n}\n\n/* Cart Dual-Pane & Meters */\n.pq-vd-meters {\n  flex: 0 0 auto;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 14px;\n  padding: 5px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-meter-box {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-bar {\n  width: 72px;\n  height: 7px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  overflow: hidden;\n}\n\n.pq-vd-bar-fill {\n  height: 100%;\n  background: var(--pq-vd-accent);\n}\n\n.pq-vd-bar-fill.is-warn {\n  background: var(--pq-vd-warn);\n}\n\n.pq-vd-bar-fill.is-danger {\n  background: var(--pq-vd-danger);\n}\n\n.pq-vd-mobile-switch {\n  display: none;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n  flex: 0 0 auto;\n}\n\n.pq-vd-mob-btn {\n  padding: 4px 6px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg2);\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-vd-mob-btn.is-active {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-tab-on);\n  font-weight: 700;\n}\n\n.pq-vd-dual {\n  flex: 1 1 0;\n  min-height: 140px;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-vd-item-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 6px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n  min-width: 0;\n}\n\n.pq-vd-item-row:hover {\n  background: var(--pq-vd-hover);\n}\n\n.pq-vd-item-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-item-row-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n.pq-vd-item-row-right {\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-group {\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-group-head {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-group-toggle {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-vd-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 700;\n  cursor: pointer;\n  text-align: left;\n  padding: 0;\n}\n\n.pq-vd-group-body {\n  display: block;\n  padding: 3px 4px 4px 14px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-group-body > * + * {\n  margin-top: 3px;\n}\n\n/* Ore Purification & Utility Strip */\n.pq-vd-util-strip {\n  flex: 0 0 auto;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border);\n  border-radius: 3px;\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-util-title {\n  font-weight: 700;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.pq-vd-ore-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-start;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11.5px;\n}\n\n.pq-vd-ore-row > span:first-child {\n  margin-right: auto;\n}\n\n/* Sell & Buying Setup Rows */\n.pq-vd-setup-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-setup-row.is-picked {\n  border-color: var(--pq-vd-accent-bd);\n  background: var(--pq-vd-picked);\n}\n\n.pq-vd-setup-top {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-vd-setup-controls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-mkt-hint {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-inset);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-log-list {\n  display: block;\n  max-height: 130px;\n  overflow-y: auto;\n  font-size: 11px;\n  margin-top: 4px;\n}\n\n.pq-vd-log-row {\n  padding: 2px 0;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n/* Re-laid Out My Stall (Active Stall + Open Stall Setup Workspace) */\n.pq-vd-sell-split,\n.pq-vd-sell-workspace {\n  flex: 1 1 0;\n  min-height: 0;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n  align-items: stretch;\n  overflow: hidden;\n}\n\n.pq-vd-wide-only {\n  display: none !important;\n}\n\n.pq-vd-sell-split > .pq-vd-sell-sales-card,\n.pq-vd-sell-workspace > .pq-vd-narrow-sales-only {\n  display: none;\n}\n\n.pq-vd-sell-split.is-show-sales > .pq-vd-sell-main-card,\n.pq-vd-sell-workspace.is-show-sales > .pq-vd-sell-main-card {\n  display: none;\n}\n\n.pq-vd-sell-split.is-show-sales > .pq-vd-sell-sales-card,\n.pq-vd-sell-workspace.is-show-sales > .pq-vd-narrow-sales-only {\n  display: flex;\n}\n\n@container (min-width: 900px) {\n  .pq-vd-wide-only {\n    display: flex !important;\n  }\n\n  .pq-vd-narrow-only {\n    display: none !important;\n  }\n\n  .pq-vd-sell-split.has-sales {\n    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);\n  }\n\n  .pq-vd-sell-split > .pq-vd-sell-main-card,\n  .pq-vd-sell-split > .pq-vd-sell-sales-card {\n    display: flex !important;\n  }\n\n  .pq-vd-sell-workspace {\n    grid-template-columns: minmax(0, 1fr) 310px;\n  }\n\n  .pq-vd-sell-workspace > .pq-vd-sell-main-card {\n    display: flex !important;\n  }\n\n  .pq-vd-sell-workspace > .pq-vd-narrow-sales-only {\n    display: none !important;\n  }\n}\n\n.pq-vd-sell-fbar {\n  flex: 0 0 auto;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg);\n}\n\n.pq-vd-sell-cats {\n  flex: 1 1 200px;\n  flex-wrap: nowrap;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  -webkit-overflow-scrolling: touch;\n  padding-bottom: 1px;\n}\n\n.pq-vd-sell-cats > * {\n  flex: 0 0 auto;\n}\n\n.pq-vd-sell-drawer {\n  flex: 0 0 auto;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 6px 8px;\n  border-bottom: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-inset);\n}\n\n.pq-vd-sell-side-body {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.pq-vd-side-block {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-vd-side-lbl {\n  font-size: 11px;\n  font-weight: 700;\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-side-summary {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 6px 8px;\n  border: 1px solid var(--pq-vd-border-soft);\n  border-radius: 3px;\n  background: var(--pq-vd-bg2);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-vd-side-summary > div {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 8px;\n}\n\n.pq-vd-sale-row {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 5px 4px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n  font-size: 11.5px;\n}\n\n.pq-vd-sale-row:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-sale-main {\n  min-width: 0;\n  flex: 1 1 auto;\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n.pq-vd-sale-items {\n  font-weight: 600;\n  color: var(--pq-vd-text);\n  overflow-wrap: anywhere;\n}\n\n.pq-vd-sale-zeny {\n  flex: 0 0 auto;\n  text-align: right;\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n\n/* Active Stall 3-col table: stays sleek 1-line horizontal rows even on narrow windows! */\n.pq-vd-table.is-compact-3col {\n  max-width: none;\n  margin: 0;\n  width: 100%;\n}\n\n/* Buying Dual Split */\n.pq-vd-buying-tabs {\n  display: inline-flex;\n  gap: 4px;\n}\n\n/* Item Detail Modal */\n.pq-vd-modal-bd {\n  position: fixed;\n  inset: 0;\n  z-index: 99990;\n  background: rgba(0, 0, 0, 0.45);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n}\n\n.pq-vd-modal {\n  width: min(420px, 100%);\n  max-height: 86dvh;\n  overflow-y: auto;\n  display: grid;\n  gap: 7px;\n  padding: 8px 10px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border);\n  background: var(--pq-vd-bg);\n  color: var(--pq-vd-text);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);\n}\n\n.pq-vd-modal-hd {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-bottom: 5px;\n  border-bottom: 1px solid var(--pq-vd-border);\n}\n\n.pq-vd-detail-art {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 8px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-bg2);\n}\n\n.pq-vd-detail-art[hidden] {\n  display: none !important;\n}\n\n.pq-vd-detail-art img {\n  display: block;\n  max-height: 112px;\n  max-width: 100%;\n  width: auto;\n  height: auto;\n  object-fit: contain;\n}\n\n.pq-vd-detail-art.is-card img {\n  max-height: 192px;\n  border-radius: 3px;\n}\n\n.pq-vd-spec-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-vd-spec-cell {\n  display: flex;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 2px;\n  background: var(--pq-vd-bg2);\n  border: 1px solid var(--pq-vd-border-soft);\n  font-size: 11px;\n}\n\n.pq-vd-spec-cell span {\n  color: var(--pq-vd-dim);\n}\n\n.pq-vd-desc-box {\n  padding: 5px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-vd-border-soft);\n  background: var(--pq-vd-inset);\n  font-size: 11.5px;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.pq-vd-modal-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 5px;\n  padding-top: 4px;\n}\n\n/* Compact Scroll Mode (Mobile, Short Y-Axis, OR Narrow Desktop Pane) */\n.pq-vd-shell.is-compact-scroll {\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  overflow-x: clip;\n  overflow-y: visible;\n  gap: 4px;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-body,\n.pq-vd-shell.is-compact-scroll .pq-vd-card,\n.pq-vd-shell.is-compact-scroll .pq-vd-card.is-grow,\n.pq-vd-shell.is-compact-scroll .pq-vd-dual,\n.pq-vd-shell.is-compact-scroll .pq-vd-sell-split,\n.pq-vd-shell.is-compact-scroll .pq-vd-sell-workspace {\n  flex: none;\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  overflow-x: clip;\n  overflow-y: visible;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-scroll {\n  flex: none;\n  min-height: 160px;\n  max-height: clamp(220px, 52dvh, 460px);\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-chip-strip {\n  flex: 1 1 100%;\n  width: 100%;\n  min-width: 0;\n  max-width: 100%;\n  flex-wrap: nowrap;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  -webkit-overflow-scrolling: touch;\n  padding-bottom: 2px;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-chip-strip > * {\n  flex: 0 0 auto;\n}\n\n.pq-vd-shell.is-compact-scroll .pq-vd-card-foot {\n  position: sticky;\n  bottom: 0;\n  z-index: 6;\n}\n\n/* Narrow Pane Layout (applies both on narrow viewport and narrow split-pane container — horizontal only, never caps tall Y height) */\n.pq-vd-shell.is-narrow .pq-vd-title {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-header {\n  padding: 4px 6px;\n  gap: 4px 6px;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-chip-strip {\n  flex: 1 1 100%;\n  width: 100%;\n  min-width: 0;\n  max-width: 100%;\n  flex-wrap: nowrap;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  -webkit-overflow-scrolling: touch;\n  padding-bottom: 2px;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-chip-strip > * {\n  flex: 0 0 auto;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-mobile-switch {\n  display: grid;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-dual {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-dual.is-mob-bag .pq-vd-card.is-cart-pane {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-dual.is-mob-cart .pq-vd-card.is-bag-pane {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-search-wrap {\n  flex: 1 1 100%;\n  min-width: 0;\n  width: 100%;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-filter-row > select {\n  flex: 1 1 calc(50% - 4px);\n  min-width: 0;\n  max-width: 100%;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-listing-row {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-listing-side {\n  justify-content: space-between;\n  padding-top: 4px;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-price-col {\n  align-items: flex-start;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col),\n.pq-vd-shell.is-narrow .pq-vd-table.is-nested {\n  min-width: 0;\n  max-width: none;\n  width: 100%;\n  margin: 0;\n  display: block;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) thead {\n  display: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody {\n  display: block;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 4px 8px;\n  padding: 6px;\n  border-bottom: 1px solid var(--pq-vd-border-soft);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:last-child {\n  border-bottom: 0;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover,\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within {\n  background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));\n  box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover td,\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td,\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover td:first-child,\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td:first-child {\n  background: transparent;\n  box-shadow: none;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td {\n  display: block;\n  padding: 0 !important;\n  max-width: none !important;\n  text-align: left !important;\n  border-bottom: 0 !important;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-item {\n  grid-column: 1 / -1;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-price {\n  align-self: center;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-qty {\n  text-align: right !important;\n  align-self: center;\n}\n\n.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-act {\n  grid-column: 1 / -1;\n  padding-top: 4px !important;\n  border-top: 1px dashed var(--pq-vd-border-soft);\n}\n\n.pq-vd-shell.is-narrow .pq-vd-act-cell {\n  width: 100%;\n  justify-content: flex-end;\n}\n\n/* Short Y-Axis Responsive Rules (height-only: never caps tall narrow desktop windows) */\n@media (max-height: 620px) {\n  .pq-vd-shell {\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    overflow-x: clip;\n    overflow-y: visible;\n    gap: 4px;\n  }\n\n  .pq-vd-body,\n  .pq-vd-card,\n  .pq-vd-card.is-grow,\n  .pq-vd-dual,\n  .pq-vd-sell-split,\n  .pq-vd-sell-workspace {\n    flex: none;\n    height: auto;\n    max-height: none;\n    min-height: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-x: clip;\n    overflow-y: visible;\n  }\n\n  .pq-vd-scroll {\n    flex: none;\n    min-height: 160px;\n    max-height: clamp(220px, 52dvh, 440px);\n    overflow-y: auto;\n    -webkit-overflow-scrolling: touch;\n  }\n\n  .pq-vd-chip-strip {\n    flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    flex-wrap: nowrap;\n    overflow-x: auto;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    padding-bottom: 2px;\n  }\n\n  .pq-vd-chip-strip > * {\n    flex: 0 0 auto;\n  }\n\n  .pq-vd-card-foot {\n    position: sticky;\n    bottom: 0;\n    z-index: 6;\n  }\n\n  .pq-vd-modal {\n    max-height: 92dvh;\n    padding: 7px 9px;\n  }\n}\n\n@media (max-width: 780px) {\n  .pq-vd-title {\n    display: none;\n  }\n\n  .pq-vd-header {\n    padding: 4px 6px;\n    gap: 4px 6px;\n  }\n\n  .pq-vd-chip-strip {\n    flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;\n    max-width: 100%;\n    flex-wrap: nowrap;\n    overflow-x: auto;\n    overscroll-behavior-x: contain;\n    -webkit-overflow-scrolling: touch;\n    padding-bottom: 2px;\n  }\n\n  .pq-vd-chip-strip > * {\n    flex: 0 0 auto;\n  }\n\n  .pq-vd-modal {\n    max-height: 92dvh;\n    padding: 7px 9px;\n  }\n\n  .pq-vd-mobile-switch {\n    display: grid;\n  }\n\n  .pq-vd-dual {\n    grid-template-columns: minmax(0, 1fr);\n  }\n\n  .pq-vd-dual.is-mob-bag .pq-vd-card.is-cart-pane {\n    display: none;\n  }\n\n  .pq-vd-dual.is-mob-cart .pq-vd-card.is-bag-pane {\n    display: none;\n  }\n\n  .pq-vd-search-wrap {\n    flex: 1 1 100%;\n    min-width: 0;\n    width: 100%;\n  }\n\n  .pq-vd-filter-row > select {\n    flex: 1 1 calc(50% - 4px);\n    min-width: 0;\n    max-width: 100%;\n  }\n\n  .pq-vd-listing-row {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 5px;\n  }\n\n  .pq-vd-listing-side {\n    justify-content: space-between;\n    padding-top: 4px;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-price-col {\n    align-items: flex-start;\n  }\n\n  .pq-vd-table:not(.is-compact-3col),\n  .pq-vd-table.is-nested {\n    min-width: 0;\n    max-width: none;\n    width: 100%;\n    margin: 0;\n    display: block;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) thead {\n    display: none;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody {\n    display: block;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody tr {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    gap: 4px 8px;\n    padding: 6px;\n    border-bottom: 1px solid var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody tr:last-child {\n    border-bottom: 0;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody tr:hover,\n  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within {\n    background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));\n    box-shadow: inset 3px 0 0 var(--pq-vd-accent);\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody tr:hover td,\n  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td,\n  .pq-vd-table:not(.is-compact-3col) tbody tr:hover td:first-child,\n  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td:first-child {\n    background: transparent;\n    box-shadow: none;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody td {\n    display: block;\n    padding: 0 !important;\n    max-width: none !important;\n    text-align: left !important;\n    border-bottom: 0 !important;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-item {\n    grid-column: 1 / -1;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-price {\n    align-self: center;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-qty {\n    text-align: right !important;\n    align-self: center;\n  }\n\n  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-act {\n    grid-column: 1 / -1;\n    padding-top: 4px !important;\n    border-top: 1px dashed var(--pq-vd-border-soft);\n  }\n\n  .pq-vd-act-cell {\n    width: 100%;\n    justify-content: flex-end;\n  }\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
@@ -2758,6 +2758,8 @@
     cartTakeAnchor: null,
 
     // Sell (Open Stall) tab state
+    sellSub: "stall", // "stall" | "sales" (used on narrow single-column layouts)
+    sellToolsOpen: false,
     sellTitle: "",
     sellQuery: "",
     sellCategory: "all",
@@ -5122,40 +5124,126 @@
 
     const vendLv = Number(snap.character?.skills?.MC_VENDING || 0);
     const maxSlots = 2 + vendLv;
+    const sales = Array.isArray(snap.vendSales) ? snap.vendSales : [];
+    const totalSalesRecv = sales.reduce((a, s) => a + (Number(s.zeny) || 0), 0);
+    if (!sales.length && state.sellSub === "sales") state.sellSub = "stall";
 
-    // 1. Active Stall View
+    const buildSalesCard = ({ showBackBtn = false } = {}) => {
+      const sCard = document.createElement("div");
+      sCard.className = "pq-vd-card is-grow pq-vd-sell-sales-card";
+      const sHd = document.createElement("div");
+      sHd.className = "pq-vd-card-head";
+      const sTitle = document.createElement("span");
+      sTitle.className = "pq-vd-card-title";
+      sTitle.textContent = `賣出紀錄（最近 ${sales.length} 筆）`;
+      const sTools = document.createElement("div");
+      sTools.className = "pq-vd-card-tools";
+      const sTotal = document.createElement("span");
+      sTotal.className = "pq-vd-ok-txt";
+      sTotal.textContent = `共實收 ${formatPriceByMode(totalSalesRecv, state.priceMode)}`;
+      sTools.append(sTotal);
+      if (showBackBtn) {
+        const backBtn = document.createElement("button");
+        backBtn.type = "button";
+        backBtn.className = "pq-vd-pill is-active pq-vd-narrow-only";
+        backBtn.textContent = "回我的攤位";
+        backBtn.addEventListener("click", () => { state.sellSub = "stall"; renderShell(); });
+        sTools.append(backBtn);
+      }
+      sHd.append(sTitle, sTools);
+      sCard.append(sHd);
+
+      const sScroll = document.createElement("div");
+      sScroll.className = "pq-vd-scroll";
+      if (!sales.length) {
+        sScroll.innerHTML = '<div class="pq-vd-empty">目前還沒有賣出紀錄。</div>';
+      } else {
+        for (const s of sales) {
+          const li = document.createElement("div");
+          li.className = "pq-vd-sale-row";
+          const left = document.createElement("div");
+          left.className = "pq-vd-sale-main";
+          const itTxt = (s.items || []).map((x) => `${getItemMeta(x.itemId, state.catalogs).name} ×${x.qty}`).join("、");
+          const topLine = document.createElement("div");
+          topLine.className = "pq-vd-sale-items";
+          topLine.textContent = itTxt || "商品";
+          const subLine = document.createElement("div");
+          subLine.className = "pq-vd-dim";
+          subLine.textContent = `${formatLogTime(s.at)} · 買家 ${s.buyer || "—"}`;
+          left.append(topLine, subLine);
+
+          const right = document.createElement("div");
+          right.className = "pq-vd-sale-zeny";
+          const amt = document.createElement("div");
+          amt.className = "pq-vd-ok-txt";
+          amt.textContent = `+${formatPriceByMode(s.zeny || 0, state.priceMode)}`;
+          right.append(amt);
+          if (s.tax) {
+            const tx = document.createElement("div");
+            tx.className = "pq-vd-dim";
+            tx.textContent = `稅 ${formatPriceByMode(s.tax, state.priceMode)}`;
+            right.append(tx);
+          }
+          li.append(left, right);
+          sScroll.append(li);
+        }
+      }
+      sCard.append(sScroll);
+      return sCard;
+    };
+
+    // 1. Active Stall View (Wide: 2-pane Stall + Sales; Narrow: full-height clean 1-line rows + tab switch)
     if (snap.vend) {
+      const split = document.createElement("div");
+      split.className = `pq-vd-sell-split${sales.length ? " has-sales" : ""}${state.sellSub === "sales" ? " is-show-sales" : ""}`;
+
       const card = document.createElement("div");
-      card.className = "pq-vd-card is-grow";
+      card.className = "pq-vd-card is-grow pq-vd-sell-main-card";
       const hd = document.createElement("div");
       hd.className = "pq-vd-card-head";
       const tt = document.createElement("span");
       tt.className = "pq-vd-card-title";
       tt.textContent = `營業中：「${snap.vend.title}」`;
+
+      const hdTools = document.createElement("div");
+      hdTools.className = "pq-vd-card-tools";
+      if (sales.length > 0) {
+        const salesSwBtn = document.createElement("button");
+        salesSwBtn.type = "button";
+        salesSwBtn.className = "pq-vd-pill pq-vd-narrow-only";
+        salesSwBtn.textContent = `賣出紀錄 (${sales.length})`;
+        salesSwBtn.addEventListener("click", () => { state.sellSub = "sales"; renderShell(); });
+        hdTools.append(salesSwBtn);
+      }
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.className = "pq-vd-btn is-danger";
       closeBtn.disabled = state.busy;
       closeBtn.textContent = "收攤";
       closeBtn.addEventListener("click", () => void runVendClose());
-      hd.append(tt, closeBtn);
+      hdTools.append(closeBtn);
+      hd.append(tt, hdTools);
       card.append(hd);
 
+      const vendItems = snap.vend.items || [];
+      const stockTotal = vendItems.reduce((a, v) => a + (Number(v.price) || 0) * (Number(v.qty) || 0), 0);
       const bar = document.createElement("div");
       bar.className = "pq-vd-stats-bar";
       bar.innerHTML = `<span>已賣出 <b>${Number(snap.vend.soldQty || 0).toLocaleString()}</b> 件</span>`
-        + `<span>實收 <b style="color:var(--pq-vd-ok)">${Number(snap.vend.soldZeny || 0).toLocaleString()} Zeny</b>（已扣稅）</span>`
-        + `<span>剩餘架上 <b>${(snap.vend.items || []).length}</b> 項</span>`;
+        + `<span>已實收 <b style="color:var(--pq-vd-ok)">${formatPriceByMode(snap.vend.soldZeny || 0, state.priceMode)}</b></span>`
+        + `<span>架上 <b>${vendItems.length}</b> 項（總值 <b>${formatPriceByMode(stockTotal, state.priceMode)}</b>）</span>`;
       card.append(bar);
 
       const list = document.createElement("div");
-      list.className = "pq-vd-scroll";
+      list.className = "pq-vd-scroll is-table-scroll";
       const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
-      appendListingTable(list, [
+      const { tbl, tbody } = makeListingTable([
         { label: "架上商品", cls: "is-col-item" },
         { label: "單價", cls: "is-col-price" },
         { label: "剩餘", cls: "is-col-qty" },
-      ], snap.vend.items || [], (vIt) => {
+      ]);
+      tbl.classList.add("is-compact-3col");
+      for (const vIt of vendItems) {
         const st = cartByUid.get(vIt.cartUid);
         const tr = document.createElement("tr");
         const tdItem = document.createElement("td");
@@ -5178,11 +5266,18 @@
         tdQty.dataset.label = "剩餘";
         tdQty.textContent = `剩 ${Number(vIt.qty).toLocaleString()}`;
         tr.append(tdItem, tdPrice, tdQty);
-        return tr;
-      });
+        tbody.append(tr);
+      }
+      list.append(tbl);
       card.append(list);
-      body.append(card);
-    } else if (vendLv < 1 || snap.buyStore || !snap.cart) {
+
+      split.append(card);
+      if (sales.length > 0) split.append(buildSalesCard({ showBackBtn: true }));
+      body.append(split);
+      return;
+    }
+
+    if (vendLv < 1 || snap.buyStore || !snap.cart) {
       const card = document.createElement("div");
       card.className = "pq-vd-card is-pad";
       const reason = vendLv < 1
@@ -5208,33 +5303,173 @@
         card.append(rentWrap);
       }
       body.append(card);
-    } else {
-      const nativePrices = loadNativeVendPrices(state.charId);
-      const vendableItems = filterAndSortItems(
-        (snap.cart?.items || []).filter((it) => !it.locked && !getItemMeta(it.itemId, state.catalogs).noTrade),
-        { query: state.sellQuery, category: state.sellCategory, catalogs: state.catalogs, keyField: "uid" },
-      );
+      if (sales.length > 0) body.append(buildSalesCard());
+      return;
+    }
 
-      // 2. Open Stall Setup Card
-      const card = document.createElement("div");
-      card.className = "pq-vd-card is-grow";
+    // 2. Open Stall Setup Workspace (Wide: 2-col List + Right Settings Sidebar; Narrow: spacious list + collapsible tools)
+    const nativePrices = loadNativeVendPrices(state.charId);
+    const vendableItems = filterAndSortItems(
+      (snap.cart?.items || []).filter((it) => !it.locked && !getItemMeta(it.itemId, state.catalogs).noTrade),
+      { query: state.sellQuery, category: state.sellCategory, catalogs: state.catalogs, keyField: "uid" },
+    );
+    const pickedCount = Object.keys(state.sellPicked).length;
+    const taxPreview = computeVendTax(Object.values(state.sellPicked));
+    const allValid = pickedCount > 0 && Object.values(state.sellPicked).every((c) => Number(c.qty) >= 1 && Number(c.price) >= 1);
 
-      const hd = document.createElement("div");
-      hd.className = "pq-vd-card-head";
-      const pickedCount = Object.keys(state.sellPicked).length;
-      const tt = document.createElement("span");
-      tt.className = "pq-vd-card-title";
-      tt.textContent = `開設露天商店（已選 ${pickedCount} / 上限 ${maxSlots} 格）`;
+    const workspace = document.createElement("div");
+    workspace.className = `pq-vd-sell-workspace${state.sellSub === "sales" ? " is-show-sales" : ""}`;
 
-      const tools = document.createElement("div");
-      tools.className = "pq-vd-card-tools";
+    // Left / Main Card: Cart Items Selection & Pricing
+    const listCard = document.createElement("div");
+    listCard.className = "pq-vd-card is-grow pq-vd-sell-main-card";
+
+    const lHd = document.createElement("div");
+    lHd.className = "pq-vd-card-head";
+    const lTitle = document.createElement("span");
+    lTitle.className = "pq-vd-card-title";
+    lTitle.textContent = `待售商品（已選 ${pickedCount} / ${maxSlots} 格）`;
+
+    const lTools = document.createElement("div");
+    lTools.className = "pq-vd-card-tools";
+
+    const grpToggle = document.createElement("button");
+    grpToggle.type = "button";
+    grpToggle.className = `pq-vd-chip${state.sellGroupBySpec ? " is-active" : ""}`;
+    grpToggle.textContent = "同規格分組";
+    grpToggle.title = "把相同名稱／精煉／插卡的武器與裝備折疊成同組，一次勾選與統一設價";
+    grpToggle.addEventListener("click", () => {
+      state.sellGroupBySpec = !state.sellGroupBySpec;
+      renderShell();
+    });
+
+    const toolsToggle = document.createElement("button");
+    toolsToggle.type = "button";
+    toolsToggle.className = `pq-vd-pill pq-vd-narrow-only${state.sellToolsOpen ? " is-active" : ""}`;
+    toolsToggle.textContent = state.sellToolsOpen ? "收合設定" : "批次／範本";
+    toolsToggle.addEventListener("click", () => {
+      state.sellToolsOpen = !state.sellToolsOpen;
+      renderShell();
+    });
+
+    lTools.append(grpToggle, toolsToggle);
+    if (sales.length > 0) {
+      const salesSw = document.createElement("button");
+      salesSw.type = "button";
+      salesSw.className = "pq-vd-pill pq-vd-narrow-only";
+      salesSw.textContent = `紀錄 (${sales.length})`;
+      salesSw.addEventListener("click", () => { state.sellSub = "sales"; renderShell(); });
+      lTools.append(salesSw);
+    }
+    lHd.append(lTitle, lTools);
+    listCard.append(lHd);
+
+    // Compact filter bar: 1 search input + 1 horizontal category strip (and on narrow: inline title + open btn)
+    const fBar = document.createElement("div");
+    fBar.className = "pq-vd-sell-fbar";
+
+    const narrowQuickRow = document.createElement("div");
+    narrowQuickRow.className = "pq-vd-filter-row pq-vd-narrow-only";
+    const nTitleIn = document.createElement("input");
+    nTitleIn.type = "text";
+    nTitleIn.className = "pq-vd-in";
+    nTitleIn.style.flex = "1 1 120px";
+    nTitleIn.maxLength = 36;
+    nTitleIn.placeholder = "攤位名稱（1–36 字）";
+    nTitleIn.value = state.sellTitle;
+    nTitleIn.dataset.pqFocusKey = "vd-sell-title-mob";
+    let ntComp = false;
+    nTitleIn.addEventListener("compositionstart", () => { ntComp = true; });
+    nTitleIn.addEventListener("compositionend", () => { ntComp = false; state.sellTitle = nTitleIn.value; renderShell({ preserveFocusKey: "vd-sell-title-mob" }); });
+    nTitleIn.addEventListener("input", () => {
+      state.sellTitle = nTitleIn.value;
+      if (!ntComp) renderShell({ preserveFocusKey: "vd-sell-title-mob" });
+    });
+
+    const nOpenBtn = document.createElement("button");
+    nOpenBtn.type = "button";
+    nOpenBtn.className = "pq-vd-btn is-ok";
+    nOpenBtn.disabled = state.busy || !state.sellTitle.trim() || !allValid || !isInTown(snap.mapId);
+    nOpenBtn.textContent = !isInTown(snap.mapId) ? "需在城鎮" : `開攤 (${pickedCount})`;
+    nOpenBtn.addEventListener("click", () => void runVendOpen());
+    narrowQuickRow.append(nTitleIn, nOpenBtn);
+    fBar.append(narrowQuickRow);
+
+    const searchCatRow = document.createElement("div");
+    searchCatRow.className = "pq-vd-filter-row";
+    const qIn = document.createElement("input");
+    qIn.type = "search";
+    qIn.className = "pq-vd-in";
+    qIn.style.flex = "0 1 190px";
+    qIn.style.minWidth = "120px";
+    qIn.placeholder = "篩選手推車商品…";
+    qIn.value = state.sellQuery;
+    qIn.dataset.pqFocusKey = "vd-sell-q";
+    let qComp = false;
+    qIn.addEventListener("compositionstart", () => { qComp = true; });
+    qIn.addEventListener("compositionend", () => { qComp = false; state.sellQuery = qIn.value; renderShell({ preserveFocusKey: "vd-sell-q" }); });
+    qIn.addEventListener("input", () => {
+      state.sellQuery = qIn.value;
+      if (!qComp) renderShell({ preserveFocusKey: "vd-sell-q" });
+    });
+
+    const catStrip = document.createElement("div");
+    catStrip.className = "pq-vd-chip-strip pq-vd-sell-cats";
+    for (const c of STORAGE_CATEGORIES) {
+      const cbBtn = document.createElement("button");
+      cbBtn.type = "button";
+      cbBtn.className = `pq-vd-chip${state.sellCategory === c.id ? " is-active" : ""}`;
+      cbBtn.textContent = c.label;
+      cbBtn.addEventListener("click", () => {
+        state.sellCategory = c.id;
+        renderShell();
+      });
+      catStrip.append(cbBtn);
+    }
+    searchCatRow.append(qIn, catStrip);
+    fBar.append(searchCatRow);
+    listCard.append(fBar);
+
+    // Helper: shared setup controls (rendered in Right Sidebar on wide, or collapsible panel on narrow)
+    const buildSetupPanelContent = (isSidebar) => {
+      const frag = document.createDocumentFragment();
+
+      if (isSidebar) {
+        const tGrp = document.createElement("div");
+        tGrp.className = "pq-vd-side-block";
+        const tLbl = document.createElement("div");
+        tLbl.className = "pq-vd-side-lbl";
+        tLbl.textContent = "攤位名稱";
+        const titleIn = document.createElement("input");
+        titleIn.type = "text";
+        titleIn.className = "pq-vd-in";
+        titleIn.style.width = "100%";
+        titleIn.maxLength = 36;
+        titleIn.placeholder = "輸入攤位名稱（1–36 字）";
+        titleIn.value = state.sellTitle;
+        titleIn.dataset.pqFocusKey = "vd-sell-title";
+        let tComp = false;
+        titleIn.addEventListener("compositionstart", () => { tComp = true; });
+        titleIn.addEventListener("compositionend", () => { tComp = false; state.sellTitle = titleIn.value; renderShell({ preserveFocusKey: "vd-sell-title" }); });
+        titleIn.addEventListener("input", () => {
+          state.sellTitle = titleIn.value;
+          if (!tComp) renderShell({ preserveFocusKey: "vd-sell-title" });
+        });
+        tGrp.append(tLbl, titleIn);
+        frag.append(tGrp);
+      }
+
+      // Quick actions
+      const actGrp = document.createElement("div");
+      actGrp.className = "pq-vd-side-block";
+      const actRow = document.createElement("div");
+      actRow.className = "pq-vd-card-tools";
 
       const pickFullBtn = document.createElement("button");
       pickFullBtn.type = "button";
       pickFullBtn.className = "pq-vd-pill";
       pickFullBtn.disabled = !vendableItems.length || pickedCount >= maxSlots;
       pickFullBtn.textContent = "全選至滿格";
-      pickFullBtn.title = "依目前篩選順序一次勾選到擺攤格數上限";
       pickFullBtn.addEventListener("click", () => {
         const next = { ...state.sellPicked };
         for (const e of vendableItems) {
@@ -5253,12 +5488,8 @@
       clearPickedBtn.className = "pq-vd-pill";
       clearPickedBtn.disabled = !pickedCount;
       clearPickedBtn.textContent = "清空勾選";
-      clearPickedBtn.addEventListener("click", () => {
-        state.sellPicked = {};
-        renderShell();
-      });
+      clearPickedBtn.addEventListener("click", () => { state.sellPicked = {}; renderShell(); });
 
-      // Batch price check for all selected items (deduplicated by spec so 10 identical weapons only send 1 API!)
       const batchPriceBtn = document.createElement("button");
       batchPriceBtn.type = "button";
       batchPriceBtn.className = "pq-vd-pill is-active";
@@ -5281,7 +5512,7 @@
       saveTplBtn.type = "button";
       saveTplBtn.className = "pq-vd-pill";
       saveTplBtn.disabled = !pickedCount;
-      saveTplBtn.textContent = "存為上架範本";
+      saveTplBtn.textContent = "存為範本";
       saveTplBtn.addEventListener("click", () => {
         const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
         const name = (state.sellTitle.trim() || `範本 ${state.sellTemplates.length + 1}`).slice(0, 24);
@@ -5297,100 +5528,31 @@
         setStatus(`已儲存上架範本「${name}」（${items.length} 項）`, "ok", 2500);
       });
 
-      tools.append(pickFullBtn, clearPickedBtn, batchPriceBtn, saveTplBtn);
-      hd.append(tt, tools);
-      card.append(hd);
+      actRow.append(pickFullBtn, clearPickedBtn, batchPriceBtn, saveTplBtn);
+      actGrp.append(actRow);
+      frag.append(actGrp);
 
-      // Title + templates + filter + batch price strip
-      const topBar = document.createElement("div");
-      topBar.className = "pq-vd-filter-card";
-      topBar.style.border = "0";
-      topBar.style.borderBottom = "1px solid var(--pq-vd-border-soft)";
-      topBar.style.borderRadius = "0";
-
-      const titleRow = document.createElement("div");
-      titleRow.className = "pq-vd-filter-row";
-      const titleIn = document.createElement("input");
-      titleIn.type = "text";
-      titleIn.className = "pq-vd-in";
-      titleIn.style.flex = "1 1 180px";
-      titleIn.maxLength = 36;
-      titleIn.placeholder = "攤位名稱（1–36 字）";
-      titleIn.value = state.sellTitle;
-      titleIn.dataset.pqFocusKey = "vd-sell-title";
-      let tComp = false;
-      titleIn.addEventListener("compositionstart", () => { tComp = true; });
-      titleIn.addEventListener("compositionend", () => { tComp = false; state.sellTitle = titleIn.value; renderShell({ preserveFocusKey: "vd-sell-title" }); });
-      titleIn.addEventListener("input", () => {
-        state.sellTitle = titleIn.value;
-        if (!tComp) renderShell({ preserveFocusKey: "vd-sell-title" });
-      });
-
-      const qIn = document.createElement("input");
-      qIn.type = "search";
-      qIn.className = "pq-vd-in";
-      qIn.style.flex = "1 1 140px";
-      qIn.placeholder = "篩選手推車商品…";
-      qIn.value = state.sellQuery;
-      qIn.dataset.pqFocusKey = "vd-sell-q";
-      let qComp = false;
-      qIn.addEventListener("compositionstart", () => { qComp = true; });
-      qIn.addEventListener("compositionend", () => { qComp = false; state.sellQuery = qIn.value; renderShell({ preserveFocusKey: "vd-sell-q" }); });
-      qIn.addEventListener("input", () => {
-        state.sellQuery = qIn.value;
-        if (!qComp) renderShell({ preserveFocusKey: "vd-sell-q" });
-      });
-
-      const grpToggle = document.createElement("button");
-      grpToggle.type = "button";
-      grpToggle.className = `pq-vd-chip${state.sellGroupBySpec ? " is-active" : ""}`;
-      grpToggle.textContent = "同規格分組";
-      grpToggle.title = "把相同名稱／精煉／插卡的武器與裝備折疊成同組，一次勾選與統一設價";
-      grpToggle.addEventListener("click", () => {
-        state.sellGroupBySpec = !state.sellGroupBySpec;
-        renderShell();
-      });
-
-      titleRow.append(titleIn, qIn, grpToggle);
-      topBar.append(titleRow);
-
-      // Category chips for quick filtering (e.g. jump straight to 武器)
-      const catStrip = document.createElement("div");
-      catStrip.className = "pq-vd-chip-strip";
-      for (const c of STORAGE_CATEGORIES) {
-        const cbBtn = document.createElement("button");
-        cbBtn.type = "button";
-        cbBtn.className = `pq-vd-chip${state.sellCategory === c.id ? " is-active" : ""}`;
-        cbBtn.textContent = c.label;
-        cbBtn.addEventListener("click", () => {
-          state.sellCategory = c.id;
-          renderShell();
-        });
-        catStrip.append(cbBtn);
-      }
-      topBar.append(catStrip);
-
-      // Global batch price bar when 2+ items selected
+      // Batch unified pricing
       if (pickedCount >= 2) {
-        const batchRow = document.createElement("div");
-        batchRow.className = "pq-vd-filter-row";
-        const bLbl = document.createElement("span");
-        bLbl.className = "pq-vd-dim";
-        bLbl.textContent = "批次統一設價：";
+        const bpGrp = document.createElement("div");
+        bpGrp.className = "pq-vd-side-block";
+        const bpRow = document.createElement("div");
+        bpRow.className = "pq-vd-filter-row";
         const bpIn = document.createElement("input");
         bpIn.type = "number";
         bpIn.className = "pq-vd-in pq-vd-price-in";
+        bpIn.style.flex = "1 1 90px";
         bpIn.min = "1";
         bpIn.max = String(MAX_PRICE);
-        bpIn.placeholder = "輸入統一單價";
+        bpIn.placeholder = "統一單價 Zeny";
         bpIn.value = state.sellBatchPrice;
-        bpIn.dataset.pqFocusKey = "vd-sell-batch-p";
+        bpIn.dataset.pqFocusKey = isSidebar ? "vd-sell-batch-p" : "vd-sell-batch-p-mob";
         bpIn.addEventListener("input", () => { state.sellBatchPrice = bpIn.value; });
 
         const applyAllBtn = document.createElement("button");
         applyAllBtn.type = "button";
         applyAllBtn.className = "pq-vd-pill is-ok";
-        applyAllBtn.textContent = `套用到已選 ${pickedCount} 項`;
+        applyAllBtn.textContent = `套用 ${pickedCount} 項`;
         applyAllBtn.addEventListener("click", () => {
           const p = Math.floor(Number(state.sellBatchPrice) || 0);
           if (p < 1) { setStatus("請先輸入大於 0 的統一單價", "warn", 2500); return; }
@@ -5401,8 +5563,7 @@
         const applyMktBtn = document.createElement("button");
         applyMktBtn.type = "button";
         applyMktBtn.className = "pq-vd-pill is-active";
-        applyMktBtn.textContent = "全套用各自市價 (-1z)";
-        applyMktBtn.title = "依已查到的市價，把所有已選商品設為全服最低價 -1z";
+        applyMktBtn.textContent = "全套市價 -1z";
         applyMktBtn.addEventListener("click", () => {
           const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
           let updated = 0;
@@ -5425,16 +5586,20 @@
           setStatus(`已依市價 (-1z) 更新 ${updated} 項商品定價`, "ok", 2500);
         });
 
-        batchRow.append(bLbl, bpIn, applyAllBtn, applyMktBtn);
-        topBar.append(batchRow);
+        bpRow.append(bpIn, applyAllBtn, applyMktBtn);
+        bpGrp.append(bpRow);
+        frag.append(bpGrp);
       }
 
+      // Saved templates
       if (state.sellTemplates.length > 0) {
+        const tplGrp = document.createElement("div");
+        tplGrp.className = "pq-vd-side-block";
         const tplStrip = document.createElement("div");
         tplStrip.className = "pq-vd-chip-strip";
         const lbl = document.createElement("span");
         lbl.className = "pq-vd-dim";
-        lbl.textContent = "套用範本：";
+        lbl.textContent = "範本：";
         tplStrip.append(lbl);
         for (const tpl of state.sellTemplates) {
           const b = document.createElement("button");
@@ -5465,61 +5630,268 @@
           });
           tplStrip.append(b);
         }
-        topBar.append(tplStrip);
+        tplGrp.append(tplStrip);
+        frag.append(tplGrp);
       }
-      card.append(topBar);
 
-      // Cart items list for pricing (grouped by identical spec or flat)
-      const scroll = document.createElement("div");
-      scroll.className = "pq-vd-scroll";
+      return frag;
+    };
 
-      const renderSingleSellRow = (e) => {
-        const it = e.item;
-        const cfg = state.sellPicked[it.uid];
-        const isPicked = Boolean(cfg);
-        const mktKey = `${it.itemId}:${e.refine}:${e.cardNames.length}`;
+    // Collapsible narrow tools drawer (only shown when user clicks 批次／範本 on narrow screens)
+    if (state.sellToolsOpen) {
+      const drawer = document.createElement("div");
+      drawer.className = "pq-vd-sell-drawer pq-vd-narrow-only";
+      drawer.append(buildSetupPanelContent(false));
+      listCard.append(drawer);
+    }
+
+    // Cart items list for pricing (grouped by identical spec or flat)
+    const scroll = document.createElement("div");
+    scroll.className = "pq-vd-scroll";
+
+    const renderSingleSellRow = (e) => {
+      const it = e.item;
+      const cfg = state.sellPicked[it.uid];
+      const isPicked = Boolean(cfg);
+      const mktKey = `${it.itemId}:${e.refine}:${e.cardNames.length}`;
+      const mkt = state.sellMarketCache[mktKey];
+
+      const row = document.createElement("div");
+      row.className = `pq-vd-setup-row${isPicked ? " is-picked" : ""}`;
+
+      const top = document.createElement("div");
+      top.className = "pq-vd-setup-top";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = isPicked;
+      cb.disabled = !isPicked && pickedCount >= maxSlots;
+      cb.addEventListener("change", () => {
+        if (isPicked) {
+          delete state.sellPicked[it.uid];
+        } else if (Object.keys(state.sellPicked).length < maxSlots) {
+          const savedPrice = nativePrices[itemPriceSig(it, state.catalogs)] || "";
+          state.sellPicked[it.uid] = { qty: it.qty, price: savedPrice };
+        }
+        renderShell();
+      });
+
+      const nm = document.createElement("span");
+      nm.className = "pq-vd-item-name";
+      nm.textContent = `${e.label} ×${it.qty}`;
+      nm.addEventListener("click", () => openDetailModal(it));
+
+      const chkBtn = document.createElement("button");
+      chkBtn.type = "button";
+      chkBtn.className = "pq-vd-pill";
+      chkBtn.style.marginLeft = "auto";
+      chkBtn.disabled = Boolean(mkt?.loading);
+      chkBtn.textContent = mkt?.loading ? "查價中…" : "查市價";
+      chkBtn.addEventListener("click", () => void lookupItemMarketPrice(it));
+
+      top.append(cb, makeItemIconEl(it.itemId), nm);
+      if (e.cardNames.length > 0) {
+        const cTag = document.createElement("span");
+        cTag.className = "pq-vd-tag is-card";
+        cTag.textContent = e.cardNames.join("／");
+        top.append(cTag);
+      }
+      top.append(chkBtn);
+      row.append(top);
+
+      if (mkt && !mkt.loading) {
+        const hint = document.createElement("div");
+        hint.className = "pq-vd-mkt-hint";
+        if (mkt.stats) {
+          hint.innerHTML = `<span>全服最低 <b style="color:var(--pq-vd-ok)">${mkt.stats.min.toLocaleString()} z</b></span>`
+            + `<span>· 中位 ${mkt.stats.median.toLocaleString()} z（${mkt.stats.listingCount} 筆 / ${mkt.stats.totalQty.toLocaleString()} 件）</span>`;
+          const applyPrice = (val) => {
+            const p = Math.max(1, Math.min(MAX_PRICE, Math.floor(val)));
+            if (!state.sellPicked[it.uid]) {
+              if (Object.keys(state.sellPicked).length >= maxSlots) return;
+              state.sellPicked[it.uid] = { qty: it.qty, price: p };
+            } else {
+              state.sellPicked[it.uid].price = p;
+            }
+            renderShell();
+          };
+          const bEq = document.createElement("button");
+          bEq.type = "button"; bEq.className = "pq-vd-pill"; bEq.textContent = "同低價";
+          bEq.addEventListener("click", () => applyPrice(mkt.stats.min));
+          const bM1 = document.createElement("button");
+          bM1.type = "button"; bM1.className = "pq-vd-pill is-ok"; bM1.textContent = "-1z";
+          bM1.addEventListener("click", () => applyPrice(mkt.stats.min - 1));
+          const bM1p = document.createElement("button");
+          bM1p.type = "button"; bM1p.className = "pq-vd-pill"; bM1p.textContent = "-1%";
+          bM1p.addEventListener("click", () => applyPrice(Math.floor(mkt.stats.min * 0.99)));
+          hint.append(bEq, bM1, bM1p);
+        } else {
+          hint.textContent = mkt.error || "目前無同規格在售";
+        }
+        row.append(hint);
+      }
+
+      if (isPicked) {
+        const ctrl = document.createElement("div");
+        ctrl.className = "pq-vd-setup-controls";
+        const qLbl = document.createElement("span"); qLbl.textContent = "數量";
+        const qIn = document.createElement("input");
+        qIn.type = "number";
+        qIn.className = "pq-vd-in pq-vd-qty-in";
+        qIn.min = "1"; qIn.max = String(it.qty);
+        qIn.value = String(cfg.qty);
+        qIn.dataset.pqFocusKey = `vd-sq-${it.uid}`;
+        qIn.addEventListener("input", () => {
+          cfg.qty = Math.max(1, Math.min(it.qty, Math.floor(Number(qIn.value) || 1)));
+          renderShell({ preserveFocusKey: `vd-sq-${it.uid}` });
+        });
+
+        const pLbl = document.createElement("span"); pLbl.textContent = "單價";
+        const pIn = document.createElement("input");
+        pIn.type = "number";
+        pIn.className = "pq-vd-in pq-vd-price-in";
+        pIn.min = "1"; pIn.max = String(MAX_PRICE);
+        pIn.placeholder = "Zeny";
+        pIn.value = cfg.price ? String(cfg.price) : "";
+        pIn.dataset.pqFocusKey = `vd-sp-${it.uid}`;
+        pIn.addEventListener("input", () => {
+          cfg.price = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
+          renderShell({ preserveFocusKey: `vd-sp-${it.uid}` });
+        });
+
+        ctrl.append(qLbl, qIn, pLbl, pIn);
+        for (const [lbl, add] of [["+1萬", 10000], ["+10萬", 100000], ["+100萬", 1000000]]) {
+          const qb = document.createElement("button");
+          qb.type = "button";
+          qb.className = "pq-vd-pill";
+          qb.textContent = lbl;
+          qb.addEventListener("click", () => {
+            cfg.price = Math.min(MAX_PRICE, (Number(cfg.price) || 0) + add);
+            renderShell();
+          });
+          ctrl.append(qb);
+        }
+        const subTax = computeVendTax([{ qty: cfg.qty, price: cfg.price }]);
+        if (subTax.total > 0) {
+          const subSp = document.createElement("span");
+          subSp.className = "pq-vd-dim";
+          subSp.style.marginLeft = "auto";
+          subSp.textContent = `實收 ${formatPriceByMode(subTax.received, state.priceMode)}${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
+          ctrl.append(subSp);
+        }
+        row.append(ctrl);
+      }
+      return row;
+    };
+
+    if (!vendableItems.length) {
+      scroll.innerHTML = '<div class="pq-vd-empty">手推車裡沒有可擺攤的商品（已上鎖或不可交易物品已自動排除）。</div>';
+    } else if (state.sellGroupBySpec) {
+      const groups = groupSellEntries(vendableItems);
+      const frag = document.createDocumentFragment();
+      for (const g of groups) {
+        if (g.entries.length === 1) {
+          frag.append(renderSingleSellRow(g.entries[0]));
+          continue;
+        }
+        const sample = g.entries[0];
+        const pickedInGrp = g.entries.filter((e) => Object.prototype.hasOwnProperty.call(state.sellPicked, e.item.uid));
+        const selCnt = pickedInGrp.length;
+        const otherCnt = pickedCount - selCnt;
+        const maxCanSelect = Math.max(0, Math.min(g.entries.length, maxSlots - otherCnt));
+        const defaultPrice = nativePrices[itemPriceSig(sample.item, state.catalogs)] || "";
+        const mktKey = `${sample.item.itemId}:${sample.refine}:${sample.cardNames.length}`;
         const mkt = state.sellMarketCache[mktKey];
+        const expanded = state.sellExpandedGroups.has(g.specKey);
 
         const row = document.createElement("div");
-        row.className = `pq-vd-setup-row${isPicked ? " is-picked" : ""}`;
+        row.className = `pq-vd-setup-row${selCnt > 0 ? " is-picked" : ""}`;
 
         const top = document.createElement("div");
         top.className = "pq-vd-setup-top";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = isPicked;
-        cb.disabled = !isPicked && pickedCount >= maxSlots;
-        cb.addEventListener("change", () => {
-          if (isPicked) {
-            delete state.sellPicked[it.uid];
-          } else if (Object.keys(state.sellPicked).length < maxSlots) {
-            const savedPrice = nativePrices[itemPriceSig(it, state.catalogs)] || "";
-            state.sellPicked[it.uid] = { qty: it.qty, price: savedPrice };
-          }
+
+        const gCb = document.createElement("input");
+        gCb.type = "checkbox";
+        gCb.checked = selCnt > 0;
+        gCb.indeterminate = selCnt > 0 && selCnt < maxCanSelect;
+        gCb.disabled = selCnt === 0 && maxCanSelect === 0;
+        gCb.addEventListener("change", () => {
+          state.sellPicked = setSellGroupSelection(
+            state.sellPicked,
+            g.entries,
+            selCnt > 0 ? 0 : maxCanSelect,
+            maxSlots,
+            defaultPrice,
+          );
           renderShell();
         });
 
-        const nm = document.createElement("span");
-        nm.className = "pq-vd-item-name";
-        nm.textContent = `${e.label} ×${it.qty}`;
-        nm.addEventListener("click", () => openDetailModal(it));
+        const togBtn = document.createElement("button");
+        togBtn.type = "button";
+        togBtn.className = "pq-vd-group-toggle";
+        togBtn.style.flex = "0 1 auto";
+        togBtn.append(
+          document.createTextNode(expanded ? "▾" : "▸"),
+          makeItemIconEl(g.itemId),
+          document.createTextNode(g.label),
+        );
+        togBtn.addEventListener("click", () => {
+          if (expanded) state.sellExpandedGroups.delete(g.specKey);
+          else state.sellExpandedGroups.add(g.specKey);
+          renderShell();
+        });
+
+        const cntTag = document.createElement("span");
+        cntTag.className = `pq-vd-tag${selCnt > 0 ? " is-ok" : ""}`;
+        cntTag.textContent = selCnt > 0 ? `已選 ${selCnt} / ${g.entries.length} 件` : `共 ${g.entries.length} 件`;
+
+        top.append(gCb, togBtn, cntTag);
+        if (g.cardNames.length > 0) {
+          const cTag = document.createElement("span");
+          cTag.className = "pq-vd-tag is-card";
+          cTag.textContent = g.cardNames.join("／");
+          top.append(cTag);
+        }
+
+        const stepWrap = document.createElement("div");
+        stepWrap.className = "pq-vd-card-tools";
+        stepWrap.style.marginLeft = "auto";
+
+        const bMinus = document.createElement("button");
+        bMinus.type = "button"; bMinus.className = "pq-vd-pill"; bMinus.textContent = "−";
+        bMinus.disabled = selCnt <= 0;
+        bMinus.addEventListener("click", () => {
+          state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, selCnt - 1, maxSlots, defaultPrice);
+          renderShell();
+        });
+
+        const bPlus = document.createElement("button");
+        bPlus.type = "button"; bPlus.className = "pq-vd-pill"; bPlus.textContent = "+";
+        bPlus.disabled = selCnt >= maxCanSelect;
+        bPlus.addEventListener("click", () => {
+          state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, selCnt + 1, maxSlots, defaultPrice);
+          renderShell();
+        });
+
+        const bFill = document.createElement("button");
+        bFill.type = "button";
+        bFill.className = `pq-vd-pill${selCnt === maxCanSelect && maxCanSelect > 0 ? " is-active" : ""}`;
+        bFill.textContent = selCnt === maxCanSelect && maxCanSelect > 0 ? "全取消" : `選滿 (${maxCanSelect})`;
+        bFill.disabled = maxCanSelect === 0 && selCnt === 0;
+        bFill.addEventListener("click", () => {
+          const nextCount = selCnt === maxCanSelect ? 0 : maxCanSelect;
+          state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, nextCount, maxSlots, defaultPrice);
+          renderShell();
+        });
 
         const chkBtn = document.createElement("button");
         chkBtn.type = "button";
         chkBtn.className = "pq-vd-pill";
-        chkBtn.style.marginLeft = "auto";
         chkBtn.disabled = Boolean(mkt?.loading);
         chkBtn.textContent = mkt?.loading ? "查價中…" : "查市價";
-        chkBtn.addEventListener("click", () => void lookupItemMarketPrice(it));
+        chkBtn.addEventListener("click", () => void lookupItemMarketPrice(sample.item));
 
-        top.append(cb, makeItemIconEl(it.itemId), nm);
-        if (e.cardNames.length > 0) {
-          const cTag = document.createElement("span");
-          cTag.className = "pq-vd-tag is-card";
-          cTag.textContent = e.cardNames.join("／");
-          top.append(cTag);
-        }
-        top.append(chkBtn);
+        stepWrap.append(bMinus, bPlus, bFill, chkBtn);
+        top.append(stepWrap);
         row.append(top);
 
         if (mkt && !mkt.loading) {
@@ -5528,25 +5900,25 @@
           if (mkt.stats) {
             hint.innerHTML = `<span>全服最低 <b style="color:var(--pq-vd-ok)">${mkt.stats.min.toLocaleString()} z</b></span>`
               + `<span>· 中位 ${mkt.stats.median.toLocaleString()} z（${mkt.stats.listingCount} 筆 / ${mkt.stats.totalQty.toLocaleString()} 件）</span>`;
-            const applyPrice = (val) => {
+            const applyGrpPrice = (val) => {
               const p = Math.max(1, Math.min(MAX_PRICE, Math.floor(val)));
-              if (!state.sellPicked[it.uid]) {
-                if (Object.keys(state.sellPicked).length >= maxSlots) return;
-                state.sellPicked[it.uid] = { qty: it.qty, price: p };
-              } else {
-                state.sellPicked[it.uid].price = p;
+              let next = state.sellPicked;
+              if (selCnt === 0 && maxCanSelect > 0) {
+                next = setSellGroupSelection(next, g.entries, maxCanSelect, maxSlots, p);
               }
+              const uids = g.entries.map((e) => e.item.uid).filter((u) => Object.prototype.hasOwnProperty.call(next, u));
+              state.sellPicked = applyBatchPriceToSellPicked(next, uids, p);
               renderShell();
             };
             const bEq = document.createElement("button");
             bEq.type = "button"; bEq.className = "pq-vd-pill"; bEq.textContent = "同低價";
-            bEq.addEventListener("click", () => applyPrice(mkt.stats.min));
+            bEq.addEventListener("click", () => applyGrpPrice(mkt.stats.min));
             const bM1 = document.createElement("button");
             bM1.type = "button"; bM1.className = "pq-vd-pill is-ok"; bM1.textContent = "-1z";
-            bM1.addEventListener("click", () => applyPrice(mkt.stats.min - 1));
+            bM1.addEventListener("click", () => applyGrpPrice(mkt.stats.min - 1));
             const bM1p = document.createElement("button");
             bM1p.type = "button"; bM1p.className = "pq-vd-pill"; bM1p.textContent = "-1%";
-            bM1p.addEventListener("click", () => applyPrice(Math.floor(mkt.stats.min * 0.99)));
+            bM1p.addEventListener("click", () => applyGrpPrice(Math.floor(mkt.stats.min * 0.99)));
             hint.append(bEq, bM1, bM1p);
           } else {
             hint.textContent = mkt.error || "目前無同規格在售";
@@ -5554,332 +5926,157 @@
           row.append(hint);
         }
 
-        if (isPicked) {
+        if (selCnt > 0) {
+          const groupUids = pickedInGrp.map((e) => e.item.uid);
+          const firstPrice = Number(state.sellPicked[groupUids[0]]?.price) || 0;
+          const allSamePrice = groupUids.every((u) => (Number(state.sellPicked[u]?.price) || 0) === firstPrice);
+
           const ctrl = document.createElement("div");
           ctrl.className = "pq-vd-setup-controls";
-          const qLbl = document.createElement("span"); qLbl.textContent = "數量";
-          const qIn = document.createElement("input");
-          qIn.type = "number";
-          qIn.className = "pq-vd-in pq-vd-qty-in";
-          qIn.min = "1"; qIn.max = String(it.qty);
-          qIn.value = String(cfg.qty);
-          qIn.dataset.pqFocusKey = `vd-sq-${it.uid}`;
-          qIn.addEventListener("input", () => {
-            cfg.qty = Math.max(1, Math.min(it.qty, Math.floor(Number(qIn.value) || 1)));
-            renderShell({ preserveFocusKey: `vd-sq-${it.uid}` });
+
+          const cntLbl = document.createElement("span");
+          cntLbl.textContent = "上架件數";
+          const cntIn = document.createElement("input");
+          cntIn.type = "number";
+          cntIn.className = "pq-vd-in pq-vd-qty-in";
+          cntIn.min = "0";
+          cntIn.max = String(maxCanSelect);
+          cntIn.value = String(selCnt);
+          cntIn.dataset.pqFocusKey = `vd-gc-${g.specKey}`;
+          cntIn.addEventListener("input", () => {
+            const v = Math.max(0, Math.min(maxCanSelect, Math.floor(Number(cntIn.value) || 0)));
+            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, v, maxSlots, firstPrice || defaultPrice);
+            renderShell({ preserveFocusKey: `vd-gc-${g.specKey}` });
           });
 
-          const pLbl = document.createElement("span"); pLbl.textContent = "單價";
+          const pLbl = document.createElement("span");
+          pLbl.textContent = "每件單價";
           const pIn = document.createElement("input");
           pIn.type = "number";
           pIn.className = "pq-vd-in pq-vd-price-in";
-          pIn.min = "1"; pIn.max = String(MAX_PRICE);
-          pIn.placeholder = "Zeny";
-          pIn.value = cfg.price ? String(cfg.price) : "";
-          pIn.dataset.pqFocusKey = `vd-sp-${it.uid}`;
+          pIn.min = "1";
+          pIn.max = String(MAX_PRICE);
+          pIn.placeholder = allSamePrice ? "統一單價 Zeny" : "（各件不同價）";
+          pIn.value = allSamePrice && firstPrice > 0 ? String(firstPrice) : "";
+          pIn.dataset.pqFocusKey = `vd-gp-${g.specKey}`;
           pIn.addEventListener("input", () => {
-            cfg.price = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
-            renderShell({ preserveFocusKey: `vd-sp-${it.uid}` });
+            const p = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
+            state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, groupUids, p);
+            renderShell({ preserveFocusKey: `vd-gp-${g.specKey}` });
           });
 
-          ctrl.append(qLbl, qIn, pLbl, pIn);
+          ctrl.append(cntLbl, cntIn, pLbl, pIn);
           for (const [lbl, add] of [["+1萬", 10000], ["+10萬", 100000], ["+100萬", 1000000]]) {
             const qb = document.createElement("button");
             qb.type = "button";
             qb.className = "pq-vd-pill";
             qb.textContent = lbl;
             qb.addEventListener("click", () => {
-              cfg.price = Math.min(MAX_PRICE, (Number(cfg.price) || 0) + add);
+              const nextP = Math.min(MAX_PRICE, (allSamePrice ? firstPrice : 0) + add);
+              state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, groupUids, nextP);
               renderShell();
             });
             ctrl.append(qb);
           }
-          const subTax = computeVendTax([{ qty: cfg.qty, price: cfg.price }]);
+
+          const grpLines = groupUids.map((u) => state.sellPicked[u]);
+          const subTax = computeVendTax(grpLines);
           if (subTax.total > 0) {
             const subSp = document.createElement("span");
             subSp.className = "pq-vd-dim";
             subSp.style.marginLeft = "auto";
-            subSp.textContent = `實收 ${formatZenyShort(subTax.received)} z${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
+            subSp.textContent = `小計實收 ${formatPriceByMode(subTax.received, state.priceMode)}${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
             ctrl.append(subSp);
           }
           row.append(ctrl);
         }
-        return row;
-      };
 
-      if (!vendableItems.length) {
-        scroll.innerHTML = '<div class="pq-vd-empty">手推車裡沒有可擺攤的商品（已上鎖或不可交易物品已自動排除）。</div>';
-      } else if (state.sellGroupBySpec) {
-        const groups = groupSellEntries(vendableItems);
-        const frag = document.createDocumentFragment();
-        for (const g of groups) {
-          if (g.entries.length === 1) {
-            frag.append(renderSingleSellRow(g.entries[0]));
-            continue;
-          }
-          const sample = g.entries[0];
-          const pickedInGrp = g.entries.filter((e) => Object.prototype.hasOwnProperty.call(state.sellPicked, e.item.uid));
-          const selCnt = pickedInGrp.length;
-          const otherCnt = pickedCount - selCnt;
-          const maxCanSelect = Math.max(0, Math.min(g.entries.length, maxSlots - otherCnt));
-          const defaultPrice = nativePrices[itemPriceSig(sample.item, state.catalogs)] || "";
-          const mktKey = `${sample.item.itemId}:${sample.refine}:${sample.cardNames.length}`;
-          const mkt = state.sellMarketCache[mktKey];
-          const expanded = state.sellExpandedGroups.has(g.specKey);
-
-          const row = document.createElement("div");
-          row.className = `pq-vd-setup-row${selCnt > 0 ? " is-picked" : ""}`;
-
-          const top = document.createElement("div");
-          top.className = "pq-vd-setup-top";
-
-          const gCb = document.createElement("input");
-          gCb.type = "checkbox";
-          gCb.checked = selCnt > 0;
-          gCb.indeterminate = selCnt > 0 && selCnt < maxCanSelect;
-          gCb.disabled = selCnt === 0 && maxCanSelect === 0;
-          gCb.addEventListener("change", () => {
-            state.sellPicked = setSellGroupSelection(
-              state.sellPicked,
-              g.entries,
-              selCnt > 0 ? 0 : maxCanSelect,
-              maxSlots,
-              defaultPrice,
-            );
-            renderShell();
-          });
-
-          const togBtn = document.createElement("button");
-          togBtn.type = "button";
-          togBtn.className = "pq-vd-group-toggle";
-          togBtn.style.flex = "0 1 auto";
-          togBtn.append(
-            document.createTextNode(expanded ? "▾" : "▸"),
-            makeItemIconEl(g.itemId),
-            document.createTextNode(g.label),
-          );
-          togBtn.addEventListener("click", () => {
-            if (expanded) state.sellExpandedGroups.delete(g.specKey);
-            else state.sellExpandedGroups.add(g.specKey);
-            renderShell();
-          });
-
-          const cntTag = document.createElement("span");
-          cntTag.className = `pq-vd-tag${selCnt > 0 ? " is-ok" : ""}`;
-          cntTag.textContent = selCnt > 0 ? `已選 ${selCnt} / ${g.entries.length} 件` : `共 ${g.entries.length} 件`;
-
-          top.append(gCb, togBtn, cntTag);
-          if (g.cardNames.length > 0) {
-            const cTag = document.createElement("span");
-            cTag.className = "pq-vd-tag is-card";
-            cTag.textContent = g.cardNames.join("／");
-            top.append(cTag);
-          }
-
-          // Quick +/-/選滿 buttons right on the group header!
-          const stepWrap = document.createElement("div");
-          stepWrap.className = "pq-vd-card-tools";
-          stepWrap.style.marginLeft = "auto";
-
-          const bMinus = document.createElement("button");
-          bMinus.type = "button"; bMinus.className = "pq-vd-pill"; bMinus.textContent = "−";
-          bMinus.disabled = selCnt <= 0;
-          bMinus.title = "減少 1 件";
-          bMinus.addEventListener("click", () => {
-            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, selCnt - 1, maxSlots, defaultPrice);
-            renderShell();
-          });
-
-          const bPlus = document.createElement("button");
-          bPlus.type = "button"; bPlus.className = "pq-vd-pill"; bPlus.textContent = "+";
-          bPlus.disabled = selCnt >= maxCanSelect;
-          bPlus.title = "增加 1 件";
-          bPlus.addEventListener("click", () => {
-            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, selCnt + 1, maxSlots, defaultPrice);
-            renderShell();
-          });
-
-          const bFill = document.createElement("button");
-          bFill.type = "button";
-          bFill.className = `pq-vd-pill${selCnt === maxCanSelect && maxCanSelect > 0 ? " is-active" : ""}`;
-          bFill.textContent = selCnt === maxCanSelect && maxCanSelect > 0 ? "全取消" : `選滿 (${maxCanSelect})`;
-          bFill.disabled = maxCanSelect === 0 && selCnt === 0;
-          bFill.addEventListener("click", () => {
-            const nextCount = selCnt === maxCanSelect ? 0 : maxCanSelect;
-            state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, nextCount, maxSlots, defaultPrice);
-            renderShell();
-          });
-
-          const chkBtn = document.createElement("button");
-          chkBtn.type = "button";
-          chkBtn.className = "pq-vd-pill";
-          chkBtn.disabled = Boolean(mkt?.loading);
-          chkBtn.textContent = mkt?.loading ? "查價中…" : "查市價";
-          chkBtn.addEventListener("click", () => void lookupItemMarketPrice(sample.item));
-
-          stepWrap.append(bMinus, bPlus, bFill, chkBtn);
-          top.append(stepWrap);
-          row.append(top);
-
-          // Market price hint (1 click sets price for ALL selected copies in group, or auto-selects up to maxCanSelect!)
-          if (mkt && !mkt.loading) {
-            const hint = document.createElement("div");
-            hint.className = "pq-vd-mkt-hint";
-            if (mkt.stats) {
-              hint.innerHTML = `<span>全服最低 <b style="color:var(--pq-vd-ok)">${mkt.stats.min.toLocaleString()} z</b></span>`
-                + `<span>· 中位 ${mkt.stats.median.toLocaleString()} z（${mkt.stats.listingCount} 筆 / ${mkt.stats.totalQty.toLocaleString()} 件）</span>`;
-              const applyGrpPrice = (val) => {
-                const p = Math.max(1, Math.min(MAX_PRICE, Math.floor(val)));
-                let next = state.sellPicked;
-                if (selCnt === 0 && maxCanSelect > 0) {
-                  next = setSellGroupSelection(next, g.entries, maxCanSelect, maxSlots, p);
-                }
-                const uids = g.entries.map((e) => e.item.uid).filter((u) => Object.prototype.hasOwnProperty.call(next, u));
-                state.sellPicked = applyBatchPriceToSellPicked(next, uids, p);
-                renderShell();
-              };
-              const bEq = document.createElement("button");
-              bEq.type = "button"; bEq.className = "pq-vd-pill"; bEq.textContent = "同低價";
-              bEq.addEventListener("click", () => applyGrpPrice(mkt.stats.min));
-              const bM1 = document.createElement("button");
-              bM1.type = "button"; bM1.className = "pq-vd-pill is-ok"; bM1.textContent = "-1z";
-              bM1.addEventListener("click", () => applyGrpPrice(mkt.stats.min - 1));
-              const bM1p = document.createElement("button");
-              bM1p.type = "button"; bM1p.className = "pq-vd-pill"; bM1p.textContent = "-1%";
-              bM1p.addEventListener("click", () => applyGrpPrice(Math.floor(mkt.stats.min * 0.99)));
-              hint.append(bEq, bM1, bM1p);
-            } else {
-              hint.textContent = mkt.error || "目前無同規格在售";
-            }
-            row.append(hint);
-          }
-
-          // Group unified pricing bar (one price input updates ALL selected items in this group at once!)
-          if (selCnt > 0) {
-            const groupUids = pickedInGrp.map((e) => e.item.uid);
-            const firstPrice = Number(state.sellPicked[groupUids[0]]?.price) || 0;
-            const allSamePrice = groupUids.every((u) => (Number(state.sellPicked[u]?.price) || 0) === firstPrice);
-
-            const ctrl = document.createElement("div");
-            ctrl.className = "pq-vd-setup-controls";
-
-            const cntLbl = document.createElement("span");
-            cntLbl.textContent = "上架件數";
-            const cntIn = document.createElement("input");
-            cntIn.type = "number";
-            cntIn.className = "pq-vd-in pq-vd-qty-in";
-            cntIn.min = "0";
-            cntIn.max = String(maxCanSelect);
-            cntIn.value = String(selCnt);
-            cntIn.dataset.pqFocusKey = `vd-gc-${g.specKey}`;
-            cntIn.addEventListener("input", () => {
-              const v = Math.max(0, Math.min(maxCanSelect, Math.floor(Number(cntIn.value) || 0)));
-              state.sellPicked = setSellGroupSelection(state.sellPicked, g.entries, v, maxSlots, firstPrice || defaultPrice);
-              renderShell({ preserveFocusKey: `vd-gc-${g.specKey}` });
-            });
-
-            const pLbl = document.createElement("span");
-            pLbl.textContent = "每件單價";
-            const pIn = document.createElement("input");
-            pIn.type = "number";
-            pIn.className = "pq-vd-in pq-vd-price-in";
-            pIn.min = "1";
-            pIn.max = String(MAX_PRICE);
-            pIn.placeholder = allSamePrice ? "統一單價 Zeny" : "（各件不同價）";
-            pIn.value = allSamePrice && firstPrice > 0 ? String(firstPrice) : "";
-            pIn.dataset.pqFocusKey = `vd-gp-${g.specKey}`;
-            pIn.addEventListener("input", () => {
-              const p = Math.max(0, Math.min(MAX_PRICE, Math.floor(Number(pIn.value) || 0)));
-              state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, groupUids, p);
-              renderShell({ preserveFocusKey: `vd-gp-${g.specKey}` });
-            });
-
-            ctrl.append(cntLbl, cntIn, pLbl, pIn);
-            for (const [lbl, add] of [["+1萬", 10000], ["+10萬", 100000], ["+100萬", 1000000]]) {
-              const qb = document.createElement("button");
-              qb.type = "button";
-              qb.className = "pq-vd-pill";
-              qb.textContent = lbl;
-              qb.addEventListener("click", () => {
-                const nextP = Math.min(MAX_PRICE, (allSamePrice ? firstPrice : 0) + add);
-                state.sellPicked = applyBatchPriceToSellPicked(state.sellPicked, groupUids, nextP);
-                renderShell();
-              });
-              ctrl.append(qb);
-            }
-
-            const grpLines = groupUids.map((u) => state.sellPicked[u]);
-            const subTax = computeVendTax(grpLines);
-            if (subTax.total > 0) {
-              const subSp = document.createElement("span");
-              subSp.className = "pq-vd-dim";
-              subSp.style.marginLeft = "auto";
-              subSp.textContent = `小計實收 ${formatZenyShort(subTax.received)} z${subTax.tax > 0 ? ` (稅 ${formatZenyShort(subTax.tax)})` : ""}`;
-              ctrl.append(subSp);
-            }
-            row.append(ctrl);
-          }
-
-          if (expanded) {
-            const gb = document.createElement("div");
-            gb.className = "pq-vd-group-body";
-            for (const e of g.entries) gb.append(renderSingleSellRow(e));
-            row.append(gb);
-          }
-          frag.append(row);
+        if (expanded) {
+          const gb = document.createElement("div");
+          gb.className = "pq-vd-group-body";
+          for (const e of g.entries) gb.append(renderSingleSellRow(e));
+          row.append(gb);
         }
-        scroll.append(frag);
-      } else {
-        const frag = document.createDocumentFragment();
-        for (const e of vendableItems) frag.append(renderSingleSellRow(e));
-        scroll.append(frag);
+        frag.append(row);
       }
-      card.append(scroll);
-
-      // Footer with total + tax preview + Open button
-      const taxPreview = computeVendTax(Object.values(state.sellPicked));
-      const allValid = pickedCount > 0 && Object.values(state.sellPicked).every((c) => Number(c.qty) >= 1 && Number(c.price) >= 1);
-      const ft = document.createElement("div");
-      ft.className = "pq-vd-card-foot";
-      const sumEl = document.createElement("div");
-      sumEl.className = "pq-vd-dim";
-      sumEl.innerHTML = pickedCount > 0
-        ? `上架總值 <b>${taxPreview.total.toLocaleString()}</b> z · 預估稅額 <b>${taxPreview.tax.toLocaleString()}</b> z · 預計實收 <b style="color:var(--pq-vd-ok)">${taxPreview.received.toLocaleString()} z</b>`
-        : "開攤消耗 SP 30，單價滿 100 萬扣 3% 稅，開攤後可離開掛機。";
-
-      const openBtn = document.createElement("button");
-      openBtn.type = "button";
-      openBtn.className = "pq-vd-btn is-ok";
-      openBtn.disabled = state.busy || !state.sellTitle.trim() || !allValid || !isInTown(snap.mapId);
-      openBtn.textContent = !isInTown(snap.mapId) ? "需在城鎮開攤" : `開攤（${pickedCount} 項）`;
-      openBtn.addEventListener("click", () => void runVendOpen());
-      ft.append(sumEl, openBtn);
-      card.append(ft);
-      body.append(card);
+      scroll.append(frag);
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const e of vendableItems) frag.append(renderSingleSellRow(e));
+      scroll.append(frag);
     }
+    listCard.append(scroll);
 
-    // 3. Sales History Strip
-    const sales = Array.isArray(snap.vendSales) ? snap.vendSales : [];
+    // Slim bottom summary footer on narrow screens (wide screens have the right sidebar!)
+    const narrowFt = document.createElement("div");
+    narrowFt.className = "pq-vd-card-foot pq-vd-narrow-only";
+    narrowFt.innerHTML = pickedCount > 0
+      ? `<span class="pq-vd-dim">總值 <b>${formatPriceByMode(taxPreview.total, state.priceMode)}</b> · 稅 <b>${formatPriceByMode(taxPreview.tax, state.priceMode)}</b> · 實收 <b style="color:var(--pq-vd-ok)">${formatPriceByMode(taxPreview.received, state.priceMode)}</b></span>`
+      : `<span class="pq-vd-dim">開攤消耗 SP 30，單價滿 100 萬扣 3% 稅。</span>`;
+    listCard.append(narrowFt);
+
+    // Right Sidebar Card (Wide >= 940px): Stall Settings + Settlement + Sales History
+    const sideCard = document.createElement("div");
+    sideCard.className = "pq-vd-card pq-vd-sell-side-card pq-vd-wide-only";
+    const sideHd = document.createElement("div");
+    sideHd.className = "pq-vd-card-head";
+    sideHd.innerHTML = `<span class="pq-vd-card-title">攤位設定與開攤</span><span class="pq-vd-dim">${pickedCount} / ${maxSlots} 格</span>`;
+    sideCard.append(sideHd);
+
+    const sideBody = document.createElement("div");
+    sideBody.className = "pq-vd-scroll pq-vd-sell-side-body";
+    sideBody.append(buildSetupPanelContent(true));
+
+    // Settlement summary inside sidebar
+    const sumBox = document.createElement("div");
+    sumBox.className = "pq-vd-side-summary";
+    if (pickedCount > 0) {
+      sumBox.innerHTML = `<div><span>上架總值</span><b>${formatPriceByMode(taxPreview.total, state.priceMode)}</b></div>`
+        + `<div><span>預估交易稅</span><b>${formatPriceByMode(taxPreview.tax, state.priceMode)}</b></div>`
+        + `<div><span>預計實收</span><b style="color:var(--pq-vd-ok)">${formatPriceByMode(taxPreview.received, state.priceMode)}</b></div>`;
+    } else {
+      sumBox.innerHTML = `<div class="pq-vd-dim">開攤消耗 SP 30，單價滿 100 萬扣 3% 稅，開攤後可離開掛機。</div>`;
+    }
+    sideBody.append(sumBox);
+
+    const sideOpenBtn = document.createElement("button");
+    sideOpenBtn.type = "button";
+    sideOpenBtn.className = "pq-vd-btn is-ok";
+    sideOpenBtn.style.width = "100%";
+    sideOpenBtn.style.height = "30px";
+    sideOpenBtn.disabled = state.busy || !state.sellTitle.trim() || !allValid || !isInTown(snap.mapId);
+    sideOpenBtn.textContent = !isInTown(snap.mapId) ? "需在城鎮開攤" : `立即開攤（${pickedCount} 項）`;
+    sideOpenBtn.addEventListener("click", () => void runVendOpen());
+    sideBody.append(sideOpenBtn);
+
     if (sales.length > 0) {
-      const totalRecv = sales.reduce((a, s) => a + (Number(s.zeny) || 0), 0);
-      const det = document.createElement("details");
-      det.className = "pq-vd-util-strip";
-      const sum = document.createElement("summary");
-      sum.className = "pq-vd-util-title";
-      sum.textContent = `賣出紀錄（最近 ${sales.length} 筆，共實收 ${totalRecv.toLocaleString()} Zeny）`;
-      det.append(sum);
-      const ul = document.createElement("div");
-      ul.className = "pq-vd-log-list";
-      for (const s of sales) {
+      const sideSalesWrap = document.createElement("div");
+      sideSalesWrap.className = "pq-vd-side-block";
+      const sLbl = document.createElement("div");
+      sLbl.className = "pq-vd-side-lbl";
+      sLbl.textContent = `最近賣出（${sales.length} 筆 · 共 ${formatPriceByMode(totalSalesRecv, state.priceMode)}）`;
+      sideSalesWrap.append(sLbl);
+      const sList = document.createElement("div");
+      sList.className = "pq-vd-log-list";
+      for (const s of sales.slice(0, 15)) {
         const li = document.createElement("div");
         li.className = "pq-vd-log-row";
         const itTxt = (s.items || []).map((x) => `${getItemMeta(x.itemId, state.catalogs).name} ×${x.qty}`).join("、");
-        li.textContent = `${formatLogTime(s.at)}  ${s.buyer} 買了 ${itTxt}，實收 ${Number(s.zeny || 0).toLocaleString()} z${s.tax ? `（稅 ${Number(s.tax).toLocaleString()}）` : ""}`;
-        ul.append(li);
+        li.textContent = `${formatLogTime(s.at)} ${s.buyer}：${itTxt}（+${formatPriceByMode(s.zeny || 0, state.priceMode)}）`;
+        sList.append(li);
       }
-      det.append(ul);
-      body.append(det);
+      sideSalesWrap.append(sList);
+      sideBody.append(sideSalesWrap);
     }
+
+    sideCard.append(sideBody);
+    workspace.append(listCard, sideCard);
+    if (sales.length > 0) {
+      const mobSales = buildSalesCard({ showBackBtn: true });
+      mobSales.classList.add("pq-vd-narrow-sales-only");
+      workspace.append(mobSales);
+    }
+    body.append(workspace);
   }
 
   function renderBuyingTab(body) {

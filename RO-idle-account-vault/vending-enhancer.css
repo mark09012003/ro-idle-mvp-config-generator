@@ -244,6 +244,7 @@ html.night .pq-vd-shell {
   flex-direction: column;
   gap: 5px;
   overflow: hidden;
+  container-type: inline-size;
 }
 
 /* Common Controls */
@@ -1260,6 +1261,181 @@ html.night .pq-vd-price-val.is-tier-yi {
   border-top: 1px dashed var(--pq-vd-border-soft);
 }
 
+/* Re-laid Out My Stall (Active Stall + Open Stall Setup Workspace) */
+.pq-vd-sell-split,
+.pq-vd-sell-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.pq-vd-wide-only {
+  display: none !important;
+}
+
+.pq-vd-sell-split > .pq-vd-sell-sales-card,
+.pq-vd-sell-workspace > .pq-vd-narrow-sales-only {
+  display: none;
+}
+
+.pq-vd-sell-split.is-show-sales > .pq-vd-sell-main-card,
+.pq-vd-sell-workspace.is-show-sales > .pq-vd-sell-main-card {
+  display: none;
+}
+
+.pq-vd-sell-split.is-show-sales > .pq-vd-sell-sales-card,
+.pq-vd-sell-workspace.is-show-sales > .pq-vd-narrow-sales-only {
+  display: flex;
+}
+
+@container (min-width: 900px) {
+  .pq-vd-wide-only {
+    display: flex !important;
+  }
+
+  .pq-vd-narrow-only {
+    display: none !important;
+  }
+
+  .pq-vd-sell-split.has-sales {
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
+  }
+
+  .pq-vd-sell-split > .pq-vd-sell-main-card,
+  .pq-vd-sell-split > .pq-vd-sell-sales-card {
+    display: flex !important;
+  }
+
+  .pq-vd-sell-workspace {
+    grid-template-columns: minmax(0, 1fr) 310px;
+  }
+
+  .pq-vd-sell-workspace > .pq-vd-sell-main-card {
+    display: flex !important;
+  }
+
+  .pq-vd-sell-workspace > .pq-vd-narrow-sales-only {
+    display: none !important;
+  }
+}
+
+.pq-vd-sell-fbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--pq-vd-border-soft);
+  background: var(--pq-vd-bg);
+}
+
+.pq-vd-sell-cats {
+  flex: 1 1 200px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 1px;
+}
+
+.pq-vd-sell-cats > * {
+  flex: 0 0 auto;
+}
+
+.pq-vd-sell-drawer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--pq-vd-border);
+  background: var(--pq-vd-inset);
+}
+
+.pq-vd-sell-side-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pq-vd-side-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pq-vd-side-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pq-vd-dim);
+}
+
+.pq-vd-side-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border: 1px solid var(--pq-vd-border-soft);
+  border-radius: 3px;
+  background: var(--pq-vd-bg2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-vd-side-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.pq-vd-sale-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--pq-vd-border-soft);
+  font-size: 11.5px;
+}
+
+.pq-vd-sale-row:last-child {
+  border-bottom: 0;
+}
+
+.pq-vd-sale-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pq-vd-sale-items {
+  font-weight: 600;
+  color: var(--pq-vd-text);
+  overflow-wrap: anywhere;
+}
+
+.pq-vd-sale-zeny {
+  flex: 0 0 auto;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Active Stall 3-col table: stays sleek 1-line horizontal rows even on narrow windows! */
+.pq-vd-table.is-compact-3col {
+  max-width: none;
+  margin: 0;
+  width: 100%;
+}
+
 /* Buying Dual Split */
 .pq-vd-buying-tabs {
   display: inline-flex;
@@ -1381,7 +1557,9 @@ html.night .pq-vd-price-val.is-tier-yi {
 .pq-vd-shell.is-compact-scroll .pq-vd-body,
 .pq-vd-shell.is-compact-scroll .pq-vd-card,
 .pq-vd-shell.is-compact-scroll .pq-vd-card.is-grow,
-.pq-vd-shell.is-compact-scroll .pq-vd-dual {
+.pq-vd-shell.is-compact-scroll .pq-vd-dual,
+.pq-vd-shell.is-compact-scroll .pq-vd-sell-split,
+.pq-vd-shell.is-compact-scroll .pq-vd-sell-workspace {
   flex: none;
   height: auto;
   max-height: none;
@@ -1423,6 +1601,15 @@ html.night .pq-vd-price-val.is-tier-yi {
 }
 
 /* Narrow Pane Layout (applies both on narrow viewport and narrow split-pane container — horizontal only, never caps tall Y height) */
+.pq-vd-shell.is-narrow .pq-vd-title {
+  display: none;
+}
+
+.pq-vd-shell.is-narrow .pq-vd-header {
+  padding: 4px 6px;
+  gap: 4px 6px;
+}
+
 .pq-vd-shell.is-narrow .pq-vd-chip-strip {
   flex: 1 1 100%;
   width: 100%;
@@ -1482,7 +1669,7 @@ html.night .pq-vd-price-val.is-tier-yi {
   align-items: flex-start;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table,
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col),
 .pq-vd-shell.is-narrow .pq-vd-table.is-nested {
   min-width: 0;
   max-width: none;
@@ -1491,15 +1678,15 @@ html.night .pq-vd-price-val.is-tier-yi {
   display: block;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table thead {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) thead {
   display: none;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody {
   display: block;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 8px;
@@ -1507,25 +1694,25 @@ html.night .pq-vd-price-val.is-tier-yi {
   border-bottom: 1px solid var(--pq-vd-border-soft);
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:last-child {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:last-child {
   border-bottom: 0;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:hover,
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:focus-within {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover,
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within {
   background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));
   box-shadow: inset 3px 0 0 var(--pq-vd-accent);
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:hover td,
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:focus-within td,
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:hover td:first-child,
-.pq-vd-shell.is-narrow .pq-vd-table tbody tr:focus-within td:first-child {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover td,
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td,
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:hover td:first-child,
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td:first-child {
   background: transparent;
   box-shadow: none;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody td {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td {
   display: block;
   padding: 0 !important;
   max-width: none !important;
@@ -1533,20 +1720,20 @@ html.night .pq-vd-price-val.is-tier-yi {
   border-bottom: 0 !important;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-item {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-item {
   grid-column: 1 / -1;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-price {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-price {
   align-self: center;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-qty {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-qty {
   text-align: right !important;
   align-self: center;
 }
 
-.pq-vd-shell.is-narrow .pq-vd-table tbody td.is-col-act {
+.pq-vd-shell.is-narrow .pq-vd-table:not(.is-compact-3col) tbody td.is-col-act {
   grid-column: 1 / -1;
   padding-top: 4px !important;
   border-top: 1px dashed var(--pq-vd-border-soft);
@@ -1571,7 +1758,9 @@ html.night .pq-vd-price-val.is-tier-yi {
   .pq-vd-body,
   .pq-vd-card,
   .pq-vd-card.is-grow,
-  .pq-vd-dual {
+  .pq-vd-dual,
+  .pq-vd-sell-split,
+  .pq-vd-sell-workspace {
     flex: none;
     height: auto;
     max-height: none;
@@ -1619,6 +1808,15 @@ html.night .pq-vd-price-val.is-tier-yi {
 }
 
 @media (max-width: 780px) {
+  .pq-vd-title {
+    display: none;
+  }
+
+  .pq-vd-header {
+    padding: 4px 6px;
+    gap: 4px 6px;
+  }
+
   .pq-vd-chip-strip {
     flex: 1 1 100%;
     width: 100%;
@@ -1683,7 +1881,7 @@ html.night .pq-vd-price-val.is-tier-yi {
     align-items: flex-start;
   }
 
-  .pq-vd-table,
+  .pq-vd-table:not(.is-compact-3col),
   .pq-vd-table.is-nested {
     min-width: 0;
     max-width: none;
@@ -1692,15 +1890,15 @@ html.night .pq-vd-price-val.is-tier-yi {
     display: block;
   }
 
-  .pq-vd-table thead {
+  .pq-vd-table:not(.is-compact-3col) thead {
     display: none;
   }
 
-  .pq-vd-table tbody {
+  .pq-vd-table:not(.is-compact-3col) tbody {
     display: block;
   }
 
-  .pq-vd-table tbody tr {
+  .pq-vd-table:not(.is-compact-3col) tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 8px;
@@ -1708,25 +1906,25 @@ html.night .pq-vd-price-val.is-tier-yi {
     border-bottom: 1px solid var(--pq-vd-border-soft);
   }
 
-  .pq-vd-table tbody tr:last-child {
+  .pq-vd-table:not(.is-compact-3col) tbody tr:last-child {
     border-bottom: 0;
   }
 
-  .pq-vd-table tbody tr:hover,
-  .pq-vd-table tbody tr:focus-within {
+  .pq-vd-table:not(.is-compact-3col) tbody tr:hover,
+  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within {
     background: color-mix(in srgb, var(--pq-vd-accent) 12%, var(--pq-vd-bg));
     box-shadow: inset 3px 0 0 var(--pq-vd-accent);
   }
 
-  .pq-vd-table tbody tr:hover td,
-  .pq-vd-table tbody tr:focus-within td,
-  .pq-vd-table tbody tr:hover td:first-child,
-  .pq-vd-table tbody tr:focus-within td:first-child {
+  .pq-vd-table:not(.is-compact-3col) tbody tr:hover td,
+  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td,
+  .pq-vd-table:not(.is-compact-3col) tbody tr:hover td:first-child,
+  .pq-vd-table:not(.is-compact-3col) tbody tr:focus-within td:first-child {
     background: transparent;
     box-shadow: none;
   }
 
-  .pq-vd-table tbody td {
+  .pq-vd-table:not(.is-compact-3col) tbody td {
     display: block;
     padding: 0 !important;
     max-width: none !important;
@@ -1734,20 +1932,20 @@ html.night .pq-vd-price-val.is-tier-yi {
     border-bottom: 0 !important;
   }
 
-  .pq-vd-table tbody td.is-col-item {
+  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-item {
     grid-column: 1 / -1;
   }
 
-  .pq-vd-table tbody td.is-col-price {
+  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-price {
     align-self: center;
   }
 
-  .pq-vd-table tbody td.is-col-qty {
+  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-qty {
     text-align: right !important;
     align-self: center;
   }
 
-  .pq-vd-table tbody td.is-col-act {
+  .pq-vd-table:not(.is-compact-3col) tbody td.is-col-act {
     grid-column: 1 / -1;
     padding-top: 4px !important;
     border-top: 1px dashed var(--pq-vd-border-soft);
