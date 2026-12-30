@@ -117,6 +117,9 @@ body.is-embed .tool-header {
   white-space: nowrap;
   padding: 0 8px;
 }
+.mail-query-bar { display: flex; min-width: 0; gap: 4px; }
+.mail-query-bar input { flex: 1; min-width: 0; }
+.mail-query-bar button { flex: none; white-space: nowrap; }
 .market-limits select,
 .market-limits input,
 .mail-filters select,

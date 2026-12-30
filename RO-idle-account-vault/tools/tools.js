@@ -122,6 +122,7 @@ const mailNote = $("mail-note");
 const mailIncludeStorage = $("mail-include-storage");
 const mailGear = $("mail-gear");
 const mailQuery = $("mail-query");
+let appliedMailQuery = "";
 const mailLocation = $("mail-location");
 const mailCategory = $("mail-category");
 const mailSelectAll = $("mail-select-all");
@@ -2659,7 +2660,7 @@ function updateMailPlan() {
 }
 
 function applyMailFilter() {
-  const term = mailQuery.value.trim().normalize("NFKC").toLowerCase();
+  const term = appliedMailQuery;
   const loc = mailIncludeStorage.checked ? mailLocation.value : "";
   const cat = mailCategory.value;
   const names = mailItems?.names ?? {};
@@ -3156,7 +3157,19 @@ mailIncludeStorage.onchange = async () => {
     renderMailItems(true);
   }
 };
-mailQuery.oninput = applyMailFilter;
+function submitMailQuery() {
+  appliedMailQuery = mailQuery.value.trim().normalize("NFKC").toLowerCase();
+  applyMailFilter();
+}
+$("mail-search").onclick = submitMailQuery;
+mailQuery.onkeydown = event => {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  submitMailQuery();
+};
+mailQuery.oninput = event => {
+  if (!event.isComposing && !mailQuery.value && appliedMailQuery) submitMailQuery();
+};
 mailLocation.onchange = applyMailFilter;
 mailCategory.onchange = applyMailFilter;
 mailSelectAll.onchange = () => {

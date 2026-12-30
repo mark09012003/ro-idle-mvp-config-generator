@@ -213,7 +213,10 @@
         <fieldset id="mail-gear" class="card gear-card" disabled>
           <legend class="sr-only">選擇要寄出的物品</legend>
           <div class="mail-filters">
-            <input id="mail-query" type="search" placeholder="搜尋道具名稱或 ID" aria-label="搜尋可寄物品">
+            <div class="mail-query-bar">
+              <input id="mail-query" type="search" enterkeyhint="search" placeholder="道具名稱或 ID" aria-label="搜尋可寄物品">
+              <button id="mail-search" type="button" class="btn-ghost btn-sm">搜尋</button>
+            </div>
             <select id="mail-location" aria-label="物品來源">
               <option value="">全部來源</option>
               <option value="bag">背包</option>
