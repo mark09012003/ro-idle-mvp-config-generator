@@ -2180,6 +2180,26 @@
     return { tbl, tbody };
   }
 
+  function appendSplitListingTables(scroll, headers, rows, buildTr) {
+    scroll.classList.add("is-table-scroll");
+    if (rows.length <= 1) {
+      const { tbl, tbody } = makeListingTable(headers);
+      for (const r of rows) tbody.append(buildTr(r));
+      scroll.append(tbl);
+      return;
+    }
+    const mid = Math.ceil(rows.length / 2);
+    const wrap = document.createElement("div");
+    wrap.className = "pq-vd-split-tables";
+    const left = makeListingTable(headers);
+    const right = makeListingTable(headers);
+    right.tbl.classList.add("is-split-second");
+    for (let i = 0; i < mid; i += 1) left.tbody.append(buildTr(rows[i]));
+    for (let i = mid; i < rows.length; i += 1) right.tbody.append(buildTr(rows[i]));
+    wrap.append(left.tbl, right.tbl);
+    scroll.append(wrap);
+  }
+
   function renderBrowseTab(body) {
     const snap = state.snapshot;
     const curMapId = snap?.mapId || "";
@@ -2585,14 +2605,14 @@
     }
 
     const lowestPrice = Math.min(...rows.map((r) => Number(r.item.price) || Infinity));
-    const { tbl, tbody } = makeListingTable([
+    const searchHeaders = [
       { label: "道具／攤位", cls: "is-col-item" },
       { label: "單價", cls: "is-col-price" },
       { label: "庫存", cls: "is-col-qty" },
       { label: "購買", cls: "is-col-act" },
-    ]);
+    ];
 
-    for (const r of rows) {
+    appendSplitListingTables(scroll, searchHeaders, rows, (r) => {
       const { shop, item, key, sameTown } = r;
       const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
       const cards = resolveCardNames(item, state.catalogs);
@@ -2694,9 +2714,8 @@
       tdAct.append(actWrap);
 
       tr.append(tdItem, tdPrice, tdQty, tdAct);
-      tbody.append(tr);
-    }
-    scroll.append(tbl);
+      return tr;
+    });
 
     const canLoadMore = Boolean(res.truncated && res.maxDepth != null && (res.next || 0) < res.maxDepth);
     if (canLoadMore) {
@@ -3398,12 +3417,11 @@
       const list = document.createElement("div");
       list.className = "pq-vd-scroll";
       const cartByUid = new Map((snap.cart?.items || []).map((it) => [it.uid, it]));
-      const { tbl, tbody } = makeListingTable([
+      appendSplitListingTables(list, [
         { label: "架上商品", cls: "is-col-item" },
         { label: "單價", cls: "is-col-price" },
         { label: "剩餘", cls: "is-col-qty" },
-      ]);
-      for (const vIt of snap.vend.items || []) {
+      ], snap.vend.items || [], (vIt) => {
         const st = cartByUid.get(vIt.cartUid);
         const tr = document.createElement("tr");
         const tdItem = document.createElement("td");
@@ -3426,9 +3444,8 @@
         tdQty.dataset.label = "剩餘";
         tdQty.textContent = `剩 ${Number(vIt.qty).toLocaleString()}`;
         tr.append(tdItem, tdPrice, tdQty);
-        tbody.append(tr);
-      }
-      list.append(tbl);
+        return tr;
+      });
       card.append(list);
       body.append(card);
     } else if (vendLv < 1 || snap.buyStore || !snap.cart) {
@@ -4316,13 +4333,13 @@
     if (!lines.length) {
       scroll.innerHTML = `<div class="pq-vd-empty">${state.buyingOnlyMatch ? "目前收購商店中沒有你背包或倉庫剛好可賣出的道具。" : (inTown || state.buyingSearchResult ? "目前沒有符合條件的收購商店。" : "本城收購商店只在城鎮顯示；可用上方搜尋全服。")}</div>`;
     } else {
-      const { tbl, tbody } = makeListingTable([
+      const buyingHeaders = [
         { label: "收購道具／店家", cls: "is-col-item" },
         { label: "收購單價", cls: "is-col-price" },
         { label: "還收／可賣", cls: "is-col-qty" },
         { label: "賣出", cls: "is-col-act" },
-      ]);
-      for (const entry of lines) {
+      ];
+      appendSplitListingTables(scroll, buyingHeaders, lines, (entry) => {
         const { shop, line, bagQty, storageQty, maxSellBag, maxSellTotal, sameTown } = entry;
         const key = `${shop.ownerId}:${line.itemId}`;
         const cooling = Date.now() - (Number(shop.openedAt) || 0) < NEW_STALL_COOLDOWN_MS;
@@ -4434,9 +4451,8 @@
         }
         tdAct.append(actWrap);
         tr.append(tdItem, tdPrice, tdQty, tdAct);
-        tbody.append(tr);
-      }
-      scroll.append(tbl);
+        return tr;
+      });
     }
 
     card.append(scroll);
