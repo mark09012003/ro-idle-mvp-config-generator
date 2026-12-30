@@ -879,18 +879,19 @@ html.night .pq-st-shell {
 }
 
 .pq-st-qty {
-  font-weight: 700;
-  font-size: 13px;
+  font-weight: 600;
+  font-size: 11.5px;
   color: var(--pq-st-text);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
-.pq-st-inline-qty > .pq-st-qty {
+.pq-st-inline-qty > .pq-st-qty-meta {
   margin-right: 2px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--pq-st-text) 10%, transparent);
+  white-space: nowrap;
+}
+
+.pq-st-row[data-pq-sel-list="storage"] .pq-st-quick-move {
+  min-width: 40px;
 }
 
 .pq-st-inline-qty > .pq-st-num-in {

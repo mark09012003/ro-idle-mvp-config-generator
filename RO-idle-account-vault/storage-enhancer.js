@@ -2802,7 +2802,17 @@
     right.className = "pq-st-row-right";
 
     const direct = where === "storage" && !sellMode;
-    if ((direct || isPicked) && entry.item.qty > 1) {
+    const qtyW = document.createElement("div");
+    qtyW.className = "pq-st-qty-meta";
+    const qEl = document.createElement("span");
+    qEl.className = "pq-st-qty";
+    qEl.textContent = `×${entry.item.qty.toLocaleString()}`;
+    const wEl = document.createElement("span");
+    wEl.className = "pq-st-wt";
+    wEl.textContent = `${formatWeight(entry.totalWeight10)}w`;
+    wEl.title = "總重量";
+    qtyW.append(qEl, wEl);
+    if (direct || (isPicked && entry.item.qty > 1)) {
       const qWrap = document.createElement("div");
       qWrap.className = "pq-st-inline-qty";
       const inp = document.createElement("input");
@@ -2864,12 +2874,9 @@
         inp.value = String(v);
         scheduleDeferredRender();
       });
-      const maxSp = document.createElement("span");
-      maxSp.className = "pq-st-qty";
-      maxSp.textContent = `×${entry.item.qty.toLocaleString()}`;
       const allQtyBtn = document.createElement("button");
       allQtyBtn.type = "button";
-      allQtyBtn.className = `pq-st-qty-all-btn${pickedQty === entry.item.qty ? " is-active" : ""}`;
+      allQtyBtn.className = `pq-st-qty-all-btn${isPicked && pickedQty === entry.item.qty ? " is-active" : ""}`;
       allQtyBtn.textContent = "全部";
       allQtyBtn.title = `設為全部數量（${entry.item.qty.toLocaleString()} 個）`;
       allQtyBtn.disabled = rowDisabled || state.busy;
@@ -2884,19 +2891,9 @@
         pickedMap[key] = entry.item.qty;
         renderMountedShells();
       });
-      maxSp.title = "持有數量：" + entry.item.qty.toLocaleString();
-      qWrap.append(maxSp, inp, allQtyBtn);
+      qWrap.append(qtyW, inp, allQtyBtn);
       right.append(qWrap);
     } else {
-      const qtyW = document.createElement("div");
-      qtyW.className = "pq-st-qty-meta";
-      const qEl = document.createElement("span");
-      qEl.className = "pq-st-qty";
-      qEl.textContent = `×${entry.item.qty.toLocaleString()}`;
-      const wEl = document.createElement("span");
-      wEl.className = "pq-st-wt";
-      wEl.textContent = `${formatWeight(entry.totalWeight10)}w`;
-      qtyW.append(qEl, wEl);
       right.append(qtyW);
     }
 
@@ -2950,7 +2947,7 @@
         moveBtn.type = "button";
         moveBtn.className = "pq-st-quick-move";
         moveBtn.disabled = !canAct || state.busy;
-        moveBtn.textContent = !isPicked && entry.item.qty > 1 ? "←取1" : "←取";
+        moveBtn.textContent = !isPicked ? "←取1" : "←取";
         moveBtn.title = isPicked
           ? `立即取出已選數量（${pickedQty.toLocaleString()} 個）`
           : "一鍵取出 1 件";
