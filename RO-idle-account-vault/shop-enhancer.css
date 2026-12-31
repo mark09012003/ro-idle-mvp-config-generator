@@ -249,6 +249,51 @@ html.night .pq-sh-zeny-badge {
   color: var(--pq-sh-accent);
 }
 
+.pq-sh-btn.is-toggle {
+  color: var(--pq-sh-dim);
+}
+
+.pq-sh-btn.is-toggle[aria-pressed="true"] {
+  border-color: var(--pq-sh-ok-bd);
+  background: var(--pq-sh-ok-bg);
+  color: var(--pq-sh-ok);
+  font-weight: 700;
+}
+
+.pq-sh-status {
+  flex: 1 0 100%;
+  padding: 3px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--pq-sh-border);
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.pq-sh-status[hidden] {
+  display: none !important;
+}
+
+.pq-sh-status.is-ok {
+  border-color: var(--pq-sh-ok-bd);
+  background: var(--pq-sh-ok-bg);
+  color: var(--pq-sh-ok);
+}
+
+.pq-sh-status.is-warn {
+  border-color: var(--pq-sh-warn-bd);
+  background: var(--pq-sh-warn-bg);
+  color: var(--pq-sh-warn);
+}
+
+.pq-sh-status.is-danger {
+  border-color: var(--pq-sh-danger-bd);
+  background: var(--pq-sh-danger-bg);
+  color: var(--pq-sh-danger);
+}
+
 @media (hover: hover) and (pointer: fine) and (min-width: 781px) {
   .pq-sh-btn:enabled:hover {
     background: var(--pq-sh-hover);
@@ -820,6 +865,46 @@ html.night .pq-sh-zeny-badge {
   color: var(--pq-sh-ok);
 }
 
+.pq-shop-layout button.pq-buy-preset.is-max {
+  border-color: var(--pq-sh-warn-bd);
+  background: var(--pq-sh-warn-bg);
+  color: var(--pq-sh-warn);
+}
+
+.pq-shop-layout button.pq-buy-store {
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 22px;
+  line-height: 1.2;
+  vertical-align: middle;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid var(--pq-sh-ok-bd);
+  border-radius: 2px;
+  background: var(--pq-sh-ok-bg);
+  color: var(--pq-sh-ok);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pq-shop-layout button.pq-buy-store[hidden] {
+  display: none !important;
+}
+
+.pq-shop-layout button.pq-buy-store:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.pq-shop-layout .pq-buy-btn.is-auto-store {
+  border-color: var(--pq-sh-ok-bd);
+  background: var(--pq-sh-ok-bg);
+  color: var(--pq-sh-ok);
+}
+
 .pq-shop-layout button.pq-buy-preset:disabled,
 .pq-shop-layout button.pq-buy-step:disabled {
   opacity: 0.42;
@@ -873,7 +958,8 @@ html.night .pq-sh-zeny-badge {
     border-color: var(--pq-sh-accent-bd);
     color: var(--pq-sh-text);
   }
-  .pq-shop-layout .pq-buy-btn:enabled:hover {
+  .pq-shop-layout .pq-buy-btn:enabled:hover,
+  .pq-shop-layout button.pq-buy-store:enabled:hover {
     filter: brightness(1.08);
   }
 }
@@ -1076,7 +1162,7 @@ html.night .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) 
 
 @container (min-width: 740px) {
   .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
-    grid-template-columns: minmax(0, 1fr) minmax(96px, auto) minmax(56px, auto) minmax(305px, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(90px, auto) minmax(52px, auto) minmax(365px, auto);
     grid-template-rows: auto;
     column-gap: 10px;
   }

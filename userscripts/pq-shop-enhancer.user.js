@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 城鎮商店與 NPC 導覽
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.78
+// @version      1.44.79
 // @description  依分類切換商人與 NPC，支援購買數量加減及商品說明收合。
 // @match        https://playpq.com/*
 // @run-at       document-idle
@@ -14,7 +14,7 @@
 (() => {
   if (document.documentElement.hasAttribute("data-pq-shop-mounted")) return;
   const style = document.createElement("style");
-  style.textContent = "/* PQ小助手：商店與 NPC 頁面強化樣式（比照倉庫／攤位／背包的統一 Classic／夜間設計語言，零表情符號） */\n\n[data-pq-store-hidden],\n.pq-store[hidden],\n.pq-sh-native-balance-hidden,\n.pq-sh-item-id-hidden,\nnav.pq-store-native-hidden {\n  display: none !important;\n}\n\n/* ── Unified Design Tokens (exact match with Storage / Backpack / Vending) ── */\n.pq-sh-header,\n.pq-sh-restore-bar,\n.pq-shop-layout {\n  --pq-sh-bg: var(--face, #ece9d8);\n  --pq-sh-bg2: var(--face-2, #f5f3ea);\n  --pq-sh-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-sh-border: var(--edge-mid, #aca899);\n  --pq-sh-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-sh-text: var(--text, #1b1b1b);\n  --pq-sh-dim: var(--text-dim, #575757);\n  --pq-sh-accent: var(--accent, #2b5b9e);\n  --pq-sh-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-sh-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-sh-tab-on: var(--tab-on, #d4d0c8);\n  --pq-sh-ok: #1f6f43;\n  --pq-sh-ok-bg: rgba(31, 111, 67, 0.1);\n  --pq-sh-ok-bd: rgba(31, 111, 67, 0.42);\n  --pq-sh-warn: #8a5300;\n  --pq-sh-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-sh-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-sh-danger: var(--danger, #a61d1d);\n  --pq-sh-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-sh-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-sh-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-sh-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  color: var(--pq-sh-text);\n  font-size: 12px;\n  line-height: 1.38;\n  box-sizing: border-box;\n}\n\nhtml.night .pq-sh-header,\nhtml.night .pq-sh-restore-bar,\nhtml.night .pq-shop-layout {\n  --pq-sh-bg: var(--face, #1e222b);\n  --pq-sh-bg2: var(--face-2, #252a35);\n  --pq-sh-inset: rgba(8, 11, 18, 0.42);\n  --pq-sh-border: var(--edge-mid, #444d63);\n  --pq-sh-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-sh-text: var(--text, #dde2ec);\n  --pq-sh-dim: var(--text-dim, #98a0b3);\n  --pq-sh-accent: var(--accent, #8ab4f8);\n  --pq-sh-tab-on: var(--tab-on, #313847);\n  --pq-sh-ok: #5ec28f;\n  --pq-sh-ok-bg: rgba(94, 194, 143, 0.12);\n  --pq-sh-ok-bd: rgba(94, 194, 143, 0.38);\n  --pq-sh-warn: #e2b053;\n  --pq-sh-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-sh-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-sh-danger: var(--danger, #e57373);\n  --pq-sh-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-sh-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-sh-hover: rgba(255, 255, 255, 0.05);\n  --pq-sh-picked: rgba(138, 180, 248, 0.16);\n}\n\n.pq-sh-header *,\n.pq-sh-restore-bar *,\n.pq-store * {\n  box-sizing: border-box;\n}\n\n/* ── Unified Top Header Bar & Restore Bar ── */\n.pq-sh-header,\n.pq-sh-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  margin: 0;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  background: var(--pq-sh-bg);\n}\n\n.pq-sh-header[hidden],\n.pq-sh-restore-bar[hidden] {\n  display: none !important;\n}\n\n.pq-sh-head-l,\n.pq-sh-head-r,\n.pq-sh-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-sh-title {\n  font-size: 12.5px;\n  font-weight: 700;\n  letter-spacing: 0.02em;\n  color: var(--pq-sh-text);\n}\n\n.pq-sh-restore-note {\n  font-size: 11.5px;\n  color: var(--pq-sh-dim);\n}\n\n/* Prominent Gold Zeny Pill (exact match with Backpack, same font size) */\n.pq-sh-zeny-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 20px;\n  padding: 0 7px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-sh-warn-bd);\n  background: var(--pq-sh-warn-bg);\n  color: #9c5f00;\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sh-zeny-badge b {\n  font-weight: 700;\n  letter-spacing: 0.01em;\n}\n\n.pq-sh-zeny-lbl,\n.pq-sh-zeny-unit {\n  font-size: 10.5px;\n  font-weight: 600;\n  opacity: 0.85;\n}\n\nhtml.night .pq-sh-zeny-badge {\n  color: #f3c95b;\n  border-color: rgba(243, 201, 91, 0.45);\n  background: rgba(243, 201, 91, 0.14);\n}\n\n/* Compact Status Pills (Discount / Overcharge) */\n.pq-sh-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  height: 20px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-sh-border);\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sh-pill-badge.is-ok {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n}\n\n.pq-sh-pill-badge.is-warn {\n  border-color: var(--pq-sh-warn-bd);\n  background: var(--pq-sh-warn-bg);\n  color: var(--pq-sh-warn);\n}\n\n/* Weight Progress Meter (exact match with Storage / Backpack) */\n.pq-sh-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 145px;\n}\n\n.pq-sh-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-sh-dim);\n  font-variant-numeric: tabular-nums;\n  line-height: 1.2;\n}\n\n.pq-sh-meter-lbl.is-warn {\n  color: var(--pq-sh-warn);\n  font-weight: 600;\n}\n\n.pq-sh-meter-lbl.is-danger {\n  color: var(--pq-sh-danger);\n  font-weight: 700;\n}\n\n.pq-sh-bar {\n  width: 100%;\n  height: 5px;\n  border-radius: 2px;\n  background: var(--pq-sh-inset);\n  border: 1px solid var(--pq-sh-border);\n  overflow: hidden;\n}\n\n.pq-sh-bar-fill {\n  height: 100%;\n  background: var(--pq-sh-accent);\n  transition: width 120ms ease;\n}\n\n.pq-sh-bar-fill.is-warn {\n  background: var(--pq-sh-warn);\n}\n\n.pq-sh-bar-fill.is-danger {\n  background: var(--pq-sh-danger);\n}\n\n/* Unified Flat Buttons & Segmented Switch */\n.pq-sh-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-sh-btn.is-primary {\n  border-color: var(--pq-sh-accent-bd);\n  background: var(--pq-sh-picked);\n  color: var(--pq-sh-accent);\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-sh-btn:enabled:hover {\n    background: var(--pq-sh-hover);\n    border-color: var(--pq-sh-accent-bd);\n  }\n}\n\n.pq-sh-seg {\n  display: inline-flex;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  overflow: hidden;\n  background: var(--pq-sh-bg2);\n}\n\n.pq-sh-seg[hidden] {\n  display: none !important;\n}\n\n.pq-sh-seg-btn {\n  height: 20px;\n  padding: 0 8px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-sh-dim);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-sh-seg-btn + .pq-sh-seg-btn {\n  border-left: 1px solid var(--pq-sh-border);\n}\n\n.pq-sh-seg-btn[aria-pressed=\"true\"] {\n  background: var(--pq-sh-picked);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n}\n\n/* ── Sidebar / Navigation Panel (replaces old beveled fieldset.pq-store) ── */\n.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  background: var(--pq-sh-bg);\n  color: var(--pq-sh-text);\n  font-size: 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.pq-store-bar {\n  display: flex;\n  gap: 6px;\n  align-items: center;\n  flex-wrap: wrap;\n  padding-bottom: 4px;\n  border-bottom: 1px solid var(--pq-sh-border-soft);\n}\n\n.pq-store-title {\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--pq-sh-text);\n  overflow-wrap: anywhere;\n}\n\n.pq-store-back {\n  height: 24px;\n  padding: 0 8px;\n  font-weight: 700;\n}\n\n/* Top-level UI2 section tabs (通用商人 / 城鎮商店 / NPC 服務) */\n.pq-store-tabs {\n  display: grid;\n  grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 3px;\n  padding: 3px;\n  background: var(--pq-sh-inset);\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n}\n\n.pq-store .pq-store-tab {\n  min-width: 0;\n  min-height: 26px;\n  height: auto;\n  margin: 0;\n  padding: 3px 6px;\n  border: 1px solid transparent;\n  border-radius: 2px;\n  background: transparent;\n  color: var(--pq-sh-dim);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  text-align: center;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  cursor: pointer;\n}\n\n.pq-store .pq-store-tab[aria-current=\"page\"] {\n  background: var(--pq-sh-picked);\n  border-color: var(--pq-sh-accent-bd);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-store .pq-store-tab:not([aria-current=\"page\"]):hover {\n    background: var(--pq-sh-hover);\n    color: var(--pq-sh-text);\n  }\n}\n\n/* Mobile portal cards (預設不進入通用商店) */\n.pq-store-portal-grid {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n}\n\n.pq-store .pq-store-portal {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  justify-content: center;\n  gap: 2px;\n  width: 100%;\n  min-height: 48px;\n  height: auto;\n  margin: 0;\n  padding: 8px 10px;\n  text-align: left;\n  border: 1px solid var(--pq-sh-border);\n  border-left: 3px solid var(--pq-sh-accent);\n  border-radius: 3px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  cursor: pointer;\n}\n\n.pq-store-portal-name {\n  font-size: 12.5px;\n  font-weight: 700;\n  line-height: 1.3;\n  color: var(--pq-sh-text);\n}\n\n.pq-store-portal-hint {\n  font-size: 11px;\n  font-weight: 400;\n  color: var(--pq-sh-dim);\n  line-height: 1.35;\n}\n\n/* Quick merchant / NPC filter input (IME-safe) */\n.pq-store-filter {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-store-filter-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 25px;\n  padding: 2px 7px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  outline: none;\n}\n\n.pq-store-filter-input:focus {\n  border-color: var(--pq-sh-accent-bd);\n}\n\n.pq-store .pq-store-filter-clear {\n  flex: 0 0 auto;\n  width: 24px;\n  min-width: 24px;\n  height: 25px;\n  padding: 0;\n  font-size: 13px;\n  line-height: 1;\n}\n\n.pq-store-empty {\n  padding: 14px 8px;\n  text-align: center;\n  color: var(--pq-sh-dim);\n  font-size: 11.5px;\n}\n\n/* Categorized merchant sections & crisp flat merchant buttons */\n.pq-store-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.pq-store-section {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 5px 6px 6px;\n  background: var(--pq-sh-bg2);\n  border: 1px solid var(--pq-sh-border-soft);\n  border-radius: 3px;\n}\n\n.pq-store-category {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  margin: 0;\n  padding: 0 1px 3px;\n  border-bottom: 1px solid var(--pq-sh-border-soft);\n  font-size: 11px;\n  font-weight: 700;\n  color: var(--pq-sh-dim);\n}\n\n.pq-store-count {\n  font-size: 10px;\n  font-weight: 600;\n  padding: 0 5px;\n  border-radius: 2px;\n  background: var(--pq-sh-inset);\n  border: 1px solid var(--pq-sh-border-soft);\n  color: var(--pq-sh-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-store-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n@media (max-width: 320px) {\n  .pq-store-grid {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n\n@media (min-width: 520px) {\n  .pq-store-grid {\n    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));\n  }\n}\n\n.pq-store .pq-store-merchant {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  min-height: 28px;\n  height: auto;\n  margin: 0;\n  padding: 4px 7px;\n  border: 1px solid var(--pq-sh-border-soft);\n  border-left: 2px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n  line-height: 1.3;\n  cursor: pointer;\n}\n\n.pq-store .pq-store-merchant[aria-current=\"page\"] {\n  background: var(--pq-sh-picked);\n  border-color: var(--pq-sh-accent-bd);\n  border-left: 3px solid var(--pq-sh-accent);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-store .pq-store-merchant:not([aria-current=\"page\"]):hover {\n    background: var(--pq-sh-hover);\n    border-color: var(--pq-sh-border);\n  }\n}\n\n/* ── Desktop 2-Pane Workspace Layout (Fixed Max Height + Independent Scroll) ── */\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 204px minmax(0, 1fr);\n  grid-template-rows: auto minmax(0, 1fr);\n  gap: 5px 6px !important;\n  align-items: stretch;\n  align-content: stretch;\n  box-sizing: border-box;\n  height: var(--pq-height, calc(100dvh - 88px));\n  max-height: var(--pq-height, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  padding-block: 0;\n}\n\n/* Classic mode: .pq-sh-header is a direct child of root, spanning full top width */\n.pq-store-wide > .pq-sh-header {\n  grid-area: 1 / 1 / 2 / -1;\n}\n\n/* When .pq-sh-header lives outside root (UI2), root only needs 1 content row */\n.pq-store-wide:not(:has(> .pq-sh-header)) {\n  grid-template-rows: minmax(0, 1fr);\n}\n\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 2;\n  min-height: 0;\n  max-height: none;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n\n.pq-store-wide:not(:has(> .pq-sh-header)) > .pq-store {\n  grid-row: 1;\n}\n\n.pq-store-wide > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {\n  grid-column: 2;\n  grid-row: 2;\n  min-width: 0;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n\n.pq-store-wide:not(:has(> .pq-sh-header)) > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {\n  grid-row: 1;\n}\n\n/* When UI2 town/square has multiple non-hidden siblings in column 2, stack them cleanly inside a single scrolling grid */\n.pq-store-wide.pq-store-multi-right {\n  grid-template-rows: repeat(5, max-content);\n  overflow-y: auto;\n}\n\n.pq-store-wide.pq-store-multi-right > .pq-store {\n  grid-row: 1 / -1;\n  position: sticky;\n  top: 0;\n  max-height: var(--pq-height, calc(100dvh - 88px));\n}\n\n.pq-store-wide.pq-store-multi-right > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {\n  grid-row: auto;\n  overflow: visible;\n}\n\n.pq-store-wide .pq-store-tabs {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 2px;\n}\n\n.pq-store-wide .pq-store-tab {\n  min-height: 24px;\n  padding: 3px 7px;\n  text-align: left;\n  justify-content: flex-start;\n}\n\n.pq-store-wide .pq-store-section {\n  padding: 4px 5px 5px;\n  gap: 3px;\n}\n\n.pq-store-wide .pq-store-grid {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 2px;\n}\n\n.pq-store-wide .pq-store-merchant {\n  min-height: 25px;\n  padding: 3px 7px;\n}\n\n/* ── Clean Flat Right Content Pane (Active Shop / NPC Panel) ── */\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) {\n  margin: 0 !important;\n  padding: 0 8px 8px !important;\n  border: 1px solid var(--pq-sh-border) !important;\n  border-radius: 3px !important;\n  background: var(--pq-sh-bg) !important;\n  box-shadow: none !important;\n}\n\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {\n  position: sticky;\n  top: 0;\n  z-index: 5;\n  display: block;\n  width: calc(100% + 16px);\n  margin: 0 -8px 6px !important;\n  padding: 5px 8px !important;\n  float: none !important;\n  border: 0 !important;\n  border-bottom: 1px solid var(--pq-sh-border) !important;\n  border-radius: 2px 2px 0 0 !important;\n  background: var(--pq-sh-bg2) !important;\n  color: var(--pq-sh-text) !important;\n  font-size: 12px !important;\n  font-weight: 700 !important;\n  line-height: 1.3 !important;\n  box-shadow: none !important;\n}\n\n/* Clean Town-Wide Search Bar inside 城鎮商店 (no longer hidden!) */\n.pq-shop-layout label.pq-sh-town-search {\n  display: flex !important;\n  align-items: center;\n  gap: 6px;\n  margin: 0 0 6px !important;\n  padding: 4px 6px;\n  border: 1px solid var(--pq-sh-border-soft);\n  border-radius: 3px;\n  background: var(--pq-sh-bg2);\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--pq-sh-dim);\n}\n\n.pq-shop-layout label.pq-sh-town-search input[type=\"search\"] {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 24px;\n  margin: 0 !important;\n  padding: 2px 7px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  outline: none;\n}\n\n.pq-shop-layout label.pq-sh-town-search input[type=\"search\"]:focus {\n  border-color: var(--pq-sh-accent-bd);\n}\n\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) h4 {\n  margin: 8px 0 4px;\n  padding: 2px 6px;\n  border-left: 3px solid var(--pq-sh-accent);\n  background: var(--pq-sh-bg2);\n  font-size: 11.5px;\n  font-weight: 700;\n  color: var(--pq-sh-text);\n}\n\n/* ── Product Rows: Collapsible Description & Interactive Buy Controls ── */\n.pq-shop-folded {\n  display: none !important;\n}\n\n.pq-shop-layout .pq-shop-name {\n  cursor: pointer;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout .pq-shop-name:is(:hover, :focus-visible) {\n    color: var(--pq-sh-accent);\n  }\n}\n\n.pq-shop-layout .pq-shop-name .whitespace-pre-line {\n  cursor: text;\n  display: flow-root;\n  color: var(--pq-sh-dim);\n  font-size: 11px;\n  font-weight: 400;\n  line-height: 1.5;\n  padding: 5px 7px;\n  margin-top: 4px;\n  border-radius: 2px;\n  border-left: 2px solid var(--pq-sh-border);\n  background: var(--pq-sh-inset);\n}\n\n/* Quantity Stepper, Quick Presets (10 / 100 / 50%) & Buy Button */\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) {\n  white-space: nowrap;\n  vertical-align: middle;\n  text-align: right;\n  padding-block: 3px;\n}\n\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {\n  white-space: normal;\n  margin-top: 2px;\n  font-size: 10.5px;\n  line-height: 1.3;\n  color: var(--pq-sh-dim);\n}\n\n.pq-shop-layout button.pq-buy-step,\n.pq-shop-layout button.pq-buy-preset,\n.pq-shop-layout input.pq-buy-count,\n.pq-shop-layout .pq-buy-btn {\n  box-sizing: border-box;\n  height: 22px;\n  min-height: 22px;\n  line-height: 1.2;\n  vertical-align: middle;\n  margin: 0;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  box-shadow: none;\n}\n\n.pq-shop-layout button.pq-buy-step {\n  width: 22px;\n  min-width: 22px;\n  padding: 0;\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.pq-shop-layout button.pq-buy-preset {\n  padding: 0 5px;\n  min-width: 22px;\n  font-size: 10.5px;\n  color: var(--pq-sh-dim);\n  cursor: pointer;\n}\n\n.pq-shop-layout button.pq-buy-preset.is-half {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n}\n\n.pq-shop-layout button.pq-buy-preset:disabled,\n.pq-shop-layout button.pq-buy-step:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.pq-shop-layout input.pq-buy-count {\n  width: 48px;\n  padding: 0 3px;\n  text-align: center;\n  background: var(--pq-sh-bg);\n  appearance: textfield;\n}\n\n.pq-shop-layout input.pq-buy-count:focus {\n  outline: none;\n  border-color: var(--pq-sh-accent-bd);\n}\n\n.pq-buy-count::-webkit-inner-spin-button,\n.pq-buy-count::-webkit-outer-spin-button {\n  appearance: none;\n  margin: 0;\n}\n\n.pq-shop-layout .pq-buy-btn {\n  margin-left: 3px;\n  padding: 0 8px;\n  min-width: 66px;\n  width: max-content;\n  white-space: nowrap;\n  border-color: var(--pq-sh-accent-bd);\n  background: var(--pq-sh-picked);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-shop-layout .pq-buy-btn:disabled {\n  opacity: 0.45;\n  border-color: var(--pq-sh-border);\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-dim);\n  cursor: default;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout button.pq-buy-step:enabled:hover,\n  .pq-shop-layout button.pq-buy-preset:enabled:hover {\n    background: var(--pq-sh-hover);\n    border-color: var(--pq-sh-accent-bd);\n    color: var(--pq-sh-text);\n  }\n  .pq-shop-layout .pq-buy-btn:enabled:hover {\n    filter: brightness(1.08);\n  }\n}\n\n/* ── Product Table -> Unified Card Grid & Compact List View ── */\n.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  clear: both;\n  display: block;\n  width: 100%;\n  container-type: inline-size;\n}\n\n.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) > thead {\n  position: absolute;\n  clip-path: inset(50%);\n  width: 1px;\n  overflow: hidden;\n}\n\n/* Card View (default when NOT .pq-shop-compact) */\n.pq-shop-layout tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));\n  gap: 6px;\n  padding-block: 2px 6px;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n  display: grid;\n  grid-template-columns: 1fr auto;\n  grid-template-rows: auto auto auto;\n  gap: 4px 8px;\n  padding: 6px 8px;\n  background: var(--pq-sh-bg2);\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  font-variant-numeric: tabular-nums;\n  font-size: 12px;\n  min-width: 0;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover, :focus-within) {\n    border-color: var(--pq-sh-accent-bd);\n    background: var(--pq-sh-hover);\n  }\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td {\n  width: auto;\n  padding: 0;\n  border: none;\n  background: transparent;\n  text-align: left;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  color: var(--pq-sh-text);\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n  grid-column: 1 / -1;\n  font-size: 12px;\n  font-weight: 600;\n}\n\n/* Price cell */\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {\n  font-size: 11.5px;\n  font-weight: 700;\n  color: #9c5f00;\n  white-space: nowrap;\n}\n\nhtml.night .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {\n  color: #f3c95b;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) s {\n  color: var(--pq-sh-dim);\n  font-weight: 400;\n  font-size: 10.5px;\n  margin-right: 4px;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2)::after {\n  content: \" z\";\n  font-size: 10.5px;\n  font-weight: 600;\n  opacity: 0.8;\n}\n\n/* Owned cell */\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3) {\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--pq-sh-dim);\n  white-space: nowrap;\n  text-align: right;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)::before {\n  content: \"持有 ×\";\n  color: var(--pq-sh-dim);\n  font-weight: 400;\n  font-size: 10.5px;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3).is-owned {\n  color: var(--pq-sh-ok);\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td[data-pq-label]::before {\n  content: attr(data-pq-label);\n  color: var(--pq-sh-dim);\n  margin-right: 5px;\n  font-size: 10.5px;\n  font-weight: 400;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)[data-pq-label]::before {\n  content: \"持有 ×\";\n  margin-right: 0;\n}\n\n/* Buy action cell */\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n  grid-column: 1 / -1;\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 3px;\n  padding-top: 6px;\n  border-top: 1px solid var(--pq-sh-border-soft);\n}\n\n.pq-shop-layout td:nth-child(4):last-child:has(> .pq-buy-count) > div {\n  flex-basis: 100%;\n  text-align: left;\n}\n\n.pq-shop-layout tbody:has(.pq-buy-count) > tr:not(:has(.pq-buy-count)) {\n  grid-column: 1 / -1;\n}\n\n/* ── Compact List View (清單 — matches Storage / Backpack rows) ── */\n.pq-shop-layout.pq-shop-compact tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 0;\n  padding-block: 0;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  background: var(--pq-sh-bg2);\n  overflow: hidden;\n}\n\n.pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n  padding: 5px 8px;\n  border: 0;\n  border-bottom: 1px solid var(--pq-sh-border-soft);\n  border-radius: 0;\n  background: transparent;\n  gap: 3px 8px;\n  align-items: center;\n}\n\n.pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count):last-child {\n  border-bottom: 0;\n}\n\n.pq-shop-layout.pq-shop-compact tbody tr:nth-child(even):has(.pq-buy-count) {\n  background: color-mix(in srgb, var(--pq-sh-inset) 50%, transparent);\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout.pq-shop-compact tbody tr:has(.pq-buy-count):is(:hover, :focus-within) {\n    background: var(--pq-sh-hover);\n  }\n}\n\n@container (min-width: 560px) {\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n    grid-template-columns: minmax(0, 1fr) auto auto;\n    grid-template-rows: auto auto;\n    align-items: center;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n    grid-column: 1 / 3;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n    grid-area: 1 / 3 / 3 / 4;\n    border: none;\n    padding: 0;\n    justify-content: flex-end;\n    text-align: right;\n  }\n  .pq-shop-layout.pq-shop-compact td:nth-child(4):last-child:has(> .pq-buy-count) > div {\n    text-align: right;\n  }\n}\n\n@container (min-width: 740px) {\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n    grid-template-columns: minmax(0, 1fr) minmax(96px, auto) minmax(56px, auto) minmax(305px, auto);\n    grid-template-rows: auto;\n    column-gap: 10px;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n    grid-column: 1;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {\n    text-align: right;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2)[data-pq-label]::before {\n    content: none;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)[data-pq-label]::before {\n    content: \"×\";\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n    grid-area: 1 / 4;\n  }\n}\n\n/* ── UI2 Goods (ListDetail) Polish ── */\n.pq-shop-layout [role=\"listbox\"] [role=\"option\"] {\n  padding: 4px 7px;\n  border-radius: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-shop-layout div:has(> p.whitespace-pre-line):has(> div > .pq-buy-count) {\n  padding: 8px 10px;\n  background: var(--pq-sh-bg2);\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n}\n\n.pq-shop-layout div:has(> .pq-buy-count) {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 3px;\n}\n\n.pq-shop-layout div:has(> .pq-buy-count) > div {\n  flex-basis: 100%;\n  text-align: left;\n}\n\n/* ── Mobile / Short-Y Responsive Mode ── */\n@media (max-height: 560px), (max-width: 639px) {\n  .pq-store-wide,\n  .pq-store-wide.pq-store-multi-right {\n    height: auto !important;\n    max-height: none !important;\n    min-height: 0 !important;\n    overflow: visible !important;\n  }\n  .pq-store-wide > .pq-store,\n  .pq-store-wide > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar) {\n    position: static;\n    max-height: none;\n    overflow: visible;\n  }\n  .pq-sh-header {\n    padding: 4px 6px;\n    gap: 4px 6px;\n  }\n  .pq-sh-meter {\n    min-width: 120px;\n  }\n  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n    padding: 6px 7px;\n    gap: 4px 6px;\n  }\n}";
+  style.textContent = "/* PQ小助手：商店與 NPC 頁面強化樣式（比照倉庫／攤位／背包的統一 Classic／夜間設計語言，零表情符號） */\n\n[data-pq-store-hidden],\n.pq-store[hidden],\n.pq-sh-native-balance-hidden,\n.pq-sh-item-id-hidden,\nnav.pq-store-native-hidden {\n  display: none !important;\n}\n\n/* ── Unified Design Tokens (exact match with Storage / Backpack / Vending) ── */\n.pq-sh-header,\n.pq-sh-restore-bar,\n.pq-shop-layout {\n  --pq-sh-bg: var(--face, #ece9d8);\n  --pq-sh-bg2: var(--face-2, #f5f3ea);\n  --pq-sh-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));\n  --pq-sh-border: var(--edge-mid, #aca899);\n  --pq-sh-border-soft: rgba(128, 128, 128, 0.28);\n  --pq-sh-text: var(--text, #1b1b1b);\n  --pq-sh-dim: var(--text-dim, #575757);\n  --pq-sh-accent: var(--accent, #2b5b9e);\n  --pq-sh-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);\n  --pq-sh-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));\n  --pq-sh-tab-on: var(--tab-on, #d4d0c8);\n  --pq-sh-ok: #1f6f43;\n  --pq-sh-ok-bg: rgba(31, 111, 67, 0.1);\n  --pq-sh-ok-bd: rgba(31, 111, 67, 0.42);\n  --pq-sh-warn: #8a5300;\n  --pq-sh-warn-bg: rgba(184, 134, 11, 0.12);\n  --pq-sh-warn-bd: rgba(184, 134, 11, 0.45);\n  --pq-sh-danger: var(--danger, #a61d1d);\n  --pq-sh-danger-bg: rgba(185, 28, 28, 0.1);\n  --pq-sh-danger-bd: rgba(185, 28, 28, 0.42);\n  --pq-sh-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));\n  --pq-sh-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));\n\n  color: var(--pq-sh-text);\n  font-size: 12px;\n  line-height: 1.38;\n  box-sizing: border-box;\n}\n\nhtml.night .pq-sh-header,\nhtml.night .pq-sh-restore-bar,\nhtml.night .pq-shop-layout {\n  --pq-sh-bg: var(--face, #1e222b);\n  --pq-sh-bg2: var(--face-2, #252a35);\n  --pq-sh-inset: rgba(8, 11, 18, 0.42);\n  --pq-sh-border: var(--edge-mid, #444d63);\n  --pq-sh-border-soft: rgba(148, 163, 184, 0.2);\n  --pq-sh-text: var(--text, #dde2ec);\n  --pq-sh-dim: var(--text-dim, #98a0b3);\n  --pq-sh-accent: var(--accent, #8ab4f8);\n  --pq-sh-tab-on: var(--tab-on, #313847);\n  --pq-sh-ok: #5ec28f;\n  --pq-sh-ok-bg: rgba(94, 194, 143, 0.12);\n  --pq-sh-ok-bd: rgba(94, 194, 143, 0.38);\n  --pq-sh-warn: #e2b053;\n  --pq-sh-warn-bg: rgba(226, 176, 83, 0.12);\n  --pq-sh-warn-bd: rgba(226, 176, 83, 0.38);\n  --pq-sh-danger: var(--danger, #e57373);\n  --pq-sh-danger-bg: rgba(229, 115, 115, 0.13);\n  --pq-sh-danger-bd: rgba(229, 115, 115, 0.42);\n  --pq-sh-hover: rgba(255, 255, 255, 0.05);\n  --pq-sh-picked: rgba(138, 180, 248, 0.16);\n}\n\n.pq-sh-header *,\n.pq-sh-restore-bar *,\n.pq-store * {\n  box-sizing: border-box;\n}\n\n/* ── Unified Top Header Bar & Restore Bar ── */\n.pq-sh-header,\n.pq-sh-restore-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 5px 8px;\n  padding: 5px 8px;\n  margin: 0;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  background: var(--pq-sh-bg);\n}\n\n.pq-sh-header[hidden],\n.pq-sh-restore-bar[hidden] {\n  display: none !important;\n}\n\n.pq-sh-head-l,\n.pq-sh-head-r,\n.pq-sh-meters {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-sh-title {\n  font-size: 12.5px;\n  font-weight: 700;\n  letter-spacing: 0.02em;\n  color: var(--pq-sh-text);\n}\n\n.pq-sh-restore-note {\n  font-size: 11.5px;\n  color: var(--pq-sh-dim);\n}\n\n/* Prominent Gold Zeny Pill (exact match with Backpack, same font size) */\n.pq-sh-zeny-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 20px;\n  padding: 0 7px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-sh-warn-bd);\n  background: var(--pq-sh-warn-bg);\n  color: #9c5f00;\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sh-zeny-badge b {\n  font-weight: 700;\n  letter-spacing: 0.01em;\n}\n\n.pq-sh-zeny-lbl,\n.pq-sh-zeny-unit {\n  font-size: 10.5px;\n  font-weight: 600;\n  opacity: 0.85;\n}\n\nhtml.night .pq-sh-zeny-badge {\n  color: #f3c95b;\n  border-color: rgba(243, 201, 91, 0.45);\n  background: rgba(243, 201, 91, 0.14);\n}\n\n/* Compact Status Pills (Discount / Overcharge) */\n.pq-sh-pill-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  height: 20px;\n  border-radius: 3px;\n  border: 1px solid var(--pq-sh-border);\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-dim);\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sh-pill-badge.is-ok {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n}\n\n.pq-sh-pill-badge.is-warn {\n  border-color: var(--pq-sh-warn-bd);\n  background: var(--pq-sh-warn-bg);\n  color: var(--pq-sh-warn);\n}\n\n/* Weight Progress Meter (exact match with Storage / Backpack) */\n.pq-sh-meter {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 145px;\n}\n\n.pq-sh-meter-lbl {\n  font-size: 10.5px;\n  color: var(--pq-sh-dim);\n  font-variant-numeric: tabular-nums;\n  line-height: 1.2;\n}\n\n.pq-sh-meter-lbl.is-warn {\n  color: var(--pq-sh-warn);\n  font-weight: 600;\n}\n\n.pq-sh-meter-lbl.is-danger {\n  color: var(--pq-sh-danger);\n  font-weight: 700;\n}\n\n.pq-sh-bar {\n  width: 100%;\n  height: 5px;\n  border-radius: 2px;\n  background: var(--pq-sh-inset);\n  border: 1px solid var(--pq-sh-border);\n  overflow: hidden;\n}\n\n.pq-sh-bar-fill {\n  height: 100%;\n  background: var(--pq-sh-accent);\n  transition: width 120ms ease;\n}\n\n.pq-sh-bar-fill.is-warn {\n  background: var(--pq-sh-warn);\n}\n\n.pq-sh-bar-fill.is-danger {\n  background: var(--pq-sh-danger);\n}\n\n/* Unified Flat Buttons & Segmented Switch */\n.pq-sh-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-sh-btn.is-primary {\n  border-color: var(--pq-sh-accent-bd);\n  background: var(--pq-sh-picked);\n  color: var(--pq-sh-accent);\n}\n\n.pq-sh-btn.is-toggle {\n  color: var(--pq-sh-dim);\n}\n\n.pq-sh-btn.is-toggle[aria-pressed=\"true\"] {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n  font-weight: 700;\n}\n\n.pq-sh-status {\n  flex: 1 0 100%;\n  padding: 3px 7px;\n  border-radius: 2px;\n  border: 1px solid var(--pq-sh-border);\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-sh-status[hidden] {\n  display: none !important;\n}\n\n.pq-sh-status.is-ok {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n}\n\n.pq-sh-status.is-warn {\n  border-color: var(--pq-sh-warn-bd);\n  background: var(--pq-sh-warn-bg);\n  color: var(--pq-sh-warn);\n}\n\n.pq-sh-status.is-danger {\n  border-color: var(--pq-sh-danger-bd);\n  background: var(--pq-sh-danger-bg);\n  color: var(--pq-sh-danger);\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-sh-btn:enabled:hover {\n    background: var(--pq-sh-hover);\n    border-color: var(--pq-sh-accent-bd);\n  }\n}\n\n.pq-sh-seg {\n  display: inline-flex;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  overflow: hidden;\n  background: var(--pq-sh-bg2);\n}\n\n.pq-sh-seg[hidden] {\n  display: none !important;\n}\n\n.pq-sh-seg-btn {\n  height: 20px;\n  padding: 0 8px;\n  border: 0;\n  background: transparent;\n  color: var(--pq-sh-dim);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-sh-seg-btn + .pq-sh-seg-btn {\n  border-left: 1px solid var(--pq-sh-border);\n}\n\n.pq-sh-seg-btn[aria-pressed=\"true\"] {\n  background: var(--pq-sh-picked);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n}\n\n/* ── Sidebar / Navigation Panel (replaces old beveled fieldset.pq-store) ── */\n.pq-store {\n  min-width: 0;\n  margin: 0;\n  padding: 6px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  background: var(--pq-sh-bg);\n  color: var(--pq-sh-text);\n  font-size: 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.pq-store-bar {\n  display: flex;\n  gap: 6px;\n  align-items: center;\n  flex-wrap: wrap;\n  padding-bottom: 4px;\n  border-bottom: 1px solid var(--pq-sh-border-soft);\n}\n\n.pq-store-title {\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--pq-sh-text);\n  overflow-wrap: anywhere;\n}\n\n.pq-store-back {\n  height: 24px;\n  padding: 0 8px;\n  font-weight: 700;\n}\n\n/* Top-level UI2 section tabs (通用商人 / 城鎮商店 / NPC 服務) */\n.pq-store-tabs {\n  display: grid;\n  grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 3px;\n  padding: 3px;\n  background: var(--pq-sh-inset);\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n}\n\n.pq-store .pq-store-tab {\n  min-width: 0;\n  min-height: 26px;\n  height: auto;\n  margin: 0;\n  padding: 3px 6px;\n  border: 1px solid transparent;\n  border-radius: 2px;\n  background: transparent;\n  color: var(--pq-sh-dim);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  text-align: center;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  cursor: pointer;\n}\n\n.pq-store .pq-store-tab[aria-current=\"page\"] {\n  background: var(--pq-sh-picked);\n  border-color: var(--pq-sh-accent-bd);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-store .pq-store-tab:not([aria-current=\"page\"]):hover {\n    background: var(--pq-sh-hover);\n    color: var(--pq-sh-text);\n  }\n}\n\n/* Mobile portal cards (預設不進入通用商店) */\n.pq-store-portal-grid {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n}\n\n.pq-store .pq-store-portal {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  justify-content: center;\n  gap: 2px;\n  width: 100%;\n  min-height: 48px;\n  height: auto;\n  margin: 0;\n  padding: 8px 10px;\n  text-align: left;\n  border: 1px solid var(--pq-sh-border);\n  border-left: 3px solid var(--pq-sh-accent);\n  border-radius: 3px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  cursor: pointer;\n}\n\n.pq-store-portal-name {\n  font-size: 12.5px;\n  font-weight: 700;\n  line-height: 1.3;\n  color: var(--pq-sh-text);\n}\n\n.pq-store-portal-hint {\n  font-size: 11px;\n  font-weight: 400;\n  color: var(--pq-sh-dim);\n  line-height: 1.35;\n}\n\n/* Quick merchant / NPC filter input (IME-safe) */\n.pq-store-filter {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-store-filter-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 25px;\n  padding: 2px 7px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  outline: none;\n}\n\n.pq-store-filter-input:focus {\n  border-color: var(--pq-sh-accent-bd);\n}\n\n.pq-store .pq-store-filter-clear {\n  flex: 0 0 auto;\n  width: 24px;\n  min-width: 24px;\n  height: 25px;\n  padding: 0;\n  font-size: 13px;\n  line-height: 1;\n}\n\n.pq-store-empty {\n  padding: 14px 8px;\n  text-align: center;\n  color: var(--pq-sh-dim);\n  font-size: 11.5px;\n}\n\n/* Categorized merchant sections & crisp flat merchant buttons */\n.pq-store-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.pq-store-section {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 5px 6px 6px;\n  background: var(--pq-sh-bg2);\n  border: 1px solid var(--pq-sh-border-soft);\n  border-radius: 3px;\n}\n\n.pq-store-category {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  margin: 0;\n  padding: 0 1px 3px;\n  border-bottom: 1px solid var(--pq-sh-border-soft);\n  font-size: 11px;\n  font-weight: 700;\n  color: var(--pq-sh-dim);\n}\n\n.pq-store-count {\n  font-size: 10px;\n  font-weight: 600;\n  padding: 0 5px;\n  border-radius: 2px;\n  background: var(--pq-sh-inset);\n  border: 1px solid var(--pq-sh-border-soft);\n  color: var(--pq-sh-dim);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-store-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n@media (max-width: 320px) {\n  .pq-store-grid {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n\n@media (min-width: 520px) {\n  .pq-store-grid {\n    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));\n  }\n}\n\n.pq-store .pq-store-merchant {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  min-height: 28px;\n  height: auto;\n  margin: 0;\n  padding: 4px 7px;\n  border: 1px solid var(--pq-sh-border-soft);\n  border-left: 2px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: left;\n  justify-content: flex-start;\n  line-height: 1.3;\n  cursor: pointer;\n}\n\n.pq-store .pq-store-merchant[aria-current=\"page\"] {\n  background: var(--pq-sh-picked);\n  border-color: var(--pq-sh-accent-bd);\n  border-left: 3px solid var(--pq-sh-accent);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-store .pq-store-merchant:not([aria-current=\"page\"]):hover {\n    background: var(--pq-sh-hover);\n    border-color: var(--pq-sh-border);\n  }\n}\n\n/* ── Desktop 2-Pane Workspace Layout (Fixed Max Height + Independent Scroll) ── */\n.pq-store-wide {\n  display: grid !important;\n  grid-template-columns: 204px minmax(0, 1fr);\n  grid-template-rows: auto minmax(0, 1fr);\n  gap: 5px 6px !important;\n  align-items: stretch;\n  align-content: stretch;\n  box-sizing: border-box;\n  height: var(--pq-height, calc(100dvh - 88px));\n  max-height: var(--pq-height, calc(100dvh - 88px));\n  min-height: 320px;\n  overflow: hidden;\n  padding-block: 0;\n}\n\n/* Classic mode: .pq-sh-header is a direct child of root, spanning full top width */\n.pq-store-wide > .pq-sh-header {\n  grid-area: 1 / 1 / 2 / -1;\n}\n\n/* When .pq-sh-header lives outside root (UI2), root only needs 1 content row */\n.pq-store-wide:not(:has(> .pq-sh-header)) {\n  grid-template-rows: minmax(0, 1fr);\n}\n\n.pq-store-wide > .pq-store {\n  grid-column: 1;\n  grid-row: 2;\n  min-height: 0;\n  max-height: none;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n\n.pq-store-wide:not(:has(> .pq-sh-header)) > .pq-store {\n  grid-row: 1;\n}\n\n.pq-store-wide > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {\n  grid-column: 2;\n  grid-row: 2;\n  min-width: 0;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n\n.pq-store-wide:not(:has(> .pq-sh-header)) > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {\n  grid-row: 1;\n}\n\n/* When UI2 town/square has multiple non-hidden siblings in column 2, stack them cleanly inside a single scrolling grid */\n.pq-store-wide.pq-store-multi-right {\n  grid-template-rows: repeat(5, max-content);\n  overflow-y: auto;\n}\n\n.pq-store-wide.pq-store-multi-right > .pq-store {\n  grid-row: 1 / -1;\n  position: sticky;\n  top: 0;\n  max-height: var(--pq-height, calc(100dvh - 88px));\n}\n\n.pq-store-wide.pq-store-multi-right > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {\n  grid-row: auto;\n  overflow: visible;\n}\n\n.pq-store-wide .pq-store-tabs {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 2px;\n}\n\n.pq-store-wide .pq-store-tab {\n  min-height: 24px;\n  padding: 3px 7px;\n  text-align: left;\n  justify-content: flex-start;\n}\n\n.pq-store-wide .pq-store-section {\n  padding: 4px 5px 5px;\n  gap: 3px;\n}\n\n.pq-store-wide .pq-store-grid {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 2px;\n}\n\n.pq-store-wide .pq-store-merchant {\n  min-height: 25px;\n  padding: 3px 7px;\n}\n\n/* ── Clean Flat Right Content Pane (Active Shop / NPC Panel) ── */\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) {\n  margin: 0 !important;\n  padding: 0 8px 8px !important;\n  border: 1px solid var(--pq-sh-border) !important;\n  border-radius: 3px !important;\n  background: var(--pq-sh-bg) !important;\n  box-shadow: none !important;\n}\n\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {\n  position: sticky;\n  top: 0;\n  z-index: 5;\n  display: block;\n  width: calc(100% + 16px);\n  margin: 0 -8px 6px !important;\n  padding: 5px 8px !important;\n  float: none !important;\n  border: 0 !important;\n  border-bottom: 1px solid var(--pq-sh-border) !important;\n  border-radius: 2px 2px 0 0 !important;\n  background: var(--pq-sh-bg2) !important;\n  color: var(--pq-sh-text) !important;\n  font-size: 12px !important;\n  font-weight: 700 !important;\n  line-height: 1.3 !important;\n  box-shadow: none !important;\n}\n\n/* Clean Town-Wide Search Bar inside 城鎮商店 (no longer hidden!) */\n.pq-shop-layout label.pq-sh-town-search {\n  display: flex !important;\n  align-items: center;\n  gap: 6px;\n  margin: 0 0 6px !important;\n  padding: 4px 6px;\n  border: 1px solid var(--pq-sh-border-soft);\n  border-radius: 3px;\n  background: var(--pq-sh-bg2);\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--pq-sh-dim);\n}\n\n.pq-shop-layout label.pq-sh-town-search input[type=\"search\"] {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 24px;\n  margin: 0 !important;\n  padding: 2px 7px;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11.5px;\n  outline: none;\n}\n\n.pq-shop-layout label.pq-sh-town-search input[type=\"search\"]:focus {\n  border-color: var(--pq-sh-accent-bd);\n}\n\n.pq-shop-layout > fieldset.xp-group:not(.pq-store) h4 {\n  margin: 8px 0 4px;\n  padding: 2px 6px;\n  border-left: 3px solid var(--pq-sh-accent);\n  background: var(--pq-sh-bg2);\n  font-size: 11.5px;\n  font-weight: 700;\n  color: var(--pq-sh-text);\n}\n\n/* ── Product Rows: Collapsible Description & Interactive Buy Controls ── */\n.pq-shop-folded {\n  display: none !important;\n}\n\n.pq-shop-layout .pq-shop-name {\n  cursor: pointer;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout .pq-shop-name:is(:hover, :focus-visible) {\n    color: var(--pq-sh-accent);\n  }\n}\n\n.pq-shop-layout .pq-shop-name .whitespace-pre-line {\n  cursor: text;\n  display: flow-root;\n  color: var(--pq-sh-dim);\n  font-size: 11px;\n  font-weight: 400;\n  line-height: 1.5;\n  padding: 5px 7px;\n  margin-top: 4px;\n  border-radius: 2px;\n  border-left: 2px solid var(--pq-sh-border);\n  background: var(--pq-sh-inset);\n}\n\n/* Quantity Stepper, Quick Presets (10 / 100 / 50%) & Buy Button */\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) {\n  white-space: nowrap;\n  vertical-align: middle;\n  text-align: right;\n  padding-block: 3px;\n}\n\n.pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {\n  white-space: normal;\n  margin-top: 2px;\n  font-size: 10.5px;\n  line-height: 1.3;\n  color: var(--pq-sh-dim);\n}\n\n.pq-shop-layout button.pq-buy-step,\n.pq-shop-layout button.pq-buy-preset,\n.pq-shop-layout input.pq-buy-count,\n.pq-shop-layout .pq-buy-btn {\n  box-sizing: border-box;\n  height: 22px;\n  min-height: 22px;\n  line-height: 1.2;\n  vertical-align: middle;\n  margin: 0;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 2px;\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-text);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  box-shadow: none;\n}\n\n.pq-shop-layout button.pq-buy-step {\n  width: 22px;\n  min-width: 22px;\n  padding: 0;\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.pq-shop-layout button.pq-buy-preset {\n  padding: 0 5px;\n  min-width: 22px;\n  font-size: 10.5px;\n  color: var(--pq-sh-dim);\n  cursor: pointer;\n}\n\n.pq-shop-layout button.pq-buy-preset.is-half {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n}\n\n.pq-shop-layout button.pq-buy-preset.is-max {\n  border-color: var(--pq-sh-warn-bd);\n  background: var(--pq-sh-warn-bg);\n  color: var(--pq-sh-warn);\n}\n\n.pq-shop-layout button.pq-buy-store {\n  box-sizing: border-box;\n  height: 22px;\n  min-height: 22px;\n  line-height: 1.2;\n  vertical-align: middle;\n  margin: 0;\n  padding: 0 6px;\n  border: 1px solid var(--pq-sh-ok-bd);\n  border-radius: 2px;\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n  font-family: inherit;\n  font-size: 11px;\n  font-weight: 700;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.pq-shop-layout button.pq-buy-store[hidden] {\n  display: none !important;\n}\n\n.pq-shop-layout button.pq-buy-store:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.pq-shop-layout .pq-buy-btn.is-auto-store {\n  border-color: var(--pq-sh-ok-bd);\n  background: var(--pq-sh-ok-bg);\n  color: var(--pq-sh-ok);\n}\n\n.pq-shop-layout button.pq-buy-preset:disabled,\n.pq-shop-layout button.pq-buy-step:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.pq-shop-layout input.pq-buy-count {\n  width: 48px;\n  padding: 0 3px;\n  text-align: center;\n  background: var(--pq-sh-bg);\n  appearance: textfield;\n}\n\n.pq-shop-layout input.pq-buy-count:focus {\n  outline: none;\n  border-color: var(--pq-sh-accent-bd);\n}\n\n.pq-buy-count::-webkit-inner-spin-button,\n.pq-buy-count::-webkit-outer-spin-button {\n  appearance: none;\n  margin: 0;\n}\n\n.pq-shop-layout .pq-buy-btn {\n  margin-left: 3px;\n  padding: 0 8px;\n  min-width: 66px;\n  width: max-content;\n  white-space: nowrap;\n  border-color: var(--pq-sh-accent-bd);\n  background: var(--pq-sh-picked);\n  color: var(--pq-sh-accent);\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-shop-layout .pq-buy-btn:disabled {\n  opacity: 0.45;\n  border-color: var(--pq-sh-border);\n  background: var(--pq-sh-bg2);\n  color: var(--pq-sh-dim);\n  cursor: default;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout button.pq-buy-step:enabled:hover,\n  .pq-shop-layout button.pq-buy-preset:enabled:hover {\n    background: var(--pq-sh-hover);\n    border-color: var(--pq-sh-accent-bd);\n    color: var(--pq-sh-text);\n  }\n  .pq-shop-layout .pq-buy-btn:enabled:hover,\n  .pq-shop-layout button.pq-buy-store:enabled:hover {\n    filter: brightness(1.08);\n  }\n}\n\n/* ── Product Table -> Unified Card Grid & Compact List View ── */\n.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  clear: both;\n  display: block;\n  width: 100%;\n  container-type: inline-size;\n}\n\n.pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) > thead {\n  position: absolute;\n  clip-path: inset(50%);\n  width: 1px;\n  overflow: hidden;\n}\n\n/* Card View (default when NOT .pq-shop-compact) */\n.pq-shop-layout tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));\n  gap: 6px;\n  padding-block: 2px 6px;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n  display: grid;\n  grid-template-columns: 1fr auto;\n  grid-template-rows: auto auto auto;\n  gap: 4px 8px;\n  padding: 6px 8px;\n  background: var(--pq-sh-bg2);\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  font-variant-numeric: tabular-nums;\n  font-size: 12px;\n  min-width: 0;\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover, :focus-within) {\n    border-color: var(--pq-sh-accent-bd);\n    background: var(--pq-sh-hover);\n  }\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td {\n  width: auto;\n  padding: 0;\n  border: none;\n  background: transparent;\n  text-align: left;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  color: var(--pq-sh-text);\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n  grid-column: 1 / -1;\n  font-size: 12px;\n  font-weight: 600;\n}\n\n/* Price cell */\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {\n  font-size: 11.5px;\n  font-weight: 700;\n  color: #9c5f00;\n  white-space: nowrap;\n}\n\nhtml.night .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {\n  color: #f3c95b;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) s {\n  color: var(--pq-sh-dim);\n  font-weight: 400;\n  font-size: 10.5px;\n  margin-right: 4px;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2)::after {\n  content: \" z\";\n  font-size: 10.5px;\n  font-weight: 600;\n  opacity: 0.8;\n}\n\n/* Owned cell */\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3) {\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--pq-sh-dim);\n  white-space: nowrap;\n  text-align: right;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)::before {\n  content: \"持有 ×\";\n  color: var(--pq-sh-dim);\n  font-weight: 400;\n  font-size: 10.5px;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3).is-owned {\n  color: var(--pq-sh-ok);\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td[data-pq-label]::before {\n  content: attr(data-pq-label);\n  color: var(--pq-sh-dim);\n  margin-right: 5px;\n  font-size: 10.5px;\n  font-weight: 400;\n}\n\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)[data-pq-label]::before {\n  content: \"持有 ×\";\n  margin-right: 0;\n}\n\n/* Buy action cell */\n.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n  grid-column: 1 / -1;\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 3px;\n  padding-top: 6px;\n  border-top: 1px solid var(--pq-sh-border-soft);\n}\n\n.pq-shop-layout td:nth-child(4):last-child:has(> .pq-buy-count) > div {\n  flex-basis: 100%;\n  text-align: left;\n}\n\n.pq-shop-layout tbody:has(.pq-buy-count) > tr:not(:has(.pq-buy-count)) {\n  grid-column: 1 / -1;\n}\n\n/* ── Compact List View (清單 — matches Storage / Backpack rows) ── */\n.pq-shop-layout.pq-shop-compact tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {\n  grid-template-columns: minmax(0, 1fr);\n  gap: 0;\n  padding-block: 0;\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n  background: var(--pq-sh-bg2);\n  overflow: hidden;\n}\n\n.pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n  padding: 5px 8px;\n  border: 0;\n  border-bottom: 1px solid var(--pq-sh-border-soft);\n  border-radius: 0;\n  background: transparent;\n  gap: 3px 8px;\n  align-items: center;\n}\n\n.pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count):last-child {\n  border-bottom: 0;\n}\n\n.pq-shop-layout.pq-shop-compact tbody tr:nth-child(even):has(.pq-buy-count) {\n  background: color-mix(in srgb, var(--pq-sh-inset) 50%, transparent);\n}\n\n@media (hover: hover) and (pointer: fine) and (min-width: 781px) {\n  .pq-shop-layout.pq-shop-compact tbody tr:has(.pq-buy-count):is(:hover, :focus-within) {\n    background: var(--pq-sh-hover);\n  }\n}\n\n@container (min-width: 560px) {\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n    grid-template-columns: minmax(0, 1fr) auto auto;\n    grid-template-rows: auto auto;\n    align-items: center;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n    grid-column: 1 / 3;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n    grid-area: 1 / 3 / 3 / 4;\n    border: none;\n    padding: 0;\n    justify-content: flex-end;\n    text-align: right;\n  }\n  .pq-shop-layout.pq-shop-compact td:nth-child(4):last-child:has(> .pq-buy-count) > div {\n    text-align: right;\n  }\n}\n\n@container (min-width: 740px) {\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n    grid-template-columns: minmax(0, 1fr) minmax(90px, auto) minmax(52px, auto) minmax(365px, auto);\n    grid-template-rows: auto;\n    column-gap: 10px;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {\n    grid-column: 1;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {\n    text-align: right;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2)[data-pq-label]::before {\n    content: none;\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)[data-pq-label]::before {\n    content: \"×\";\n  }\n  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {\n    grid-area: 1 / 4;\n  }\n}\n\n/* ── UI2 Goods (ListDetail) Polish ── */\n.pq-shop-layout [role=\"listbox\"] [role=\"option\"] {\n  padding: 4px 7px;\n  border-radius: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-shop-layout div:has(> p.whitespace-pre-line):has(> div > .pq-buy-count) {\n  padding: 8px 10px;\n  background: var(--pq-sh-bg2);\n  border: 1px solid var(--pq-sh-border);\n  border-radius: 3px;\n}\n\n.pq-shop-layout div:has(> .pq-buy-count) {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 3px;\n}\n\n.pq-shop-layout div:has(> .pq-buy-count) > div {\n  flex-basis: 100%;\n  text-align: left;\n}\n\n/* ── Mobile / Short-Y Responsive Mode ── */\n@media (max-height: 560px), (max-width: 639px) {\n  .pq-store-wide,\n  .pq-store-wide.pq-store-multi-right {\n    height: auto !important;\n    max-height: none !important;\n    min-height: 0 !important;\n    overflow: visible !important;\n  }\n  .pq-store-wide > .pq-store,\n  .pq-store-wide > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar) {\n    position: static;\n    max-height: none;\n    overflow: visible;\n  }\n  .pq-sh-header {\n    padding: 4px 6px;\n    gap: 4px 6px;\n  }\n  .pq-sh-meter {\n    min-width: 120px;\n  }\n  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {\n    padding: 6px 7px;\n    gap: 4px 6px;\n  }\n}";
   document.head.append(style);
 })();
 
@@ -97,13 +97,19 @@
     const weightMatch = s.match(/負重\s*[：:]\s*([\d,.]+)\s*\/\s*([\d,.]+)\s*[（(]\s*(\d+(?:\.\d+)?)\s*%\s*[）)]/);
     const zenyText = zenyMatch ? zenyMatch[1] : "";
     const zeny = zenyText ? Number(zenyText.replace(/,/g, "")) : null;
+    const weightText = weightMatch ? weightMatch[1] : "";
+    const weightMaxText = weightMatch ? weightMatch[2] : "";
+    const weight = weightText ? Number(weightText.replace(/,/g, "")) : null;
+    const weightMax = weightMaxText ? Number(weightMaxText.replace(/,/g, "")) : null;
     return {
       zenyText,
       zeny: Number.isFinite(zeny) ? zeny : null,
       discount: discountMatch ? Number(discountMatch[1]) : 0,
       overcharge: overchargeMatch ? Number(overchargeMatch[1]) : 0,
-      weightText: weightMatch ? weightMatch[1] : "",
-      weightMaxText: weightMatch ? weightMatch[2] : "",
+      weightText,
+      weightMaxText,
+      weight: Number.isFinite(weight) ? weight : null,
+      weightMax: Number.isFinite(weightMax) ? weightMax : null,
       weightPercent: weightMatch ? Number(weightMatch[3]) : null,
     };
   }
@@ -113,6 +119,70 @@
     if (!m) return null;
     const n = Number(m[1].replace(/,/g, ""));
     return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : null;
+  }
+
+  function parseItemWeight(rawText) {
+    const m = String(rawText || "").match(/每個重\s*([\d,.]+)/);
+    if (!m) return null;
+    const w = Number(m[1].replace(/,/g, ""));
+    return Number.isFinite(w) && w >= 0 ? w : null;
+  }
+
+  function parseShopUnitPrice(rawText) {
+    const s = String(rawText || "");
+    const beforeZeny = s.match(/單價[\s\S]*?([\d,]+)\s*Zeny/i);
+    if (beforeZeny) {
+      const n = Number(beforeZeny[1].replace(/,/g, ""));
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    const nums = s.match(/[\d,]+/g);
+    if (!nums || !nums.length) return null;
+    const last = Number(nums[nums.length - 1].replace(/,/g, ""));
+    return Number.isFinite(last) && last > 0 ? last : null;
+  }
+
+  function computeMaxBuyByWeight({ weight, weightMax, eachWeight, zeny = null, unitPrice = null, maxQty = 30000, reserveZeny = 0 }) {
+    if (!Number.isFinite(weight) || !Number.isFinite(weightMax) || !Number.isFinite(eachWeight) || eachWeight < 0) {
+      return null;
+    }
+    const cap = Math.max(1, Math.floor(Number(maxQty) || 30000));
+    const curUnits = Math.round(weight * 10);
+    const maxUnits = Math.round(weightMax * 10);
+    const eachUnits = Math.round(eachWeight * 10);
+    const freeUnits = Math.max(0, maxUnits - curUnits);
+    const byWeight = eachUnits > 0 ? Math.floor(freeUnits / eachUnits) : cap;
+    const spendable = Number.isFinite(zeny) ? Math.max(0, Math.floor(zeny) - Math.max(0, Math.floor(reserveZeny || 0))) : null;
+    const byZeny = (spendable !== null && Number.isFinite(unitPrice) && unitPrice > 0)
+      ? Math.floor(spendable / unitPrice)
+      : cap;
+    const qty = Math.max(0, Math.min(cap, byWeight, byZeny));
+    return { qty, byWeight, byZeny, freeUnits, eachUnits };
+  }
+
+  function diffAddedInventoryItems(beforeInv, afterInv, itemId, maxTotalQty = Infinity) {
+    const targetId = Number(itemId);
+    const beforeByUid = new Map();
+    for (const st of (Array.isArray(beforeInv) ? beforeInv : [])) {
+      if (!st || Number(st.itemId) !== targetId || st.uid == null) continue;
+      beforeByUid.set(Number(st.uid), Math.floor(Number(st.qty) || 0));
+    }
+    const items = [];
+    let totalQty = 0;
+    const limit = Number.isFinite(maxTotalQty) ? Math.max(0, Math.floor(maxTotalQty)) : Infinity;
+    for (const st of (Array.isArray(afterInv) ? afterInv : [])) {
+      if (!st || Number(st.itemId) !== targetId || st.uid == null) continue;
+      const uid = Number(st.uid);
+      const afterQty = Math.floor(Number(st.qty) || 0);
+      const prevQty = beforeByUid.get(uid) || 0;
+      const delta = afterQty - prevQty;
+      if (delta <= 0) continue;
+      const take = Math.min(delta, limit - totalQty);
+      if (take <= 0) break;
+      items.push({ uid, qty: take });
+      totalQty += take;
+      if (totalQty >= limit) break;
+    }
+    return { items, totalQty };
   }
 
   function extractItemMetaFromText(nameText, idText) {
@@ -137,6 +207,10 @@
     groupMerchants,
     parseShopHeaderText,
     parseMaxBuy50,
+    parseItemWeight,
+    parseShopUnitPrice,
+    computeMaxBuyByWeight,
+    diffAddedInventoryItems,
     extractItemMetaFromText,
   };
   if (typeof module === "object" && module.exports) {
@@ -206,8 +280,262 @@
   }
 
   const viewKey = "pq-shop-view";
+  const autoStoreKey = "pq-shop-auto-store";
   let compact = true;
+  let autoStore = false;
   try { compact = localStorage.getItem(viewKey) !== "cards"; } catch {}
+  try { autoStore = sessionStorage.getItem(autoStoreKey) === "1"; } catch {}
+
+  const RETRYABLE_CODES = new Set([
+    "REVISION_CONFLICT",
+    "RATE_LIMITED",
+    "CONFLICT",
+    "LOCK_TIMEOUT",
+    "TRY_AGAIN",
+    "BUSY",
+  ]);
+  const bypassAutoStore = new WeakSet();
+  let busyAction = false;
+  let cachedCharName = "";
+  let cachedCharId = "";
+  let cachedStorageFees = null;
+  let statusText = "";
+  let statusTone = "ok";
+  let statusTimer = 0;
+
+  function detectCurrentCharName() {
+    const classicHeading = [...document.querySelectorAll("header b, nav b, .xp-title, [class*='char'] b")]
+      .map(el => (el.textContent || "").trim())
+      .find(s => s && s.length <= 24 && !/^(Zeny|商店|背包|倉庫|負重|等級|Lv)/i.test(s));
+    const ui2 = document.querySelector(
+      '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
+    );
+    const ui2Name = (ui2?.textContent || "").replace(/^[★☆✦✧✪✫✬✭✮✯]\s*/, "").trim();
+    if (ui2Name) return ui2Name;
+    const classicPanelName = [...document.querySelectorAll("fieldset.xp-group > legend")]
+      .map(el => (el.textContent || "").replace(/^[▶▼]\s*/, "").trim())
+      .map(s => {
+        const m = s.match(/^(.+?)\s*[（(]Lv\.?\s*\d+/);
+        return m ? m[1].trim() : "";
+      })
+      .find(Boolean);
+    return classicPanelName || classicHeading || "";
+  }
+
+  async function resolveCharId() {
+    const curName = detectCurrentCharName();
+    if (cachedCharId && (!curName || curName === cachedCharName)) return cachedCharId;
+    const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error("無法取得角色清單（HTTP " + res.status + "）");
+    const data = await res.json().catch(() => ({}));
+    const list = Array.isArray(data?.characters) ? data.characters : [];
+    const hit = (curName ? list.find(c => String(c?.name || "").trim() === curName) : null) || list[0];
+    if (!hit || hit.id == null) throw new Error("找不到目前登入的角色");
+    cachedCharId = String(hit.id);
+    cachedCharName = String(hit.name || curName || "").trim();
+    return cachedCharId;
+  }
+
+  async function fetchFreshSnapshot(cid) {
+    const res = await fetch("/api/characters/" + encodeURIComponent(cid) + "?deferCatchup=1", {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error("讀取角色狀態失敗（HTTP " + res.status + "）");
+    const data = await res.json().catch(() => ({}));
+    return data?.view?.snapshot || data?.snapshot || null;
+  }
+
+  async function ensureStorageFees() {
+    if (cachedStorageFees) return cachedStorageFees;
+    try {
+      const res = await fetch("/api/storage", { credentials: "same-origin", signal: AbortSignal.timeout(10000) });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      const fees = data?.storage?.fees || data?.fees || null;
+      if (fees && typeof fees === "object") {
+        cachedStorageFees = fees;
+        return cachedStorageFees;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function sendGameCommand(cid, command, { maxAttempts = 2 } = {}) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const commandId = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : Date.now() + "-" + Math.random().toString(16).slice(2);
+      const res = await fetch("/api/characters/" + encodeURIComponent(cid) + "/commands", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-ro-client": "1",
+          "x-ro-config-level": "11",
+        },
+        body: JSON.stringify({ commandId, command }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const raw = await res.text();
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch {}
+      if (res.ok) {
+        const view = body?.view && typeof body.view === "object" ? body.view : null;
+        const snap = view?.snapshot || body?.snapshot || null;
+        if (snap && typeof snap === "object") {
+          try {
+            window.postMessage({
+              source: "ro-vault-cmd-view",
+              characterId: cid,
+              view: view?.snapshot ? view : { snapshot: snap },
+            }, window.location.origin);
+          } catch {}
+        }
+        return body;
+      }
+      const code = body?.error?.code || ("HTTP_" + res.status);
+      const message = body?.error?.message || ("HTTP " + res.status);
+      if (attempt + 1 < maxAttempts && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
+        await new Promise(r => setTimeout(r, 450 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(message);
+    }
+    throw new Error("伺服器忙碌，請稍後再試");
+  }
+
+  function renderAllStatuses() {
+    for (const st of mounts.values()) {
+      const el = st.ui?.statusEl;
+      if (!el) continue;
+      if (!statusText) {
+        el.hidden = true;
+        el.textContent = "";
+      } else {
+        el.textContent = statusText;
+        el.className = "pq-sh-status is-" + (statusTone || "ok");
+        el.hidden = false;
+      }
+    }
+  }
+
+  function setStatus(msg, tone = "ok", ttlMs = 4500) {
+    statusText = msg || "";
+    statusTone = tone || "ok";
+    clearTimeout(statusTimer);
+    renderAllStatuses();
+    if (msg && ttlMs > 0) {
+      statusTimer = window.setTimeout(() => {
+        statusText = "";
+        renderAllStatuses();
+      }, ttlMs);
+    }
+  }
+
+  function refreshAllSteppers() {
+    for (const pair of steppers.values()) pair.refresh();
+  }
+
+  function setAutoStoreMode(next) {
+    autoStore = Boolean(next);
+    try { sessionStorage.setItem(autoStoreKey, autoStore ? "1" : "0"); } catch {}
+    if (autoStore) void ensureStorageFees();
+    for (const st of mounts.values()) st.renderAutoStore?.();
+    refreshAllSteppers();
+  }
+
+  async function executeBuyAndDeposit({ input, buyBtn, itemId, itemName, unitPrice }) {
+    if (busyAction) {
+      setStatus("正在執行上一筆買完送倉庫，請稍候…", "warn", 2500);
+      return;
+    }
+    const qty = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) : 1;
+    const min = Number(input.min || 1);
+    const max = Number(input.max || 30000);
+    if (!Number.isInteger(qty) || qty < min || qty > max) {
+      setStatus("購買數量必須介於 " + min + " 與 " + max.toLocaleString() + " 之間", "danger", 4000);
+      return;
+    }
+    if (!itemId) {
+      setStatus("無法辨識商品編號，請先手動購買後至倉庫存入", "danger", 4500);
+      return;
+    }
+    if (buyBtn.disabled) {
+      setStatus("目前 Zeny 不足或無法購買此商品", "danger", 3500);
+      return;
+    }
+
+    const label = itemName || ("#" + itemId);
+    busyAction = true;
+    refreshAllSteppers();
+    try {
+      setStatus("準備購買 " + label + " ×" + qty.toLocaleString() + " 並自動存倉…", "warn", 0);
+      const cid = await resolveCharId();
+      const [beforeSnap, fees] = await Promise.all([fetchFreshSnapshot(cid), ensureStorageFees()]);
+      if (!beforeSnap || !Array.isArray(beforeSnap.inventory)) {
+        throw new Error("無法讀取角色背包狀態");
+      }
+      if (beforeSnap.activity === "dead") {
+        setStatus("死亡狀態無法使用倉庫，已取消購買", "danger", 4500);
+        return;
+      }
+      const mapId = beforeSnap.mapId;
+      if (fees && mapId && fees[mapId] == null) {
+        setStatus("目前地圖沒有卡普拉倉庫服務，已取消買完送倉庫", "danger", 5000);
+        return;
+      }
+      const fee = fees && mapId && Number.isFinite(Number(fees[mapId])) ? Number(fees[mapId]) : 0;
+      const zeny = Number(beforeSnap.character?.zeny);
+      if (Number.isFinite(zeny) && Number.isFinite(unitPrice) && unitPrice > 0) {
+        const need = unitPrice * qty + fee;
+        if (zeny < need) {
+          setStatus("Zeny 不足支付商品與倉庫費（需 " + need.toLocaleString() + " z），已取消購買", "danger", 5000);
+          return;
+        }
+      }
+
+      const beforeInv = beforeSnap.inventory;
+      setStatus("正在購買 " + label + " ×" + qty.toLocaleString() + "…", "warn", 0);
+      bypassAutoStore.add(buyBtn);
+      try {
+        buyBtn.click();
+      } finally {
+        bypassAutoStore.delete(buyBtn);
+      }
+
+      // Wait for server buy command to commit and detect exact added stack(s)
+      let diff = { items: [], totalQty: 0 };
+      let prevQty = 0;
+      for (const waitMs of [240, 340, 460, 650, 900]) {
+        await new Promise(r => setTimeout(r, waitMs));
+        const afterSnap = await fetchFreshSnapshot(cid);
+        if (!afterSnap?.inventory) continue;
+        diff = diffAddedInventoryItems(beforeInv, afterSnap.inventory, itemId, qty);
+        if (diff.totalQty >= qty) break;
+        if (diff.totalQty > 0 && diff.totalQty === prevQty) break;
+        prevQty = diff.totalQty;
+      }
+
+      if (!diff.items.length || diff.totalQty <= 0) {
+        setStatus("購買未完成（可能背包滿格、超重或 Zeny 不足），已略過存倉", "danger", 5500);
+        return;
+      }
+
+      setStatus("已買到 " + label + " ×" + diff.totalQty.toLocaleString() + "，正在存入倉庫…", "warn", 0);
+      try {
+        await sendGameCommand(cid, { type: "storageDeposit", items: diff.items });
+        setStatus("已購買 " + label + " ×" + diff.totalQty.toLocaleString() + " 並存入倉庫", "ok", 4500);
+      } catch (depErr) {
+        setStatus("已購買 " + label + " ×" + diff.totalQty.toLocaleString() + "，但存倉失敗：" + (depErr?.message || depErr), "danger", 6500);
+      }
+    } catch (err) {
+      setStatus("買完送倉庫失敗：" + (err?.message || err), "danger", 5500);
+    } finally {
+      busyAction = false;
+      refreshAllSteppers();
+    }
+  }
 
   function createHeaderUI(root, kind, state) {
     const header = make("header", "", "pq-sh-header");
@@ -238,6 +566,11 @@
     bar.append(barFill);
     meter.append(meterLbl, bar);
 
+    const autoStoreBtn = button("買完送倉庫", () => {
+      setAutoStoreMode(!autoStore);
+    }, "pq-sh-btn is-toggle");
+    autoStoreBtn.title = "開啟後，點擊「買」將於購買完成後自動存入卡普拉倉庫";
+
     const view = make("span", "", "pq-sh-seg");
     view.setAttribute("role", "group");
     view.setAttribute("aria-label", "商品顯示模式");
@@ -261,8 +594,13 @@
       syncQuantities();
     }, "pq-sh-btn");
 
-    headR.append(meter, view, origBtn);
-    header.append(headL, headR);
+    const statusEl = make("div", "", "pq-sh-status");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    statusEl.hidden = true;
+
+    headR.append(meter, autoStoreBtn, view, origBtn);
+    header.append(headL, headR, statusEl);
 
     const restoreBar = make("div", "", "pq-sh-restore-bar");
     restoreBar.hidden = true;
@@ -278,7 +616,11 @@
     state.header = header;
     state.restoreBar = restoreBar;
     state.view = view;
-    state.ui = { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill, viewButtons };
+    state.ui = { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill, viewButtons, autoStoreBtn, statusEl };
+    state.renderAutoStore = () => {
+      autoStoreBtn.setAttribute("aria-pressed", String(autoStore));
+      autoStoreBtn.textContent = autoStore ? "✓ 買完送倉庫" : "買完送倉庫";
+    };
     state.renderView = () => {
       root.classList.toggle("pq-shop-compact", compact && !state.original);
       viewButtons.forEach((opt, i) => {
@@ -286,13 +628,16 @@
         opt.setAttribute("aria-pressed", String(active));
       });
     };
+    state.renderAutoStore();
     state.renderView();
+    renderAllStatuses();
   }
 
   function syncHeaderFromBalance(state) {
     if (!state.ui) return;
     const raw = state.balance ? text(state.balance) : "";
     const info = parseShopHeaderText(raw);
+    state.headerInfo = info;
     const { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill } = state.ui;
 
     if (info.zenyText) {
@@ -647,13 +992,20 @@
   }
 
   function syncViewVisibility(root, state, wide, current) {
-    if (!state.view) return;
-    if (state.original || (!wide && !current)) {
-      state.view.hidden = true;
-      return;
+    if (state.view) {
+      if (state.original || (!wide && !current)) {
+        state.view.hidden = true;
+      } else {
+        const hasTable = Boolean(root.querySelector('table td:nth-child(4) > input[type="number"][aria-label$="購買數量"]'));
+        state.view.hidden = !hasTable;
+      }
     }
-    const hasTable = Boolean(root.querySelector('table td:nth-child(4) > input[type="number"][aria-label$="購買數量"]'));
-    state.view.hidden = !hasTable;
+    if (state.ui?.autoStoreBtn) {
+      const showAuto = !state.original && (wide || Boolean(current)) && (
+        state.kind === "square" || state.kind === "town" || Boolean(root.querySelector(quantitySelector))
+      );
+      state.ui.autoStoreBtn.hidden = !showAuto;
+    }
   }
 
   function syncHeaderState(root, state) {
@@ -764,12 +1116,18 @@
       delete pair.metaHost.dataset.pqItemId;
       delete pair.metaHost.dataset.pqItemName;
     }
-    if (pair.buyBtn) pair.buyBtn.classList.remove("pq-buy-btn");
+    if (pair.buyBtn) {
+      pair.buyBtn.classList.remove("pq-buy-btn", "is-auto-store");
+      if (pair.onBuyCapture) pair.buyBtn.removeEventListener("click", pair.onBuyCapture, true);
+      if (pair.origBuyTitle === null) pair.buyBtn.removeAttribute("title");
+      else pair.buyBtn.setAttribute("title", pair.origBuyTitle);
+    }
     pair.detail?.();
     pair.minus.remove();
     pair.plus.remove();
     for (const btn of pair.presets) btn.remove();
-    input.removeEventListener("input", pair.refresh);
+    pair.buyStoreBtn?.remove();
+    input.removeEventListener("input", pair.onInput || pair.refresh);
     input.classList.remove("pq-buy-count");
     steppers.delete(input);
   }
@@ -796,6 +1154,7 @@
           const next = Math.min(max(), Math.max(min(), Math.floor(value)));
           setInputValue(input, next);
           refresh();
+          requestAnimationFrame(refresh);
         };
         const change = delta => {
           const currentVal = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) : min();
@@ -803,7 +1162,72 @@
         };
 
         const buyBtn = input.nextElementSibling?.tagName === "BUTTON" ? input.nextElementSibling : null;
+        const origBuyTitle = buyBtn ? buyBtn.getAttribute("title") : null;
         if (buyBtn) buyBtn.classList.add("pq-buy-btn");
+
+        const row = input.closest("tr");
+        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement
+          ? [row.cells[1], row.cells[2]] : [];
+        labels.forEach((cell, i) => {
+          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
+        });
+        const priceCell = labels[0] || null;
+        const ownedCell = labels[1] || null;
+
+        // Extract item ID & clean name for right-click context menu and buy-to-storage
+        const metaHost = row || input.parentElement?.parentElement || null;
+        const nameSource = row ? row.cells[0] : metaHost?.firstElementChild;
+        const idSmall = nameSource?.querySelector("small") || null;
+        if (idSmall && /^#\s*\d+$/.test(text(idSmall))) {
+          idSmall.classList.add("pq-sh-item-id-hidden");
+        }
+        let itemMeta = { itemId: null, itemName: "" };
+        if (metaHost && nameSource) {
+          const clone = nameSource.cloneNode(true);
+          clone.querySelectorAll(".whitespace-pre-line").forEach(n => n.remove());
+          itemMeta = extractItemMetaFromText(text(clone), idSmall ? text(idSmall) : "");
+          if (itemMeta.itemId) metaHost.dataset.pqItemId = String(itemMeta.itemId);
+          if (itemMeta.itemName) metaHost.dataset.pqItemName = itemMeta.itemName;
+        }
+
+        const weightDiv = () => input.parentElement?.querySelector(":scope > div");
+        const readUnitPrice = () => {
+          if (priceCell) {
+            const p = parseShopUnitPrice(text(priceCell));
+            if (p) return p;
+          }
+          if (metaHost && !row) {
+            const priceP = [...metaHost.children].find(el => el.tagName === "P" && /單價/.test(text(el)));
+            if (priceP) {
+              const p = parseShopUnitPrice(text(priceP));
+              if (p) return p;
+            }
+          }
+          if (buyBtn) {
+            const m = text(buyBtn).match(/（\s*([\d,]+)\s*）/);
+            const q = Math.max(1, Math.floor(input.valueAsNumber || 1));
+            if (m) {
+              const total = Number(m[1].replace(/,/g, ""));
+              if (Number.isFinite(total) && total > 0) return Math.round(total / q);
+            }
+          }
+          return null;
+        };
+
+        const computeMaxInfo = () => {
+          const h = state.headerInfo || parseShopHeaderText(state.balance ? text(state.balance) : "");
+          const eachWeight = parseItemWeight(text(weightDiv()));
+          const unitPrice = readUnitPrice();
+          return computeMaxBuyByWeight({
+            weight: h.weight,
+            weightMax: h.weightMax,
+            eachWeight,
+            zeny: h.zeny,
+            unitPrice,
+            maxQty: max(),
+            reserveZeny: autoStore ? 100 : 0,
+          });
+        };
 
         const minus = button("−", () => change(-1), "pq-buy-step");
         const plus = button("+", () => change(1), "pq-buy-step");
@@ -816,35 +1240,40 @@
           if (n && n > 0) setQty(n);
         }, "pq-buy-preset is-half");
         p50.title = "設為 50% 負重內最多可買數量";
+        const pMax = button("滿重", () => {
+          const info = computeMaxInfo();
+          if (info && info.qty > 0) setQty(info.qty);
+        }, "pq-buy-preset is-max");
+        pMax.title = "設為最大負重內最多可買數量";
 
-        const presets = [p10, p100, p50];
-        const weightDiv = () => input.parentElement?.querySelector(":scope > div");
+        const triggerBuyStore = () => {
+          if (!buyBtn) return;
+          void executeBuyAndDeposit({
+            input,
+            buyBtn,
+            itemId: itemMeta.itemId,
+            itemName: itemMeta.itemName,
+            unitPrice: readUnitPrice(),
+          });
+        };
 
-        const row = input.closest("tr");
-        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement
-          ? [row.cells[1], row.cells[2]] : [];
-        labels.forEach((cell, i) => {
-          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
-        });
-        const ownedCell = labels[1] || null;
+        const buyStoreBtn = buyBtn ? button("買+存", triggerBuyStore, "pq-buy-store") : null;
+        if (buyStoreBtn) buyStoreBtn.title = "購買後直接存入卡普拉倉庫";
 
-        // Extract item ID & clean name for right-click context menu and hide raw #id text
-        const metaHost = row || input.parentElement?.parentElement || null;
-        const nameSource = row ? row.cells[0] : metaHost?.firstElementChild;
-        const idSmall = nameSource?.querySelector("small") || null;
-        if (idSmall && /^#\s*\d+$/.test(text(idSmall))) {
-          idSmall.classList.add("pq-sh-item-id-hidden");
+        const onBuyCapture = buyBtn ? event => {
+          if (!autoStore || bypassAutoStore.has(buyBtn)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          triggerBuyStore();
+        } : null;
+        if (buyBtn && onBuyCapture) {
+          buyBtn.addEventListener("click", onBuyCapture, true);
         }
-        if (metaHost && nameSource) {
-          const clone = nameSource.cloneNode(true);
-          clone.querySelectorAll(".whitespace-pre-line").forEach(n => n.remove());
-          const meta = extractItemMetaFromText(text(clone), idSmall ? text(idSmall) : "");
-          if (meta.itemId) metaHost.dataset.pqItemId = String(meta.itemId);
-          if (meta.itemName) metaHost.dataset.pqItemName = meta.itemName;
-        }
+
+        const presets = [p10, p100, p50, pMax];
 
         function refresh() {
-          const locked = input.disabled || input.readOnly;
+          const locked = input.disabled || input.readOnly || busyAction;
           const label = input.getAttribute("aria-label") || "";
           minus.setAttribute("aria-label", "減少" + label);
           plus.setAttribute("aria-label", "增加" + label);
@@ -862,6 +1291,31 @@
             p50.title = max50 > 0 ? "50% 負重內最多可買 " + max50.toLocaleString() + " 個" : "目前負重已達 50% 以上";
           }
 
+          const maxInfo = computeMaxInfo();
+          if (!maxInfo) {
+            pMax.hidden = true;
+          } else {
+            pMax.hidden = false;
+            pMax.disabled = locked || maxInfo.qty <= 0;
+            if (maxInfo.qty > 0) {
+              pMax.title = "最大負重內最多可買 " + maxInfo.qty.toLocaleString() + " 個" +
+                (maxInfo.eachUnits > 0 ? "（負重上限 " + maxInfo.byWeight.toLocaleString() + "）" : "（0 重量，依金額上限）");
+            } else {
+              pMax.title = maxInfo.byWeight <= 0 ? "剩餘負重不足以再買 1 個" : "目前 Zeny 不足以再買 1 個";
+            }
+          }
+
+          if (buyBtn) {
+            buyBtn.classList.toggle("is-auto-store", autoStore);
+            if (autoStore) buyBtn.title = "買完送倉庫模式已開啟：點擊將購買並自動存倉";
+            else if (origBuyTitle === null) buyBtn.removeAttribute("title");
+            else buyBtn.setAttribute("title", origBuyTitle);
+          }
+          if (buyStoreBtn) {
+            buyStoreBtn.hidden = autoStore;
+            buyStoreBtn.disabled = locked || Boolean(buyBtn?.disabled) || !itemMeta.itemId;
+          }
+
           if (ownedCell) {
             const ownedNum = Number(text(ownedCell).replace(/,/g, ""));
             ownedCell.classList.toggle("is-owned", Number.isFinite(ownedNum) && ownedNum > 0);
@@ -870,8 +1324,13 @@
 
         input.classList.add("pq-buy-count");
         input.before(minus);
-        input.after(plus, p10, p100, p50);
-        input.addEventListener("input", refresh);
+        input.after(plus, p10, p100, p50, pMax);
+        if (buyBtn && buyStoreBtn) buyBtn.after(buyStoreBtn);
+        const onInput = () => {
+          refresh();
+          requestAnimationFrame(refresh);
+        };
+        input.addEventListener("input", onInput);
         steppers.set(input, {
           root,
           labels,
@@ -879,10 +1338,14 @@
           idSmall: idSmall && /^#\s*\d+$/.test(text(idSmall)) ? idSmall : null,
           metaHost,
           buyBtn,
+          origBuyTitle,
+          onBuyCapture,
+          buyStoreBtn,
           minus,
           plus,
           presets,
           refresh,
+          onInput,
           detail: attachDescription(input),
         });
         refresh();

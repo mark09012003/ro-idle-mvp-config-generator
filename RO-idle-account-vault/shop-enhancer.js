@@ -77,13 +77,19 @@
     const weightMatch = s.match(/負重\s*[：:]\s*([\d,.]+)\s*\/\s*([\d,.]+)\s*[（(]\s*(\d+(?:\.\d+)?)\s*%\s*[）)]/);
     const zenyText = zenyMatch ? zenyMatch[1] : "";
     const zeny = zenyText ? Number(zenyText.replace(/,/g, "")) : null;
+    const weightText = weightMatch ? weightMatch[1] : "";
+    const weightMaxText = weightMatch ? weightMatch[2] : "";
+    const weight = weightText ? Number(weightText.replace(/,/g, "")) : null;
+    const weightMax = weightMaxText ? Number(weightMaxText.replace(/,/g, "")) : null;
     return {
       zenyText,
       zeny: Number.isFinite(zeny) ? zeny : null,
       discount: discountMatch ? Number(discountMatch[1]) : 0,
       overcharge: overchargeMatch ? Number(overchargeMatch[1]) : 0,
-      weightText: weightMatch ? weightMatch[1] : "",
-      weightMaxText: weightMatch ? weightMatch[2] : "",
+      weightText,
+      weightMaxText,
+      weight: Number.isFinite(weight) ? weight : null,
+      weightMax: Number.isFinite(weightMax) ? weightMax : null,
       weightPercent: weightMatch ? Number(weightMatch[3]) : null,
     };
   }
@@ -93,6 +99,70 @@
     if (!m) return null;
     const n = Number(m[1].replace(/,/g, ""));
     return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : null;
+  }
+
+  function parseItemWeight(rawText) {
+    const m = String(rawText || "").match(/每個重\s*([\d,.]+)/);
+    if (!m) return null;
+    const w = Number(m[1].replace(/,/g, ""));
+    return Number.isFinite(w) && w >= 0 ? w : null;
+  }
+
+  function parseShopUnitPrice(rawText) {
+    const s = String(rawText || "");
+    const beforeZeny = s.match(/單價[\s\S]*?([\d,]+)\s*Zeny/i);
+    if (beforeZeny) {
+      const n = Number(beforeZeny[1].replace(/,/g, ""));
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    const nums = s.match(/[\d,]+/g);
+    if (!nums || !nums.length) return null;
+    const last = Number(nums[nums.length - 1].replace(/,/g, ""));
+    return Number.isFinite(last) && last > 0 ? last : null;
+  }
+
+  function computeMaxBuyByWeight({ weight, weightMax, eachWeight, zeny = null, unitPrice = null, maxQty = 30000, reserveZeny = 0 }) {
+    if (!Number.isFinite(weight) || !Number.isFinite(weightMax) || !Number.isFinite(eachWeight) || eachWeight < 0) {
+      return null;
+    }
+    const cap = Math.max(1, Math.floor(Number(maxQty) || 30000));
+    const curUnits = Math.round(weight * 10);
+    const maxUnits = Math.round(weightMax * 10);
+    const eachUnits = Math.round(eachWeight * 10);
+    const freeUnits = Math.max(0, maxUnits - curUnits);
+    const byWeight = eachUnits > 0 ? Math.floor(freeUnits / eachUnits) : cap;
+    const spendable = Number.isFinite(zeny) ? Math.max(0, Math.floor(zeny) - Math.max(0, Math.floor(reserveZeny || 0))) : null;
+    const byZeny = (spendable !== null && Number.isFinite(unitPrice) && unitPrice > 0)
+      ? Math.floor(spendable / unitPrice)
+      : cap;
+    const qty = Math.max(0, Math.min(cap, byWeight, byZeny));
+    return { qty, byWeight, byZeny, freeUnits, eachUnits };
+  }
+
+  function diffAddedInventoryItems(beforeInv, afterInv, itemId, maxTotalQty = Infinity) {
+    const targetId = Number(itemId);
+    const beforeByUid = new Map();
+    for (const st of (Array.isArray(beforeInv) ? beforeInv : [])) {
+      if (!st || Number(st.itemId) !== targetId || st.uid == null) continue;
+      beforeByUid.set(Number(st.uid), Math.floor(Number(st.qty) || 0));
+    }
+    const items = [];
+    let totalQty = 0;
+    const limit = Number.isFinite(maxTotalQty) ? Math.max(0, Math.floor(maxTotalQty)) : Infinity;
+    for (const st of (Array.isArray(afterInv) ? afterInv : [])) {
+      if (!st || Number(st.itemId) !== targetId || st.uid == null) continue;
+      const uid = Number(st.uid);
+      const afterQty = Math.floor(Number(st.qty) || 0);
+      const prevQty = beforeByUid.get(uid) || 0;
+      const delta = afterQty - prevQty;
+      if (delta <= 0) continue;
+      const take = Math.min(delta, limit - totalQty);
+      if (take <= 0) break;
+      items.push({ uid, qty: take });
+      totalQty += take;
+      if (totalQty >= limit) break;
+    }
+    return { items, totalQty };
   }
 
   function extractItemMetaFromText(nameText, idText) {
@@ -117,6 +187,10 @@
     groupMerchants,
     parseShopHeaderText,
     parseMaxBuy50,
+    parseItemWeight,
+    parseShopUnitPrice,
+    computeMaxBuyByWeight,
+    diffAddedInventoryItems,
     extractItemMetaFromText,
   };
   if (typeof module === "object" && module.exports) {
@@ -186,8 +260,262 @@
   }
 
   const viewKey = "pq-shop-view";
+  const autoStoreKey = "pq-shop-auto-store";
   let compact = true;
+  let autoStore = false;
   try { compact = localStorage.getItem(viewKey) !== "cards"; } catch {}
+  try { autoStore = sessionStorage.getItem(autoStoreKey) === "1"; } catch {}
+
+  const RETRYABLE_CODES = new Set([
+    "REVISION_CONFLICT",
+    "RATE_LIMITED",
+    "CONFLICT",
+    "LOCK_TIMEOUT",
+    "TRY_AGAIN",
+    "BUSY",
+  ]);
+  const bypassAutoStore = new WeakSet();
+  let busyAction = false;
+  let cachedCharName = "";
+  let cachedCharId = "";
+  let cachedStorageFees = null;
+  let statusText = "";
+  let statusTone = "ok";
+  let statusTimer = 0;
+
+  function detectCurrentCharName() {
+    const classicHeading = [...document.querySelectorAll("header b, nav b, .xp-title, [class*='char'] b")]
+      .map(el => (el.textContent || "").trim())
+      .find(s => s && s.length <= 24 && !/^(Zeny|商店|背包|倉庫|負重|等級|Lv)/i.test(s));
+    const ui2 = document.querySelector(
+      '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
+    );
+    const ui2Name = (ui2?.textContent || "").replace(/^[★☆✦✧✪✫✬✭✮✯]\s*/, "").trim();
+    if (ui2Name) return ui2Name;
+    const classicPanelName = [...document.querySelectorAll("fieldset.xp-group > legend")]
+      .map(el => (el.textContent || "").replace(/^[▶▼]\s*/, "").trim())
+      .map(s => {
+        const m = s.match(/^(.+?)\s*[（(]Lv\.?\s*\d+/);
+        return m ? m[1].trim() : "";
+      })
+      .find(Boolean);
+    return classicPanelName || classicHeading || "";
+  }
+
+  async function resolveCharId() {
+    const curName = detectCurrentCharName();
+    if (cachedCharId && (!curName || curName === cachedCharName)) return cachedCharId;
+    const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error("無法取得角色清單（HTTP " + res.status + "）");
+    const data = await res.json().catch(() => ({}));
+    const list = Array.isArray(data?.characters) ? data.characters : [];
+    const hit = (curName ? list.find(c => String(c?.name || "").trim() === curName) : null) || list[0];
+    if (!hit || hit.id == null) throw new Error("找不到目前登入的角色");
+    cachedCharId = String(hit.id);
+    cachedCharName = String(hit.name || curName || "").trim();
+    return cachedCharId;
+  }
+
+  async function fetchFreshSnapshot(cid) {
+    const res = await fetch("/api/characters/" + encodeURIComponent(cid) + "?deferCatchup=1", {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error("讀取角色狀態失敗（HTTP " + res.status + "）");
+    const data = await res.json().catch(() => ({}));
+    return data?.view?.snapshot || data?.snapshot || null;
+  }
+
+  async function ensureStorageFees() {
+    if (cachedStorageFees) return cachedStorageFees;
+    try {
+      const res = await fetch("/api/storage", { credentials: "same-origin", signal: AbortSignal.timeout(10000) });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      const fees = data?.storage?.fees || data?.fees || null;
+      if (fees && typeof fees === "object") {
+        cachedStorageFees = fees;
+        return cachedStorageFees;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function sendGameCommand(cid, command, { maxAttempts = 2 } = {}) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const commandId = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : Date.now() + "-" + Math.random().toString(16).slice(2);
+      const res = await fetch("/api/characters/" + encodeURIComponent(cid) + "/commands", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-ro-client": "1",
+          "x-ro-config-level": "11",
+        },
+        body: JSON.stringify({ commandId, command }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const raw = await res.text();
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch {}
+      if (res.ok) {
+        const view = body?.view && typeof body.view === "object" ? body.view : null;
+        const snap = view?.snapshot || body?.snapshot || null;
+        if (snap && typeof snap === "object") {
+          try {
+            window.postMessage({
+              source: "ro-vault-cmd-view",
+              characterId: cid,
+              view: view?.snapshot ? view : { snapshot: snap },
+            }, window.location.origin);
+          } catch {}
+        }
+        return body;
+      }
+      const code = body?.error?.code || ("HTTP_" + res.status);
+      const message = body?.error?.message || ("HTTP " + res.status);
+      if (attempt + 1 < maxAttempts && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
+        await new Promise(r => setTimeout(r, 450 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(message);
+    }
+    throw new Error("伺服器忙碌，請稍後再試");
+  }
+
+  function renderAllStatuses() {
+    for (const st of mounts.values()) {
+      const el = st.ui?.statusEl;
+      if (!el) continue;
+      if (!statusText) {
+        el.hidden = true;
+        el.textContent = "";
+      } else {
+        el.textContent = statusText;
+        el.className = "pq-sh-status is-" + (statusTone || "ok");
+        el.hidden = false;
+      }
+    }
+  }
+
+  function setStatus(msg, tone = "ok", ttlMs = 4500) {
+    statusText = msg || "";
+    statusTone = tone || "ok";
+    clearTimeout(statusTimer);
+    renderAllStatuses();
+    if (msg && ttlMs > 0) {
+      statusTimer = window.setTimeout(() => {
+        statusText = "";
+        renderAllStatuses();
+      }, ttlMs);
+    }
+  }
+
+  function refreshAllSteppers() {
+    for (const pair of steppers.values()) pair.refresh();
+  }
+
+  function setAutoStoreMode(next) {
+    autoStore = Boolean(next);
+    try { sessionStorage.setItem(autoStoreKey, autoStore ? "1" : "0"); } catch {}
+    if (autoStore) void ensureStorageFees();
+    for (const st of mounts.values()) st.renderAutoStore?.();
+    refreshAllSteppers();
+  }
+
+  async function executeBuyAndDeposit({ input, buyBtn, itemId, itemName, unitPrice }) {
+    if (busyAction) {
+      setStatus("正在執行上一筆買完送倉庫，請稍候…", "warn", 2500);
+      return;
+    }
+    const qty = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) : 1;
+    const min = Number(input.min || 1);
+    const max = Number(input.max || 30000);
+    if (!Number.isInteger(qty) || qty < min || qty > max) {
+      setStatus("購買數量必須介於 " + min + " 與 " + max.toLocaleString() + " 之間", "danger", 4000);
+      return;
+    }
+    if (!itemId) {
+      setStatus("無法辨識商品編號，請先手動購買後至倉庫存入", "danger", 4500);
+      return;
+    }
+    if (buyBtn.disabled) {
+      setStatus("目前 Zeny 不足或無法購買此商品", "danger", 3500);
+      return;
+    }
+
+    const label = itemName || ("#" + itemId);
+    busyAction = true;
+    refreshAllSteppers();
+    try {
+      setStatus("準備購買 " + label + " ×" + qty.toLocaleString() + " 並自動存倉…", "warn", 0);
+      const cid = await resolveCharId();
+      const [beforeSnap, fees] = await Promise.all([fetchFreshSnapshot(cid), ensureStorageFees()]);
+      if (!beforeSnap || !Array.isArray(beforeSnap.inventory)) {
+        throw new Error("無法讀取角色背包狀態");
+      }
+      if (beforeSnap.activity === "dead") {
+        setStatus("死亡狀態無法使用倉庫，已取消購買", "danger", 4500);
+        return;
+      }
+      const mapId = beforeSnap.mapId;
+      if (fees && mapId && fees[mapId] == null) {
+        setStatus("目前地圖沒有卡普拉倉庫服務，已取消買完送倉庫", "danger", 5000);
+        return;
+      }
+      const fee = fees && mapId && Number.isFinite(Number(fees[mapId])) ? Number(fees[mapId]) : 0;
+      const zeny = Number(beforeSnap.character?.zeny);
+      if (Number.isFinite(zeny) && Number.isFinite(unitPrice) && unitPrice > 0) {
+        const need = unitPrice * qty + fee;
+        if (zeny < need) {
+          setStatus("Zeny 不足支付商品與倉庫費（需 " + need.toLocaleString() + " z），已取消購買", "danger", 5000);
+          return;
+        }
+      }
+
+      const beforeInv = beforeSnap.inventory;
+      setStatus("正在購買 " + label + " ×" + qty.toLocaleString() + "…", "warn", 0);
+      bypassAutoStore.add(buyBtn);
+      try {
+        buyBtn.click();
+      } finally {
+        bypassAutoStore.delete(buyBtn);
+      }
+
+      // Wait for server buy command to commit and detect exact added stack(s)
+      let diff = { items: [], totalQty: 0 };
+      let prevQty = 0;
+      for (const waitMs of [240, 340, 460, 650, 900]) {
+        await new Promise(r => setTimeout(r, waitMs));
+        const afterSnap = await fetchFreshSnapshot(cid);
+        if (!afterSnap?.inventory) continue;
+        diff = diffAddedInventoryItems(beforeInv, afterSnap.inventory, itemId, qty);
+        if (diff.totalQty >= qty) break;
+        if (diff.totalQty > 0 && diff.totalQty === prevQty) break;
+        prevQty = diff.totalQty;
+      }
+
+      if (!diff.items.length || diff.totalQty <= 0) {
+        setStatus("購買未完成（可能背包滿格、超重或 Zeny 不足），已略過存倉", "danger", 5500);
+        return;
+      }
+
+      setStatus("已買到 " + label + " ×" + diff.totalQty.toLocaleString() + "，正在存入倉庫…", "warn", 0);
+      try {
+        await sendGameCommand(cid, { type: "storageDeposit", items: diff.items });
+        setStatus("已購買 " + label + " ×" + diff.totalQty.toLocaleString() + " 並存入倉庫", "ok", 4500);
+      } catch (depErr) {
+        setStatus("已購買 " + label + " ×" + diff.totalQty.toLocaleString() + "，但存倉失敗：" + (depErr?.message || depErr), "danger", 6500);
+      }
+    } catch (err) {
+      setStatus("買完送倉庫失敗：" + (err?.message || err), "danger", 5500);
+    } finally {
+      busyAction = false;
+      refreshAllSteppers();
+    }
+  }
 
   function createHeaderUI(root, kind, state) {
     const header = make("header", "", "pq-sh-header");
@@ -218,6 +546,11 @@
     bar.append(barFill);
     meter.append(meterLbl, bar);
 
+    const autoStoreBtn = button("買完送倉庫", () => {
+      setAutoStoreMode(!autoStore);
+    }, "pq-sh-btn is-toggle");
+    autoStoreBtn.title = "開啟後，點擊「買」將於購買完成後自動存入卡普拉倉庫";
+
     const view = make("span", "", "pq-sh-seg");
     view.setAttribute("role", "group");
     view.setAttribute("aria-label", "商品顯示模式");
@@ -241,8 +574,13 @@
       syncQuantities();
     }, "pq-sh-btn");
 
-    headR.append(meter, view, origBtn);
-    header.append(headL, headR);
+    const statusEl = make("div", "", "pq-sh-status");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    statusEl.hidden = true;
+
+    headR.append(meter, autoStoreBtn, view, origBtn);
+    header.append(headL, headR, statusEl);
 
     const restoreBar = make("div", "", "pq-sh-restore-bar");
     restoreBar.hidden = true;
@@ -258,7 +596,11 @@
     state.header = header;
     state.restoreBar = restoreBar;
     state.view = view;
-    state.ui = { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill, viewButtons };
+    state.ui = { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill, viewButtons, autoStoreBtn, statusEl };
+    state.renderAutoStore = () => {
+      autoStoreBtn.setAttribute("aria-pressed", String(autoStore));
+      autoStoreBtn.textContent = autoStore ? "✓ 買完送倉庫" : "買完送倉庫";
+    };
     state.renderView = () => {
       root.classList.toggle("pq-shop-compact", compact && !state.original);
       viewButtons.forEach((opt, i) => {
@@ -266,13 +608,16 @@
         opt.setAttribute("aria-pressed", String(active));
       });
     };
+    state.renderAutoStore();
     state.renderView();
+    renderAllStatuses();
   }
 
   function syncHeaderFromBalance(state) {
     if (!state.ui) return;
     const raw = state.balance ? text(state.balance) : "";
     const info = parseShopHeaderText(raw);
+    state.headerInfo = info;
     const { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill } = state.ui;
 
     if (info.zenyText) {
@@ -627,13 +972,20 @@
   }
 
   function syncViewVisibility(root, state, wide, current) {
-    if (!state.view) return;
-    if (state.original || (!wide && !current)) {
-      state.view.hidden = true;
-      return;
+    if (state.view) {
+      if (state.original || (!wide && !current)) {
+        state.view.hidden = true;
+      } else {
+        const hasTable = Boolean(root.querySelector('table td:nth-child(4) > input[type="number"][aria-label$="購買數量"]'));
+        state.view.hidden = !hasTable;
+      }
     }
-    const hasTable = Boolean(root.querySelector('table td:nth-child(4) > input[type="number"][aria-label$="購買數量"]'));
-    state.view.hidden = !hasTable;
+    if (state.ui?.autoStoreBtn) {
+      const showAuto = !state.original && (wide || Boolean(current)) && (
+        state.kind === "square" || state.kind === "town" || Boolean(root.querySelector(quantitySelector))
+      );
+      state.ui.autoStoreBtn.hidden = !showAuto;
+    }
   }
 
   function syncHeaderState(root, state) {
@@ -744,12 +1096,18 @@
       delete pair.metaHost.dataset.pqItemId;
       delete pair.metaHost.dataset.pqItemName;
     }
-    if (pair.buyBtn) pair.buyBtn.classList.remove("pq-buy-btn");
+    if (pair.buyBtn) {
+      pair.buyBtn.classList.remove("pq-buy-btn", "is-auto-store");
+      if (pair.onBuyCapture) pair.buyBtn.removeEventListener("click", pair.onBuyCapture, true);
+      if (pair.origBuyTitle === null) pair.buyBtn.removeAttribute("title");
+      else pair.buyBtn.setAttribute("title", pair.origBuyTitle);
+    }
     pair.detail?.();
     pair.minus.remove();
     pair.plus.remove();
     for (const btn of pair.presets) btn.remove();
-    input.removeEventListener("input", pair.refresh);
+    pair.buyStoreBtn?.remove();
+    input.removeEventListener("input", pair.onInput || pair.refresh);
     input.classList.remove("pq-buy-count");
     steppers.delete(input);
   }
@@ -776,6 +1134,7 @@
           const next = Math.min(max(), Math.max(min(), Math.floor(value)));
           setInputValue(input, next);
           refresh();
+          requestAnimationFrame(refresh);
         };
         const change = delta => {
           const currentVal = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) : min();
@@ -783,7 +1142,72 @@
         };
 
         const buyBtn = input.nextElementSibling?.tagName === "BUTTON" ? input.nextElementSibling : null;
+        const origBuyTitle = buyBtn ? buyBtn.getAttribute("title") : null;
         if (buyBtn) buyBtn.classList.add("pq-buy-btn");
+
+        const row = input.closest("tr");
+        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement
+          ? [row.cells[1], row.cells[2]] : [];
+        labels.forEach((cell, i) => {
+          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
+        });
+        const priceCell = labels[0] || null;
+        const ownedCell = labels[1] || null;
+
+        // Extract item ID & clean name for right-click context menu and buy-to-storage
+        const metaHost = row || input.parentElement?.parentElement || null;
+        const nameSource = row ? row.cells[0] : metaHost?.firstElementChild;
+        const idSmall = nameSource?.querySelector("small") || null;
+        if (idSmall && /^#\s*\d+$/.test(text(idSmall))) {
+          idSmall.classList.add("pq-sh-item-id-hidden");
+        }
+        let itemMeta = { itemId: null, itemName: "" };
+        if (metaHost && nameSource) {
+          const clone = nameSource.cloneNode(true);
+          clone.querySelectorAll(".whitespace-pre-line").forEach(n => n.remove());
+          itemMeta = extractItemMetaFromText(text(clone), idSmall ? text(idSmall) : "");
+          if (itemMeta.itemId) metaHost.dataset.pqItemId = String(itemMeta.itemId);
+          if (itemMeta.itemName) metaHost.dataset.pqItemName = itemMeta.itemName;
+        }
+
+        const weightDiv = () => input.parentElement?.querySelector(":scope > div");
+        const readUnitPrice = () => {
+          if (priceCell) {
+            const p = parseShopUnitPrice(text(priceCell));
+            if (p) return p;
+          }
+          if (metaHost && !row) {
+            const priceP = [...metaHost.children].find(el => el.tagName === "P" && /單價/.test(text(el)));
+            if (priceP) {
+              const p = parseShopUnitPrice(text(priceP));
+              if (p) return p;
+            }
+          }
+          if (buyBtn) {
+            const m = text(buyBtn).match(/（\s*([\d,]+)\s*）/);
+            const q = Math.max(1, Math.floor(input.valueAsNumber || 1));
+            if (m) {
+              const total = Number(m[1].replace(/,/g, ""));
+              if (Number.isFinite(total) && total > 0) return Math.round(total / q);
+            }
+          }
+          return null;
+        };
+
+        const computeMaxInfo = () => {
+          const h = state.headerInfo || parseShopHeaderText(state.balance ? text(state.balance) : "");
+          const eachWeight = parseItemWeight(text(weightDiv()));
+          const unitPrice = readUnitPrice();
+          return computeMaxBuyByWeight({
+            weight: h.weight,
+            weightMax: h.weightMax,
+            eachWeight,
+            zeny: h.zeny,
+            unitPrice,
+            maxQty: max(),
+            reserveZeny: autoStore ? 100 : 0,
+          });
+        };
 
         const minus = button("−", () => change(-1), "pq-buy-step");
         const plus = button("+", () => change(1), "pq-buy-step");
@@ -796,35 +1220,40 @@
           if (n && n > 0) setQty(n);
         }, "pq-buy-preset is-half");
         p50.title = "設為 50% 負重內最多可買數量";
+        const pMax = button("滿重", () => {
+          const info = computeMaxInfo();
+          if (info && info.qty > 0) setQty(info.qty);
+        }, "pq-buy-preset is-max");
+        pMax.title = "設為最大負重內最多可買數量";
 
-        const presets = [p10, p100, p50];
-        const weightDiv = () => input.parentElement?.querySelector(":scope > div");
+        const triggerBuyStore = () => {
+          if (!buyBtn) return;
+          void executeBuyAndDeposit({
+            input,
+            buyBtn,
+            itemId: itemMeta.itemId,
+            itemName: itemMeta.itemName,
+            unitPrice: readUnitPrice(),
+          });
+        };
 
-        const row = input.closest("tr");
-        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement
-          ? [row.cells[1], row.cells[2]] : [];
-        labels.forEach((cell, i) => {
-          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
-        });
-        const ownedCell = labels[1] || null;
+        const buyStoreBtn = buyBtn ? button("買+存", triggerBuyStore, "pq-buy-store") : null;
+        if (buyStoreBtn) buyStoreBtn.title = "購買後直接存入卡普拉倉庫";
 
-        // Extract item ID & clean name for right-click context menu and hide raw #id text
-        const metaHost = row || input.parentElement?.parentElement || null;
-        const nameSource = row ? row.cells[0] : metaHost?.firstElementChild;
-        const idSmall = nameSource?.querySelector("small") || null;
-        if (idSmall && /^#\s*\d+$/.test(text(idSmall))) {
-          idSmall.classList.add("pq-sh-item-id-hidden");
+        const onBuyCapture = buyBtn ? event => {
+          if (!autoStore || bypassAutoStore.has(buyBtn)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          triggerBuyStore();
+        } : null;
+        if (buyBtn && onBuyCapture) {
+          buyBtn.addEventListener("click", onBuyCapture, true);
         }
-        if (metaHost && nameSource) {
-          const clone = nameSource.cloneNode(true);
-          clone.querySelectorAll(".whitespace-pre-line").forEach(n => n.remove());
-          const meta = extractItemMetaFromText(text(clone), idSmall ? text(idSmall) : "");
-          if (meta.itemId) metaHost.dataset.pqItemId = String(meta.itemId);
-          if (meta.itemName) metaHost.dataset.pqItemName = meta.itemName;
-        }
+
+        const presets = [p10, p100, p50, pMax];
 
         function refresh() {
-          const locked = input.disabled || input.readOnly;
+          const locked = input.disabled || input.readOnly || busyAction;
           const label = input.getAttribute("aria-label") || "";
           minus.setAttribute("aria-label", "減少" + label);
           plus.setAttribute("aria-label", "增加" + label);
@@ -842,6 +1271,31 @@
             p50.title = max50 > 0 ? "50% 負重內最多可買 " + max50.toLocaleString() + " 個" : "目前負重已達 50% 以上";
           }
 
+          const maxInfo = computeMaxInfo();
+          if (!maxInfo) {
+            pMax.hidden = true;
+          } else {
+            pMax.hidden = false;
+            pMax.disabled = locked || maxInfo.qty <= 0;
+            if (maxInfo.qty > 0) {
+              pMax.title = "最大負重內最多可買 " + maxInfo.qty.toLocaleString() + " 個" +
+                (maxInfo.eachUnits > 0 ? "（負重上限 " + maxInfo.byWeight.toLocaleString() + "）" : "（0 重量，依金額上限）");
+            } else {
+              pMax.title = maxInfo.byWeight <= 0 ? "剩餘負重不足以再買 1 個" : "目前 Zeny 不足以再買 1 個";
+            }
+          }
+
+          if (buyBtn) {
+            buyBtn.classList.toggle("is-auto-store", autoStore);
+            if (autoStore) buyBtn.title = "買完送倉庫模式已開啟：點擊將購買並自動存倉";
+            else if (origBuyTitle === null) buyBtn.removeAttribute("title");
+            else buyBtn.setAttribute("title", origBuyTitle);
+          }
+          if (buyStoreBtn) {
+            buyStoreBtn.hidden = autoStore;
+            buyStoreBtn.disabled = locked || Boolean(buyBtn?.disabled) || !itemMeta.itemId;
+          }
+
           if (ownedCell) {
             const ownedNum = Number(text(ownedCell).replace(/,/g, ""));
             ownedCell.classList.toggle("is-owned", Number.isFinite(ownedNum) && ownedNum > 0);
@@ -850,8 +1304,13 @@
 
         input.classList.add("pq-buy-count");
         input.before(minus);
-        input.after(plus, p10, p100, p50);
-        input.addEventListener("input", refresh);
+        input.after(plus, p10, p100, p50, pMax);
+        if (buyBtn && buyStoreBtn) buyBtn.after(buyStoreBtn);
+        const onInput = () => {
+          refresh();
+          requestAnimationFrame(refresh);
+        };
+        input.addEventListener("input", onInput);
         steppers.set(input, {
           root,
           labels,
@@ -859,10 +1318,14 @@
           idSmall: idSmall && /^#\s*\d+$/.test(text(idSmall)) ? idSmall : null,
           metaHost,
           buyBtn,
+          origBuyTitle,
+          onBuyCapture,
+          buyStoreBtn,
           minus,
           plus,
           presets,
           refresh,
+          onInput,
           detail: attachDescription(input),
         });
         refresh();
