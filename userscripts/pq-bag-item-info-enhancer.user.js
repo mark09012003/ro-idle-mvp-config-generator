@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 背包物品資訊與快速補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.68
+// @version      1.44.69
 // @description  重製 playpq.com 背包「物品資訊」面板（緊湊規格卡、自然比例物品圖、統一快捷動作列、淺色／夜間高對比），整合掛機用途・順位・補給快速設定，並支援點「進階設定」自動展開與聚焦道具規則。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -383,7 +383,7 @@
               for (const k of keys) {
                 if (Object.prototype.hasOwnProperty.call(all, k)) catalogs[k] = all[k];
               }
-              return { ok: true, catalogs };
+              return { ok: true, catalogs, meta: { watchManifest: payload?.watchManifest || {} } };
             } catch (err) {
               return { ok: false, error: err?.message || String(err) };
             }
@@ -8432,6 +8432,7 @@
     iconPackPromise: null,
     iconPackMap: null,
     detailArtPackMap: null,
+    iconPackKey: "",
     iconUrlCache: new Map(),
     detailArtUrlCache: new Map(),
     useNativeView: false,
@@ -8527,41 +8528,72 @@
   }
 
   // ── Catalogs & Local Icon Pack ───────────────────────────────────────────
+  function clearNegativeIconCache() {
+    for (const [k, u] of state.iconUrlCache.entries()) if (!u) state.iconUrlCache.delete(k);
+    for (const [k, u] of state.detailArtUrlCache.entries()) if (!u) state.detailArtUrlCache.delete(k);
+  }
+
+  function hydratePendingIcons() {
+    if (!state.mountedShell?.isConnected) return;
+    if (state.iconPackMap && state.iconPackMap.size > 0) {
+      for (const el of state.mountedShell.querySelectorAll(".pq-inv-ico[data-pq-ico-id]")) {
+        const id = Number(el.dataset.pqIcoId);
+        const url = resolveItemIconUrl(id);
+        if (!url) continue;
+        el.classList.remove("is-placeholder");
+        delete el.dataset.pqIcoId;
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        el.replaceChildren(img);
+      }
+    }
+    if (state.detailArtPackMap && state.detailArtPackMap.size > 0) {
+      for (const el of state.mountedShell.querySelectorAll(".pq-inv-detail-art[data-pq-art-id]")) {
+        const id = Number(el.dataset.pqArtId);
+        const isCard = el.dataset.pqArtCard === "1";
+        const url = resolveItemDetailArtUrl(id, isCard);
+        if (!url) continue;
+        delete el.dataset.pqArtId;
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = "";
+        img.decoding = "async";
+        el.replaceChildren(img);
+      }
+    }
+  }
+
   async function ensureCatalogs() {
-    if (state.catalogs) return state.catalogs;
+    if (state.catalogs?.dropCatalog?.items) return state.catalogs;
     if (state.catalogPromise) return state.catalogPromise;
     state.catalogPromise = (async () => {
       try {
-        if (typeof chrome !== "undefined" && chrome.storage?.local) {
-          let got = await chrome.storage.local.get([
-            "pq_cat_dropCatalog", "pq_cat_itemDetails", "pq_cat_mailItems",
-            "pq_cat_marketSlots", "pq_cat_marketWeights", "pq_cat_marketTowns",
-            "pq_cat_itemSupplyMeta", "pq_cat_itemLabels", "pq_cat_meta_v1",
-          ]);
-          if (!got?.pq_cat_dropCatalog && chrome.runtime?.sendMessage) {
-            await new Promise((res) => chrome.runtime.sendMessage({ type: "pqEnsureCatalogs" }, () => res()));
-            got = await chrome.storage.local.get([
-              "pq_cat_dropCatalog", "pq_cat_itemDetails", "pq_cat_mailItems",
-              "pq_cat_marketSlots", "pq_cat_marketWeights", "pq_cat_marketTowns",
-              "pq_cat_itemSupplyMeta", "pq_cat_itemLabels", "pq_cat_meta_v1",
-            ]);
+        const res = await chrome.runtime.sendMessage({
+          type: "ro-vault:get-catalogs",
+          keys: [
+            "dropCatalog", "itemDetails", "mailItems",
+            "marketSlots", "marketWeights", "marketTowns",
+            "itemSupplyMeta", "itemLabels",
+          ],
+        });
+        if (res?.ok && res.catalogs) {
+          state.catalogs = { ...res.catalogs, heldItemsById: state.heldItemsById };
+          if (res.meta?.watchManifest) {
+            const nextKey = Object.keys(res.meta.watchManifest).sort().join(",");
+            if (nextKey !== state.iconPackKey) {
+              state.watchManifest = res.meta.watchManifest;
+              state.iconPackPromise = null;
+              clearNegativeIconCache();
+              void loadLocalIconPack().then(() => hydratePendingIcons());
+            }
           }
-          state.watchManifest = got?.pq_cat_meta_v1?.watchManifest || {};
-          state.catalogs = {
-            dropCatalog: got?.pq_cat_dropCatalog || null,
-            itemDetails: got?.pq_cat_itemDetails || null,
-            mailItems: got?.pq_cat_mailItems || null,
-            marketSlots: got?.pq_cat_marketSlots || null,
-            marketWeights: got?.pq_cat_marketWeights || null,
-            marketTowns: got?.pq_cat_marketTowns || null,
-            itemSupplyMeta: got?.pq_cat_itemSupplyMeta || null,
-            itemLabels: got?.pq_cat_itemLabels || null,
-            heldItemsById: state.heldItemsById,
-          };
           return state.catalogs;
         }
       } catch {}
-      state.catalogs = { heldItemsById: state.heldItemsById };
+      if (!state.catalogs) state.catalogs = { heldItemsById: state.heldItemsById };
       return state.catalogs;
     })().finally(() => {
       state.catalogPromise = null;
@@ -8571,19 +8603,21 @@
   }
 
   async function loadLocalIconPack() {
-    if (state.iconPackMap && state.iconPackMap.size > 0) {
-      return { icons: state.iconPackMap, detailArt: state.detailArtPackMap || new Map() };
-    }
-    if (state.iconPackPromise) return state.iconPackPromise;
+    const key = Object.keys(state.watchManifest || {}).sort().join(",");
+    if (state.iconPackPromise && state.iconPackKey === key) return state.iconPackPromise;
+    state.iconPackKey = key;
     const emptyPack = () => ({ icons: new Map(), detailArt: new Map() });
     const p = (async () => {
+      if (typeof indexedDB === "undefined") return emptyPack();
       try {
-        if (typeof indexedDB === "undefined") return emptyPack();
-        await ensureCatalogs();
+        if (typeof indexedDB.databases === "function") {
+          const dbs = await indexedDB.databases().catch(() => null);
+          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) return emptyPack();
+        }
         const records = await new Promise((resolve) => {
-          const req = indexedDB.open("ro-idle-pack");
           let aborted = false;
-          req.onupgradeneeded = () => { aborted = true; try { req.transaction.abort(); } catch {} resolve(null); };
+          const req = indexedDB.open("norn-resource-pack", 1);
+          req.onupgradeneeded = () => { aborted = true; try { req.transaction?.abort(); } catch {} };
           req.onerror = () => resolve(null);
           req.onblocked = () => resolve(null);
           req.onsuccess = () => {
@@ -8636,8 +8670,7 @@
     if (res.icons.size > 0 || res.detailArt.size > 0) {
       state.iconPackMap = res.icons;
       state.detailArtPackMap = res.detailArt;
-      for (const [k, u] of state.iconUrlCache.entries()) if (!u) state.iconUrlCache.delete(k);
-      for (const [k, u] of state.detailArtUrlCache.entries()) if (!u) state.detailArtUrlCache.delete(k);
+      clearNegativeIconCache();
     } else if (state.iconPackPromise === p) {
       state.iconPackPromise = null;
     }
@@ -8721,13 +8754,16 @@
       wrap.append(mkImg(cached));
     } else if (cached === undefined) {
       wrap.classList.add("is-placeholder");
+      wrap.dataset.pqIcoId = String(iconId);
       void ensureItemIconUrl(iconId).then((url) => {
         if (!url || !wrap.isConnected) return;
         wrap.classList.remove("is-placeholder");
+        delete wrap.dataset.pqIcoId;
         wrap.replaceChildren(mkImg(url));
       });
     } else {
       wrap.classList.add("is-placeholder");
+      wrap.dataset.pqIcoId = String(iconId);
     }
     return wrap;
   }
@@ -8748,10 +8784,16 @@
     if (cached) {
       box.append(mkImg(cached));
     } else if (cached === undefined) {
+      box.dataset.pqArtId = String(artId);
+      box.dataset.pqArtCard = isCard && !unidentified ? "1" : "0";
       void ensureItemDetailArtUrl(artId, isCard && !unidentified).then((url) => {
         if (!url || !box.isConnected) return;
+        delete box.dataset.pqArtId;
         box.replaceChildren(mkImg(url));
       });
+    } else {
+      box.dataset.pqArtId = String(artId);
+      box.dataset.pqArtCard = isCard && !unidentified ? "1" : "0";
     }
     return box;
   }
@@ -10946,7 +10988,7 @@
   });
 
   void ensureCatalogs();
-  void loadLocalIconPack();
+  void loadLocalIconPack().then(() => hydratePendingIcons());
   mountIfPresentSync();
 })(typeof globalThis !== "undefined" ? globalThis : this);
 

@@ -410,7 +410,7 @@ const userscript = `// ==UserScript==
               for (const k of keys) {
                 if (Object.prototype.hasOwnProperty.call(all, k)) catalogs[k] = all[k];
               }
-              return { ok: true, catalogs };
+              return { ok: true, catalogs, meta: { watchManifest: payload?.watchManifest || {} } };
             } catch (err) {
               return { ok: false, error: err?.message || String(err) };
             }
