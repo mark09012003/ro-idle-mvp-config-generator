@@ -1827,7 +1827,7 @@
     renderMountedShell();
   }
 
-  function makeGuardSlots(fav, locked, lockTitle = "") {
+  function makeGuardSlots(fav, locked, lockTitle = "", equipped = false, equippedTitle = "") {
     const wrap = document.createElement("span");
     wrap.className = "pq-inv-guard-slots";
     for (const [on, icon, label] of [[fav, "★", "已收藏"], [locked, "🔒", lockTitle || "已上鎖"]]) {
@@ -1841,6 +1841,16 @@
       }
       wrap.append(slot);
     }
+    const eqSlot = document.createElement("span");
+    eqSlot.className = equipped ? "pq-inv-eq-mark" : "pq-inv-guard-slot";
+    if (equipped) {
+      const eqLabel = equippedTitle || "裝備中";
+      eqSlot.textContent = "E";
+      eqSlot.title = eqLabel;
+      eqSlot.setAttribute("role", "img");
+      eqSlot.setAttribute("aria-label", eqLabel);
+    }
+    wrap.append(eqSlot);
     return wrap;
   }
 
@@ -1875,8 +1885,9 @@
     main.className = "pq-inv-row-main";
     const top = document.createElement("div");
     top.className = "pq-inv-row-top";
+    const eqLabel = entry.isEquipped ? `裝備中（${SLOT_LABELS[entry.equippedSlot] || entry.equippedSlot}）` : "";
     top.append(
-      makeGuardSlots(entry.isFav, entry.isStrongLocked, entry.guardHit?.label),
+      makeGuardSlots(entry.isFav, entry.isStrongLocked, entry.guardHit?.label, entry.isEquipped, eqLabel),
       makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified))
     );
 
@@ -1902,10 +1913,8 @@
       ruleSlots.append(sp);
     };
 
-    // Slot 1: Equipment / item state (裝 / 壞 / 綁 / 護)
-    if (entry.isEquipped) {
-      addSlot("裝", "is-ok", `裝備中（${SLOT_LABELS[entry.equippedSlot] || entry.equippedSlot}）`);
-    } else if (entry.item.broken) {
+    // Slot 1: Item state (壞 / 綁 / 護; equipped state is shown as "E" before icon)
+    if (entry.item.broken) {
       addSlot("壞", "is-danger", "裝備損壞");
     } else if (entry.item.bound) {
       addSlot("綁", "", "帳號綁定");
@@ -2017,12 +2026,6 @@
       });
       tl.append(cb);
     }
-    if (entry.isEquipped) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-ok";
-      t.textContent = "裝";
-      tl.append(t);
-    }
     if (tl.childElementCount) tile.append(tl);
 
     const tr = document.createElement("div");
@@ -2049,7 +2052,20 @@
     }
     if (tr.childElementCount) tile.append(tr);
 
-    tile.append(makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified)));
+    const icoWrap = document.createElement("div");
+    icoWrap.className = "pq-inv-tile-ico-wrap";
+    if (entry.isEquipped) {
+      const eqLabel = `裝備中（${SLOT_LABELS[entry.equippedSlot] || entry.equippedSlot}）`;
+      const eq = document.createElement("span");
+      eq.className = "pq-inv-eq-mark";
+      eq.textContent = "E";
+      eq.title = eqLabel;
+      eq.setAttribute("role", "img");
+      eq.setAttribute("aria-label", eqLabel);
+      icoWrap.append(eq);
+    }
+    icoWrap.append(makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified)));
+    tile.append(icoWrap);
 
     const nm = document.createElement("div");
     nm.className = "pq-inv-tile-name";
@@ -2178,14 +2194,14 @@
       const cnt = document.createElement("span");
       cnt.className = "pq-inv-tag is-accent";
       cnt.textContent = `${g.entries.length} 件`;
-      toggleBtn.append(chev, makeGuardSlots(g.anyFav, g.anyLocked), makeItemIconEl(g.itemId, g.name), nm, cnt);
+      toggleBtn.append(
+        chev,
+        makeGuardSlots(g.anyFav, g.anyLocked, "", g.anyEquipped, "此群組含裝備中道具"),
+        makeItemIconEl(g.itemId, g.name),
+        nm,
+        cnt
+      );
 
-      if (g.anyEquipped) {
-        const b = document.createElement("span");
-        b.className = "pq-inv-tag is-ok";
-        b.textContent = "含裝備";
-        toggleBtn.append(b);
-      }
       if (g.maxRefine > 0) {
         const b = document.createElement("span");
         b.className = "pq-inv-tag is-warn";

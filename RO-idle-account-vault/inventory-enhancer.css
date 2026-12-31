@@ -799,8 +799,9 @@ html.night .pq-inv-zeny-badge {
 
 .pq-inv-guard-slots {
   display: inline-grid;
-  grid-template-columns: 14px 15px;
+  grid-template-columns: 14px 15px 17px;
   align-items: center;
+  justify-items: center;
   flex-shrink: 0;
 }
 
@@ -809,6 +810,22 @@ html.night .pq-inv-zeny-badge {
   font-size: 11px;
   line-height: 1;
   text-align: center;
+  user-select: none;
+}
+
+.pq-inv-eq-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 2px;
+  border: 1px solid var(--pq-inv-ok-bd);
+  background: var(--pq-inv-ok-bg);
+  color: var(--pq-inv-ok);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
   user-select: none;
 }
 
@@ -1049,6 +1066,20 @@ html.night .pq-inv-tag.is-rule-discard {
 .pq-inv-tile.is-picked {
   border-color: var(--pq-inv-warn-bd);
   background: color-mix(in srgb, var(--pq-inv-warn) 12%, var(--pq-inv-bg));
+}
+
+.pq-inv-tile-ico-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pq-inv-tile-ico-wrap > .pq-inv-eq-mark {
+  position: absolute;
+  right: calc(100% + 3px);
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .pq-inv-tile .pq-inv-ico {
