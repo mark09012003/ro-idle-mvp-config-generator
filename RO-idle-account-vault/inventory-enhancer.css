@@ -813,13 +813,30 @@ html.night .pq-inv-zeny-badge {
   word-break: break-word;
 }
 
-.pq-inv-row-tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
+.pq-inv-rule-slots {
+  display: inline-grid;
+  grid-template-columns: repeat(4, 22px);
   gap: 3px;
-  margin-right: 2px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pq-inv-slot-tag {
+  width: 22px;
+  justify-content: center;
+  padding: 0;
+}
+
+.pq-inv-slot-empty {
+  width: 22px;
+  height: 17px;
+}
+
+.pq-inv-act-slot {
+  width: 44px;
+  display: inline-flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .pq-inv-row-sub {
@@ -941,7 +958,7 @@ html.night .pq-inv-tag.is-rule-discard {
 }
 
 .pq-inv-qty {
-  min-width: 34px;
+  min-width: 42px;
   text-align: right;
   font-weight: 600;
   font-size: 11.5px;

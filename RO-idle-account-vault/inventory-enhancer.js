@@ -1783,101 +1783,98 @@
     top.append(makeGuardName(nm, entry.isFav, entry.isStrongLocked, entry.guardHit?.label));
     main.append(top);
 
-    const tags = document.createElement("div");
-    tags.className = "pq-inv-row-tags";
+    const ruleSlots = document.createElement("div");
+    ruleSlots.className = "pq-inv-rule-slots";
+    const addSlot = (text, cls, title) => {
+      const sp = document.createElement("span");
+      if (text) {
+        sp.className = `pq-inv-tag pq-inv-slot-tag ${cls || ""}`.trim();
+        sp.textContent = text;
+        if (title) sp.title = title;
+      } else {
+        sp.className = "pq-inv-slot-empty";
+        sp.setAttribute("aria-hidden", "true");
+      }
+      ruleSlots.append(sp);
+    };
+
+    // Slot 1: Equipment / item state (裝 / 壞 / 綁 / 護)
     if (entry.isEquipped) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-ok";
-      t.textContent = "裝備";
-      t.title = SLOT_LABELS[entry.equippedSlot] || "裝備中";
-      tags.append(t);
+      addSlot("裝", "is-ok", `裝備中（${SLOT_LABELS[entry.equippedSlot] || entry.equippedSlot}）`);
+    } else if (entry.item.broken) {
+      addSlot("壞", "is-danger", "裝備損壞");
+    } else if (entry.item.bound) {
+      addSlot("綁", "", "帳號綁定");
+    } else if (!entry.isFav && entry.guardHit && !entry.isStrongLocked) {
+      addSlot("護", "", entry.guardHit.label);
+    } else {
+      addSlot("", "", "");
     }
-    if (!entry.isFav && entry.guardHit && !entry.isStrongLocked) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag";
-      t.textContent = "護";
-      t.title = entry.guardHit.label;
-      tags.append(t);
-    }
-    if (entry.item.broken) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-danger";
-      t.textContent = "損壞";
-      tags.append(t);
-    }
-    if (entry.item.bound) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag";
-      t.textContent = "綁";
-      t.title = "帳號綁定";
-      tags.append(t);
-    }
-    if (entry.isAutoSell || entry.isAutoSellHeld) {
-      const t = document.createElement("span");
-      t.className = `pq-inv-tag${entry.isAutoSell ? " is-rule-sell" : ""}`;
-      t.textContent = "賣";
-      t.title = entry.isAutoSellHeld
-        ? `在回城賣清單上（此件受保護不賣：${entry.heldInfo?.reason || "保護"}）`
-        : "已設為回城賣出";
-      tags.append(t);
-    }
+
+    // Slot 2: Town handling (存 / 賣)
     if (entry.isAutoStorage) {
-      const t = document.createElement("span");
-      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-rule-store" : ""}`;
-      t.textContent = entry.autoStorageKeep > 0 ? `存·留${entry.autoStorageKeep}` : "存";
-      t.title = entry.autoStorageEnabled
-        ? `已設為回城自動存倉${entry.autoStorageKeep > 0 ? `（身上保留 ${entry.autoStorageKeep} 個）` : ""}`
-        : "在存倉清單上（回城存倉尚未啟用）";
-      tags.append(t);
+      addSlot(
+        "存",
+        entry.autoStorageEnabled ? "is-rule-store" : "",
+        entry.autoStorageEnabled
+          ? `回城自動存倉${entry.autoStorageKeep > 0 ? `（身上保留 ${entry.autoStorageKeep} 個）` : ""}`
+          : "在存倉清單上（回城存倉尚未啟用）"
+      );
+    } else if (entry.isAutoSell || entry.isAutoSellHeld) {
+      addSlot(
+        "賣",
+        entry.isAutoSell ? "is-rule-sell" : "",
+        entry.isAutoSellHeld
+          ? `回城賣清單（此件受保護不賣：${entry.heldInfo?.reason || "保護"}）`
+          : "已設為回城賣出"
+      );
+    } else {
+      addSlot("", "", "");
     }
-    if (entry.isAutoDiscard) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-rule-discard";
-      t.textContent = "棄";
-      t.title = "在丟棄清單上（掛機撿到會直接丟掉）";
-      tags.append(t);
-    }
-    if (entry.isRarePickup) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-rule-supply";
-      t.textContent = "撿";
-      t.title = "已設為必撿道具";
-      tags.append(t);
-    } else if (entry.isIgnoreDrop) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag";
-      t.textContent = "略";
-      t.title = "已設為不撿掉落";
-      tags.append(t);
-    }
+
+    // Slot 3: Supply (補)
     if (entry.isSupply) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-rule-supply";
-      t.textContent = "補給";
-      t.title = "掛機補給設定用到的道具";
-      tags.append(t);
+      addSlot("補", "is-rule-supply", "掛機補給設定用到的道具");
+    } else {
+      addSlot("", "", "");
+    }
+
+    // Slot 4: Discard / Pickup (棄 / 撿 / 略)
+    if (entry.isAutoDiscard) {
+      addSlot("棄", "is-rule-discard", "在丟棄清單上（掛機撿到會直接丟掉）");
+    } else if (entry.isRarePickup) {
+      addSlot("撿", "is-rule-supply", "已設為必撿道具");
+    } else if (entry.isIgnoreDrop) {
+      addSlot("略", "", "已設為不撿掉落");
+    } else {
+      addSlot("", "", "");
     }
 
     const right = document.createElement("div");
     right.className = "pq-inv-row-right";
-    if (tags.childElementCount) right.append(tags);
+    right.append(ruleSlots);
     const qtyEl = document.createElement("span");
     qtyEl.className = "pq-inv-qty";
     qtyEl.textContent = `×${entry.item.qty.toLocaleString()}`;
     right.append(qtyEl);
 
-    if (qa) {
-      const actBtn = document.createElement("button");
-      actBtn.type = "button";
-      actBtn.className = `pq-inv-quick-act${qa.kind === "unequip" ? " is-unequip" : ""}`;
-      actBtn.textContent = qa.label;
-      actBtn.title = qa.title;
-      actBtn.disabled = state.busy;
-      actBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        void runQuickRowAction(entry, qa);
-      });
-      right.append(actBtn);
+    if (!state.batchMode) {
+      const actSlot = document.createElement("div");
+      actSlot.className = "pq-inv-act-slot";
+      if (qa) {
+        const actBtn = document.createElement("button");
+        actBtn.type = "button";
+        actBtn.className = `pq-inv-quick-act${qa.kind === "unequip" ? " is-unequip" : ""}`;
+        actBtn.textContent = qa.label;
+        actBtn.title = qa.title;
+        actBtn.disabled = state.busy;
+        actBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          void runQuickRowAction(entry, qa);
+        });
+        actSlot.append(actBtn);
+      }
+      right.append(actSlot);
     }
 
     row.append(main, right);
