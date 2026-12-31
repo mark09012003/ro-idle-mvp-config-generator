@@ -1920,6 +1920,41 @@
   }
 
   // ── Detail & Hangup Config Pane ──────────────────────────────────────────
+  function makeBagCfgDraftFromState(key, st) {
+    return {
+      key,
+      dirty: false,
+      use: st.use,
+      priorityRank: st.priorityRank || 1,
+      listEnabled: st.listEnabled,
+      belowPercent: st.belowPercent,
+      useRestock: st.useRestock,
+      useTownBuy: st.useTownBuy,
+      below: st.below,
+      qty: st.qty,
+      packQuiver: st.packQuiver,
+      packKeep: st.packKeep,
+      autoOpenQuiver: st.autoOpenQuiver,
+      quiverBelow: st.quiverBelow,
+      autoBuyArrow: st.autoBuyArrow,
+      autoBuyArrowQty: st.autoBuyArrowQty,
+      instantPotion: st.instantPotion,
+      instantGem: st.instantGem,
+      gemBelow: st.gemBelow,
+      gemUpTo: st.gemUpTo,
+      instantWing: st.instantWing,
+      instantGlass: st.instantGlass,
+    };
+  }
+
+  function getBagCfgPreviewList(cfgState, draft, itemId) {
+    if (!draft || draft.use === "none") return [];
+    const cur = (cfgState?.listsByUse?.[draft.use]?.items || []).filter((id) => Number(id) !== Number(itemId));
+    const idx = Math.max(0, Math.min(cur.length, (Number(draft.priorityRank) || 1) - 1));
+    cur.splice(idx, 0, Number(itemId));
+    return cur;
+  }
+
   function renderIntegratedConfigSection(parent, entry) {
     const snap = state.snapshot;
     const M = root.QuickConfigModel;
@@ -1932,7 +1967,7 @@
     sec.className = "pq-inv-section";
     const hd = document.createElement("div");
     hd.className = "pq-inv-section-hd";
-    hd.textContent = "掛機處置與補給設定";
+    hd.textContent = meta.category === "equipment" ? "掛機與回城設定" : "掛機・藥水・補給快速設定";
     sec.append(hd);
 
     const grid = document.createElement("div");
@@ -2004,109 +2039,387 @@
     }
     grid.append(pickRow);
 
-    // 2. Advanced Supply / Potion Config (reusing PQBagItemConfigEnhancer when item is consumable/ammo/gem/wing/glass)
-    const supplyMeta = state.catalogs?.itemSupplyMeta?.[String(itemId)] || null;
-    if (BagCfg && M && supplyMeta && meta.category !== "equipment") {
-      const liveState = BagCfg.readItemBagConfigState(snap, itemId, supplyMeta);
+    // 2. Full Potion Role, Priority Queue & Supply Quick-Config (powered by PQBagItemConfigEnhancer)
+    if (BagCfg && M && meta.category !== "equipment") {
+      const supplyMeta = state.catalogs?.itemSupplyMeta?.[String(itemId)] || {
+        n: meta.name,
+        c: meta.category,
+        u: [],
+        s: 0,
+      };
+      const cfgState = BagCfg.readItemBagConfigState(snap, itemId, supplyMeta);
       const draftKey = `${state.charId}:${itemId}`;
       if (!state.cfgDraft || state.cfgDraft.key !== draftKey) {
-        state.cfgDraft = { key: draftKey, ...liveState, dirty: false };
+        state.cfgDraft = makeBagCfgDraftFromState(draftKey, cfgState);
       }
       const d = state.cfgDraft;
+      const USE_SHORT = { none: "不用", hp: "HP藥水", sp: "SP藥水", buff: "增益藥水" };
 
-      if (d.availableRoles.length > 0) {
+      const mkCfgCheck = (checked, disabled, text, onChange) => {
+        const lbl = document.createElement("label");
+        lbl.className = "pq-inv-check-inline";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = Boolean(checked);
+        cb.disabled = Boolean(disabled || state.busy);
+        cb.addEventListener("change", () => onChange(cb.checked));
+        lbl.append(cb, document.createTextNode(text));
+        return lbl;
+      };
+
+      // 2a. Potion Role & Priority
+      if (Array.isArray(cfgState.allowedUses) && cfgState.allowedUses.length > 0) {
         const roleRow = document.createElement("div");
         roleRow.className = "pq-inv-cfg-row";
         const rLbl = document.createElement("span");
         rLbl.className = "pq-inv-cfg-lbl";
-        rLbl.textContent = "自動使用";
+        rLbl.textContent = "藥水用途";
         roleRow.append(rLbl);
-        const roleNames = { none: "不用", hp: "HP藥水", sp: "SP藥水", buff: "增益藥水" };
-        for (const role of ["none", ...d.availableRoles]) {
+        for (const u of ["none", ...cfgState.allowedUses]) {
           const b = document.createElement("button");
           b.type = "button";
-          b.className = `pq-inv-chip${d.role === role ? " is-active" : ""}`;
-          b.textContent = roleNames[role] || role;
+          b.className = `pq-inv-chip${d.use === u ? " is-active" : ""}`;
+          b.textContent = USE_SHORT[u] || u;
+          b.disabled = state.busy;
           b.addEventListener("click", () => {
-            d.role = role;
-            if (role !== "none" && !d.rank) d.rank = 1;
+            if (d.use === u) return;
+            const nextList = u !== "none" ? cfgState.listsByUse?.[u] : null;
+            const existingIdx = nextList ? nextList.items.indexOf(itemId) : -1;
+            const nextRank = existingIdx >= 0 ? existingIdx + 1 : ((nextList?.items.length || 0) + 1);
+            d.use = u;
+            d.priorityRank = nextRank;
+            if (nextList) d.listEnabled = true;
+            if (nextList && (u === "hp" || u === "sp")) d.belowPercent = nextList.belowPercent;
+            if (u !== "hp" && u !== "sp") d.instantPotion = false;
             d.dirty = true;
             renderMountedShell();
           });
           roleRow.append(b);
         }
         grid.append(roleRow);
-      }
 
-      const restockRow = document.createElement("div");
-      restockRow.className = "pq-inv-cfg-row";
-      const rsLbl = document.createElement("label");
-      rsLbl.className = "pq-inv-check-inline";
-      const rsCb = document.createElement("input");
-      rsCb.type = "checkbox";
-      rsCb.checked = Boolean(d.restockEnabled);
-      rsCb.addEventListener("change", () => { d.restockEnabled = rsCb.checked; d.dirty = true; renderMountedShell(); });
-      rsLbl.append(rsCb, document.createTextNode("倉庫補貨"));
-      restockRow.append(rsLbl);
-      if (d.restockEnabled) {
-        const bIn = document.createElement("input");
-        bIn.type = "number"; bIn.className = "pq-inv-num-in"; bIn.min = "0"; bIn.value = String(d.restockBelow);
-        bIn.addEventListener("input", () => { d.restockBelow = Math.max(0, Number(bIn.value) || 0); d.dirty = true; });
-        const qIn = document.createElement("input");
-        qIn.type = "number"; qIn.className = "pq-inv-num-in"; qIn.min = "1"; qIn.value = String(d.restockQty);
-        qIn.addEventListener("input", () => { d.restockQty = Math.max(1, Number(qIn.value) || 1); d.dirty = true; });
-        restockRow.append(document.createTextNode("低於"), bIn, document.createTextNode("補至"), qIn);
-      }
-      grid.append(restockRow);
+        if (d.use !== "none") {
+          const previewList = getBagCfgPreviewList(cfgState, d, itemId);
+          const total = previewList.length;
+          const curRank = Math.max(1, Math.min(total, previewList.indexOf(itemId) + 1));
 
-      if (d.canTownBuy) {
-        const tbRow = document.createElement("div");
-        tbRow.className = "pq-inv-cfg-row";
-        const tbLbl = document.createElement("label");
-        tbLbl.className = "pq-inv-check-inline";
-        const tbCb = document.createElement("input");
-        tbCb.type = "checkbox";
-        tbCb.checked = Boolean(d.townBuyEnabled);
-        tbCb.addEventListener("change", () => { d.townBuyEnabled = tbCb.checked; d.dirty = true; renderMountedShell(); });
-        tbLbl.append(tbCb, document.createTextNode("回城購買"));
-        tbRow.append(tbLbl);
-        if (d.townBuyEnabled) {
-          const bIn = document.createElement("input");
-          bIn.type = "number"; bIn.className = "pq-inv-num-in"; bIn.min = "0"; bIn.value = String(d.townBuyBelow);
-          bIn.addEventListener("input", () => { d.townBuyBelow = Math.max(0, Number(bIn.value) || 0); d.dirty = true; });
-          const qIn = document.createElement("input");
-          qIn.type = "number"; qIn.className = "pq-inv-num-in"; qIn.min = "1"; qIn.value = String(d.townBuyQty);
-          qIn.addEventListener("input", () => { d.townBuyQty = Math.max(1, Number(qIn.value) || 1); d.dirty = true; });
-          tbRow.append(document.createTextNode("低於"), bIn, document.createTextNode("買至"), qIn);
+          const prioRow = document.createElement("div");
+          prioRow.className = "pq-inv-cfg-row";
+          const pLbl = document.createElement("span");
+          pLbl.className = "pq-inv-cfg-lbl";
+          pLbl.textContent = "使用順位";
+          const rankSel = document.createElement("select");
+          rankSel.className = "pq-inv-in pq-inv-sel";
+          rankSel.disabled = state.busy || total <= 1;
+          for (let r = 1; r <= total; r += 1) {
+            const o = document.createElement("option");
+            o.value = String(r);
+            o.textContent = `第 ${r} / ${total} 位`;
+            if (r === curRank) o.selected = true;
+            rankSel.append(o);
+          }
+          rankSel.addEventListener("change", () => {
+            d.priorityRank = Number(rankSel.value) || 1;
+            d.dirty = true;
+            renderMountedShell();
+          });
+          const setRank = (nr) => {
+            const cl = Math.max(1, Math.min(total, nr));
+            if (cl === curRank) return;
+            d.priorityRank = cl;
+            d.dirty = true;
+            renderMountedShell();
+          };
+          const topB = document.createElement("button");
+          topB.type = "button"; topB.className = "pq-inv-mini-pill"; topB.textContent = "置頂";
+          topB.disabled = state.busy || curRank <= 1;
+          topB.addEventListener("click", () => setRank(1));
+          const upB = document.createElement("button");
+          upB.type = "button"; upB.className = "pq-inv-mini-pill"; upB.textContent = "▲";
+          upB.disabled = state.busy || curRank <= 1;
+          upB.addEventListener("click", () => setRank(curRank - 1));
+          const dnB = document.createElement("button");
+          dnB.type = "button"; dnB.className = "pq-inv-mini-pill"; dnB.textContent = "▼";
+          dnB.disabled = state.busy || curRank >= total;
+          dnB.addEventListener("click", () => setRank(curRank + 1));
+          prioRow.append(pLbl, rankSel, topB, upB, dnB);
+          grid.append(prioRow);
+
+          const queueEl = document.createElement("div");
+          queueEl.className = "pq-inv-cfg-queue";
+          previewList.forEach((pid, idx) => {
+            if (idx > 0) queueEl.append(document.createTextNode(" → "));
+            const sp = document.createElement("span");
+            sp.className = `pq-inv-q-item${pid === itemId ? " is-self" : ""}`;
+            sp.textContent = `${idx + 1}.${getItemMetaFromCatalog(pid, state.catalogs).name}`;
+            queueEl.append(sp);
+          });
+          grid.append(queueEl);
+
+          const optRow = document.createElement("div");
+          optRow.className = "pq-inv-cfg-row";
+          optRow.append(mkCfgCheck(d.listEnabled, false, `啟用自動喝${USE_SHORT[d.use] || ""}`, (v) => {
+            d.listEnabled = v; d.dirty = true; renderMountedShell();
+          }));
+          if (d.use === "hp" || d.use === "sp") {
+            const pctIn = document.createElement("input");
+            pctIn.type = "number"; pctIn.min = "1"; pctIn.max = "99";
+            pctIn.className = "pq-inv-num-in";
+            pctIn.value = String(d.belowPercent);
+            pctIn.disabled = state.busy;
+            pctIn.addEventListener("input", () => { d.belowPercent = Number(pctIn.value) || 0; d.dirty = true; });
+            optRow.append(document.createTextNode("低於"), pctIn, document.createTextNode("%"));
+          }
+          grid.append(optRow);
         }
-        grid.append(tbRow);
       }
 
-      if (d.dirty) {
-        const saveRow = document.createElement("div");
-        saveRow.className = "pq-inv-act-row";
-        const saveBtn = document.createElement("button");
-        saveBtn.type = "button";
-        saveBtn.className = "pq-inv-btn is-primary";
-        saveBtn.textContent = "儲存補給設定";
-        saveBtn.disabled = state.busy;
-        saveBtn.addEventListener("click", async () => {
-          const plan = BagCfg.buildBagItemConfigPlan(M, snap, itemId, supplyMeta, d);
-          if (!plan.ok) { setStatus(plan.note || "設定無效", "error"); renderMountedShell(); return; }
-          if (!plan.changed) { d.dirty = false; renderMountedShell(); return; }
-          await runAction(async () => {
-            for (const cmd of plan.commands) await sendCommand(cmd);
-            state.cfgDraft = null;
-          }, `已套用「${meta.name}」補給設定`);
+      // 2b. Supply Presets + Restock / TownBuy
+      const supHead = document.createElement("div");
+      supHead.className = "pq-inv-cfg-row";
+      const sLbl = document.createElement("span");
+      sLbl.className = "pq-inv-cfg-lbl";
+      sLbl.textContent = cfgState.isAmmo ? "箭矢補給" : (cfgState.allowedUses?.length ? "藥水補給" : "道具補給");
+      supHead.append(sLbl);
+
+      const presets = BagCfg.getSupplyPresets(supplyMeta);
+      for (const p of presets) {
+        const pb = document.createElement("button");
+        pb.type = "button";
+        pb.className = `pq-inv-chip${(d.useRestock || d.useTownBuy) && d.below === p.below && d.qty === p.qty ? " is-active" : ""}`;
+        pb.textContent = p.label;
+        pb.disabled = state.busy;
+        pb.addEventListener("click", () => {
+          const autoSrc = !d.useRestock && !d.useTownBuy;
+          if (autoSrc) {
+            d.useRestock = !cfgState.shopBuyable;
+            d.useTownBuy = Boolean(cfgState.shopBuyable);
+          }
+          d.below = p.below;
+          d.qty = p.qty;
+          d.dirty = true;
+          renderMountedShell();
         });
-        const cancelBtn = document.createElement("button");
-        cancelBtn.type = "button";
-        cancelBtn.className = "pq-inv-btn";
-        cancelBtn.textContent = "還原";
-        cancelBtn.addEventListener("click", () => { state.cfgDraft = null; renderMountedShell(); });
-        saveRow.append(saveBtn, cancelBtn);
-        grid.append(saveRow);
+        supHead.append(pb);
       }
+      grid.append(supHead);
+
+      const srcRow = document.createElement("div");
+      srcRow.className = "pq-inv-cfg-row";
+      srcRow.append(
+        mkCfgCheck(d.useRestock, false, "倉庫補給", (v) => { d.useRestock = v; d.dirty = true; renderMountedShell(); }),
+        mkCfgCheck(
+          cfgState.shopBuyable ? d.useTownBuy : false,
+          !cfgState.shopBuyable,
+          cfgState.shopBuyable
+            ? `回城購買${cfgState.shopPrice != null ? `（${cfgState.shopPrice.toLocaleString()} z）` : ""}`
+            : "回城購買（商店無售）",
+          (v) => { d.useTownBuy = v; d.dirty = true; renderMountedShell(); }
+        )
+      );
+      grid.append(srcRow);
+
+      if (d.useRestock || d.useTownBuy) {
+        const qtyRow = document.createElement("div");
+        qtyRow.className = "pq-inv-cfg-row";
+        const bIn = document.createElement("input");
+        bIn.type = "number"; bIn.min = "1"; bIn.max = "30000"; bIn.className = "pq-inv-num-in";
+        bIn.value = String(d.below);
+        bIn.disabled = state.busy;
+        bIn.addEventListener("input", () => { d.below = Number(bIn.value) || 0; d.dirty = true; });
+        const qIn = document.createElement("input");
+        qIn.type = "number"; qIn.min = "1"; qIn.max = "30000"; qIn.className = "pq-inv-num-in";
+        qIn.value = String(d.qty);
+        qIn.disabled = state.busy;
+        qIn.addEventListener("input", () => { d.qty = Number(qIn.value) || 0; d.dirty = true; });
+        qtyRow.append(
+          document.createTextNode("少於"), bIn,
+          document.createTextNode("補到"), qIn,
+          document.createTextNode(cfgState.isAmmo ? "支" : "個")
+        );
+        grid.append(qtyRow);
+      }
+
+      // 2c. Arrow Quiver & Instant Buy Extras
+      if (cfgState.isAmmo) {
+        if (cfgState.hasQuiver && d.useTownBuy) {
+          const packRow = document.createElement("div");
+          packRow.className = "pq-inv-cfg-row";
+          packRow.append(mkCfgCheck(d.packQuiver, false, "買完打包箭筒", (v) => {
+            d.packQuiver = v; if (v) d.autoOpenQuiver = true; d.dirty = true; renderMountedShell();
+          }));
+          if (d.packQuiver) {
+            const kIn = document.createElement("input");
+            kIn.type = "number"; kIn.min = "0"; kIn.max = "30000"; kIn.className = "pq-inv-num-in";
+            kIn.value = String(d.packKeep);
+            kIn.addEventListener("input", () => { d.packKeep = Number(kIn.value) || 0; d.dirty = true; });
+            packRow.append(document.createTextNode("散裝留"), kIn);
+          }
+          grid.append(packRow);
+        }
+        if (cfgState.hasQuiver) {
+          const openRow = document.createElement("div");
+          openRow.className = "pq-inv-cfg-row";
+          openRow.append(mkCfgCheck(d.autoOpenQuiver, false, "用完自動開箭筒", (v) => {
+            d.autoOpenQuiver = v; d.dirty = true; renderMountedShell();
+          }));
+          if (d.autoOpenQuiver) {
+            const qbIn = document.createElement("input");
+            qbIn.type = "number"; qbIn.min = "0"; qbIn.max = "30000"; qbIn.className = "pq-inv-num-in";
+            qbIn.value = String(d.quiverBelow);
+            qbIn.addEventListener("input", () => { d.quiverBelow = Number(qbIn.value) || 0; d.dirty = true; });
+            openRow.append(document.createTextNode("<"), qbIn, document.createTextNode("開"));
+          }
+          grid.append(openRow);
+        }
+        if (cfgState.shopBuyable) {
+          const abRow = document.createElement("div");
+          abRow.className = "pq-inv-cfg-row";
+          abRow.append(mkCfgCheck(d.autoBuyArrow, false, "原地自動買箭", (v) => {
+            d.autoBuyArrow = v; d.dirty = true; renderMountedShell();
+          }));
+          if (d.autoBuyArrow) {
+            const aqIn = document.createElement("input");
+            aqIn.type = "number"; aqIn.min = "1"; aqIn.max = "30000"; aqIn.className = "pq-inv-num-in";
+            aqIn.value = String(d.autoBuyArrowQty);
+            aqIn.addEventListener("input", () => { d.autoBuyArrowQty = Number(aqIn.value) || 500; d.dirty = true; });
+            abRow.append(document.createTextNode("每次"), aqIn, document.createTextNode("支"));
+          }
+          grid.append(abRow);
+        }
+      }
+
+      // 2d. Special Instant-Buy Toggles (Potions / Gems / Wings / Magnifier)
+      if (cfgState.canInstantPotion && (d.use === "hp" || d.use === "sp")) {
+        const pRow = document.createElement("div");
+        pRow.className = "pq-inv-cfg-row";
+        pRow.append(mkCfgCheck(d.instantPotion, false, "原地不夠即買即喝", (v) => {
+          d.instantPotion = v; d.dirty = true; renderMountedShell();
+        }));
+        grid.append(pRow);
+      }
+      if (cfgState.isGem) {
+        const gRow = document.createElement("div");
+        gRow.className = "pq-inv-cfg-row";
+        gRow.append(mkCfgCheck(d.instantGem, false, "原地自動買礦石", (v) => {
+          d.instantGem = v; d.dirty = true; renderMountedShell();
+        }));
+        if (d.instantGem) {
+          const gbIn = document.createElement("input");
+          gbIn.type = "number"; gbIn.min = "1"; gbIn.max = "30000"; gbIn.className = "pq-inv-num-in";
+          gbIn.value = String(d.gemBelow);
+          gbIn.addEventListener("input", () => { d.gemBelow = Number(gbIn.value) || 0; d.dirty = true; });
+          const guIn = document.createElement("input");
+          guIn.type = "number"; guIn.min = "1"; guIn.max = "30000"; guIn.className = "pq-inv-num-in";
+          guIn.value = String(d.gemUpTo);
+          guIn.addEventListener("input", () => { d.gemUpTo = Number(guIn.value) || 0; d.dirty = true; });
+          gRow.append(document.createTextNode("<"), gbIn, document.createTextNode("→"), guIn);
+        }
+        grid.append(gRow);
+      }
+      if (cfgState.isWing) {
+        const wRow = document.createElement("div");
+        wRow.className = "pq-inv-cfg-row";
+        wRow.append(mkCfgCheck(d.instantWing, false, "原地自動買翅膀（蒼蠅／蝴蝶）", (v) => {
+          d.instantWing = v; d.dirty = true; renderMountedShell();
+        }));
+        grid.append(wRow);
+      }
+      if (cfgState.isGlass) {
+        const glRow = document.createElement("div");
+        glRow.className = "pq-inv-cfg-row";
+        glRow.append(mkCfgCheck(d.instantGlass, false, "原地自動買放大鏡", (v) => {
+          d.instantGlass = v; d.dirty = true; renderMountedShell();
+        }));
+        grid.append(glRow);
+      }
+
+      // Conflict warning
+      const willActivate = d.use !== "none" || d.useRestock || d.useTownBuy;
+      const relConflicts = (cfgState.conflicts || []).filter((c) => c !== "自動存倉" || d.useRestock);
+      if (willActivate && relConflicts.length > 0) {
+        const warn = document.createElement("div");
+        warn.className = "pq-inv-cfg-warn";
+        warn.textContent = `目前在「${relConflicts.join("、")}」清單，儲存時將自動移出以免衝突。`;
+        grid.append(warn);
+      }
+
+      // Save & Clear buttons
+      const saveSupplyCfg = async (override = null) => {
+        const payload = override || {
+          use: d.use,
+          priorityRank: d.priorityRank,
+          listEnabled: d.listEnabled,
+          belowPercent: d.belowPercent,
+          useRestock: d.useRestock,
+          useTownBuy: d.useTownBuy,
+          below: d.below,
+          qty: d.qty,
+          packQuiver: d.packQuiver,
+          packKeep: d.packKeep,
+          autoOpenQuiver: d.autoOpenQuiver,
+          quiverBelow: d.quiverBelow,
+          autoBuyArrow: d.autoBuyArrow,
+          autoBuyArrowQty: d.autoBuyArrowQty,
+          instantPotion: d.instantPotion,
+          instantGem: d.instantGem,
+          gemBelow: d.gemBelow,
+          gemUpTo: d.gemUpTo,
+          instantWing: d.instantWing,
+          instantGlass: d.instantGlass,
+        };
+        const plan = BagCfg.buildBagItemConfigPlan(M, snap, itemId, supplyMeta, payload);
+        if (!plan.ok) { setStatus(plan.note || "設定無效", "error"); renderMountedShell(); return; }
+        if (!plan.changed) { d.dirty = false; setStatus("設定未變更（已是最新狀態）", "ok", 2200); renderMountedShell(); return; }
+        await runAction(async () => {
+          for (let i = 0; i < plan.commands.length; i += 1) {
+            await sendCommand(plan.commands[i]);
+            if (i < plan.commands.length - 1) await new Promise((r) => setTimeout(r, 70));
+          }
+          state.cfgDraft = null;
+        }, () => {
+          const syncNote = plan.syncedProfiles.length ? `（已同步 ${plan.syncedProfiles.join("、")}）` : "";
+          const cleanNote = plan.cleanedConflicts.length ? `；已移出「${plan.cleanedConflicts.join("、")}」` : "";
+          return override
+            ? `已清除「${meta.name}」用途與補給${syncNote}`
+            : `已儲存「${meta.name}」用途與補給設定${syncNote}${cleanNote}`;
+        });
+      };
+
+      const actRow = document.createElement("div");
+      actRow.className = "pq-inv-act-row";
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = `pq-inv-btn${d.dirty ? " is-primary" : ""}`;
+      saveBtn.textContent = d.dirty ? "儲存藥水／補給設定 *" : "儲存藥水／補給設定";
+      saveBtn.disabled = state.busy;
+      saveBtn.addEventListener("click", () => void saveSupplyCfg());
+      actRow.append(saveBtn);
+
+      const hasAnyCfg = cfgState.use !== "none" || cfgState.useRestock || cfgState.useTownBuy
+        || cfgState.autoOpenQuiver || cfgState.autoBuyArrow || cfgState.instantPotion
+        || cfgState.instantGem || cfgState.instantWing || cfgState.instantGlass;
+      if (hasAnyCfg) {
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "pq-inv-btn";
+        clrBtn.textContent = "清除用途與補給";
+        clrBtn.disabled = state.busy;
+        clrBtn.addEventListener("click", () => void saveSupplyCfg({
+          use: "none",
+          useRestock: false,
+          useTownBuy: false,
+          packQuiver: false,
+          autoOpenQuiver: false,
+          autoBuyArrow: false,
+          instantPotion: false,
+          instantGem: false,
+          instantWing: false,
+          instantGlass: false,
+        }));
+        actRow.append(clrBtn);
+      }
+      grid.append(actRow);
     }
 
     sec.append(grid);

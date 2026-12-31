@@ -1226,6 +1226,31 @@ html.night .pq-inv-shell {
   cursor: pointer;
 }
 
+.pq-inv-cfg-queue {
+  padding: 4px 6px;
+  border-radius: 2px;
+  background: var(--pq-inv-inset);
+  color: var(--pq-inv-dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.pq-inv-q-item.is-self {
+  color: var(--pq-inv-accent);
+  font-weight: 700;
+}
+
+.pq-inv-cfg-warn {
+  padding: 4px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--pq-inv-warn-bd);
+  background: var(--pq-inv-warn-bg);
+  color: var(--pq-inv-warn);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* Modals */
 .pq-inv-modal-bd {
   position: fixed;
