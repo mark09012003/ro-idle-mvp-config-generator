@@ -1,0 +1,3311 @@
+// PQ小助手：強化背包介面（清單／格子切換、固定高度左清單＋右詳情與補給設定、Enter 搜尋、多選整理）
+// 風格與卡普拉倉庫／攤位強化器完全一致，內建「原版介面」隨時切回原生畫面。
+
+(function (root) {
+  "use strict";
+
+  const MAX_INVENTORY_SLOTS = 100;
+  const MAX_ZENY = 2000000000;
+  const BOX_OPEN_MAX = 100;
+  const REPAIR_PRICE = 5000;
+  const REPAIR_SP = 30;
+  const FLY_WING_ID = 601;
+  const BUTTERFLY_WING_ID = 602;
+  const MAGNIFIER_ID = 611;
+  const FATAL_USE_ITEM_IDS = new Set([678]); // 致命塗毒瓶（非十字刺客使用會死亡）
+  const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
+
+  const INVENTORY_CATEGORIES = [
+    { id: "all", label: "全部" },
+    { id: "consumable", label: "消耗品" },
+    { id: "weapon", label: "武器" },
+    { id: "shield", label: "盾牌" },
+    { id: "head", label: "頭飾" },
+    { id: "armor", label: "鎧甲" },
+    { id: "garment", label: "披肩" },
+    { id: "shoes", label: "鞋子" },
+    { id: "accessory", label: "飾品" },
+    { id: "ammo", label: "箭矢" },
+    { id: "card", label: "卡片" },
+    { id: "material", label: "材料" },
+    { id: "etc", label: "其他" },
+  ];
+
+  const DEFAULT_AUTO_GUARD_RULES = new Set(["card", "refined", "carded", "forged", "slotted", "egg"]);
+  const AUTO_GUARD_LABELS = {
+    card: "卡片",
+    refined: "已精煉裝備",
+    carded: "已插卡裝備",
+    forged: "屬性／名匠武器",
+    slotted: "有洞裝備",
+    egg: "寵物蛋",
+  };
+  const AUTO_GUARD_RULE_DESCRIPTIONS = [
+    ["card", "保護所有卡片"],
+    ["refined", "保護已精煉裝備（+1 以上）"],
+    ["carded", "保護已插卡裝備"],
+    ["forged", "保護鐵匠鍛造屬性武器"],
+    ["slotted", "保護有插槽（1 洞以上）裝備"],
+    ["egg", "保護寵物蛋"],
+  ];
+
+  const ORE_RECIPES = [
+    { toId: 984, oreId: 756, fallbackOre: "神之金屬原石", fallbackTo: "神之金屬" },
+    { toId: 985, oreId: 757, fallbackOre: "鋁原石", fallbackTo: "鋁" },
+  ];
+
+  const SLOT_LABELS = {
+    weapon: "右手武器",
+    shield: "左手盾牌",
+    leftHand: "左手",
+    headTop: "頭上",
+    headMid: "頭中",
+    headLow: "頭下",
+    armor: "鎧甲",
+    garment: "披肩",
+    shoes: "鞋子",
+    accessory1: "飾品 1",
+    accessory2: "飾品 2",
+    ammo: "箭矢",
+  };
+
+  const BUILTIN_CUSTOM_ITEMS = {
+    900040: { name: "同系轉職券", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, usable: true },
+    900041: { name: "全職業轉職券", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, usable: true },
+    900042: { name: "高級戰鬥教範", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, usable: true },
+    900043: { name: "高級掉寶糖", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, usable: true },
+    900110: { name: "無限天地樹果實", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, iconId: 607, usable: true },
+    900111: { name: "無限蒼蠅翅膀", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, iconId: 601, usable: true },
+  };
+
+  const REPAIR_TOWNS = new Set(["prontera", "geffen", "morocc", "payon", "alberta", "aldebaran", "yuno", "einbroch", "lighthalzen", "rachel"]);
+
+  // ── Pure Helpers ─────────────────────────────────────────────────────────
+  function toWeight10(w) {
+    const n = Number(w);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 10) : 0;
+  }
+
+  function formatWeight(w10) {
+    const v = Math.max(0, Math.round(Number(w10) || 0)) / 10;
+    return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1);
+  }
+
+  function getSocketedCardIds(item) {
+    if (!item || !Array.isArray(item.cards)) return [];
+    return item.cards.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  }
+
+  function mergeHeldItemsIntoMap(targetMap, ...sources) {
+    if (!(targetMap instanceof Map)) return targetMap;
+    for (const src of sources) {
+      const list = Array.isArray(src) ? src : src?.heldItems;
+      if (!Array.isArray(list)) continue;
+      for (const def of list) {
+        const id = Number(def?.id);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        targetMap.set(id, def);
+      }
+    }
+    return targetMap;
+  }
+
+  function getItemMetaFromCatalog(itemId, catalogs) {
+    const id = Number(itemId);
+    const idStr = String(id);
+    const dropRow = catalogs?.dropCatalog?.items?.[idStr];
+    const detail = catalogs?.itemDetails?.[idStr] || {};
+    const mailNames = catalogs?.mailItems?.names || {};
+    const mailCats = catalogs?.mailItems?.categories || {};
+    const held = catalogs?.heldItemsById instanceof Map ? catalogs.heldItemsById.get(id) : null;
+    const builtin = BUILTIN_CUSTOM_ITEMS[id] || null;
+    const supplyMeta = catalogs?.itemSupplyMeta?.[idStr] || null;
+
+    const name = held?.name || dropRow?.[0] || mailNames[idStr] || supplyMeta?.n || builtin?.name || `#${id}`;
+    const category = held?.category || dropRow?.[1] || mailCats[idStr] || supplyMeta?.c || builtin?.category || "etc";
+    const sell = Number.isFinite(Number(held?.sell)) ? Number(held.sell) : Number(dropRow?.[2] ?? builtin?.sell ?? 0);
+    const weight = Number.isFinite(Number(held?.weight))
+      ? Number(held.weight)
+      : Number(catalogs?.marketWeights?.[idStr] ?? dropRow?.[3] ?? builtin?.weight ?? 0);
+    const cardSlots = Number.isFinite(Number(held?.cardSlots))
+      ? Number(held.cardSlots)
+      : Number(catalogs?.marketSlots?.[idStr] ?? dropRow?.[4] ?? 0);
+    const slots = Array.isArray(held?.slots) ? held.slots : (Array.isArray(detail.slots) ? detail.slots : []);
+    const noSell = Boolean(held?.noSell || detail.noSell || builtin?.noSell);
+    const noTrade = Boolean(held?.noTrade || detail.noTrade || builtin?.noTrade);
+    const iconId = Number(held?.iconId || builtin?.iconId || id);
+    const usable = Boolean(
+      held?.effect
+      || detail.usable
+      || builtin?.usable
+      || (category === "consumable" && supplyMeta && (supplyMeta.u?.length > 0 || supplyMeta.q || supplyMeta.g || supplyMeta.w || supplyMeta.gl))
+    );
+    const isBox = Boolean(
+      detail.box
+      || (held?.effect && ((Array.isArray(held.effect.box?.items) && held.effect.box.items.length > 0) || held.effect.bundle) && !held.effect.broadcast)
+    );
+    const isBroadcast = Boolean(detail.bcast || held?.effect?.broadcast);
+
+    return {
+      id,
+      iconId,
+      name,
+      category,
+      sell,
+      weight,
+      cardSlots,
+      slots,
+      slotType: held?.slotType || detail.slotType || "",
+      desc: held?.desc || detail.desc || "",
+      atk: held?.atk ?? detail.atk ?? 0,
+      def: held?.def ?? detail.def ?? null,
+      wLv: held?.weaponLevel ?? detail.wLv ?? 0,
+      wType: held?.weaponType || detail.wType || "",
+      twoHanded: Boolean(held?.twoHanded || detail.twoHand),
+      useLv: held?.useLevel ?? detail.useLv ?? 0,
+      ele: held?.element || detail.ele || "",
+      unidentifiedName: held?.unidentifiedName || detail.unid || "",
+      refineable: Boolean(held?.refineable || detail.refineable),
+      noSell,
+      noTrade,
+      usable,
+      isBox,
+      isBroadcast,
+    };
+  }
+
+  function classifyInventoryCategory(meta) {
+    const cat = meta?.category || "etc";
+    if (cat !== "equipment") {
+      if (cat === "consumable" || cat === "ammo" || cat === "card" || cat === "material") return cat;
+      return "etc";
+    }
+    const slots = Array.isArray(meta.slots) ? meta.slots : [];
+    const hasPrefix = (p) => slots.some((s) => String(s).startsWith(p));
+    if (hasPrefix("weapon")) return "weapon";
+    if (hasPrefix("shield")) return "shield";
+    if (hasPrefix("head")) return "head";
+    if (hasPrefix("armor")) return "armor";
+    if (hasPrefix("garment")) return "garment";
+    if (hasPrefix("shoes")) return "shoes";
+    return "accessory";
+  }
+
+  function isIndividuallyLockable(meta) {
+    return meta?.category === "equipment" || meta?.category === "card";
+  }
+
+  function formatInventoryItemLabel(item, catalogs) {
+    const meta = getItemMetaFromCatalog(item.itemId, catalogs);
+    if (item.unidentified) {
+      return `${meta.unidentifiedName || meta.name}（未鑑定）`;
+    }
+    const refine = Number(item.refine) > 0 ? `+${item.refine} ` : "";
+    const slotText = meta.category === "equipment" && meta.cardSlots > 0 ? ` [${meta.cardSlots}]` : "";
+    const suffix = item.broken ? "（損壞）" : "";
+    return `${refine}${meta.name}${slotText}${suffix}`;
+  }
+
+  function resolveCardNames(item, catalogs) {
+    const ids = getSocketedCardIds(item);
+    if (!ids.length) return [];
+    const counts = new Map();
+    for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
+    const out = [];
+    for (const [id, qty] of counts) {
+      const m = getItemMetaFromCatalog(id, catalogs);
+      out.push(qty > 1 ? `${m.name}×${qty}` : m.name);
+    }
+    return out;
+  }
+
+  function isAutoGuardRuleOn(guard, rule) {
+    if (!guard || typeof guard !== "object") return DEFAULT_AUTO_GUARD_RULES.has(rule);
+    if (Array.isArray(guard.off) && guard.off.includes(rule)) return false;
+    if (Array.isArray(guard.on) && guard.on.includes(rule)) return true;
+    return DEFAULT_AUTO_GUARD_RULES.has(rule);
+  }
+
+  function evaluateItemGuard(guard, item, meta) {
+    const g = guard && typeof guard === "object" ? guard : {};
+    if (item?.locked) return { kind: "locked", strong: true, label: "手動上鎖" };
+    if (Array.isArray(g.lock) && g.lock.includes(Number(item?.itemId))) {
+      return { kind: "idLock", strong: true, label: "手動上鎖" };
+    }
+    if (Array.isArray(g.fav) && g.fav.includes(Number(item?.itemId))) {
+      return { kind: "fav", strong: false, label: "★ 收藏" };
+    }
+    const ruleOn = (r) => isAutoGuardRuleOn(g, r);
+    let autoKind = null;
+    if (meta?.category === "card") {
+      if (ruleOn("card")) autoKind = "card";
+    } else if (meta?.category === "equipment") {
+      if (ruleOn("refined") && (Number(item?.refine) || 0) >= 1) autoKind = "refined";
+      else if (ruleOn("carded") && getSocketedCardIds(item).length > 0) autoKind = "carded";
+      else if (ruleOn("forged") && item?.forged) autoKind = "forged";
+      else if (ruleOn("slotted") && (Number(meta?.cardSlots) || 0) > 0) autoKind = "slotted";
+    } else if (ruleOn("egg") && (item?.pet || /寵物蛋|蛋$/.test(meta?.name || ""))) {
+      autoKind = "egg";
+    }
+    if (autoKind) {
+      return { kind: "auto", strong: false, label: `自動保護：${AUTO_GUARD_LABELS[autoKind] || autoKind}` };
+    }
+    if (Array.isArray(g.words) && meta?.name) {
+      const hit = g.words.find((w) => w && meta.name.includes(w));
+      if (hit) return { kind: "word", strong: false, label: `關鍵字「${hit}」` };
+    }
+    return null;
+  }
+
+  function collectSupplyItemIds(config) {
+    const set = new Set();
+    if (!config || typeof config !== "object") return set;
+    for (const r of [...(config.townBuy || []), ...(config.restock || [])]) {
+      if (r?.itemId != null) set.add(Number(r.itemId));
+    }
+    for (const id of (config.autoBuy?.potions || [])) {
+      if (id != null) set.add(Number(id));
+    }
+    for (const r of (config.autoBuy?.gems || [])) {
+      if (r?.itemId != null) set.add(Number(r.itemId));
+    }
+    if (config.autoBuy?.arrows?.enabled && config.autoBuy.arrows.itemId != null) {
+      set.add(Number(config.autoBuy.arrows.itemId));
+    }
+    for (const id of (config.autoBuy?.quivers || [])) {
+      if (id != null) set.add(Number(id));
+    }
+    if (config.autoBuy?.wings) {
+      set.add(FLY_WING_ID);
+      set.add(BUTTERFLY_WING_ID);
+    }
+    if (config.autoBuy?.glass) {
+      set.add(MAGNIFIER_ID);
+    }
+    for (const slot of [config.hpPotion, config.spPotion, config.buffPotion]) {
+      if (slot?.enabled && Array.isArray(slot.items)) {
+        for (const id of slot.items) if (id != null) set.add(Number(id));
+      }
+    }
+    for (const id of (config.cureItems || [])) {
+      if (id != null) set.add(Number(id));
+    }
+    const esc = config.escape || {};
+    const actions = [
+      esc.lowHp?.action, esc.siege, esc.danger, esc.noTarget,
+      esc.lowSp?.action, esc.bigHit?.action, esc.missStreak?.action,
+      config.combat?.unavailable,
+    ];
+    if (actions.includes("fly") || actions.includes("teleport")) set.add(FLY_WING_ID);
+    if (actions.includes("butterfly") || actions.includes("teleport")) set.add(BUTTERFLY_WING_ID);
+    return set;
+  }
+
+  function computeOverchargeSellPrice(character, baseSell) {
+    const sell = Math.max(0, Math.floor(Number(baseSell) || 0));
+    if (sell <= 0) return 0;
+    const ocLv = Math.max(0, Math.min(10, Math.floor(Number(character?.skills?.MC_OVERCHARGE) || 0)));
+    if (ocLv <= 0) return sell;
+    const pct = ocLv >= 10 ? 24 : 5 + ocLv * 2;
+    return Math.floor((sell * (100 + pct)) / 100);
+  }
+
+  function buildEquippedSlotMap(snapshot) {
+    const byUid = new Map();
+    const eq = snapshot?.equipment;
+    if (!eq || typeof eq !== "object") return byUid;
+    for (const [slot, uid] of Object.entries(eq)) {
+      if (uid != null) byUid.set(Number(uid), slot);
+    }
+    return byUid;
+  }
+
+  function evaluateInventorySellable(character, guard, item, qty, meta, equippedMap) {
+    if (!item || !meta) return { ok: false, error: "找不到物品資料" };
+    const uid = Number(item.uid);
+    if (equippedMap instanceof Map ? equippedMap.has(uid) : (equippedMap instanceof Set && equippedMap.has(uid))) {
+      return { ok: false, error: "裝備中的物品不能販售" };
+    }
+    if (meta.noSell) return { ok: false, error: "此道具不可販售" };
+    if (item.bound) return { ok: false, error: "帳號綁定物品不可賣給商店" };
+    const hit = evaluateItemGuard(guard, item, meta);
+    if (hit) return { ok: false, error: `受保護（${hit.label}），不能販售`, guardHit: hit };
+    const unitGain = computeOverchargeSellPrice(character, meta.sell);
+    const n = Math.max(1, Math.floor(Number(qty) || 1));
+    return { ok: true, unitGain, gain: unitGain * n, zeroPrice: unitGain === 0 };
+  }
+
+  function evaluateInventoryDiscardable(guard, item, meta, equippedMap) {
+    if (!item || !meta) return { ok: false, error: "找不到物品資料" };
+    const uid = Number(item.uid);
+    if (equippedMap instanceof Map ? equippedMap.has(uid) : (equippedMap instanceof Set && equippedMap.has(uid))) {
+      return { ok: false, error: "裝備中的物品不能丟棄" };
+    }
+    const hit = evaluateItemGuard(guard, item, meta);
+    if (hit) return { ok: false, error: `受保護（${hit.label}），不能丟棄`, guardHit: hit };
+    return { ok: true };
+  }
+
+  function getInventoryQuickAction(entry, snapshot) {
+    if (!entry?.item || !entry?.meta) return null;
+    if (snapshot?.activity === "dead") return null;
+    if (entry.equippedSlot) {
+      return { kind: "unequip", label: "卸下", slot: entry.equippedSlot, title: `卸下（${SLOT_LABELS[entry.equippedSlot] || entry.equippedSlot}）` };
+    }
+    if (entry.item.unidentified) {
+      const hasIdentifySkill = Number(snapshot?.character?.skills?.MC_IDENTIFY || 0) > 0;
+      const hasGlass = (snapshot?.inventory || []).some((i) => Number(i.itemId) === MAGNIFIER_ID && Number(i.qty) > 0);
+      if (hasIdentifySkill || hasGlass) {
+        return { kind: "identify", label: "鑑定", method: hasIdentifySkill ? "skill" : "item", title: hasIdentifySkill ? "使用物品鑑定技能" : "消耗放大鏡 ×1 鑑定" };
+      }
+      return null;
+    }
+    if (entry.meta.category === "equipment" || entry.meta.category === "ammo") {
+      if (entry.item.broken) return null;
+      return { kind: "equip", label: "裝備", title: entry.meta.category === "ammo" ? "裝進箭矢欄" : "穿戴這件裝備" };
+    }
+    if (entry.meta.usable && !entry.meta.isBroadcast) {
+      return { kind: "use", label: entry.meta.isBox ? "開啟" : "使用", title: entry.meta.isBox ? "開啟 1 個" : "使用 1 個" };
+    }
+    return null;
+  }
+
+  function cardMatchesEquipSlotType(cardSlotType, equipSlots) {
+    const st = String(cardSlotType || "").toLowerCase();
+    const list = (Array.isArray(equipSlots) ? equipSlots : []).map((s) => String(s).toLowerCase());
+    if (!st || !list.length) return false;
+    if (st === "weapon") return list.some((s) => s.startsWith("weapon"));
+    if (st === "shield") return list.some((s) => s.startsWith("shield"));
+    if (st === "armor") return list.some((s) => s.startsWith("armor"));
+    if (st === "garment") return list.some((s) => s.startsWith("garment"));
+    if (st === "shoes") return list.some((s) => s.startsWith("shoes"));
+    if (st === "accessory") return list.some((s) => s.startsWith("accessory"));
+    if (st === "head" || st === "headgear") return list.some((s) => s.startsWith("head"));
+    return list.includes(st);
+  }
+
+  function listCompatibleCardTargets(selectedItem, inventory, equippedMap, catalogs) {
+    if (!selectedItem || selectedItem.unidentified) return [];
+    const selMeta = getItemMetaFromCatalog(selectedItem.itemId, catalogs);
+    const isEq = (u) => equippedMap instanceof Map ? equippedMap.has(Number(u)) : (equippedMap instanceof Set && equippedMap.has(Number(u)));
+    const inv = Array.isArray(inventory) ? inventory : [];
+
+    if (selMeta.category === "card") {
+      if (selectedItem.locked) return [];
+      return inv
+        .filter((e) => {
+          if (!e || e.unidentified || e.broken || isEq(e.uid)) return false;
+          const em = getItemMetaFromCatalog(e.itemId, catalogs);
+          if (em.category !== "equipment" || !(em.cardSlots > 0)) return false;
+          if (getSocketedCardIds(e).length >= em.cardSlots) return false;
+          return cardMatchesEquipSlotType(selMeta.slotType, em.slots);
+        })
+        .map((e) => ({
+          cardUid: Number(selectedItem.uid),
+          equipUid: Number(e.uid),
+          label: `${formatInventoryItemLabel(e, catalogs)}（剩 ${getItemMetaFromCatalog(e.itemId, catalogs).cardSlots - getSocketedCardIds(e).length} 洞）`,
+        }));
+    }
+
+    if (selMeta.category === "equipment" && selMeta.cardSlots > 0 && !isEq(selectedItem.uid) && !selectedItem.broken) {
+      if (getSocketedCardIds(selectedItem).length >= selMeta.cardSlots) return [];
+      return inv
+        .filter((c) => {
+          if (!c || c.locked) return false;
+          const cm = getItemMetaFromCatalog(c.itemId, catalogs);
+          if (cm.category !== "card") return false;
+          return cardMatchesEquipSlotType(cm.slotType, selMeta.slots);
+        })
+        .map((c) => ({
+          cardUid: Number(c.uid),
+          equipUid: Number(selectedItem.uid),
+          label: `${getItemMetaFromCatalog(c.itemId, catalogs).name} ×${c.qty}`,
+        }));
+    }
+    return [];
+  }
+
+  function filterAndSortInventoryItems(items, {
+    category = "all",
+    query = "",
+    equippedOnly = false,
+    favOnly = false,
+    lockFilter = "all", // "all" | "locked" | "unlocked"
+    traitFilter = "all", // "all" | "carded" | "refined" | "unidentified" | "sellable"
+    ruleFilter = "all", // "all" | "autoSell" | "autoStorage" | "supply"
+    sortBy = "default", // "default" | "equipped" | "id" | "name" | "qty" | "weight" | "refine"
+    guard = null,
+    snapshot = null,
+    catalogs = null,
+  } = {}) {
+    const kw = String(query || "").trim().toLowerCase();
+    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+    const equippedMap = buildEquippedSlotMap(snapshot);
+    const supplyIds = collectSupplyItemIds(snapshot?.config);
+    const autoSellSet = new Set((snapshot?.config?.autoSell || []).map(Number));
+    const autoStorageSet = new Set((snapshot?.config?.autoStorage?.items || []).map(Number));
+    const autoStorageEnabled = Boolean(snapshot?.config?.autoStorage?.enabled);
+    const autoSellHeld = snapshot?.autoSellHeld || {};
+    const enriched = [];
+
+    for (let idx = 0; idx < (items || []).length; idx += 1) {
+      const item = items[idx];
+      if (!item || !(Number(item.qty) > 0)) continue;
+      const meta = getItemMetaFromCatalog(item.itemId, catalogs);
+      const cat = classifyInventoryCategory(meta);
+      if (category !== "all" && cat !== category) continue;
+
+      const uid = Number(item.uid);
+      const equippedSlot = equippedMap.get(uid) || "";
+      const isEquipped = Boolean(equippedSlot);
+      if (equippedOnly && !isEquipped) continue;
+
+      const isFav = Boolean(Array.isArray(guard?.fav) && guard.fav.includes(Number(item.itemId)));
+      if (favOnly && !isFav) continue;
+
+      const guardHit = evaluateItemGuard(guard, item, meta);
+      const isStrongLocked = Boolean(guardHit?.strong);
+      if (lockFilter === "locked" && !isStrongLocked) continue;
+      if (lockFilter === "unlocked" && isStrongLocked) continue;
+
+      const cardNames = resolveCardNames(item, catalogs);
+      const hasCards = cardNames.length > 0;
+      const refine = Number(item.refine) || 0;
+      if (traitFilter === "carded" && !hasCards) continue;
+      if (traitFilter === "refined" && refine <= 0) continue;
+      if (traitFilter === "unidentified" && !item.unidentified) continue;
+      if (traitFilter === "sellable") {
+        const sc = evaluateInventorySellable(snapshot?.character, guard, item, item.qty, meta, equippedMap);
+        if (!sc.ok) continue;
+      }
+
+      const isAutoSell = autoSellSet.has(Number(item.itemId)) && !autoSellHeld[uid];
+      const isAutoStorage = autoStorageSet.has(Number(item.itemId));
+      const isSupply = supplyIds.has(Number(item.itemId));
+      if (ruleFilter === "autoSell" && !isAutoSell) continue;
+      if (ruleFilter === "autoStorage" && !isAutoStorage) continue;
+      if (ruleFilter === "supply" && !isSupply) continue;
+
+      const label = formatInventoryItemLabel(item, catalogs);
+      if (tokens.length > 0) {
+        const hay = [
+          label,
+          item.unidentified ? (meta.unidentifiedName || meta.name) : meta.name,
+          !item.unidentified && meta.unidentifiedName ? meta.unidentifiedName : "",
+          String(item.itemId),
+          ...cardNames,
+          refine > 0 ? `+${refine}` : "",
+          meta.cardSlots > 0 ? `[${meta.cardSlots}]` : "",
+          isEquipped ? "裝備中" : "",
+        ].join(" ").toLowerCase();
+        if (!tokens.every((tk) => hay.includes(tk))) continue;
+      }
+
+      const totalWeight10 = toWeight10(meta.weight) * (Number(item.qty) || 1);
+      enriched.push({
+        key: uid,
+        origIndex: idx,
+        item,
+        meta,
+        category: cat,
+        label,
+        cardNames,
+        hasCards,
+        refine,
+        equippedSlot,
+        isEquipped,
+        isFav,
+        guardHit,
+        isStrongLocked,
+        isSupply,
+        isAutoSell,
+        isAutoStorage,
+        autoStorageEnabled,
+        totalWeight10,
+      });
+    }
+
+    enriched.sort((a, b) => {
+      if (sortBy === "equipped") {
+        return (Number(b.isEquipped) - Number(a.isEquipped))
+          || (a.item.itemId - b.item.itemId)
+          || (b.refine - a.refine)
+          || (a.key - b.key);
+      }
+      if (sortBy === "id") {
+        return (a.item.itemId - b.item.itemId)
+          || (Number(b.isEquipped) - Number(a.isEquipped))
+          || (b.refine - a.refine)
+          || (a.key - b.key);
+      }
+      if (sortBy === "qty") {
+        return (b.item.qty - a.item.qty)
+          || a.meta.name.localeCompare(b.meta.name, "zh-Hant")
+          || (a.key - b.key);
+      }
+      if (sortBy === "weight") {
+        return (b.totalWeight10 - a.totalWeight10)
+          || a.meta.name.localeCompare(b.meta.name, "zh-Hant")
+          || (a.key - b.key);
+      }
+      if (sortBy === "refine") {
+        return (b.refine - a.refine)
+          || (Number(b.hasCards) - Number(a.hasCards))
+          || a.meta.name.localeCompare(b.meta.name, "zh-Hant")
+          || (a.key - b.key);
+      }
+      if (sortBy === "name") {
+        return a.meta.name.localeCompare(b.meta.name, "zh-Hant")
+          || (a.item.itemId - b.item.itemId)
+          || (b.refine - a.refine)
+          || (a.key - b.key);
+      }
+      // "default": equipped first, then native bag order
+      return (Number(b.isEquipped) - Number(a.isEquipped)) || (a.origIndex - b.origIndex);
+    });
+    return enriched;
+  }
+
+  function groupInventoryEntries(entries) {
+    const map = new Map();
+    for (const entry of (entries || [])) {
+      const baseName = entry.item.unidentified
+        ? (entry.meta.unidentifiedName || entry.meta.name)
+        : entry.meta.name;
+      const groupKey = `${baseName.normalize("NFKC").toLowerCase()}::${entry.meta.category}::${entry.item.unidentified ? 1 : 0}`;
+      let g = map.get(groupKey);
+      if (!g) {
+        g = {
+          key: groupKey,
+          name: baseName,
+          itemId: entry.item.itemId,
+          entries: [],
+          totalQty: 0,
+          totalWeight10: 0,
+          maxRefine: 0,
+          anyEquipped: false,
+          anyCarded: false,
+          anyLocked: false,
+          anyFav: false,
+        };
+        map.set(groupKey, g);
+      }
+      g.entries.push(entry);
+      g.totalQty += Number(entry.item.qty) || 1;
+      g.totalWeight10 += entry.totalWeight10;
+      if (entry.refine > g.maxRefine) g.maxRefine = entry.refine;
+      if (entry.isEquipped) g.anyEquipped = true;
+      if (entry.hasCards) g.anyCarded = true;
+      if (entry.isStrongLocked) g.anyLocked = true;
+      if (entry.isFav) g.anyFav = true;
+    }
+    return [...map.values()];
+  }
+
+  function findInventoryPageRoot(doc) {
+    if (!doc?.querySelector) return null;
+    const searchInput = doc.querySelector('input[aria-label="搜尋物品"]');
+    if (!searchInput) return null;
+    if (searchInput.closest?.("[data-pq-inv-shell]")) return null;
+    const toolbar = searchInput.parentElement;
+    const col = toolbar?.parentElement;
+    if (!col) return null;
+    const parent = col.parentElement;
+    const cls = typeof parent?.className === "string" ? parent.className : "";
+    if (parent && parent.children?.length >= 2 && /\bmd:flex-row\b/.test(cls)) {
+      return { container: parent, layout: "classic" };
+    }
+    return { container: col, layout: "ui2" };
+  }
+
+  function pickRangeSelection(entries, pickedSet, anchorKey, targetKey, targetChecked, canPick = () => true) {
+    const list = entries || [];
+    const idxA = list.findIndex((x) => Number(x.key) === Number(anchorKey));
+    const idxB = list.findIndex((x) => Number(x.key) === Number(targetKey));
+    if (idxA < 0 || idxB < 0) return false;
+    const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+    let changed = false;
+    for (let i = lo; i <= hi; i += 1) {
+      const target = list[i];
+      if (!target || !canPick(target)) continue;
+      const k = Number(target.key);
+      if (targetChecked) {
+        if (!pickedSet.has(k)) { pickedSet.add(k); changed = true; }
+      } else if (pickedSet.has(k)) {
+        pickedSet.delete(k); changed = true;
+      }
+    }
+    return changed;
+  }
+
+  const ITEM_ICON_PATH_RE = /^\/?client\/item\/(\d+)\.(png|webp|jpg|jpeg)$/i;
+  const ITEM_DETAIL_ART_PATH_RE = /^\/?client\/(collection|card)\/(\d+)\.(png|webp|jpg|jpeg)$/i;
+
+  function mimeFromImageExt(ext) {
+    const e = String(ext || "").toLowerCase();
+    if (e === "webp") return "image/webp";
+    if (e === "jpg" || e === "jpeg") return "image/jpeg";
+    return "image/png";
+  }
+
+  function toItemIconBlob(raw, mimeType = "image/png") {
+    if (!raw || typeof Blob === "undefined") return null;
+    if (raw instanceof Blob) return raw.size ? (raw.type ? raw : raw.slice(0, raw.size, mimeType)) : null;
+    if (raw instanceof Uint8Array || raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+      const b = new Blob([raw], { type: mimeType });
+      return b.size ? b : null;
+    }
+    if (typeof raw === "object") {
+      if (raw.blob instanceof Blob) return raw.blob.size ? (raw.blob.type ? raw.blob : raw.blob.slice(0, raw.blob.size, mimeType)) : null;
+      if (raw.bytes) {
+        const b = new Blob([raw.bytes], { type: raw.type || mimeType });
+        return b.size ? b : null;
+      }
+    }
+    return null;
+  }
+
+  function collectPackAssets({ baseRecord = null, watchEntries = [] } = {}) {
+    const icons = new Map();
+    const detailArt = new Map();
+    const scanPairs = (pairs) => {
+      for (const [p, raw] of pairs) {
+        if (typeof p !== "string") continue;
+        let m = p.match(ITEM_ICON_PATH_RE);
+        if (m) {
+          const id = Number(m[1]);
+          if (Number.isInteger(id) && id > 0) icons.set(id, () => toItemIconBlob(raw, mimeFromImageExt(m[2])));
+          continue;
+        }
+        m = p.match(ITEM_DETAIL_ART_PATH_RE);
+        if (m) {
+          const id = Number(m[2]);
+          if (Number.isInteger(id) && id > 0) detailArt.set(`${m[1].toLowerCase()}:${id}`, () => toItemIconBlob(raw, mimeFromImageExt(m[3])));
+        }
+      }
+    };
+    if (baseRecord && baseRecord.enabled !== false) {
+      const src = baseRecord.files ?? baseRecord.data ?? null;
+      if (src instanceof Map) scanPairs(src.entries());
+      else if (src && typeof src === "object") scanPairs(Object.entries(src));
+    }
+    const sortedWatch = (Array.isArray(watchEntries) ? watchEntries : [])
+      .slice()
+      .sort((a, b) => String(a?.group || "").localeCompare(String(b?.group || "")));
+    for (const w of sortedWatch) {
+      const archive = w?.archive;
+      const table = w?.indexTable;
+      if (!archive || typeof archive.slice !== "function" || !table || typeof table !== "object") continue;
+      for (const [p, range] of Object.entries(table)) {
+        if (!Array.isArray(range) || range.length < 2) continue;
+        const start = Number(range[0]);
+        const size = Number(range[1]);
+        if (!Number.isFinite(start) || !Number.isFinite(size) || start < 0 || size <= 0) continue;
+        let m = String(p || "").match(ITEM_ICON_PATH_RE);
+        if (m) {
+          const id = Number(m[1]);
+          if (Number.isInteger(id) && id > 0 && !icons.has(id)) {
+            icons.set(id, () => archive.slice(start, start + size, mimeFromImageExt(m[2])));
+          }
+          continue;
+        }
+        m = String(p || "").match(ITEM_DETAIL_ART_PATH_RE);
+        if (m) {
+          const id = Number(m[2]);
+          const k = `${m[1].toLowerCase()}:${id}`;
+          if (Number.isInteger(id) && id > 0 && !detailArt.has(k)) {
+            detailArt.set(k, () => archive.slice(start, start + size, mimeFromImageExt(m[3])));
+          }
+        }
+      }
+    }
+    return { icons, detailArt };
+  }
+
+  const exported = {
+    INVENTORY_CATEGORIES,
+    AUTO_GUARD_RULE_DESCRIPTIONS,
+    ORE_RECIPES,
+    BUILTIN_CUSTOM_ITEMS,
+    mergeHeldItemsIntoMap,
+    getItemMetaFromCatalog,
+    classifyInventoryCategory,
+    isIndividuallyLockable,
+    formatInventoryItemLabel,
+    resolveCardNames,
+    isAutoGuardRuleOn,
+    evaluateItemGuard,
+    collectSupplyItemIds,
+    computeOverchargeSellPrice,
+    buildEquippedSlotMap,
+    evaluateInventorySellable,
+    evaluateInventoryDiscardable,
+    getInventoryQuickAction,
+    cardMatchesEquipSlotType,
+    listCompatibleCardTargets,
+    filterAndSortInventoryItems,
+    groupInventoryEntries,
+    findInventoryPageRoot,
+    pickRangeSelection,
+  };
+
+  root.PQInventoryEnhancer = exported;
+  if (typeof module === "object" && module.exports) {
+    module.exports = exported;
+  }
+
+  if (typeof document === "undefined" || typeof window === "undefined" || !root.chrome?.runtime?.getURL) {
+    return;
+  }
+  if (!/^https:\/\/playpq\.com$/i.test(window.location.origin)) {
+    return;
+  }
+
+  // =========================================================================
+  // Live Browser Runtime (Zero-FOUC Backpack Workspace Enhancer)
+  // =========================================================================
+  const LS_VIEW_MODE = "pq_inv_view_mode_v1"; // "list" | "grid"
+  const LS_SORT_BY = "pq_inv_sort_by_v1";
+  const LS_GROUP_BY_NAME = "pq_inv_group_name_v1";
+
+  function readLs(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v == null ? fallback : v;
+    } catch { return fallback; }
+  }
+  function writeLs(key, val) {
+    try { localStorage.setItem(key, String(val)); } catch {}
+  }
+
+  const state = {
+    charId: "",
+    snapshot: null,
+    guard: {},
+    sellBacks: null,
+    sellBacksFetching: null,
+    heldItemsById: new Map(),
+    catalogs: null,
+    catalogPromise: null,
+    guardFetching: null,
+    watchManifest: {},
+    iconPackPromise: null,
+    iconPackMap: null,
+    detailArtPackMap: null,
+    iconUrlCache: new Map(),
+    detailArtUrlCache: new Map(),
+    useNativeView: false,
+    viewMode: readLs(LS_VIEW_MODE, "list") === "grid" ? "grid" : "list",
+    mobilePane: "list", // "list" | "detail"
+    // Filters
+    query: "",
+    queryDraft: "",
+    category: "all",
+    equippedOnly: false,
+    favOnly: false,
+    lockFilter: "all",
+    traitFilter: "all",
+    ruleFilter: "all",
+    sortBy: readLs(LS_SORT_BY, "default"),
+    groupByName: readLs(LS_GROUP_BY_NAME, "0") === "1",
+    expandedGroups: new Set(),
+    // Selection & Batch
+    selectedUid: null,
+    batchMode: false,
+    batchPicked: new Set(),
+    batchAnchor: null,
+    // Detail form states
+    sellQtyInput: "",
+    discardQtyInput: "",
+    boxQtyInput: "",
+    lastBoxResult: null,
+    cardPickKey: "",
+    cfgDraft: null,
+    cfgSaving: false,
+    // Modals & status
+    busy: false,
+    statusText: "",
+    statusTone: "ok",
+    statusTimer: 0,
+    guardModalOpen: false,
+    confirmModal: null, // { title, lines, skipped, note, confirmLabel, danger, onConfirm }
+    // Mounted DOM
+    mountedContainer: null,
+    mountedShell: null,
+    enhancing: false,
+    observer: null,
+  };
+
+  let pointerDownInShell = false;
+  let pointerDownSafetyTimer = null;
+  let pendingDeferredRender = false;
+  let lastRenderedSnapSig = "";
+  let shellResizeObserver = null;
+  let dragSession = null;
+  let suppressClickUntil = 0;
+  let currentEntriesForDrag = [];
+
+  function inventorySnapshotSig(snap) {
+    if (!snap || typeof snap !== "object") return "";
+    const inv = Array.isArray(snap.inventory)
+      ? snap.inventory.map((i) => `${i.uid}:${i.itemId}:${i.qty}:${i.locked ? 1 : 0}:${i.refine || 0}:${i.broken ? 1 : 0}:${i.unidentified ? 1 : 0}:${(i.cards || []).join(".")}`).join(",")
+      : "";
+    const eq = snap.equipment && typeof snap.equipment === "object"
+      ? Object.entries(snap.equipment).map(([k, v]) => `${k}=${v ?? ""}`).join(";")
+      : "";
+    const cfg = snap.config
+      ? `${(snap.config.autoSell || []).join(".")}|${snap.config.autoStorage?.enabled ? 1 : 0}:${(snap.config.autoStorage?.items || []).join(".")}|${(snap.config.rarePickup || []).join(".")}|${(snap.config.ignoreDrops || []).join(".")}`
+      : "";
+    return `${snap.character?.id ?? ""}|${snap.mapId ?? ""}|${snap.activity ?? ""}|${snap.weight ?? ""}|${snap.derived?.weightMax ?? ""}|${snap.character?.zeny ?? ""}|${eq}|${cfg}|${inv}`;
+  }
+
+  function isEditingInShell() {
+    const active = document.activeElement;
+    if (!active || !/^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName)) return false;
+    if (active.type === "checkbox" || active.type === "radio") return false;
+    return Boolean(state.mountedShell?.isConnected && state.mountedShell.contains(active));
+  }
+
+  function setStatus(text, tone = "ok", ttlMs = 4000) {
+    state.statusText = text || "";
+    state.statusTone = tone;
+    if (state.statusTimer) window.clearTimeout(state.statusTimer);
+    if (text && ttlMs > 0) {
+      state.statusTimer = window.setTimeout(() => {
+        state.statusText = "";
+        state.statusTimer = 0;
+        if (state.mountedShell?.isConnected) {
+          for (const el of state.mountedShell.querySelectorAll(":scope > .pq-inv-status")) el.remove();
+        }
+      }, ttlMs);
+    }
+  }
+
+  function ingestHeldItems(...sources) {
+    mergeHeldItemsIntoMap(state.heldItemsById, ...sources);
+    if (state.catalogs) state.catalogs.heldItemsById = state.heldItemsById;
+  }
+
+  // ── Catalogs & Local Icon Pack ───────────────────────────────────────────
+  async function ensureCatalogs() {
+    if (state.catalogs) return state.catalogs;
+    if (state.catalogPromise) return state.catalogPromise;
+    state.catalogPromise = (async () => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          let got = await chrome.storage.local.get([
+            "pq_cat_dropCatalog", "pq_cat_itemDetails", "pq_cat_mailItems",
+            "pq_cat_marketSlots", "pq_cat_marketWeights", "pq_cat_marketTowns",
+            "pq_cat_itemSupplyMeta", "pq_cat_itemLabels", "pq_cat_meta_v1",
+          ]);
+          if (!got?.pq_cat_dropCatalog && chrome.runtime?.sendMessage) {
+            await new Promise((res) => chrome.runtime.sendMessage({ type: "pqEnsureCatalogs" }, () => res()));
+            got = await chrome.storage.local.get([
+              "pq_cat_dropCatalog", "pq_cat_itemDetails", "pq_cat_mailItems",
+              "pq_cat_marketSlots", "pq_cat_marketWeights", "pq_cat_marketTowns",
+              "pq_cat_itemSupplyMeta", "pq_cat_itemLabels", "pq_cat_meta_v1",
+            ]);
+          }
+          state.watchManifest = got?.pq_cat_meta_v1?.watchManifest || {};
+          state.catalogs = {
+            dropCatalog: got?.pq_cat_dropCatalog || null,
+            itemDetails: got?.pq_cat_itemDetails || null,
+            mailItems: got?.pq_cat_mailItems || null,
+            marketSlots: got?.pq_cat_marketSlots || null,
+            marketWeights: got?.pq_cat_marketWeights || null,
+            marketTowns: got?.pq_cat_marketTowns || null,
+            itemSupplyMeta: got?.pq_cat_itemSupplyMeta || null,
+            itemLabels: got?.pq_cat_itemLabels || null,
+            heldItemsById: state.heldItemsById,
+          };
+          return state.catalogs;
+        }
+      } catch {}
+      state.catalogs = { heldItemsById: state.heldItemsById };
+      return state.catalogs;
+    })().finally(() => {
+      state.catalogPromise = null;
+      if (state.mountedShell?.isConnected) renderMountedShell();
+    });
+    return state.catalogPromise;
+  }
+
+  async function loadLocalIconPack() {
+    if (state.iconPackMap && state.iconPackMap.size > 0) {
+      return { icons: state.iconPackMap, detailArt: state.detailArtPackMap || new Map() };
+    }
+    if (state.iconPackPromise) return state.iconPackPromise;
+    const emptyPack = () => ({ icons: new Map(), detailArt: new Map() });
+    const p = (async () => {
+      try {
+        if (typeof indexedDB === "undefined") return emptyPack();
+        await ensureCatalogs();
+        const records = await new Promise((resolve) => {
+          const req = indexedDB.open("ro-idle-pack");
+          let aborted = false;
+          req.onupgradeneeded = () => { aborted = true; try { req.transaction.abort(); } catch {} resolve(null); };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (aborted || !db.objectStoreNames.contains("packs")) { db.close(); resolve(null); return; }
+            try {
+              const tx = db.transaction("packs", "readonly");
+              const store = tx.objectStore("packs");
+              const keysReq = store.getAllKeys();
+              const valsReq = store.getAll();
+              tx.oncomplete = () => {
+                db.close();
+                const map = new Map();
+                const keys = keysReq.result || [];
+                const vals = valsReq.result || [];
+                for (let i = 0; i < keys.length; i += 1) map.set(String(keys[i]), vals[i]);
+                resolve(map);
+              };
+              tx.onerror = () => { db.close(); resolve(null); };
+              tx.onabort = () => { db.close(); resolve(null); };
+            } catch { db.close(); resolve(null); }
+          };
+        });
+        if (!records || records.size === 0) return emptyPack();
+        const baseRecord = records.get("current") || null;
+        const watchEntries = [];
+        const wm = state.watchManifest && typeof state.watchManifest === "object" ? state.watchManifest : {};
+        for (const wk of [...records.keys()].filter((k) => k.startsWith("watch:")).sort()) {
+          const entry = records.get(wk);
+          if (!entry || typeof entry !== "object") continue;
+          const group = String(entry.group || wk.slice(6));
+          const meta = wm[group];
+          const archive = entry.archive instanceof Blob
+            ? entry.archive
+            : (entry.bytes ? new Blob([entry.bytes], { type: "application/zip" }) : null);
+          if (!archive || !meta || !Number.isFinite(meta.offset) || !Number.isFinite(meta.length)) continue;
+          if (archive.size < meta.offset + meta.length) continue;
+          try {
+            const indexTable = JSON.parse(await archive.slice(meta.offset, meta.offset + meta.length).text());
+            if (indexTable && typeof indexTable === "object") watchEntries.push({ group, archive, indexTable });
+          } catch {}
+        }
+        return collectPackAssets({ baseRecord, watchEntries });
+      } catch {
+        return emptyPack();
+      }
+    })();
+    state.iconPackPromise = p;
+    const res = await p;
+    if (res.icons.size > 0 || res.detailArt.size > 0) {
+      state.iconPackMap = res.icons;
+      state.detailArtPackMap = res.detailArt;
+      for (const [k, u] of state.iconUrlCache.entries()) if (!u) state.iconUrlCache.delete(k);
+      for (const [k, u] of state.detailArtUrlCache.entries()) if (!u) state.detailArtUrlCache.delete(k);
+    } else if (state.iconPackPromise === p) {
+      state.iconPackPromise = null;
+    }
+    return res;
+  }
+
+  function resolveItemIconUrl(itemId) {
+    const id = Number(itemId);
+    if (!id) return null;
+    if (state.iconUrlCache.has(id)) return state.iconUrlCache.get(id);
+    if (state.iconPackMap && state.iconPackMap.size > 0) {
+      const getter = state.iconPackMap.get(id);
+      if (typeof getter !== "function") { state.iconUrlCache.set(id, ""); return ""; }
+      const blob = getter();
+      if (!blob || !blob.size) { state.iconUrlCache.set(id, ""); return ""; }
+      const url = URL.createObjectURL(blob);
+      state.iconUrlCache.set(id, url);
+      return url;
+    }
+    return undefined;
+  }
+
+  async function ensureItemIconUrl(itemId) {
+    const id = Number(itemId);
+    if (!id) return "";
+    const syncHit = resolveItemIconUrl(id);
+    if (syncHit !== undefined) return syncHit || "";
+    const pack = await loadLocalIconPack();
+    if (!pack?.icons?.size) return "";
+    return resolveItemIconUrl(id) || "";
+  }
+
+  function resolveItemDetailArtUrl(itemId, isCard) {
+    const id = Number(itemId);
+    if (!id) return null;
+    const key = `${isCard ? "card" : "collection"}:${id}`;
+    if (state.detailArtUrlCache.has(key)) return state.detailArtUrlCache.get(key);
+    if (state.detailArtPackMap && (state.detailArtPackMap.size > 0 || (state.iconPackMap && state.iconPackMap.size > 0))) {
+      const cands = isCard ? [`card:${id}`, `collection:${id}`] : [`collection:${id}`];
+      for (const c of cands) {
+        const getter = state.detailArtPackMap.get(c);
+        if (typeof getter !== "function") continue;
+        const blob = getter();
+        if (blob && blob.size) {
+          const url = URL.createObjectURL(blob);
+          state.detailArtUrlCache.set(key, url);
+          return url;
+        }
+      }
+      const small = resolveItemIconUrl(id) || "";
+      state.detailArtUrlCache.set(key, small);
+      return small;
+    }
+    return undefined;
+  }
+
+  async function ensureItemDetailArtUrl(itemId, isCard) {
+    const id = Number(itemId);
+    if (!id) return "";
+    const syncHit = resolveItemDetailArtUrl(id, isCard);
+    if (syncHit !== undefined) return syncHit || "";
+    await loadLocalIconPack();
+    return resolveItemDetailArtUrl(id, isCard) || "";
+  }
+
+  function makeItemIconEl(itemId, alt = "", unidentified = false) {
+    const meta = getItemMetaFromCatalog(itemId, state.catalogs);
+    const iconId = unidentified ? MAGNIFIER_ID : (meta.iconId || Number(itemId));
+    const wrap = document.createElement("span");
+    wrap.className = "pq-inv-ico";
+    const mkImg = (url) => {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = alt;
+      img.loading = "lazy";
+      img.decoding = "async";
+      return img;
+    };
+    const cached = resolveItemIconUrl(iconId);
+    if (cached) {
+      wrap.append(mkImg(cached));
+    } else if (cached === undefined) {
+      wrap.classList.add("is-placeholder");
+      void ensureItemIconUrl(iconId).then((url) => {
+        if (!url || !wrap.isConnected) return;
+        wrap.classList.remove("is-placeholder");
+        wrap.replaceChildren(mkImg(url));
+      });
+    } else {
+      wrap.classList.add("is-placeholder");
+    }
+    return wrap;
+  }
+
+  function makeDetailArtEl(itemId, isCard, unidentified = false) {
+    const meta = getItemMetaFromCatalog(itemId, state.catalogs);
+    const artId = unidentified ? MAGNIFIER_ID : (meta.iconId || Number(itemId));
+    const box = document.createElement("div");
+    box.className = `pq-inv-detail-art${isCard && !unidentified ? " is-card" : ""}`;
+    const mkImg = (url) => {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = meta.name;
+      img.decoding = "async";
+      return img;
+    };
+    const cached = resolveItemDetailArtUrl(artId, isCard && !unidentified);
+    if (cached) {
+      box.append(mkImg(cached));
+    } else if (cached === undefined) {
+      void ensureItemDetailArtUrl(artId, isCard && !unidentified).then((url) => {
+        if (!url || !box.isConnected) return;
+        box.replaceChildren(mkImg(url));
+      });
+    }
+    return box;
+  }
+
+  // ── API Helpers ──────────────────────────────────────────────────────────
+  function detectCurrentCharName() {
+    const classicName = [...document.querySelectorAll(".xp-title .caption")]
+      .map((c) => {
+        const t = (c.textContent || "").trim();
+        return t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/)?.[1]
+          || t.match(/^P文字冒險Q - \[([^\]]+)\]/)?.[1];
+      })
+      .find(Boolean);
+    if (classicName) return classicName;
+    const ui2 = document.querySelector(
+      '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
+    );
+    return (ui2?.textContent || "").replace(/^[★☆✦✧✪✫✬✭✮✯]\s*/, "").trim();
+  }
+
+  async function resolveCharId() {
+    if (state.charId) return state.charId;
+    try {
+      const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return "";
+      const data = await res.json();
+      const list = Array.isArray(data?.characters) ? data.characters : [];
+      const curName = detectCurrentCharName();
+      const hit = (curName ? list.find((c) => String(c?.name || "").trim() === curName) : null) || list[0];
+      if (hit?.id != null) {
+        state.charId = String(hit.id);
+        return state.charId;
+      }
+    } catch {}
+    return state.charId || "";
+  }
+
+  async function fetchFreshSnapshot(force = false) {
+    if (!force && state.snapshot?.character && state.snapshot?.inventory) return state.snapshot;
+    const cid = await resolveCharId();
+    if (!cid) return state.snapshot;
+    try {
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return state.snapshot;
+      const data = await res.json().catch(() => ({}));
+      const snap = data?.view?.snapshot || data?.snapshot || null;
+      ingestHeldItems(data, data?.view, snap);
+      if (snap && typeof snap === "object") {
+        state.snapshot = snap;
+        pruneSelection();
+        renderMountedShell();
+      }
+    } catch {}
+    return state.snapshot;
+  }
+
+  async function fetchGuard(force = false) {
+    if (!force && state.guard && Object.keys(state.guard).length > 0) return state.guard;
+    if (state.guardFetching) return state.guardFetching;
+    state.guardFetching = (async () => {
+      try {
+        const res = await fetch("/api/account/item-guard", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+        if (!res.ok) return state.guard;
+        const data = await res.json().catch(() => ({}));
+        if (data?.guard && typeof data.guard === "object") {
+          state.guard = data.guard;
+          renderMountedShell();
+        }
+      } catch {}
+      return state.guard;
+    })().finally(() => { state.guardFetching = null; });
+    return state.guardFetching;
+  }
+
+  async function postGuardUpdate(payload) {
+    const res = await fetch("/api/account/item-guard", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-ro-client": "1" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch {}
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    if (data?.guard && typeof data.guard === "object") state.guard = data.guard;
+    try { window.dispatchEvent(new CustomEvent("pq-item-guard-changed", { detail: { guard: state.guard } })); } catch {}
+    return state.guard;
+  }
+
+  async function fetchSellBacks(force = false) {
+    if (!force && state.sellBacks !== null) return state.sellBacks;
+    if (state.sellBacksFetching) return state.sellBacksFetching;
+    state.sellBacksFetching = (async () => {
+      try {
+        const res = await fetch("/api/sell-backs", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+        if (!res.ok) return state.sellBacks;
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data?.sellBacks)) {
+          state.sellBacks = data.sellBacks;
+          renderMountedShell();
+        }
+      } catch {}
+      return state.sellBacks;
+    })().finally(() => { state.sellBacksFetching = null; });
+    return state.sellBacksFetching;
+  }
+
+  async function sendCommand(command, { maxAttempts = 2 } = {}) {
+    const cid = await resolveCharId();
+    if (!cid) throw new Error("找不到角色 ID，請重新整理頁面");
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/command`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json", "x-ro-client": "1" },
+          body: JSON.stringify(command),
+          signal: AbortSignal.timeout(15000),
+        });
+        const text = await res.text();
+        let body = {};
+        try { body = text ? JSON.parse(text) : {}; } catch {}
+        if (!res.ok || body?.ok === false) {
+          const code = String(body?.error?.code || body?.code || "");
+          const msg = body?.error?.message || body?.message || `HTTP ${res.status}`;
+          if (attempt < maxAttempts && RETRYABLE_CODES.has(code)) {
+            await new Promise((r) => setTimeout(r, 420 * attempt));
+            continue;
+          }
+          throw new Error(msg);
+        }
+        const snap = body?.view?.snapshot || body?.snapshot || null;
+        ingestHeldItems(body, body?.view, snap);
+        if (snap && typeof snap === "object") state.snapshot = snap;
+        if (Array.isArray(body?.sellBacks)) state.sellBacks = body.sellBacks;
+        pruneSelection();
+        return body;
+      } catch (err) {
+        lastErr = err;
+        if (attempt >= maxAttempts) throw err;
+        await new Promise((r) => setTimeout(r, 380 * attempt));
+      }
+    }
+    throw lastErr || new Error("指令執行失敗");
+  }
+
+  function pruneSelection() {
+    const inv = state.snapshot?.inventory || [];
+    const uidSet = new Set(inv.filter((i) => i && i.qty > 0).map((i) => Number(i.uid)));
+    if (state.selectedUid != null && !uidSet.has(Number(state.selectedUid))) {
+      state.selectedUid = null;
+      state.cfgDraft = null;
+    }
+    for (const u of [...state.batchPicked]) {
+      if (!uidSet.has(Number(u))) state.batchPicked.delete(u);
+    }
+  }
+
+  function getMapDisplayName(mapId) {
+    return state.catalogs?.marketTowns?.[mapId] || mapId || "—";
+  }
+
+  function isTownMapId(mapId) {
+    return Boolean(mapId && state.catalogs?.marketTowns && Object.prototype.hasOwnProperty.call(state.catalogs.marketTowns, mapId));
+  }
+
+  // ── Command Runners ──────────────────────────────────────────────────────
+  async function runAction(fn, okMsg = "") {
+    if (state.busy) return null;
+    state.busy = true;
+    renderMountedShell();
+    try {
+      const res = await fn();
+      if (okMsg) setStatus(typeof okMsg === "function" ? okMsg(res) : okMsg, "ok");
+      return res;
+    } catch (err) {
+      setStatus(`操作失敗：${err?.message || String(err)}`, "error");
+      return null;
+    } finally {
+      state.busy = false;
+      renderMountedShell();
+    }
+  }
+
+  async function runQuickRowAction(entry, qa) {
+    if (!qa || state.busy) return;
+    if (qa.kind === "unequip") {
+      await runAction(() => sendCommand({ type: "unequip", slot: qa.slot }), `已卸下「${entry.meta.name}」`);
+    } else if (qa.kind === "equip") {
+      await runAction(() => sendCommand({ type: "equip", uid: entry.item.uid }), `已裝備「${entry.meta.name}」`);
+    } else if (qa.kind === "identify") {
+      await runAction(() => sendCommand({ type: "identify", uid: entry.item.uid, method: qa.method }), "已完成裝備鑑定");
+    } else if (qa.kind === "use") {
+      if (FATAL_USE_ITEM_IDS.has(Number(entry.item.itemId)) && state.snapshot?.character?.job !== "assassin_cross") {
+        if (!window.confirm(`非十字刺客服用「${entry.meta.name}」會立即死亡，確定要使用嗎？`)) return;
+      }
+      await runAction(() => sendCommand({ type: "useItem", uid: entry.item.uid }), `已使用「${entry.meta.name}」`);
+    }
+  }
+
+  async function runBulkLock(entries, locked) {
+    if (state.busy || !entries.length) return;
+    const indivUids = [];
+    const stackIds = new Set();
+    for (const e of entries) {
+      if (isIndividuallyLockable(e.meta)) {
+        if (Boolean(e.item.locked) !== locked) indivUids.push(e.item.uid);
+      } else {
+        stackIds.add(Number(e.item.itemId));
+      }
+    }
+    if (!indivUids.length && !stackIds.size) {
+      setStatus(locked ? "選取項目都已經上鎖了" : "選取項目都已經解鎖了", "ok", 2200);
+      return;
+    }
+    await runAction(async () => {
+      if (indivUids.length) {
+        for (let i = 0; i < indivUids.length; i += 100) {
+          await sendCommand({ type: "lockMany", uids: indivUids.slice(i, i + 100), locked }, { maxAttempts: 1 });
+        }
+      }
+      if (stackIds.size) {
+        await postGuardUpdate({ op: "lock", ids: [...stackIds], on: locked });
+      }
+    }, locked ? `已上鎖 ${indivUids.length + stackIds.size} 項` : `已解鎖 ${indivUids.length + stackIds.size} 項`);
+  }
+
+  // ── Drag Selection (List View Batch Mode) ────────────────────────────────
+  function syncDragVisuals() {
+    const scroll = state.mountedShell?.querySelector(".pq-inv-list-scroll");
+    if (!scroll) return;
+    for (const rowEl of scroll.querySelectorAll("[data-pq-sel-uid]")) {
+      const uid = Number(rowEl.dataset.pqSelUid);
+      const picked = state.batchPicked.has(uid);
+      rowEl.classList.toggle("is-picked", picked);
+      const cb = rowEl.querySelector(":scope > .pq-inv-cb");
+      if (cb) cb.checked = picked;
+    }
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target?.closest?.("[data-pq-inv-shell]")) {
+      pointerDownInShell = true;
+      clearTimeout(pointerDownSafetyTimer);
+      pointerDownSafetyTimer = window.setTimeout(() => {
+        pointerDownInShell = false;
+        if (pendingDeferredRender && !state.busy) {
+          pendingDeferredRender = false;
+          renderMountedShell();
+        }
+      }, 800);
+    }
+    if (!state.batchMode || e.button !== 0 || e.pointerType === "touch" || state.busy) return;
+    if (e.target?.closest?.("button, select, a, input:not(.pq-inv-cb)")) return;
+    const rowEl = e.target?.closest?.("[data-pq-inv-shell] [data-pq-sel-uid]");
+    if (!rowEl) return;
+    const uid = Number(rowEl.dataset.pqSelUid);
+    dragSession = {
+      startUid: uid,
+      lastUid: uid,
+      targetChecked: !state.batchPicked.has(uid),
+      active: false,
+      changed: false,
+    };
+  }, true);
+
+  document.addEventListener("pointermove", (e) => {
+    if (!dragSession) return;
+    if ((e.buttons & 1) === 0) {
+      const wasActive = dragSession.active;
+      dragSession = null;
+      document.body.classList.remove("pq-inv-dragging");
+      if (wasActive) renderMountedShell();
+      return;
+    }
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const rowEl = el?.closest?.("[data-pq-inv-shell] [data-pq-sel-uid]");
+    if (!rowEl) return;
+    const uid = Number(rowEl.dataset.pqSelUid);
+    if (uid === dragSession.lastUid && dragSession.active) return;
+    if (!dragSession.active) {
+      if (uid === dragSession.startUid) return;
+      dragSession.active = true;
+      document.body.classList.add("pq-inv-dragging");
+    }
+    const changed = pickRangeSelection(currentEntriesForDrag, state.batchPicked, dragSession.lastUid, uid, dragSession.targetChecked);
+    dragSession.lastUid = uid;
+    if (changed) {
+      dragSession.changed = true;
+      syncDragVisuals();
+    }
+  }, true);
+
+  function releasePointer() {
+    if (pointerDownInShell) {
+      clearTimeout(pointerDownSafetyTimer);
+      window.setTimeout(() => {
+        pointerDownInShell = false;
+        if (pendingDeferredRender && !state.busy) {
+          pendingDeferredRender = false;
+          renderMountedShell();
+        }
+      }, 0);
+    }
+    if (!dragSession) return;
+    const sess = dragSession;
+    dragSession = null;
+    document.body.classList.remove("pq-inv-dragging");
+    if (sess.active) {
+      suppressClickUntil = Date.now() + 90;
+      state.batchAnchor = sess.lastUid;
+      renderMountedShell();
+    }
+  }
+  document.addEventListener("pointerup", releasePointer, true);
+  document.addEventListener("pointercancel", releasePointer, true);
+
+  // ── UI Builders ──────────────────────────────────────────────────────────
+  function buildSearchBar({ draftValue = "", activeQuery = "", placeholder = "", focusKey = "", onDraftChange, onCommit, onClear }) {
+    const group = document.createElement("div");
+    group.className = "pq-inv-search-group";
+    const wrap = document.createElement("div");
+    wrap.className = "pq-inv-search-wrap";
+
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.enterKeyHint = "search";
+    inp.autocomplete = "off";
+    inp.spellcheck = false;
+    inp.className = "pq-inv-in pq-inv-search";
+    inp.placeholder = placeholder;
+    inp.value = draftValue;
+    if (focusKey) inp.dataset.pqFocusKey = focusKey;
+
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "pq-inv-search-clr";
+    clr.textContent = "✕";
+    clr.title = "清除搜尋";
+    clr.hidden = !draftValue;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pq-inv-btn is-primary";
+    btn.textContent = "搜尋";
+
+    let composing = false;
+    const syncClr = () => { clr.hidden = !inp.value; };
+    inp.addEventListener("compositionstart", () => { composing = true; });
+    inp.addEventListener("compositionend", () => {
+      composing = false;
+      onDraftChange?.(inp.value);
+      syncClr();
+      if (inp.value === "" && activeQuery !== "") onClear?.();
+    });
+    inp.addEventListener("input", () => {
+      onDraftChange?.(inp.value);
+      syncClr();
+      if (!composing && inp.value === "" && activeQuery !== "") onClear?.();
+    });
+    inp.addEventListener("keydown", (e) => {
+      if (e.isComposing || composing || e.keyCode === 229) return;
+      if (e.key === "Enter") { e.preventDefault(); onCommit?.(inp.value); }
+      else if (e.key === "Escape" && (inp.value || activeQuery)) { e.preventDefault(); onClear?.(); }
+    });
+    clr.addEventListener("click", () => onClear?.());
+    btn.addEventListener("click", () => onCommit?.(inp.value));
+
+    wrap.append(inp, clr);
+    group.append(wrap, btn);
+    return group;
+  }
+
+  function selectEntry(entry) {
+    if (!entry) return;
+    const changed = Number(state.selectedUid) !== Number(entry.key);
+    state.selectedUid = Number(entry.key);
+    if (changed) {
+      state.sellQtyInput = String(entry.item.qty);
+      state.discardQtyInput = "1";
+      state.boxQtyInput = String(Math.min(entry.item.qty, BOX_OPEN_MAX));
+      state.cardPickKey = "";
+      state.cfgDraft = null;
+    }
+    if (window.innerWidth <= 780) state.mobilePane = "detail";
+    renderMountedShell();
+  }
+
+  function toggleBatchPick(entry, entriesOrder, shiftKey) {
+    if (Date.now() < suppressClickUntil || state.busy) return;
+    const uid = Number(entry.key);
+    const isPicked = state.batchPicked.has(uid);
+    if (shiftKey && state.batchAnchor != null) {
+      pickRangeSelection(entriesOrder, state.batchPicked, state.batchAnchor, uid, !isPicked);
+      state.batchAnchor = uid;
+      renderMountedShell();
+      return;
+    }
+    state.batchAnchor = uid;
+    if (isPicked) state.batchPicked.delete(uid);
+    else state.batchPicked.add(uid);
+    renderMountedShell();
+  }
+
+  function renderListRow(entry, entriesOrder) {
+    const uid = Number(entry.key);
+    const isSelected = !state.batchMode && Number(state.selectedUid) === uid;
+    const isPicked = state.batchMode && state.batchPicked.has(uid);
+    const qa = state.batchMode ? null : getInventoryQuickAction(entry, state.snapshot);
+
+    const row = document.createElement("div");
+    row.className = `pq-inv-row${state.batchMode ? " has-cb" : ""}${isSelected ? " is-selected" : ""}${isPicked ? " is-picked" : ""}${entry.isEquipped ? " is-equipped" : ""}`;
+    row.dataset.pqSelUid = String(uid);
+    row.dataset.pqItemId = String(entry.item.itemId);
+    row.dataset.pqItemName = entry.meta.name;
+    row.dataset.pqItemWhere = "bag";
+    if (entry.refine > 0) row.dataset.pqItemRefine = String(entry.refine);
+
+    if (state.batchMode) {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "pq-inv-cb";
+      cb.checked = isPicked;
+      cb.disabled = state.busy;
+      cb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleBatchPick(entry, entriesOrder, e.shiftKey);
+      });
+      row.append(cb);
+    }
+
+    const main = document.createElement("div");
+    main.className = "pq-inv-row-main";
+    const top = document.createElement("div");
+    top.className = "pq-inv-row-top";
+    top.append(makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified)));
+
+    if (entry.isEquipped) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-ok";
+      t.textContent = "裝備";
+      t.title = SLOT_LABELS[entry.equippedSlot] || "裝備中";
+      top.append(t);
+    }
+    if (entry.isStrongLocked) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "鎖";
+      t.title = entry.guardHit?.label || "已上鎖";
+      top.append(t);
+    }
+    if (entry.isFav) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-warn";
+      t.textContent = "★";
+      t.title = "已收藏";
+      top.append(t);
+    } else if (entry.guardHit && !entry.isStrongLocked) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag";
+      t.textContent = "護";
+      t.title = entry.guardHit.label;
+      top.append(t);
+    }
+
+    const nm = document.createElement("span");
+    nm.className = "pq-inv-row-name";
+    nm.textContent = entry.label;
+    nm.title = `${entry.label} (#${entry.item.itemId})`;
+    top.append(nm);
+
+    if (entry.item.broken) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "損壞";
+      top.append(t);
+    }
+    if (entry.item.bound) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag";
+      t.textContent = "綁";
+      t.title = "帳號綁定";
+      top.append(t);
+    }
+    if (entry.isAutoSell) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-warn";
+      t.textContent = "賣";
+      t.title = "已設為回城賣出";
+      top.append(t);
+    }
+    if (entry.isAutoStorage) {
+      const t = document.createElement("span");
+      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-ok" : ""}`;
+      t.textContent = "存";
+      t.title = entry.autoStorageEnabled ? "已設為回城自動存倉" : "在存倉清單上（回城存倉尚未啟用）";
+      top.append(t);
+    }
+    if (entry.isSupply) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-accent";
+      t.textContent = "補給";
+      t.title = "掛機補給設定用到的道具";
+      top.append(t);
+    }
+    main.append(top);
+
+    if (entry.hasCards) {
+      const sub = document.createElement("div");
+      sub.className = "pq-inv-row-sub";
+      const chip = document.createElement("span");
+      chip.className = "pq-inv-card-chip";
+      chip.textContent = `插卡：${entry.cardNames.join("、")}`;
+      sub.append(chip);
+      main.append(sub);
+    }
+
+    const right = document.createElement("div");
+    right.className = "pq-inv-row-right";
+    const qtyEl = document.createElement("span");
+    qtyEl.className = "pq-inv-qty";
+    qtyEl.textContent = `×${entry.item.qty.toLocaleString()}`;
+    right.append(qtyEl);
+
+    if (qa) {
+      const actBtn = document.createElement("button");
+      actBtn.type = "button";
+      actBtn.className = `pq-inv-quick-act${qa.kind === "unequip" ? " is-unequip" : ""}`;
+      actBtn.textContent = qa.label;
+      actBtn.title = qa.title;
+      actBtn.disabled = state.busy;
+      actBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void runQuickRowAction(entry, qa);
+      });
+      right.append(actBtn);
+    }
+
+    row.append(main, right);
+    row.addEventListener("click", (e) => {
+      if (e.target.closest("button, input")) return;
+      if (state.batchMode) toggleBatchPick(entry, entriesOrder, e.shiftKey);
+      else selectEntry(entry);
+    });
+    return row;
+  }
+
+  function renderGridTile(entry, entriesOrder) {
+    const uid = Number(entry.key);
+    const isSelected = !state.batchMode && Number(state.selectedUid) === uid;
+    const isPicked = state.batchMode && state.batchPicked.has(uid);
+
+    const tile = document.createElement("div");
+    tile.className = `pq-inv-tile${isSelected ? " is-selected" : ""}${isPicked ? " is-picked" : ""}${entry.isEquipped ? " is-equipped" : ""}`;
+    tile.title = `${entry.label} ×${entry.item.qty.toLocaleString()}（${formatWeight(entry.totalWeight10)}w）`;
+    tile.dataset.pqSelUid = String(uid);
+    tile.dataset.pqItemId = String(entry.item.itemId);
+    tile.dataset.pqItemName = entry.meta.name;
+    tile.dataset.pqItemWhere = "bag";
+    if (entry.refine > 0) tile.dataset.pqItemRefine = String(entry.refine);
+
+    const tl = document.createElement("div");
+    tl.className = "pq-inv-tile-tl";
+    if (state.batchMode) {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "pq-inv-cb";
+      cb.checked = isPicked;
+      cb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleBatchPick(entry, entriesOrder, e.shiftKey);
+      });
+      tl.append(cb);
+    }
+    if (entry.isEquipped) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-ok";
+      t.textContent = "裝";
+      tl.append(t);
+    }
+    if (tl.childElementCount) tile.append(tl);
+
+    const tr = document.createElement("div");
+    tr.className = "pq-inv-tile-tr";
+    if (entry.isStrongLocked) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "鎖";
+      tr.append(t);
+    } else if (entry.isFav) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-warn";
+      t.textContent = "★";
+      tr.append(t);
+    } else if (entry.guardHit) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag";
+      t.textContent = "護";
+      tr.append(t);
+    }
+    if (tr.childElementCount) tile.append(tr);
+
+    tile.append(makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified)));
+
+    const nm = document.createElement("div");
+    nm.className = "pq-inv-tile-name";
+    nm.textContent = entry.label;
+    tile.append(nm);
+
+    const bl = document.createElement("div");
+    bl.className = "pq-inv-tile-bl";
+    if (entry.isAutoSell) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-warn";
+      t.textContent = "賣";
+      bl.append(t);
+    }
+    if (entry.isAutoStorage) {
+      const t = document.createElement("span");
+      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-ok" : ""}`;
+      t.textContent = "存";
+      bl.append(t);
+    }
+    if (bl.childElementCount) tile.append(bl);
+
+    if (entry.item.qty > 1) {
+      const br = document.createElement("div");
+      br.className = "pq-inv-tile-br";
+      br.textContent = `×${entry.item.qty.toLocaleString()}`;
+      tile.append(br);
+    }
+
+    tile.addEventListener("click", (e) => {
+      if (e.target.closest("input, button")) return;
+      if (state.batchMode) toggleBatchPick(entry, entriesOrder, e.shiftKey);
+      else selectEntry(entry);
+    });
+    return tile;
+  }
+
+  function renderItemsContainer(scroll, entries) {
+    currentEntriesForDrag = entries;
+    scroll.replaceChildren();
+    if (!entries.length) {
+      const emp = document.createElement("div");
+      emp.className = "pq-inv-empty";
+      emp.textContent = state.query.trim() ? "找不到符合搜尋條件的道具。" : "此分類目前沒有道具。";
+      scroll.append(emp);
+      return;
+    }
+
+    if (state.viewMode === "grid") {
+      const grid = document.createElement("div");
+      grid.className = "pq-inv-grid";
+      const frag = document.createDocumentFragment();
+      for (const e of entries) frag.append(renderGridTile(e, entries));
+      grid.append(frag);
+      scroll.append(grid);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    if (!state.groupByName) {
+      for (const e of entries) frag.append(renderListRow(e, entries));
+      scroll.append(frag);
+      return;
+    }
+
+    const groups = groupInventoryEntries(entries);
+    for (const g of groups) {
+      if (g.entries.length === 1) {
+        frag.append(renderListRow(g.entries[0], entries));
+        continue;
+      }
+      const isOpen = state.expandedGroups.has(g.key);
+      const wrap = document.createElement("div");
+      wrap.className = `pq-inv-group${isOpen ? " is-open" : ""}`;
+      const head = document.createElement("div");
+      head.className = "pq-inv-group-head";
+      head.dataset.pqItemId = String(g.itemId);
+      head.dataset.pqItemName = g.name;
+
+      if (state.batchMode) {
+        const pickedInGrp = g.entries.filter((e) => state.batchPicked.has(Number(e.key))).length;
+        const gCb = document.createElement("input");
+        gCb.type = "checkbox";
+        gCb.className = "pq-inv-cb";
+        gCb.checked = pickedInGrp === g.entries.length;
+        gCb.indeterminate = pickedInGrp > 0 && pickedInGrp < g.entries.length;
+        gCb.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const want = pickedInGrp < g.entries.length;
+          for (const itemEntry of g.entries) {
+            if (want) state.batchPicked.add(Number(itemEntry.key));
+            else state.batchPicked.delete(Number(itemEntry.key));
+          }
+          renderMountedShell();
+        });
+        head.append(gCb);
+      }
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "pq-inv-group-toggle";
+      toggleBtn.addEventListener("click", () => {
+        if (state.expandedGroups.has(g.key)) state.expandedGroups.delete(g.key);
+        else state.expandedGroups.add(g.key);
+        renderMountedShell();
+      });
+
+      const chev = document.createElement("span");
+      chev.className = "pq-inv-chev";
+      chev.textContent = isOpen ? "▾" : "▸";
+      const nm = document.createElement("span");
+      nm.className = "pq-inv-group-name";
+      nm.textContent = g.name;
+      const cnt = document.createElement("span");
+      cnt.className = "pq-inv-tag is-accent";
+      cnt.textContent = `${g.entries.length} 件`;
+      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), nm, cnt);
+
+      if (g.anyEquipped) {
+        const b = document.createElement("span");
+        b.className = "pq-inv-tag is-ok";
+        b.textContent = "含裝備";
+        toggleBtn.append(b);
+      }
+      if (g.maxRefine > 0) {
+        const b = document.createElement("span");
+        b.className = "pq-inv-tag is-warn";
+        b.textContent = `最高 +${g.maxRefine}`;
+        toggleBtn.append(b);
+      }
+      if (g.anyCarded) {
+        const b = document.createElement("span");
+        b.className = "pq-inv-tag is-card";
+        b.textContent = "含卡";
+        toggleBtn.append(b);
+      }
+      if (g.anyLocked) {
+        const b = document.createElement("span");
+        b.className = "pq-inv-tag is-danger";
+        b.textContent = "鎖";
+        toggleBtn.append(b);
+      }
+      head.append(toggleBtn);
+      wrap.append(head);
+
+      if (isOpen) {
+        const body = document.createElement("div");
+        body.className = "pq-inv-group-body";
+        for (const e of g.entries) body.append(renderListRow(e, entries));
+        wrap.append(body);
+      }
+      frag.append(wrap);
+    }
+    scroll.append(frag);
+  }
+
+  // ── Detail & Hangup Config Pane ──────────────────────────────────────────
+  function renderIntegratedConfigSection(parent, entry) {
+    const snap = state.snapshot;
+    const M = root.QuickConfigModel;
+    const BagCfg = root.PQBagItemConfigEnhancer;
+    const itemId = Number(entry.item.itemId);
+    const meta = entry.meta;
+    if (!snap?.config) return;
+
+    const sec = document.createElement("div");
+    sec.className = "pq-inv-section";
+    const hd = document.createElement("div");
+    hd.className = "pq-inv-section-hd";
+    hd.textContent = "掛機處置與補給設定";
+    sec.append(hd);
+
+    const grid = document.createElement("div");
+    grid.className = "pq-inv-cfg-grid";
+
+    // 1. Town Handling (留著 / 回城賣 / 自動存倉) & Pickup (預設 / 必撿 / 不撿)
+    const cfg = snap.config;
+    const autoSell = Array.isArray(cfg.autoSell) ? cfg.autoSell.map(Number) : [];
+    const autoStorageItems = Array.isArray(cfg.autoStorage?.items) ? cfg.autoStorage.items.map(Number) : [];
+    const rarePickup = Array.isArray(cfg.rarePickup) ? cfg.rarePickup.map(Number) : [];
+    const ignoreDrops = Array.isArray(cfg.ignoreDrops) ? cfg.ignoreDrops.map(Number) : [];
+
+    const townMode = autoSell.includes(itemId) ? "sell" : autoStorageItems.includes(itemId) ? "store" : "keep";
+    const pickMode = rarePickup.includes(itemId) ? "rare" : ignoreDrops.includes(itemId) ? "ignore" : "normal";
+
+    const updateSimpleRule = async (patchFn, okLabel) => {
+      if (!M) return;
+      const draft = M.clone(M.ensureDraftShape(snap.config));
+      patchFn(draft);
+      await runAction(() => sendCommand({ type: "updateConfig", config: draft }), okLabel);
+    };
+
+    const townRow = document.createElement("div");
+    townRow.className = "pq-inv-cfg-row";
+    const townLbl = document.createElement("span");
+    townLbl.className = "pq-inv-cfg-lbl";
+    townLbl.textContent = "回城處置";
+    townRow.append(townLbl);
+    for (const [val, lbl] of [["keep", "留著"], ["sell", "回城賣"], ["store", "自動存倉"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-inv-chip${townMode === val ? " is-active" : ""}`;
+      b.textContent = lbl;
+      b.disabled = state.busy || (val === "sell" && meta.noSell);
+      b.addEventListener("click", () => {
+        void updateSimpleRule((d) => {
+          d.autoSell = (d.autoSell || []).filter((x) => Number(x) !== itemId);
+          const stItems = (d.autoStorage?.items || []).filter((x) => Number(x) !== itemId);
+          if (val === "sell") d.autoSell.push(itemId);
+          else if (val === "store") stItems.push(itemId);
+          d.autoStorage = { ...(d.autoStorage || { enabled: false, threshold: 50 }), items: stItems, enabled: val === "store" ? true : Boolean(d.autoStorage?.enabled && stItems.length > 0) };
+        }, `已更新「${meta.name}」回城處置：${lbl}`);
+      });
+      townRow.append(b);
+    }
+    grid.append(townRow);
+
+    const pickRow = document.createElement("div");
+    pickRow.className = "pq-inv-cfg-row";
+    const pickLbl = document.createElement("span");
+    pickLbl.className = "pq-inv-cfg-lbl";
+    pickLbl.textContent = "掉落拾取";
+    pickRow.append(pickLbl);
+    for (const [val, lbl] of [["normal", "預設"], ["rare", "必撿"], ["ignore", "不撿"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-inv-chip${pickMode === val ? " is-active" : ""}`;
+      b.textContent = lbl;
+      b.disabled = state.busy;
+      b.addEventListener("click", () => {
+        void updateSimpleRule((d) => {
+          d.rarePickup = (d.rarePickup || []).filter((x) => Number(x) !== itemId);
+          d.ignoreDrops = (d.ignoreDrops || []).filter((x) => Number(x) !== itemId);
+          if (val === "rare") d.rarePickup.push(itemId);
+          else if (val === "ignore") d.ignoreDrops.push(itemId);
+        }, `已更新「${meta.name}」拾取規則：${lbl}`);
+      });
+      pickRow.append(b);
+    }
+    grid.append(pickRow);
+
+    // 2. Advanced Supply / Potion Config (reusing PQBagItemConfigEnhancer when item is consumable/ammo/gem/wing/glass)
+    const supplyMeta = state.catalogs?.itemSupplyMeta?.[String(itemId)] || null;
+    if (BagCfg && M && supplyMeta && meta.category !== "equipment") {
+      const liveState = BagCfg.readItemBagConfigState(snap, itemId, supplyMeta);
+      const draftKey = `${state.charId}:${itemId}`;
+      if (!state.cfgDraft || state.cfgDraft.key !== draftKey) {
+        state.cfgDraft = { key: draftKey, ...liveState, dirty: false };
+      }
+      const d = state.cfgDraft;
+
+      if (d.availableRoles.length > 0) {
+        const roleRow = document.createElement("div");
+        roleRow.className = "pq-inv-cfg-row";
+        const rLbl = document.createElement("span");
+        rLbl.className = "pq-inv-cfg-lbl";
+        rLbl.textContent = "自動使用";
+        roleRow.append(rLbl);
+        const roleNames = { none: "不用", hp: "HP藥水", sp: "SP藥水", buff: "增益藥水" };
+        for (const role of ["none", ...d.availableRoles]) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `pq-inv-chip${d.role === role ? " is-active" : ""}`;
+          b.textContent = roleNames[role] || role;
+          b.addEventListener("click", () => {
+            d.role = role;
+            if (role !== "none" && !d.rank) d.rank = 1;
+            d.dirty = true;
+            renderMountedShell();
+          });
+          roleRow.append(b);
+        }
+        grid.append(roleRow);
+      }
+
+      const restockRow = document.createElement("div");
+      restockRow.className = "pq-inv-cfg-row";
+      const rsLbl = document.createElement("label");
+      rsLbl.className = "pq-inv-check-inline";
+      const rsCb = document.createElement("input");
+      rsCb.type = "checkbox";
+      rsCb.checked = Boolean(d.restockEnabled);
+      rsCb.addEventListener("change", () => { d.restockEnabled = rsCb.checked; d.dirty = true; renderMountedShell(); });
+      rsLbl.append(rsCb, document.createTextNode("倉庫補貨"));
+      restockRow.append(rsLbl);
+      if (d.restockEnabled) {
+        const bIn = document.createElement("input");
+        bIn.type = "number"; bIn.className = "pq-inv-num-in"; bIn.min = "0"; bIn.value = String(d.restockBelow);
+        bIn.addEventListener("input", () => { d.restockBelow = Math.max(0, Number(bIn.value) || 0); d.dirty = true; });
+        const qIn = document.createElement("input");
+        qIn.type = "number"; qIn.className = "pq-inv-num-in"; qIn.min = "1"; qIn.value = String(d.restockQty);
+        qIn.addEventListener("input", () => { d.restockQty = Math.max(1, Number(qIn.value) || 1); d.dirty = true; });
+        restockRow.append(document.createTextNode("低於"), bIn, document.createTextNode("補至"), qIn);
+      }
+      grid.append(restockRow);
+
+      if (d.canTownBuy) {
+        const tbRow = document.createElement("div");
+        tbRow.className = "pq-inv-cfg-row";
+        const tbLbl = document.createElement("label");
+        tbLbl.className = "pq-inv-check-inline";
+        const tbCb = document.createElement("input");
+        tbCb.type = "checkbox";
+        tbCb.checked = Boolean(d.townBuyEnabled);
+        tbCb.addEventListener("change", () => { d.townBuyEnabled = tbCb.checked; d.dirty = true; renderMountedShell(); });
+        tbLbl.append(tbCb, document.createTextNode("回城購買"));
+        tbRow.append(tbLbl);
+        if (d.townBuyEnabled) {
+          const bIn = document.createElement("input");
+          bIn.type = "number"; bIn.className = "pq-inv-num-in"; bIn.min = "0"; bIn.value = String(d.townBuyBelow);
+          bIn.addEventListener("input", () => { d.townBuyBelow = Math.max(0, Number(bIn.value) || 0); d.dirty = true; });
+          const qIn = document.createElement("input");
+          qIn.type = "number"; qIn.className = "pq-inv-num-in"; qIn.min = "1"; qIn.value = String(d.townBuyQty);
+          qIn.addEventListener("input", () => { d.townBuyQty = Math.max(1, Number(qIn.value) || 1); d.dirty = true; });
+          tbRow.append(document.createTextNode("低於"), bIn, document.createTextNode("買至"), qIn);
+        }
+        grid.append(tbRow);
+      }
+
+      if (d.dirty) {
+        const saveRow = document.createElement("div");
+        saveRow.className = "pq-inv-act-row";
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "pq-inv-btn is-primary";
+        saveBtn.textContent = "儲存補給設定";
+        saveBtn.disabled = state.busy;
+        saveBtn.addEventListener("click", async () => {
+          const plan = BagCfg.buildBagItemConfigPlan(M, snap, itemId, supplyMeta, d);
+          if (!plan.ok) { setStatus(plan.note || "設定無效", "error"); renderMountedShell(); return; }
+          if (!plan.changed) { d.dirty = false; renderMountedShell(); return; }
+          await runAction(async () => {
+            for (const cmd of plan.commands) await sendCommand(cmd);
+            state.cfgDraft = null;
+          }, `已套用「${meta.name}」補給設定`);
+        });
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "pq-inv-btn";
+        cancelBtn.textContent = "還原";
+        cancelBtn.addEventListener("click", () => { state.cfgDraft = null; renderMountedShell(); });
+        saveRow.append(saveBtn, cancelBtn);
+        grid.append(saveRow);
+      }
+    }
+
+    sec.append(grid);
+    parent.append(sec);
+  }
+
+  function renderDetailPane(scroll, entry) {
+    scroll.replaceChildren();
+    if (!entry) {
+      const emp = document.createElement("div");
+      emp.className = "pq-inv-detail-empty";
+      emp.textContent = "點選左側道具查看詳情、穿脫裝備、開箱、插卡、販售與設定掛機補給規則。";
+      scroll.append(emp);
+      return;
+    }
+
+    const snap = state.snapshot;
+    const item = entry.item;
+    const meta = entry.meta;
+    const dead = snap?.activity === "dead";
+    const equippedMap = buildEquippedSlotMap(snap);
+    const sellCheck = evaluateInventorySellable(snap?.character, state.guard, item, item.qty, meta, equippedMap);
+    const discardCheck = evaluateInventoryDiscardable(state.guard, item, meta, equippedMap);
+    const indivLockable = isIndividuallyLockable(meta);
+    const isLocked = indivLockable
+      ? Boolean(item.locked)
+      : Boolean(Array.isArray(state.guard?.lock) && state.guard.lock.includes(Number(item.itemId)));
+
+    // 1. Hero Card
+    const hero = document.createElement("div");
+    hero.className = "pq-inv-detail-hero";
+    hero.append(makeDetailArtEl(item.itemId, meta.category === "card", Boolean(item.unidentified)));
+
+    const hInfo = document.createElement("div");
+    hInfo.className = "pq-inv-hero-info";
+    const hTitle = document.createElement("div");
+    hTitle.className = "pq-inv-hero-title";
+    hTitle.textContent = `${entry.label}${item.qty > 1 ? ` ×${item.qty.toLocaleString()}` : ""}`;
+    hInfo.append(hTitle);
+
+    const hTags = document.createElement("div");
+    hTags.className = "pq-inv-hero-tags";
+    if (entry.isEquipped) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-ok";
+      t.textContent = `裝備中（${SLOT_LABELS[entry.equippedSlot] || entry.equippedSlot}）`;
+      hTags.append(t);
+    }
+    if (entry.isStrongLocked) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "已上鎖";
+      hTags.append(t);
+    }
+    if (entry.isFav) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-warn";
+      t.textContent = "★ 收藏";
+      hTags.append(t);
+    }
+    if (entry.guardHit && !entry.isStrongLocked && !entry.isFav) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag";
+      t.textContent = entry.guardHit.label;
+      hTags.append(t);
+    }
+    if (item.bound) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag";
+      t.textContent = "帳號綁定";
+      hTags.append(t);
+    }
+    if (item.broken) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "裝備損壞";
+      hTags.append(t);
+    }
+    if (hTags.childElementCount) hInfo.append(hTags);
+
+    const hBtns = document.createElement("div");
+    hBtns.className = "pq-inv-act-row";
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = `pq-inv-mini-pill${entry.isFav ? " is-active" : ""}`;
+    favBtn.textContent = entry.isFav ? "★ 取消收藏" : "☆ 加入收藏";
+    favBtn.disabled = state.busy;
+    favBtn.addEventListener("click", () => void runAction(
+      () => postGuardUpdate({ op: "fav", ids: [Number(item.itemId)], on: !entry.isFav }),
+      entry.isFav ? "已取消收藏" : "★ 已加入收藏"
+    ));
+
+    const lockBtn = document.createElement("button");
+    lockBtn.type = "button";
+    lockBtn.className = `pq-inv-mini-pill${isLocked ? " is-danger-on" : ""}`;
+    lockBtn.textContent = indivLockable ? (isLocked ? "解鎖這件" : "鎖住這件") : (isLocked ? "解除上鎖" : "上鎖此類");
+    lockBtn.disabled = state.busy;
+    lockBtn.addEventListener("click", () => void runAction(async () => {
+      if (indivLockable) {
+        await sendCommand({ type: "lockItem", uid: item.uid, locked: !isLocked }, { maxAttempts: 1 });
+      } else {
+        await postGuardUpdate({ op: "lock", ids: [Number(item.itemId)], on: !isLocked });
+      }
+    }, isLocked ? "已解鎖" : "已上鎖"));
+
+    hBtns.append(favBtn, lockBtn);
+    hInfo.append(hBtns);
+    hero.append(hInfo);
+    scroll.append(hero);
+
+    // 2. Specs Grid
+    const specs = document.createElement("div");
+    specs.className = "pq-inv-spec-grid";
+    const addSpec = (k, v) => {
+      const c = document.createElement("div");
+      c.className = "pq-inv-spec-cell";
+      const sk = document.createElement("span"); sk.textContent = k;
+      const sv = document.createElement("b"); sv.textContent = v;
+      c.append(sk, sv);
+      specs.append(c);
+    };
+    const ocUnit = computeOverchargeSellPrice(snap?.character, meta.sell);
+    addSpec("編號", `#${item.itemId}`);
+    addSpec("持有", `${item.qty.toLocaleString()} 個`);
+    addSpec("重量", `${formatWeight(toWeight10(meta.weight))} / 總 ${formatWeight(entry.totalWeight10)}`);
+    addSpec("賣店單價", meta.noSell ? "不可販售" : `${ocUnit.toLocaleString()} z`);
+    if (!item.unidentified) {
+      if (meta.atk) addSpec("ATK", String(meta.atk));
+      if (meta.def != null && meta.category === "equipment") addSpec("DEF", String(meta.def));
+      if (meta.wLv > 0) addSpec("武器等級", `Lv.${meta.wLv}`);
+      if (meta.cardSlots > 0) addSpec("插槽", `${meta.cardSlots} 洞`);
+      if (meta.useLv > 0) addSpec("需求等級", `Lv.${meta.useLv}`);
+      if (meta.slots.length) addSpec("部位", meta.slots.map((s) => SLOT_LABELS[s] || s).join("／"));
+    }
+    scroll.append(specs);
+
+    if (entry.hasCards) {
+      const cBox = document.createElement("div");
+      cBox.className = "pq-inv-desc-box";
+      cBox.textContent = `已鑲嵌卡片：${entry.cardNames.join("、")}`;
+      scroll.append(cBox);
+    }
+    if (!item.unidentified && meta.desc) {
+      const dBox = document.createElement("div");
+      dBox.className = "pq-inv-desc-box";
+      dBox.textContent = meta.desc;
+      scroll.append(dBox);
+    }
+
+    // 3. Direct Item Actions Section
+    const actSec = document.createElement("div");
+    actSec.className = "pq-inv-section";
+    const actHd = document.createElement("div");
+    actHd.className = "pq-inv-section-hd";
+    actHd.textContent = "道具操作";
+    actSec.append(actHd);
+
+    const primaryRow = document.createElement("div");
+    primaryRow.className = "pq-inv-act-row";
+
+    if (item.unidentified) {
+      const hasSkill = Number(snap?.character?.skills?.MC_IDENTIFY || 0) > 0;
+      const hasGlass = (snap?.inventory || []).some((i) => Number(i.itemId) === MAGNIFIER_ID && Number(i.qty) > 0);
+      if (hasSkill) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "pq-inv-btn is-primary"; b.textContent = "技能鑑定";
+        b.disabled = state.busy || dead;
+        b.addEventListener("click", () => void runAction(() => sendCommand({ type: "identify", uid: item.uid, method: "skill" }), "已完成鑑定"));
+        primaryRow.append(b);
+      }
+      const gBtn = document.createElement("button");
+      gBtn.type = "button"; gBtn.className = "pq-inv-btn is-primary"; gBtn.textContent = "放大鏡鑑定";
+      gBtn.disabled = state.busy || dead || !hasGlass;
+      gBtn.title = hasGlass ? "消耗放大鏡 ×1" : "背包沒有放大鏡";
+      gBtn.addEventListener("click", () => void runAction(() => sendCommand({ type: "identify", uid: item.uid, method: "item" }), "已完成鑑定"));
+      primaryRow.append(gBtn);
+    } else if (meta.category === "equipment" || meta.category === "ammo") {
+      if (entry.isEquipped) {
+        const uBtn = document.createElement("button");
+        uBtn.type = "button"; uBtn.className = "pq-inv-btn is-primary";
+        uBtn.textContent = meta.category === "ammo" ? "卸下箭矢" : "卸下裝備";
+        uBtn.disabled = state.busy || dead;
+        uBtn.addEventListener("click", () => void runAction(() => sendCommand({ type: "unequip", slot: entry.equippedSlot }), `已卸下「${meta.name}」`));
+        primaryRow.append(uBtn);
+      } else {
+        const eBtn = document.createElement("button");
+        eBtn.type = "button"; eBtn.className = "pq-inv-btn is-primary";
+        eBtn.textContent = meta.category === "ammo" ? "裝進箭矢欄" : "裝備";
+        eBtn.disabled = state.busy || dead || Boolean(item.broken);
+        eBtn.addEventListener("click", () => void runAction(() => sendCommand({ type: "equip", uid: item.uid }), `已裝備「${meta.name}」`));
+        primaryRow.append(eBtn);
+
+        // Dual-wield left-hand equip for Assassin / Assassin Cross 1H weapons
+        const job = String(snap?.character?.job || "");
+        const canDual = (job === "assassin" || job === "assassin_cross")
+          && meta.slots.includes("weapon")
+          && !meta.twoHanded
+          && !item.broken;
+        if (canDual) {
+          const lhBtn = document.createElement("button");
+          lhBtn.type = "button"; lhBtn.className = "pq-inv-btn";
+          lhBtn.textContent = "裝備到左手";
+          lhBtn.disabled = state.busy || dead;
+          lhBtn.addEventListener("click", () => void runAction(() => sendCommand({ type: "equip", uid: item.uid, hand: "left" }), `已裝備「${meta.name}」到左手`));
+          primaryRow.append(lhBtn);
+        }
+      }
+
+      if (item.broken) {
+        const inRepairTown = REPAIR_TOWNS.has(String(snap?.mapId || ""));
+        const rNpc = document.createElement("button");
+        rNpc.type = "button"; rNpc.className = "pq-inv-btn";
+        rNpc.textContent = `NPC 修理（${REPAIR_PRICE.toLocaleString()} z）`;
+        rNpc.disabled = state.busy || dead || !inRepairTown || Number(snap?.character?.zeny || 0) < REPAIR_PRICE;
+        rNpc.addEventListener("click", () => void runAction(() => sendCommand({ type: "repair", uid: item.uid, method: "npc" }), `已修理「${meta.name}」`));
+        primaryRow.append(rNpc);
+
+        if (Number(snap?.character?.skills?.BS_REPAIRWEAPON || 0) > 0) {
+          const rSk = document.createElement("button");
+          rSk.type = "button"; rSk.className = "pq-inv-btn";
+          rSk.textContent = `技能修理（SP ${REPAIR_SP}）`;
+          rSk.disabled = state.busy || dead;
+          rSk.addEventListener("click", () => void runAction(() => sendCommand({ type: "repair", uid: item.uid, method: "skill" }), `已使用技能修理「${meta.name}」`));
+          primaryRow.append(rSk);
+        }
+      }
+    } else if (meta.usable) {
+      if (meta.isBroadcast) {
+        const note = document.createElement("span");
+        note.className = "pq-inv-inline-note";
+        note.textContent = "廣播道具請點擊上方「原版介面」輸入廣播內容使用。";
+        primaryRow.append(note);
+      } else {
+        const useBtn = document.createElement("button");
+        useBtn.type = "button"; useBtn.className = "pq-inv-btn is-primary";
+        useBtn.textContent = meta.isBox ? "開啟 1 個" : "使用 1 個";
+        useBtn.disabled = state.busy || dead;
+        useBtn.addEventListener("click", () => {
+          if (FATAL_USE_ITEM_IDS.has(Number(item.itemId)) && snap?.character?.job !== "assassin_cross") {
+            if (!window.confirm(`非十字刺客服用「${meta.name}」會立即死亡，確定要使用嗎？`)) return;
+          }
+          void runAction(() => sendCommand({ type: "useItem", uid: item.uid }), `已使用「${meta.name}」`);
+        });
+        primaryRow.append(useBtn);
+      }
+    }
+
+    // Rough Ore Purify (756 -> 984, 757 -> 985)
+    const oreRec = ORE_RECIPES.find((r) => r.oreId === Number(item.itemId));
+    if (oreRec && !item.locked && item.qty >= 5) {
+      const maxMake = Math.floor(item.qty / 5);
+      const mkOne = document.createElement("button");
+      mkOne.type = "button"; mkOne.className = "pq-inv-btn";
+      mkOne.textContent = `合成 1 顆${oreRec.fallbackTo}`;
+      mkOne.disabled = state.busy || dead;
+      mkOne.addEventListener("click", () => void runAction(
+        () => sendCommand({ type: "purifyOre", itemId: oreRec.toId, qty: 1, where: "bag" }),
+        `已合成 1 顆${oreRec.fallbackTo}`
+      ));
+      const mkAll = document.createElement("button");
+      mkAll.type = "button"; mkAll.className = "pq-inv-btn is-primary";
+      mkAll.textContent = `全部合成 (${maxMake})`;
+      mkAll.disabled = state.busy || dead;
+      mkAll.addEventListener("click", () => void runAction(
+        () => sendCommand({ type: "purifyOre", itemId: oreRec.toId, qty: maxMake, where: "bag" }),
+        `已合成 ${maxMake} 顆${oreRec.fallbackTo}`
+      ));
+      primaryRow.append(mkOne, mkAll);
+    }
+
+    if (primaryRow.childElementCount) actSec.append(primaryRow);
+
+    // Batch Box Open (when box & qty >= 2)
+    if (meta.isBox && item.qty >= 2) {
+      const cap = Math.min(item.qty, BOX_OPEN_MAX);
+      const boxRow = document.createElement("div");
+      boxRow.className = "pq-inv-act-row";
+      const bIn = document.createElement("input");
+      bIn.type = "number"; bIn.className = "pq-inv-num-in"; bIn.min = "1"; bIn.max = String(cap);
+      bIn.value = state.boxQtyInput || String(cap);
+      bIn.addEventListener("input", () => { state.boxQtyInput = bIn.value; });
+      const bMax = document.createElement("button");
+      bMax.type = "button"; bMax.className = "pq-inv-mini-pill";
+      bMax.textContent = cap === item.qty ? "全部" : `${cap} 個`;
+      bMax.addEventListener("click", () => { state.boxQtyInput = String(cap); bIn.value = String(cap); });
+      const bGo = document.createElement("button");
+      bGo.type = "button"; bGo.className = "pq-inv-btn is-primary";
+      bGo.textContent = "批次開箱";
+      bGo.disabled = state.busy || dead;
+      bGo.addEventListener("click", async () => {
+        const q = Math.max(1, Math.min(cap, Math.floor(Number(bIn.value) || 1)));
+        await runAction(async () => {
+          const body = await sendCommand({ type: "openBoxes", uid: item.uid, qty: q }, { maxAttempts: 1 });
+          if (body?.boxBatch) state.lastBoxResult = body.boxBatch;
+          return body;
+        }, (body) => {
+          const r = body?.boxBatch;
+          if (!r) return `已開啟 ${meta.name} ×${q}`;
+          const gotTxt = (r.got || []).map((g) => `${getItemMetaFromCatalog(g.itemId, state.catalogs).name}×${g.qty}`).join("、");
+          return `開啟 ${meta.name} ×${r.opened}：${gotTxt || "無物品"}`;
+        });
+      });
+      boxRow.append(document.createTextNode("一次開多個"), bIn, bMax, bGo);
+      actSec.append(boxRow);
+    }
+
+    // Card Insert (Card ↔ Slotted Equipment)
+    const cardTargets = listCompatibleCardTargets(item, snap?.inventory, equippedMap, state.catalogs);
+    if (cardTargets.length > 0) {
+      const cRow = document.createElement("div");
+      cRow.className = "pq-inv-act-row";
+      const cSel = document.createElement("select");
+      cSel.className = "pq-inv-in pq-inv-sel";
+      cSel.style.flex = "1 1 140px";
+      for (const ct of cardTargets) {
+        const k = `${ct.cardUid}:${ct.equipUid}`;
+        const o = document.createElement("option");
+        o.value = k;
+        o.textContent = ct.label;
+        if (state.cardPickKey === k) o.selected = true;
+        cSel.append(o);
+      }
+      cSel.addEventListener("change", () => { state.cardPickKey = cSel.value; });
+      const cBtn = document.createElement("button");
+      cBtn.type = "button"; cBtn.className = "pq-inv-btn";
+      cBtn.textContent = "鑲嵌卡片";
+      cBtn.disabled = state.busy || dead;
+      cBtn.addEventListener("click", () => {
+        const chosen = cardTargets.find((ct) => `${ct.cardUid}:${ct.equipUid}` === cSel.value) || cardTargets[0];
+        if (!chosen) return;
+        state.confirmModal = {
+          title: "確認鑲嵌卡片",
+          lines: [{ name: chosen.label, right: "永久鑲嵌" }],
+          note: "卡片鑲嵌到裝備後無法取下，確定要進行鑲嵌嗎？",
+          confirmLabel: "確認鑲嵌",
+          danger: true,
+          onConfirm: () => void runAction(
+            () => sendCommand({ type: "insertCard", card: chosen.cardUid, equip: chosen.equipUid }, { maxAttempts: 1 }),
+            "已完成卡片鑲嵌"
+          ),
+        };
+        renderMountedShell();
+      });
+      cRow.append(cSel, cBtn);
+      actSec.append(cRow);
+    }
+
+    // Single Sell Row
+    const sellRow = document.createElement("div");
+    sellRow.className = "pq-inv-act-row";
+    let sellIn = null;
+    if (item.qty > 1) {
+      sellIn = document.createElement("input");
+      sellIn.type = "number"; sellIn.className = "pq-inv-num-in";
+      sellIn.min = "1"; sellIn.max = String(item.qty);
+      sellIn.value = state.sellQtyInput || String(item.qty);
+      sellIn.disabled = state.busy || !sellCheck.ok;
+      sellIn.addEventListener("input", () => { state.sellQtyInput = sellIn.value; });
+      const maxB = document.createElement("button");
+      maxB.type = "button"; maxB.className = "pq-inv-mini-pill"; maxB.textContent = "全部";
+      maxB.disabled = state.busy || !sellCheck.ok;
+      maxB.addEventListener("click", () => { state.sellQtyInput = String(item.qty); sellIn.value = String(item.qty); });
+      sellRow.append(sellIn, maxB);
+    }
+    const sellBtn = document.createElement("button");
+    sellBtn.type = "button"; sellBtn.className = "pq-inv-btn";
+    const sellQtyNow = item.qty > 1 ? Math.max(1, Math.min(item.qty, Math.floor(Number(state.sellQtyInput) || item.qty))) : 1;
+    sellBtn.textContent = sellCheck.ok
+      ? `賣給商店（${(ocUnit * sellQtyNow).toLocaleString()} z）`
+      : "無法販售";
+    sellBtn.disabled = state.busy || dead || !sellCheck.ok;
+    if (!sellCheck.ok) sellBtn.title = sellCheck.error;
+    sellBtn.addEventListener("click", () => {
+      const q = item.qty > 1 ? Math.max(1, Math.min(item.qty, Math.floor(Number(sellIn?.value) || 1))) : 1;
+      const gain = ocUnit * q;
+      if (Number(snap?.character?.zeny || 0) + gain > MAX_ZENY) {
+        setStatus("售出後身上 Zeny 會超過上限，請先存倉庫", "error");
+        renderMountedShell();
+        return;
+      }
+      state.confirmModal = {
+        title: "確認賣給商店",
+        lines: [{ name: `${entry.label} ×${q.toLocaleString()}`, right: `+${gain.toLocaleString()} z` }],
+        note: gain === 0
+          ? "此物品商店收購價為 0 Zeny，不會獲得金錢。賣錯可在「最近賣出」於 30 分鐘內原價買回。"
+          : "賣錯可在背包「最近賣出」於 30 分鐘內原價整筆買回。",
+        confirmLabel: `確認賣出（+${gain.toLocaleString()} z）`,
+        danger: true,
+        onConfirm: () => void runAction(
+          () => sendCommand({ type: "sell", uid: item.uid, qty: q }, { maxAttempts: 1 }),
+          `已賣出 ${entry.label} ×${q.toLocaleString()}（+${gain.toLocaleString()} z）`
+        ),
+      };
+      renderMountedShell();
+    });
+    sellRow.append(sellBtn);
+
+    // Single Discard Row
+    let discIn = null;
+    if (discardCheck.ok) {
+      if (item.qty > 1) {
+        discIn = document.createElement("input");
+        discIn.type = "number"; discIn.className = "pq-inv-num-in";
+        discIn.min = "1"; discIn.max = String(item.qty);
+        discIn.value = state.discardQtyInput || "1";
+        discIn.disabled = state.busy;
+        discIn.addEventListener("input", () => { state.discardQtyInput = discIn.value; });
+      }
+      const dBtn = document.createElement("button");
+      dBtn.type = "button"; dBtn.className = "pq-inv-btn is-danger";
+      dBtn.textContent = "丟棄";
+      dBtn.disabled = state.busy || dead;
+      dBtn.addEventListener("click", () => {
+        const q = item.qty > 1 ? Math.max(1, Math.min(item.qty, Math.floor(Number(discIn?.value) || 1))) : 1;
+        state.confirmModal = {
+          title: "確認丟棄道具",
+          lines: [{ name: `${entry.label} ×${q.toLocaleString()}`, right: "永久消失" }],
+          note: "丟棄後的道具無法找回，確定要丟棄嗎？",
+          confirmLabel: "確認丟棄",
+          danger: true,
+          onConfirm: () => void runAction(
+            () => sendCommand({ type: "discard", uid: item.uid, qty: q }, { maxAttempts: 1 }),
+            `已丟棄 ${entry.label} ×${q.toLocaleString()}`
+          ),
+        };
+        renderMountedShell();
+      });
+      if (discIn) sellRow.append(discIn);
+      sellRow.append(dBtn);
+    }
+
+    actSec.append(sellRow);
+    if (!sellCheck.ok && !entry.isEquipped) {
+      const note = document.createElement("div");
+      note.className = "pq-inv-inline-note";
+      note.textContent = sellCheck.error;
+      actSec.append(note);
+    }
+    scroll.append(actSec);
+
+    // 4. Integrated Hangup / Supply Config Section
+    renderIntegratedConfigSection(scroll, entry);
+  }
+
+  // ── Modals ───────────────────────────────────────────────────────────────
+  function renderModalsInto(shell) {
+    if (state.guardModalOpen) {
+      const bd = document.createElement("div");
+      bd.className = "pq-inv-modal-bd";
+      bd.addEventListener("click", (e) => { if (e.target === bd) { state.guardModalOpen = false; renderMountedShell(); } });
+      const dlg = document.createElement("div");
+      dlg.className = "pq-inv-modal";
+      const hd = document.createElement("div");
+      hd.className = "pq-inv-modal-hd";
+      hd.innerHTML = "<b>帳號物品保護設定（背包與倉庫共用）</b>";
+      const cls = document.createElement("button");
+      cls.type = "button"; cls.className = "pq-inv-mini-pill"; cls.textContent = "關閉 ✕";
+      cls.addEventListener("click", () => { state.guardModalOpen = false; renderMountedShell(); });
+      hd.append(cls);
+      dlg.append(hd);
+
+      const rulesBox = document.createElement("div");
+      rulesBox.className = "pq-inv-guard-rules";
+      for (const [ruleKey, ruleLabel] of AUTO_GUARD_RULE_DESCRIPTIONS) {
+        const lbl = document.createElement("label");
+        lbl.className = "pq-inv-check-inline";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = isAutoGuardRuleOn(state.guard, ruleKey);
+        cb.disabled = state.busy;
+        cb.addEventListener("change", () => void runAction(() => postGuardUpdate({ op: "rule", rule: ruleKey, on: cb.checked })));
+        lbl.append(cb, document.createTextNode(ruleLabel));
+        rulesBox.append(lbl);
+      }
+      dlg.append(rulesBox);
+
+      const kwRow = document.createElement("div");
+      kwRow.className = "pq-inv-field";
+      kwRow.innerHTML = "<span>關鍵字保護（以頓號或空白分隔，最多 20 個）</span>";
+      const kwIn = document.createElement("input");
+      kwIn.type = "text"; kwIn.className = "pq-inv-in";
+      kwIn.value = (state.guard?.words || []).join("、");
+      kwIn.placeholder = "例如：王卡、波利、神之金屬";
+      const kwSave = document.createElement("button");
+      kwSave.type = "button"; kwSave.className = "pq-inv-btn is-primary"; kwSave.textContent = "儲存關鍵字";
+      kwSave.addEventListener("click", () => {
+        const words = [...new Set(kwIn.value.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean))].slice(0, 20);
+        void runAction(() => postGuardUpdate({ op: "words", words }), "已更新保護關鍵字");
+      });
+      kwRow.append(kwIn, kwSave);
+      dlg.append(kwRow);
+      bd.append(dlg);
+      shell.append(bd);
+    }
+
+    if (state.confirmModal) {
+      const m = state.confirmModal;
+      const bd = document.createElement("div");
+      bd.className = "pq-inv-modal-bd";
+      bd.addEventListener("click", (e) => { if (e.target === bd) { state.confirmModal = null; renderMountedShell(); } });
+      const dlg = document.createElement("div");
+      dlg.className = "pq-inv-modal";
+      const hd = document.createElement("div");
+      hd.className = "pq-inv-modal-hd";
+      const tt = document.createElement("b"); tt.textContent = m.title;
+      const cls = document.createElement("button");
+      cls.type = "button"; cls.className = "pq-inv-mini-pill"; cls.textContent = "取消";
+      cls.addEventListener("click", () => { state.confirmModal = null; renderMountedShell(); });
+      hd.append(tt, cls);
+      dlg.append(hd);
+
+      if (Array.isArray(m.lines) && m.lines.length) {
+        const ul = document.createElement("div");
+        ul.className = "pq-inv-confirm-list";
+        for (const l of m.lines) {
+          const r = document.createElement("div");
+          r.className = "pq-inv-confirm-row";
+          const ln = document.createElement("span"); ln.textContent = l.name;
+          const lr = document.createElement("b"); lr.textContent = l.right || "";
+          r.append(ln, lr);
+          ul.append(r);
+        }
+        dlg.append(ul);
+      }
+      if (m.note) {
+        const nb = document.createElement("div");
+        nb.className = "pq-inv-desc-box";
+        nb.textContent = m.note;
+        dlg.append(nb);
+      }
+      const acts = document.createElement("div");
+      acts.className = "pq-inv-modal-acts";
+      const cancelB = document.createElement("button");
+      cancelB.type = "button"; cancelB.className = "pq-inv-btn"; cancelB.textContent = "取消";
+      cancelB.addEventListener("click", () => { state.confirmModal = null; renderMountedShell(); });
+      const okB = document.createElement("button");
+      okB.type = "button"; okB.className = `pq-inv-btn ${m.danger ? "is-danger" : "is-primary"}`;
+      okB.textContent = m.confirmLabel || "確認";
+      okB.disabled = state.busy;
+      okB.addEventListener("click", () => {
+        const cb = m.onConfirm;
+        state.confirmModal = null;
+        cb?.();
+      });
+      acts.append(cancelB, okB);
+      dlg.append(acts);
+      bd.append(dlg);
+      shell.append(bd);
+    }
+  }
+
+  // ── Height Management & Shell Renderer ───────────────────────────────────
+  function findBoundingScrollParent(el) {
+    let cur = el?.parentElement;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const st = getComputedStyle(cur);
+      const ovY = st.overflowY;
+      if ((ovY === "auto" || ovY === "scroll" || ovY === "hidden" || ovY === "clip") && cur.clientHeight >= 260) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function syncShellMaxHeight(shell) {
+    if (!shell?.isConnected || state.useNativeView) return;
+    if (window.innerWidth <= 780 || window.innerHeight <= 620) {
+      shell.style.removeProperty("--pq-inv-max-h");
+      return;
+    }
+    const scrollParent = findBoundingScrollParent(shell);
+    let maxH;
+    if (scrollParent) {
+      const pRect = scrollParent.getBoundingClientRect();
+      const sRect = shell.getBoundingClientRect();
+      const topOffset = Math.max(0, Math.round(sRect.top - pRect.top));
+      maxH = Math.max(340, Math.floor(scrollParent.clientHeight - topOffset - 10));
+    } else {
+      const rect = shell.getBoundingClientRect();
+      const topOffset = Math.max(0, Math.min(260, Math.round(rect.top)));
+      maxH = Math.max(400, Math.min(840, Math.floor(window.innerHeight - topOffset - 16)));
+    }
+    shell.style.setProperty("--pq-inv-max-h", `${maxH}px`);
+
+    if (typeof ResizeObserver === "function") {
+      if (!shellResizeObserver) {
+        shellResizeObserver = new ResizeObserver(() => {
+          if (state.mountedShell?.isConnected) syncShellMaxHeight(state.mountedShell);
+        });
+      }
+      if (scrollParent && shell.__pqObservedParent !== scrollParent) {
+        if (shell.__pqObservedParent) { try { shellResizeObserver.unobserve(shell.__pqObservedParent); } catch {} }
+        shell.__pqObservedParent = scrollParent;
+        try { shellResizeObserver.observe(scrollParent); } catch {}
+      }
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    if (state.mountedShell?.isConnected) syncShellMaxHeight(state.mountedShell);
+  });
+
+  function renderInventoryShell(shell) {
+    const scrollPositions = new Map();
+    for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
+      scrollPositions.set(el.dataset.pqScrollKey, el.scrollTop);
+    }
+
+    shell.replaceChildren();
+    shell.classList.toggle("is-native-mode", state.useNativeView);
+
+    if (state.useNativeView) {
+      const bar = document.createElement("div");
+      bar.className = "pq-inv-restore-bar";
+      bar.innerHTML = "<span>目前已切換為遊戲原版背包介面</span>";
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "pq-inv-btn is-primary"; btn.textContent = "切回強化背包介面";
+      btn.addEventListener("click", () => {
+        state.useNativeView = false;
+        syncNativeVisibility();
+        renderMountedShell();
+      });
+      bar.append(btn);
+      shell.append(bar);
+      return;
+    }
+
+    const snap = state.snapshot;
+    const invRaw = Array.isArray(snap?.inventory) ? snap.inventory : [];
+    const curW10 = toWeight10(snap?.weight || 0);
+    const maxW10 = toWeight10(snap?.derived?.weightMax || 0);
+    const wPct = maxW10 > 0 ? Math.min(100, Math.round((curW10 / maxW10) * 100)) : 0;
+    const zeny = Number(snap?.character?.zeny ?? 0);
+    const dead = snap?.activity === "dead";
+    const inTown = isTownMapId(snap?.mapId);
+
+    const entries = filterAndSortInventoryItems(invRaw, {
+      category: state.category,
+      query: state.query,
+      equippedOnly: state.equippedOnly,
+      favOnly: state.favOnly,
+      lockFilter: state.lockFilter,
+      traitFilter: state.traitFilter,
+      ruleFilter: state.ruleFilter,
+      sortBy: state.sortBy,
+      guard: state.guard,
+      snapshot: snap,
+      catalogs: state.catalogs,
+    });
+
+    // Auto-keep selected item synced (select first item on wide screen if none picked)
+    let selectedEntry = entries.find((e) => Number(e.key) === Number(state.selectedUid)) || null;
+    if (!selectedEntry && state.selectedUid != null) {
+      const allMap = filterAndSortInventoryItems(invRaw, { guard: state.guard, snapshot: snap, catalogs: state.catalogs });
+      selectedEntry = allMap.find((e) => Number(e.key) === Number(state.selectedUid)) || null;
+    }
+    if (!selectedEntry && entries.length > 0 && window.innerWidth > 780) {
+      selectedEntry = entries[0];
+      state.selectedUid = Number(selectedEntry.key);
+      state.sellQtyInput = String(selectedEntry.item.qty);
+      state.discardQtyInput = "1";
+      state.boxQtyInput = String(Math.min(selectedEntry.item.qty, BOX_OPEN_MAX));
+    }
+
+    // 1. Header Bar
+    const header = document.createElement("div");
+    header.className = "pq-inv-header";
+    const headL = document.createElement("div");
+    headL.className = "pq-inv-head-l";
+    const title = document.createElement("strong");
+    title.className = "pq-inv-title";
+    title.textContent = "背包";
+    const locPill = document.createElement("span");
+    locPill.className = `pq-inv-pill-badge${dead ? " is-danger" : inTown ? " is-ok" : ""}`;
+    locPill.textContent = dead ? "死亡狀態" : `${getMapDisplayName(snap?.mapId)}${inTown ? "（城鎮）" : ""}`;
+    const zPill = document.createElement("span");
+    zPill.className = "pq-inv-pill-badge";
+    zPill.textContent = `${zeny.toLocaleString()} z`;
+    headL.append(title, locPill, zPill);
+
+    const meters = document.createElement("div");
+    meters.className = "pq-inv-meters";
+    const wMeter = document.createElement("div");
+    wMeter.className = "pq-inv-meter";
+    wMeter.innerHTML = `<span class="pq-inv-meter-lbl">負重 ${formatWeight(curW10)} / ${formatWeight(maxW10)} (${wPct}%)</span><div class="pq-inv-bar"><div class="pq-inv-bar-fill${wPct >= 90 ? " is-danger" : wPct >= 50 ? " is-warn" : ""}" style="width:${wPct}%"></div></div>`;
+    const slotPill = document.createElement("span");
+    slotPill.className = `pq-inv-pill-badge${invRaw.length >= 90 ? " is-danger" : invRaw.length >= 75 ? " is-warn" : ""}`;
+    slotPill.textContent = `${invRaw.length} / ${MAX_INVENTORY_SLOTS} 格`;
+    meters.append(wMeter, slotPill);
+
+    const headR = document.createElement("div");
+    headR.className = "pq-inv-head-r";
+
+    const viewSeg = document.createElement("div");
+    viewSeg.className = "pq-inv-seg";
+    for (const [mId, mLbl] of [["list", "清單"], ["grid", "格子"]]) {
+      const sb = document.createElement("button");
+      sb.type = "button";
+      sb.className = `pq-inv-seg-btn${state.viewMode === mId ? " is-active" : ""}`;
+      sb.textContent = mLbl;
+      sb.addEventListener("click", () => {
+        state.viewMode = mId;
+        writeLs(LS_VIEW_MODE, mId);
+        renderMountedShell();
+      });
+      viewSeg.append(sb);
+    }
+
+    const refBtn = document.createElement("button");
+    refBtn.type = "button"; refBtn.className = "pq-inv-mini-pill";
+    refBtn.textContent = state.busy ? "載入中…" : "↻ 重整";
+    refBtn.disabled = state.busy;
+    refBtn.addEventListener("click", () => void runAction(async () => {
+      await Promise.all([fetchFreshSnapshot(true), fetchGuard(true), fetchSellBacks(true)]);
+    }, "已重新整理背包資料"));
+
+    const guardBtn = document.createElement("button");
+    guardBtn.type = "button"; guardBtn.className = "pq-inv-mini-pill"; guardBtn.textContent = "保護設定";
+    guardBtn.addEventListener("click", () => { state.guardModalOpen = true; void fetchGuard(); renderMountedShell(); });
+
+    const natBtn = document.createElement("button");
+    natBtn.type = "button"; natBtn.className = "pq-inv-mini-pill"; natBtn.textContent = "原版介面";
+    natBtn.title = "暫時切回遊戲原版背包（例如精煉、廣播或貼物品到聊天）";
+    natBtn.addEventListener("click", () => {
+      state.useNativeView = true;
+      syncNativeVisibility();
+      renderMountedShell();
+    });
+
+    headR.append(viewSeg, refBtn, guardBtn, natBtn);
+    header.append(headL, meters, headR);
+    shell.append(header);
+
+    if (state.statusText) {
+      const toast = document.createElement("div");
+      toast.className = `pq-inv-status is-${state.statusTone}`;
+      toast.textContent = state.statusText;
+      shell.append(toast);
+    }
+
+    // 2. Search, Sort, Quick Filters & Category Bar
+    const filterBar = document.createElement("div");
+    filterBar.className = "pq-inv-filter-card";
+    const fTop = document.createElement("div");
+    fTop.className = "pq-inv-filter-top";
+
+    const searchBar = buildSearchBar({
+      draftValue: state.queryDraft,
+      activeQuery: state.query,
+      placeholder: "搜尋道具名稱、ID、插卡名、+精煉（按 Enter 或點搜尋）…",
+      focusKey: "inv-search",
+      onDraftChange: (v) => { state.queryDraft = v; },
+      onCommit: (v) => {
+        state.queryDraft = v;
+        state.query = String(v || "").trim();
+        renderMountedShell({ preserveFocusKey: "inv-search" });
+      },
+      onClear: () => {
+        state.queryDraft = "";
+        state.query = "";
+        renderMountedShell({ preserveFocusKey: "inv-search" });
+      },
+    });
+
+    const sortSel = document.createElement("select");
+    sortSel.className = "pq-inv-in pq-inv-sel";
+    sortSel.setAttribute("aria-label", "背包排序方式");
+    for (const [v, lbl] of [
+      ["default", "排序：預設"],
+      ["id", "排序：道具 ID"],
+      ["name", "排序：名稱"],
+      ["qty", "排序：數量多→少"],
+      ["weight", "排序：重量重→輕"],
+      ["refine", "排序：精煉／插卡"],
+    ]) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = lbl;
+      if (state.sortBy === v) o.selected = true;
+      sortSel.append(o);
+    }
+    sortSel.addEventListener("change", () => {
+      state.sortBy = sortSel.value;
+      writeLs(LS_SORT_BY, state.sortBy);
+      renderMountedShell();
+    });
+
+    const mkChip = (label, active, onClick, title = "") => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-inv-chip${active ? " is-active" : ""}`;
+      b.textContent = label;
+      if (title) b.title = title;
+      b.addEventListener("click", onClick);
+      return b;
+    };
+
+    const qFilters = document.createElement("div");
+    qFilters.className = "pq-inv-quick-filters";
+    qFilters.append(
+      mkChip("裝備中", state.equippedOnly, () => { state.equippedOnly = !state.equippedOnly; renderMountedShell(); }),
+      mkChip("★ 收藏", state.favOnly, () => { state.favOnly = !state.favOnly; renderMountedShell(); }),
+      mkChip(
+        state.lockFilter === "locked" ? "只看已鎖" : state.lockFilter === "unlocked" ? "只看未鎖" : "鎖定：全部",
+        state.lockFilter !== "all",
+        () => {
+          state.lockFilter = state.lockFilter === "all" ? "unlocked" : state.lockFilter === "unlocked" ? "locked" : "all";
+          renderMountedShell();
+        }
+      ),
+      mkChip("已插卡", state.traitFilter === "carded", () => {
+        state.traitFilter = state.traitFilter === "carded" ? "all" : "carded";
+        renderMountedShell();
+      }),
+      mkChip("未鑑定", state.traitFilter === "unidentified", () => {
+        state.traitFilter = state.traitFilter === "unidentified" ? "all" : "unidentified";
+        renderMountedShell();
+      }),
+      mkChip("回城賣", state.ruleFilter === "autoSell", () => {
+        state.ruleFilter = state.ruleFilter === "autoSell" ? "all" : "autoSell";
+        renderMountedShell();
+      }),
+      mkChip("自動存倉", state.ruleFilter === "autoStorage", () => {
+        state.ruleFilter = state.ruleFilter === "autoStorage" ? "all" : "autoStorage";
+        renderMountedShell();
+      }),
+      mkChip("同名分組", state.groupByName, () => {
+        state.groupByName = !state.groupByName;
+        writeLs(LS_GROUP_BY_NAME, state.groupByName ? "1" : "0");
+        renderMountedShell();
+      }, "清單模式下把同名裝備折疊成一組")
+    );
+    fTop.append(searchBar, sortSel, qFilters);
+
+    const catRow = document.createElement("div");
+    catRow.className = "pq-inv-cats";
+    for (const c of INVENTORY_CATEGORIES) {
+      catRow.append(mkChip(c.label, state.category === c.id, () => {
+        state.category = c.id;
+        renderMountedShell();
+      }));
+    }
+    filterBar.append(fTop, catRow);
+    shell.append(filterBar);
+
+    // 3. Optional Recent Sell-Back Strip (when unexpired entries exist)
+    const nowMs = Date.now();
+    const activeSellBacks = (Array.isArray(state.sellBacks) ? state.sellBacks : []).filter((sb) => !sb.expiresAt || sb.expiresAt > nowMs);
+    if (activeSellBacks.length > 0) {
+      const det = document.createElement("details");
+      det.className = "pq-inv-sellback-strip";
+      const sum = document.createElement("summary");
+      sum.textContent = `最近賣出買回（${activeSellBacks.length} 筆，30 分鐘內可原價整筆買回）`;
+      det.append(sum);
+      const list = document.createElement("div");
+      list.className = "pq-inv-sellback-list";
+      for (const sb of activeSellBacks) {
+        const r = document.createElement("div");
+        r.className = "pq-inv-sellback-row";
+        const desc = document.createElement("span");
+        const preview = (sb.lines || []).slice(0, 3).map((l) => `${getItemMetaFromCatalog(l.itemId, state.catalogs).name}×${l.qty}`).join("、");
+        desc.textContent = `${preview}${(sb.lines || []).length > 3 ? ` 等 ${sb.lines.length} 項` : ""} · ${Number(sb.total || 0).toLocaleString()} z`;
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "pq-inv-mini-pill";
+        const sameChar = !sb.characterId || String(sb.characterId) === String(state.charId);
+        b.textContent = sameChar ? `買回（${Number(sb.total || 0).toLocaleString()} z）` : `需切回 ${sb.characterName || "原角色"}`;
+        b.disabled = state.busy || dead || !sameChar || zeny < Number(sb.total || 0);
+        b.addEventListener("click", () => void runAction(
+          () => sendCommand({ type: "sellUndo", id: sb.id }, { maxAttempts: 1 }),
+          "已原價買回該筆賣出物品"
+        ));
+        r.append(desc, b);
+        list.append(r);
+      }
+      det.append(list);
+      shell.append(det);
+    }
+
+    // 4. Mobile Pane Switcher
+    const mobSw = document.createElement("div");
+    mobSw.className = "pq-inv-mobile-switch";
+    const mkMob = (id, lbl) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pq-inv-mob-btn${state.mobilePane === id ? " is-active" : ""}`;
+      b.textContent = lbl;
+      b.addEventListener("click", () => { state.mobilePane = id; renderMountedShell(); });
+      return b;
+    };
+    mobSw.append(
+      mkMob("list", `道具清單 (${entries.length})`),
+      mkMob("detail", selectedEntry ? `詳情：${selectedEntry.meta.name}` : "物品詳情")
+    );
+    shell.append(mobSw);
+
+    // 5. Dual-Pane Workspace: Left Items + Right Detail/Config
+    const ws = document.createElement("div");
+    ws.className = `pq-inv-workspace is-mob-${state.mobilePane}`;
+
+    // Left Pane
+    const itemsPane = document.createElement("section");
+    itemsPane.className = `pq-inv-pane is-items${state.batchMode ? " is-batch-mode" : ""}`;
+    const pHead = document.createElement("div");
+    pHead.className = "pq-inv-pane-head";
+    const pTitle = document.createElement("div");
+    pTitle.className = "pq-inv-pane-title";
+    pTitle.innerHTML = `<b>背包道具</b><span class="pq-inv-count">${entries.length} 項${invRaw.length !== entries.length ? ` / 共 ${invRaw.length}` : ""}</span>`;
+
+    const pTools = document.createElement("div");
+    pTools.className = "pq-inv-pane-tools";
+    const equippedMap = buildEquippedSlotMap(snap);
+
+    if (state.batchMode) {
+      const pickSellBtn = document.createElement("button");
+      pickSellBtn.type = "button"; pickSellBtn.className = "pq-inv-mini-pill";
+      pickSellBtn.textContent = "全選可賣";
+      pickSellBtn.addEventListener("click", () => {
+        for (const e of entries) {
+          if (evaluateInventorySellable(snap?.character, state.guard, e.item, e.item.qty, e.meta, equippedMap).ok) {
+            state.batchPicked.add(Number(e.key));
+          }
+        }
+        renderMountedShell();
+      });
+
+      const pickUnlockedBtn = document.createElement("button");
+      pickUnlockedBtn.type = "button"; pickUnlockedBtn.className = "pq-inv-mini-pill";
+      pickUnlockedBtn.textContent = "全選未鎖";
+      pickUnlockedBtn.addEventListener("click", () => {
+        for (const e of entries) {
+          if (!e.isEquipped && !e.isStrongLocked) state.batchPicked.add(Number(e.key));
+        }
+        renderMountedShell();
+      });
+
+      const invSelBtn = document.createElement("button");
+      invSelBtn.type = "button"; invSelBtn.className = "pq-inv-mini-pill"; invSelBtn.textContent = "反選";
+      invSelBtn.addEventListener("click", () => {
+        for (const e of entries) {
+          const u = Number(e.key);
+          if (state.batchPicked.has(u)) state.batchPicked.delete(u);
+          else state.batchPicked.add(u);
+        }
+        renderMountedShell();
+      });
+
+      const clrBtn = document.createElement("button");
+      clrBtn.type = "button"; clrBtn.className = "pq-inv-mini-pill"; clrBtn.textContent = "取消";
+      clrBtn.disabled = state.batchPicked.size === 0;
+      clrBtn.addEventListener("click", () => { state.batchPicked.clear(); renderMountedShell(); });
+
+      pTools.append(pickSellBtn, pickUnlockedBtn, invSelBtn, clrBtn);
+    }
+
+    const batchToggleBtn = document.createElement("button");
+    batchToggleBtn.type = "button";
+    batchToggleBtn.className = `pq-inv-mini-pill${state.batchMode ? " is-danger-on" : ""}`;
+    batchToggleBtn.textContent = state.batchMode ? "離開多選" : "多選整理";
+    batchToggleBtn.addEventListener("click", () => {
+      state.batchMode = !state.batchMode;
+      if (!state.batchMode) state.batchPicked.clear();
+      renderMountedShell();
+    });
+    pTools.append(batchToggleBtn);
+    pHead.append(pTitle, pTools);
+    itemsPane.append(pHead);
+
+    if (state.batchMode) {
+      const ban = document.createElement("div");
+      ban.className = "pq-inv-batch-banner";
+      ban.textContent = "多選整理模式：點擊、Shift 連選或拖曳勾選道具，可批次賣出、上鎖／解鎖或丟棄（受保護與裝備中項目會自動略過販售／丟棄）。";
+      itemsPane.append(ban);
+    }
+
+    const listScroll = document.createElement("div");
+    listScroll.className = "pq-inv-list-scroll";
+    listScroll.dataset.pqScrollKey = "inv-items";
+    renderItemsContainer(listScroll, entries);
+    itemsPane.append(listScroll);
+
+    if (state.batchMode) {
+      const allByUid = new Map(entries.map((e) => [Number(e.key), e]));
+      const pickedEntries = [...state.batchPicked].map((u) => allByUid.get(Number(u))).filter(Boolean);
+      const sellablePicked = pickedEntries.filter((e) => evaluateInventorySellable(snap?.character, state.guard, e.item, e.item.qty, e.meta, equippedMap).ok);
+      const discardablePicked = pickedEntries.filter((e) => evaluateInventoryDiscardable(state.guard, e.item, e.meta, equippedMap).ok);
+      const sellTotal = sellablePicked.reduce((s, e) => s + computeOverchargeSellPrice(snap?.character, e.meta.sell) * e.item.qty, 0);
+
+      const foot = document.createElement("div");
+      foot.className = "pq-inv-pane-foot";
+      const metaEl = document.createElement("div");
+      metaEl.className = "pq-inv-foot-meta";
+      metaEl.textContent = pickedEntries.length > 0
+        ? `已選 ${pickedEntries.length} 項（可賣 ${sellablePicked.length} 項 · +${sellTotal.toLocaleString()} z）`
+        : "請勾選要批次處理的道具";
+
+      const acts = document.createElement("div");
+      acts.className = "pq-inv-foot-acts";
+
+      const lockB = document.createElement("button");
+      lockB.type = "button"; lockB.className = "pq-inv-btn"; lockB.textContent = "批次上鎖";
+      lockB.disabled = state.busy || pickedEntries.length === 0;
+      lockB.addEventListener("click", () => void runBulkLock(pickedEntries, true));
+
+      const unlockB = document.createElement("button");
+      unlockB.type = "button"; unlockB.className = "pq-inv-btn"; unlockB.textContent = "批次解鎖";
+      unlockB.disabled = state.busy || pickedEntries.length === 0;
+      unlockB.addEventListener("click", () => void runBulkLock(pickedEntries, false));
+
+      const discB = document.createElement("button");
+      discB.type = "button"; discB.className = "pq-inv-btn is-danger"; discB.textContent = `批次丟棄 (${discardablePicked.length})`;
+      discB.disabled = state.busy || dead || discardablePicked.length === 0;
+      discB.addEventListener("click", () => {
+        state.confirmModal = {
+          title: `確認批次丟棄 ${discardablePicked.length} 項`,
+          lines: discardablePicked.map((e) => ({ name: `${e.label} ×${e.item.qty.toLocaleString()}`, right: "丟棄" })),
+          note: "丟棄後的道具無法找回，確定要全部丟棄嗎？",
+          confirmLabel: `確認丟棄 ${discardablePicked.length} 項`,
+          danger: true,
+          onConfirm: () => void runAction(async () => {
+            for (const e of discardablePicked) {
+              await sendCommand({ type: "discard", uid: e.item.uid, qty: e.item.qty }, { maxAttempts: 1 });
+            }
+            state.batchPicked.clear();
+          }, `已批次丟棄 ${discardablePicked.length} 項`),
+        };
+        renderMountedShell();
+      });
+
+      const sellB = document.createElement("button");
+      sellB.type = "button"; sellB.className = "pq-inv-btn is-primary";
+      sellB.textContent = `批次賣出 (${sellablePicked.length})`;
+      sellB.disabled = state.busy || dead || sellablePicked.length === 0 || (zeny + sellTotal > MAX_ZENY);
+      sellB.addEventListener("click", () => {
+        state.confirmModal = {
+          title: `確認批次賣給商店（${sellablePicked.length} 項）`,
+          lines: sellablePicked.map((e) => ({
+            name: `${e.label} ×${e.item.qty.toLocaleString()}`,
+            right: `+${(computeOverchargeSellPrice(snap?.character, e.meta.sell) * e.item.qty).toLocaleString()} z`,
+          })),
+          note: `合計可獲得 ${sellTotal.toLocaleString()} Zeny。賣錯可在「最近賣出」於 30 分鐘內原價整筆買回。`,
+          confirmLabel: `確認賣出（+${sellTotal.toLocaleString()} z）`,
+          danger: true,
+          onConfirm: () => void runAction(async () => {
+            await sendCommand({ type: "sellBatch", uids: sellablePicked.map((e) => e.item.uid) }, { maxAttempts: 1 });
+            state.batchPicked.clear();
+          }, `已批次賣出 ${sellablePicked.length} 項（+${sellTotal.toLocaleString()} z）`),
+        };
+        renderMountedShell();
+      });
+
+      acts.append(lockB, unlockB, discB, sellB);
+      foot.append(metaEl, acts);
+      itemsPane.append(foot);
+    }
+
+    // Right Detail Pane
+    const detailPane = document.createElement("section");
+    detailPane.className = "pq-inv-pane is-detail";
+    const dHead = document.createElement("div");
+    dHead.className = "pq-inv-pane-head";
+    const dTitle = document.createElement("div");
+    dTitle.className = "pq-inv-pane-title";
+    dTitle.innerHTML = `<b>物品詳情與設定</b>`;
+    dHead.append(dTitle);
+    if (selectedEntry) {
+      const idTag = document.createElement("span");
+      idTag.className = "pq-inv-count";
+      idTag.textContent = `#${selectedEntry.item.itemId}`;
+      dHead.append(idTag);
+    }
+    const dScroll = document.createElement("div");
+    dScroll.className = "pq-inv-detail-scroll";
+    dScroll.dataset.pqScrollKey = "inv-detail";
+    renderDetailPane(dScroll, selectedEntry);
+    detailPane.append(dHead, dScroll);
+
+    ws.append(itemsPane, detailPane);
+    shell.append(ws);
+
+    renderModalsInto(shell);
+    syncShellMaxHeight(shell);
+
+    for (const el of shell.querySelectorAll("[data-pq-scroll-key]")) {
+      const prev = scrollPositions.get(el.dataset.pqScrollKey);
+      if (prev != null) el.scrollTop = prev;
+    }
+  }
+
+  function syncNativeVisibility() {
+    if (!state.mountedContainer?.isConnected) return;
+    for (const ch of state.mountedContainer.children) {
+      if (ch.hasAttribute?.("data-pq-inv-shell")) continue;
+      ch.classList.toggle("pq-inv-native-hidden", !state.useNativeView);
+    }
+  }
+
+  function renderMountedShell({ preserveFocusKey = "" } = {}) {
+    if (state.enhancing) return;
+    if (!state.mountedShell?.isConnected) return;
+    const active = document.activeElement;
+    const focusKey = preserveFocusKey || active?.dataset?.pqFocusKey || "";
+    const selStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+    const selEnd = active && typeof active.selectionEnd === "number" ? active.selectionEnd : null;
+
+    state.enhancing = true;
+    try {
+      lastRenderedSnapSig = inventorySnapshotSig(state.snapshot);
+      renderInventoryShell(state.mountedShell);
+      if (focusKey) {
+        const nextFocus = state.mountedShell.querySelector(`[data-pq-focus-key="${focusKey}"]`);
+        if (nextFocus && typeof nextFocus.focus === "function") {
+          nextFocus.focus({ preventScroll: true });
+          if (selStart != null && typeof nextFocus.setSelectionRange === "function") {
+            try { nextFocus.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
+          }
+        }
+      }
+    } finally {
+      if (state.observer) state.observer.takeRecords();
+      state.enhancing = false;
+    }
+  }
+
+  function mountIfPresentSync() {
+    if (state.enhancing) return;
+    const found = findInventoryPageRoot(document);
+    if (found) {
+      const { container } = found;
+      if (state.mountedContainer !== container || !state.mountedShell?.isConnected) {
+        state.enhancing = true;
+        try {
+          container.setAttribute("data-pq-inv-root", "1");
+          const old = container.querySelector(":scope > [data-pq-inv-shell]");
+          if (old) old.remove();
+          const shell = document.createElement("div");
+          shell.className = "pq-inv-shell";
+          shell.setAttribute("data-pq-inv-shell", "1");
+          container.prepend(shell);
+          state.mountedContainer = container;
+          state.mountedShell = shell;
+          // Reset transient filters/batch mode cleanly on re-entry
+          state.batchMode = false;
+          state.batchPicked.clear();
+          state.confirmModal = null;
+          ingestHeldItems(state.snapshot);
+          syncNativeVisibility();
+          renderInventoryShell(shell);
+        } finally {
+          if (state.observer) state.observer.takeRecords();
+          state.enhancing = false;
+        }
+        void ensureCatalogs();
+        void fetchFreshSnapshot();
+        void fetchGuard();
+        void fetchSellBacks();
+      } else {
+        syncNativeVisibility();
+      }
+    } else if (state.mountedContainer && !state.mountedContainer.isConnected) {
+      state.mountedContainer = null;
+      state.mountedShell = null;
+    }
+  }
+
+  // Listen to SSE snapshots & right-click item guard updates
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (!msg || msg.source !== "ro-vault-log-stream") return;
+    if (msg.type === "snapshot" && msg.snapshot && typeof msg.snapshot === "object") {
+      const incomingId = msg.characterId ?? msg.snapshot.character?.id ?? null;
+      const charChanged = state.charId && incomingId != null && String(state.charId) !== String(incomingId);
+      if (incomingId != null) state.charId = String(incomingId);
+      ingestHeldItems(msg, msg.snapshot);
+      state.snapshot = msg.snapshot;
+      if (charChanged) {
+        state.selectedUid = null;
+        state.batchPicked.clear();
+        state.cfgDraft = null;
+      }
+      pruneSelection();
+      if (state.mountedShell?.isConnected && !state.useNativeView) {
+        const nextSig = inventorySnapshotSig(state.snapshot);
+        if (!charChanged && nextSig === lastRenderedSnapSig) return;
+        if (pointerDownInShell || isEditingInShell()) {
+          pendingDeferredRender = true;
+          return;
+        }
+        renderMountedShell();
+      }
+    }
+  });
+
+  window.addEventListener("pq-item-guard-changed", (ev) => {
+    if (ev?.detail?.guard && typeof ev.detail.guard === "object") {
+      state.guard = ev.detail.guard;
+      if (state.mountedShell?.isConnected && !state.useNativeView) renderMountedShell();
+    } else {
+      void fetchGuard(true);
+    }
+  });
+
+  try {
+    window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
+  } catch {}
+
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.pq_cat_meta_v1) {
+        state.catalogs = null;
+        void ensureCatalogs();
+      }
+    });
+  }
+
+  state.observer = new MutationObserver((mutations) => {
+    if (state.enhancing) return;
+    let relevant = false;
+    for (const m of mutations) {
+      const t = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+      if (t?.closest?.("[data-pq-inv-shell]")) continue;
+      relevant = true;
+      break;
+    }
+    if (!relevant) return;
+    mountIfPresentSync();
+  });
+
+  state.observer.observe(document.body || document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+
+  window.addEventListener("pagehide", () => {
+    for (const u of state.iconUrlCache.values()) if (u) { try { URL.revokeObjectURL(u); } catch {} }
+    state.iconUrlCache.clear();
+    for (const u of state.detailArtUrlCache.values()) if (u) { try { URL.revokeObjectURL(u); } catch {} }
+    state.detailArtUrlCache.clear();
+  });
+
+  void ensureCatalogs();
+  void loadLocalIconPack();
+  mountIfPresentSync();
+})(typeof globalThis !== "undefined" ? globalThis : this);

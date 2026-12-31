@@ -20,6 +20,8 @@ const catalogCacheSrc = readExtFile("catalog-cache.js");
 const quickConfigModelSrc = readExtFile("quick-config-model.js");
 const bagEnhancerSrc = readExtFile("bag-item-config-enhancer.js");
 const bagEnhancerCss = readExtFile("bag-item-config-enhancer.css").trim();
+const invEnhancerSrc = readExtFile("inventory-enhancer.js");
+const invEnhancerCss = readExtFile("inventory-enhancer.css").trim();
 
 const RAW_DOWNLOAD_URL = "https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-bag-item-info-enhancer.user.js";
 
@@ -113,14 +115,14 @@ const userscript = `// ==UserScript==
     if (!document.getElementById("pq-tm-bag-item-info-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-bag-item-info-style";
-      style.textContent = ${JSON.stringify(bagEnhancerCss)};
+      style.textContent = ${JSON.stringify(bagEnhancerCss + "\n\n" + invEnhancerCss)};
       (document.head || document.documentElement).appendChild(style);
     }
 
     const IDB_CACHE_NAME = "pq-tm-bag-item-cache";
     const IDB_CACHE_STORE = "kv";
-    const IDB_CACHE_KEY = "catalogs_v12";
-    const CATALOG_SCHEMA_VERSION = 12;
+    const IDB_CACHE_KEY = "catalogs_v13";
+    const CATALOG_SCHEMA_VERSION = 13;
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\\/(?:item|monster|skill|map)\\/|client\\/backdrop\\/map\\/|avatar\\/manifest\\.json)/;
 
@@ -364,6 +366,12 @@ const userscript = `// ==UserScript==
         );
 
         const subset = {
+          dropCatalog: built.dropCatalog,
+          itemDetails: built.itemDetails,
+          mailItems: built.mailItems,
+          marketSlots: built.marketSlots,
+          marketWeights: built.marketWeights,
+          marketTowns: built.marketTowns,
           itemSupplyMeta: built.itemSupplyMeta,
           itemLabels: built.itemLabels,
         };
@@ -390,6 +398,9 @@ const userscript = `// ==UserScript==
           return String(p || "");
         },
         async sendMessage(message) {
+          if (message?.type === "pqEnsureCatalogs") {
+            try { await loadRuntimeCatalogs(false); return { ok: true }; } catch { return { ok: false }; }
+          }
           if (message?.type === "ro-vault:get-catalogs") {
             try {
               const payload = await loadRuntimeCatalogs(message.forceRefresh === true);
@@ -407,7 +418,25 @@ const userscript = `// ==UserScript==
           return { ok: false };
         },
       },
-      storage: null,
+      storage: {
+        local: {
+          async get(keys) {
+            const payload = await loadRuntimeCatalogs(false);
+            const all = payload?.catalogs || {};
+            const reqKeys = Array.isArray(keys) ? keys : (typeof keys === "string" ? [keys] : Object.keys(all).map((k) => "pq_cat_" + k));
+            const out = {};
+            for (const k of reqKeys) {
+              if (k === "pq_cat_meta_v1") {
+                out[k] = { watchManifest: payload?.watchManifest || {} };
+              } else if (k.startsWith("pq_cat_")) {
+                const sub = k.slice(7);
+                if (Object.prototype.hasOwnProperty.call(all, sub)) out[k] = all[sub];
+              }
+            }
+            return out;
+          },
+        },
+      },
     };
 
     const sandboxRoot = {
@@ -417,14 +446,17 @@ const userscript = `// ==UserScript==
 
     // ── Bundled Modules (scoped to sandboxRoot, zero global pollution) ───────
     (function (globalThis, module, chrome) {
-      // [Module 1/3] catalog-cache.js
+      // [Module 1/4] catalog-cache.js
 ${catalogCacheSrc}
 
-      // [Module 2/3] quick-config-model.js
+      // [Module 2/4] quick-config-model.js
 ${quickConfigModelSrc}
 
-      // [Module 3/3] bag-item-config-enhancer.js
+      // [Module 3/4] bag-item-config-enhancer.js
 ${bagEnhancerSrc}
+
+      // [Module 4/4] inventory-enhancer.js
+${invEnhancerSrc}
     })(sandboxRoot, undefined, chromeShim);
   }
 
