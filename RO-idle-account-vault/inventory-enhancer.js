@@ -79,6 +79,12 @@
   };
 
   const REPAIR_TOWNS = new Set(["prontera", "geffen", "morocc", "payon", "alberta", "aldebaran", "yuno", "einbroch", "lighthalzen", "rachel"]);
+  const FORGE_STAR_PREFIX = ["", "一級強悍", "二級強悍", "三級強悍"];
+  const CARD_COUNT_PREFIX = { 2: "兩倍卡片", 3: "三倍卡片", 4: "四倍卡片" };
+  const ELEMENT_NAMES = {
+    neutral: "無", water: "水", earth: "地", fire: "火", wind: "風",
+    poison: "毒", holy: "聖", shadow: "暗", ghost: "念", undead: "不死",
+  };
 
   // ── Pure Helpers ─────────────────────────────────────────────────────────
   function toWeight10(w) {
@@ -165,6 +171,7 @@
       useLv: held?.useLevel ?? detail.useLv ?? 0,
       ele: held?.element || detail.ele || "",
       unidentifiedName: held?.unidentifiedName || detail.unid || "",
+      affix: detail.affix || (held?.affix?.text ? [String(held.affix.text), held.affix.postfix ? 1 : 0] : null),
       refineable: Boolean(held?.refineable || detail.refineable),
       noSell,
       noTrade,
@@ -200,10 +207,36 @@
     if (item.unidentified) {
       return `${meta.unidentifiedName || meta.name}（未鑑定）`;
     }
-    const refine = Number(item.refine) > 0 ? `+${item.refine} ` : "";
-    const slotText = meta.category === "equipment" && meta.cardSlots > 0 ? ` [${meta.cardSlots}]` : "";
-    const suffix = item.broken ? "（損壞）" : "";
-    return `${refine}${meta.name}${slotText}${suffix}`;
+    if (meta.category !== "equipment") {
+      return meta.name;
+    }
+    const cardIds = getSocketedCardIds(item);
+    const counts = new Map();
+    for (const cid of cardIds) counts.set(cid, (counts.get(cid) || 0) + 1);
+    const pre = [];
+    const post = [];
+    for (const [cid, n] of counts) {
+      const cMeta = getItemMetaFromCatalog(cid, catalogs);
+      const af = cMeta.affix;
+      if (Array.isArray(af) && af[0]) {
+        const text = `${CARD_COUNT_PREFIX[n] || ""}${af[0]}`;
+        if (af[1]) post.push(text);
+        else pre.push(text);
+      }
+    }
+    const f = item.forged && typeof item.forged === "object" ? item.forged : null;
+    const parts = [
+      Number(item.refine) > 0 ? `+${item.refine}` : "",
+      ...pre,
+      f?.stars ? FORGE_STAR_PREFIX[Math.min(3, Math.max(0, Number(f.stars) || 0))] : "",
+      f?.element ? `${ELEMENT_NAMES[f.element] || f.element}屬性` : "",
+      meta.name,
+      ...post,
+      !f && meta.cardSlots > 0 ? `[${meta.cardSlots}]` : "",
+    ].filter(Boolean);
+    return parts.join(" ")
+      + (f?.by ? `（${f.by}製作）` : "")
+      + (item.broken ? "（損壞）" : "");
   }
 
   function resolveCardNames(item, catalogs) {
@@ -1628,7 +1661,7 @@
     const nm = document.createElement("span");
     nm.className = "pq-inv-row-name";
     nm.textContent = entry.label;
-    nm.title = `${entry.label} (#${entry.item.itemId})`;
+    nm.title = entry.label;
     top.append(nm);
 
     if (entry.item.broken) {
@@ -1666,16 +1699,6 @@
       top.append(t);
     }
     main.append(top);
-
-    if (entry.hasCards) {
-      const sub = document.createElement("div");
-      sub.className = "pq-inv-row-sub";
-      const chip = document.createElement("span");
-      chip.className = "pq-inv-card-chip";
-      chip.textContent = `插卡：${entry.cardNames.join("、")}`;
-      sub.append(chip);
-      main.append(sub);
-    }
 
     const right = document.createElement("div");
     right.className = "pq-inv-row-right";
@@ -2542,7 +2565,6 @@
       specs.append(c);
     };
     const ocUnit = computeOverchargeSellPrice(snap?.character, meta.sell);
-    addSpec("編號", `#${item.itemId}`);
     addSpec("持有", `${item.qty.toLocaleString()} 個`);
     addSpec("重量", `${formatWeight(toWeight10(meta.weight))} / 總 ${formatWeight(entry.totalWeight10)}`);
     addSpec("賣店單價", meta.noSell ? "不可販售" : `${ocUnit.toLocaleString()} z`);
@@ -3484,12 +3506,6 @@
     dTitle.className = "pq-inv-pane-title";
     dTitle.innerHTML = `<b>物品詳情與設定</b>`;
     dHead.append(dTitle);
-    if (selectedEntry) {
-      const idTag = document.createElement("span");
-      idTag.className = "pq-inv-count";
-      idTag.textContent = `#${selectedEntry.item.itemId}`;
-      dHead.append(idTag);
-    }
     const dScroll = document.createElement("div");
     dScroll.className = "pq-inv-detail-scroll";
     dScroll.dataset.pqScrollKey = "inv-detail";

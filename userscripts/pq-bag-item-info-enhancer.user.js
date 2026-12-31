@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 背包物品資訊與快速補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.70
+// @version      1.44.71
 // @description  重製 playpq.com 背包「物品資訊」面板（緊湊規格卡、自然比例物品圖、統一快捷動作列、淺色／夜間高對比），整合掛機用途・順位・補給快速設定，並支援點「進階設定」自動展開與聚焦道具規則。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -94,8 +94,8 @@
 
     const IDB_CACHE_NAME = "pq-tm-bag-item-cache";
     const IDB_CACHE_STORE = "kv";
-    const IDB_CACHE_KEY = "catalogs_v13";
-    const CATALOG_SCHEMA_VERSION = 13;
+    const IDB_CACHE_KEY = "catalogs_v14";
+    const CATALOG_SCHEMA_VERSION = 14;
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\/(?:item|monster|skill|map)\/|client\/backdrop\/map\/|avatar\/manifest\.json)/;
 
@@ -808,7 +808,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -1017,6 +1018,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -1203,6 +1205,10 @@
       if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
       if (it.weaponType) itemDet.wType = String(it.weaponType);
       if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
       if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
         itemDet.usable = 1;
         if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
@@ -7719,6 +7725,12 @@
   };
 
   const REPAIR_TOWNS = new Set(["prontera", "geffen", "morocc", "payon", "alberta", "aldebaran", "yuno", "einbroch", "lighthalzen", "rachel"]);
+  const FORGE_STAR_PREFIX = ["", "一級強悍", "二級強悍", "三級強悍"];
+  const CARD_COUNT_PREFIX = { 2: "兩倍卡片", 3: "三倍卡片", 4: "四倍卡片" };
+  const ELEMENT_NAMES = {
+    neutral: "無", water: "水", earth: "地", fire: "火", wind: "風",
+    poison: "毒", holy: "聖", shadow: "暗", ghost: "念", undead: "不死",
+  };
 
   // ── Pure Helpers ─────────────────────────────────────────────────────────
   function toWeight10(w) {
@@ -7805,6 +7817,7 @@
       useLv: held?.useLevel ?? detail.useLv ?? 0,
       ele: held?.element || detail.ele || "",
       unidentifiedName: held?.unidentifiedName || detail.unid || "",
+      affix: detail.affix || (held?.affix?.text ? [String(held.affix.text), held.affix.postfix ? 1 : 0] : null),
       refineable: Boolean(held?.refineable || detail.refineable),
       noSell,
       noTrade,
@@ -7840,10 +7853,36 @@
     if (item.unidentified) {
       return `${meta.unidentifiedName || meta.name}（未鑑定）`;
     }
-    const refine = Number(item.refine) > 0 ? `+${item.refine} ` : "";
-    const slotText = meta.category === "equipment" && meta.cardSlots > 0 ? ` [${meta.cardSlots}]` : "";
-    const suffix = item.broken ? "（損壞）" : "";
-    return `${refine}${meta.name}${slotText}${suffix}`;
+    if (meta.category !== "equipment") {
+      return meta.name;
+    }
+    const cardIds = getSocketedCardIds(item);
+    const counts = new Map();
+    for (const cid of cardIds) counts.set(cid, (counts.get(cid) || 0) + 1);
+    const pre = [];
+    const post = [];
+    for (const [cid, n] of counts) {
+      const cMeta = getItemMetaFromCatalog(cid, catalogs);
+      const af = cMeta.affix;
+      if (Array.isArray(af) && af[0]) {
+        const text = `${CARD_COUNT_PREFIX[n] || ""}${af[0]}`;
+        if (af[1]) post.push(text);
+        else pre.push(text);
+      }
+    }
+    const f = item.forged && typeof item.forged === "object" ? item.forged : null;
+    const parts = [
+      Number(item.refine) > 0 ? `+${item.refine}` : "",
+      ...pre,
+      f?.stars ? FORGE_STAR_PREFIX[Math.min(3, Math.max(0, Number(f.stars) || 0))] : "",
+      f?.element ? `${ELEMENT_NAMES[f.element] || f.element}屬性` : "",
+      meta.name,
+      ...post,
+      !f && meta.cardSlots > 0 ? `[${meta.cardSlots}]` : "",
+    ].filter(Boolean);
+    return parts.join(" ")
+      + (f?.by ? `（${f.by}製作）` : "")
+      + (item.broken ? "（損壞）" : "");
   }
 
   function resolveCardNames(item, catalogs) {
@@ -9268,7 +9307,7 @@
     const nm = document.createElement("span");
     nm.className = "pq-inv-row-name";
     nm.textContent = entry.label;
-    nm.title = `${entry.label} (#${entry.item.itemId})`;
+    nm.title = entry.label;
     top.append(nm);
 
     if (entry.item.broken) {
@@ -9306,16 +9345,6 @@
       top.append(t);
     }
     main.append(top);
-
-    if (entry.hasCards) {
-      const sub = document.createElement("div");
-      sub.className = "pq-inv-row-sub";
-      const chip = document.createElement("span");
-      chip.className = "pq-inv-card-chip";
-      chip.textContent = `插卡：${entry.cardNames.join("、")}`;
-      sub.append(chip);
-      main.append(sub);
-    }
 
     const right = document.createElement("div");
     right.className = "pq-inv-row-right";
@@ -10182,7 +10211,6 @@
       specs.append(c);
     };
     const ocUnit = computeOverchargeSellPrice(snap?.character, meta.sell);
-    addSpec("編號", `#${item.itemId}`);
     addSpec("持有", `${item.qty.toLocaleString()} 個`);
     addSpec("重量", `${formatWeight(toWeight10(meta.weight))} / 總 ${formatWeight(entry.totalWeight10)}`);
     addSpec("賣店單價", meta.noSell ? "不可販售" : `${ocUnit.toLocaleString()} z`);
@@ -11124,12 +11152,6 @@
     dTitle.className = "pq-inv-pane-title";
     dTitle.innerHTML = `<b>物品詳情與設定</b>`;
     dHead.append(dTitle);
-    if (selectedEntry) {
-      const idTag = document.createElement("span");
-      idTag.className = "pq-inv-count";
-      idTag.textContent = `#${selectedEntry.item.itemId}`;
-      dHead.append(idTag);
-    }
     const dScroll = document.createElement("div");
     dScroll.className = "pq-inv-detail-scroll";
     dScroll.dataset.pqScrollKey = "inv-detail";

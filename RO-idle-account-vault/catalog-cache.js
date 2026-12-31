@@ -386,7 +386,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -595,6 +596,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -781,6 +783,10 @@
       if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
       if (it.weaponType) itemDet.wType = String(it.weaponType);
       if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
       if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
         itemDet.usable = 1;
         if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {

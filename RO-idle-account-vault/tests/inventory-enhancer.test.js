@@ -25,8 +25,9 @@ const mockCatalogs = {
     "1201": { slots: ["weapon"], atk: 17, wLv: 1, refineable: 1, unid: "短刀" },
     "1202": { slots: ["weapon"], atk: 17, wLv: 1, refineable: 1, unid: "短刀" },
     "2405": { slots: ["shoes"], def: 4, refineable: 1, unid: "鞋" },
-    "4001": { slotType: "armor" },
-    "4006": { slotType: "weapon" },
+    "4001": { slotType: "armor", affix: ["好運的", 0] },
+    "4006": { slotType: "weapon", affix: ["幸運的", 0] },
+    "4007": { slotType: "shoes", affix: ["之迅速", 1] },
   },
   mailItems: {
     names: {
@@ -184,4 +185,19 @@ test("findInventoryPageRoot detects Classic flex-row and UI2 containers cleanly"
   const resUi2 = INV.findInventoryPageRoot({ querySelector: () => inputUi2 });
   assert.equal(resUi2?.container, ui2Root);
   assert.equal(resUi2?.layout, "ui2");
+});
+
+test("formatInventoryItemLabel renders authentic RO card-affixed and forged equipment names", () => {
+  assert.equal(
+    INV.formatInventoryItemLabel({ uid: 1, itemId: 1201, qty: 1, refine: 7, cards: [4006, 4006] }, mockCatalogs),
+    "+7 兩倍卡片幸運的 短劍 [3]"
+  );
+  assert.equal(
+    INV.formatInventoryItemLabel({ uid: 2, itemId: 2405, qty: 1, refine: 4, cards: [4007] }, mockCatalogs),
+    "+4 長靴 之迅速 [1]"
+  );
+  assert.equal(
+    INV.formatInventoryItemLabel({ uid: 3, itemId: 1201, qty: 1, refine: 5, forged: { stars: 2, element: "fire", by: "鐵匠A" } }, mockCatalogs),
+    "+5 二級強悍 火屬性 短劍（鐵匠A製作）"
+  );
 });
