@@ -439,19 +439,13 @@
   }
 
   function extractAssetFilenamesFromIndex(indexHtml, indexSrc) {
-    const indexMatch = typeof indexHtml === "string"
-      ? indexHtml.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/)
-      : null;
+    const htmlStr = typeof indexHtml === "string" ? indexHtml : "";
+    const idxStr = typeof indexSrc === "string" ? indexSrc : "";
+    const indexMatch = htmlStr.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/);
     const indexFile = indexMatch ? indexMatch[1] : "";
-    const packMatch = typeof indexSrc === "string"
-      ? indexSrc.match(/pack-[A-Za-z0-9_-]+\.js/)
-      : null;
-    const petMatch = typeof indexSrc === "string"
-      ? indexSrc.match(/pet-[A-Za-z0-9_-]+\.js/)
-      : null;
-    const gameplayMatch = typeof indexSrc === "string"
-      ? indexSrc.match(/gameplay-[A-Za-z0-9_-]+\.js/)
-      : null;
+    const packMatch = idxStr.match(/pack-[A-Za-z0-9_-]+\.js/) || htmlStr.match(/pack-[A-Za-z0-9_-]+\.js/);
+    const petMatch = idxStr.match(/pet-[A-Za-z0-9_-]+\.js/) || htmlStr.match(/pet-[A-Za-z0-9_-]+\.js/);
+    const gameplayMatch = idxStr.match(/gameplay-[A-Za-z0-9_-]+\.js/) || htmlStr.match(/gameplay-[A-Za-z0-9_-]+\.js/);
     return {
       indexFile,
       packFile: packMatch ? packMatch[0] : "",
@@ -460,12 +454,22 @@
     };
   }
 
+  // Mirrors playpq.com src/client/assets.ts ticketFallback (SLOT_TICKET_ID 900045 -> GYM_PASS_ID 900016)
+  const ITEM_ASSET_FALLBACKS = new Map([
+    ["client/item/900045.png", "client/item/900016.png"],
+  ]);
+
   /**
    * Mirrors playpq.com's exact resource-pack name unlocking logic.
    * When `unlockedPaths` has no matching asset, names resolve to `#XXXXXXX` hash codes.
    */
   function createNameResolver(pack, unlockedPaths) {
-    const has = path => Boolean(unlockedPaths && typeof unlockedPaths.has === "function" && unlockedPaths.has(path));
+    const has = path => {
+      if (!unlockedPaths || typeof unlockedPaths.has !== "function") return false;
+      if (unlockedPaths.has(path)) return true;
+      const fb = ITEM_ASSET_FALLBACKS.get(path);
+      return fb ? unlockedPaths.has(fb) : false;
+    };
     const itemMask = new Map();
     const monsterMask = new Map();
     const skillMask = new Map();
@@ -506,9 +510,13 @@
     if (canClearExempt(monsters, monsterMask, EXEMPT_MONSTERS)) monsterMask.clear();
 
     const hideRegions = mapMask.size > 0;
-    const hideStatuses = skillMask.size > 0;
+    const unlockedSkillCount = skills.length - skillMask.size;
+    const unlockedMonsterCount = monsters.length - monsterMask.size;
+    // Only hide generic statuses/buffs/homunculi when the base skill/monster pack itself is absent,
+    // so adding a new supplemental pack (e.g. expanded jobs) does not re-mask all existing statuses!
+    const hideStatuses = skills.length > 0 ? unlockedSkillCount <= 0 : true;
     const hideJobs = !has("avatar/manifest.json");
-    const hideHomuns = hideStatuses || monsterMask.size > 0;
+    const hideHomuns = hideStatuses || (monsters.length > 0 ? unlockedMonsterCount <= 0 : true);
 
     return {
       itemName(it) {

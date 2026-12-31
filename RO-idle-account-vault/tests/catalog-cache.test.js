@@ -243,3 +243,49 @@ test("CatalogCache.buildAllCatalogs exposes monsterDetails and itemDetails for m
   assert.equal(built.itemDetails["1128"].wLv, 3);
   assert.equal(built.itemDetails["1128"].refineable, 1);
 });
+
+test("CatalogCache keeps generic statuses/buffs/homunculi unlocked when only supplemental new-job skills are missing, and resolves SLOT_TICKET_ID fallback", () => {
+  const pack = {
+    items: [
+      { id: 900016, name: "健身房會員券", category: "etc" },
+      { id: 900045, name: "角色欄位擴充券", category: "etc" },
+    ],
+    monsters: [{ id: 1002, name: "波利", lv: 1, drops: [] }],
+    maps: [{ id: "prontera", name: "普隆德拉", type: "town", spawns: [] }],
+    jobs: [{ id: "gunslinger", name: "神槍手" }],
+    skills: [
+      { id: "AL_BLESSING", name: "天使之賜福", kind: "support", maxLv: 10 },
+      { id: "GS_RAPIDSHOWER", name: "五連擊", kind: "attack", maxLv: 10 },
+    ],
+    homunculi: [{ id: "lif", name: "麗芙" }],
+    shops: [],
+    refine: {},
+    refineServices: {},
+  };
+  const petLabels = { statuses: { adrenaline: "速度激發" }, buffs: { vitFood3: "體力料理" } };
+  // Base pack installed (has AL_BLESSING + GYM_PASS 900016 + avatar/manifest.json), but supplemental jobs pack NOT yet installed
+  const unlocked = new Set([
+    "avatar/manifest.json",
+    "client/item/900016.png",
+    "client/monster/1002.png",
+    "client/skill/AL_BLESSING.png",
+    "client/map/prontera.png",
+  ]);
+  const built = CC.buildAllCatalogs(pack, petLabels, unlocked);
+  assert.equal(built.jobLabels.gunslinger, "神槍手");
+  assert.equal(built.skillLabels.AL_BLESSING, "天使之賜福");
+  assert.equal(built.skillLabels.GS_RAPIDSHOWER, CC.hashMask("skill/GS_RAPIDSHOWER"));
+  assert.equal(built.logEventLabels.statuses.adrenaline, "速度激發");
+  assert.equal(built.logEventLabels.buffs.vitFood3, "體力料理");
+  assert.equal(built.homunLabels.lif, "麗芙");
+  assert.equal(built.itemLabels.find((r) => r[0] === 900045)[1], "角色欄位擴充券");
+
+  // Modulepreload fallback in extractAssetFilenamesFromIndex
+  const htmlOnly = `<script type="module" src="/assets/index-AAA111.js"></script><link rel="modulepreload" href="/assets/pack-BBB222.js"><link rel="modulepreload" href="/assets/pet-CCC333.js"><link rel="modulepreload" href="/assets/gameplay-DDD444.js">`;
+  assert.deepEqual(CC.extractAssetFilenamesFromIndex(htmlOnly, ""), {
+    indexFile: "index-AAA111.js",
+    packFile: "pack-BBB222.js",
+    petFile: "pet-CCC333.js",
+    gameplayFile: "gameplay-DDD444.js",
+  });
+});

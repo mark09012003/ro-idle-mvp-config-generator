@@ -282,6 +282,9 @@
         if (area === "local" && changes.pq_cat_meta_v1) {
           catalogs.loaded = false;
           catalogs.loading = null;
+          void ensureCatalogs().then(() => {
+            if (qstate.open) render();
+          }).catch(() => {});
         }
       });
     }
@@ -451,7 +454,9 @@
     }
 
     function characterJob(ch) {
-      return ch.jobLabel || root.AccountVault?.jobName?.(ch.job) || "";
+      const live = root.AccountVault?.jobName?.(ch?.job);
+      if (live) return live;
+      return ch?.jobLabel || "";
     }
 
     function liveCharacters() {

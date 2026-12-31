@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 精簡版八項捷徑
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.82
+// @version      1.44.83
 // @description  保留原有捷徑，自動補到八項並保留全部功能。
 // @match        https://playpq.com/*
 // @run-at       document-idle
