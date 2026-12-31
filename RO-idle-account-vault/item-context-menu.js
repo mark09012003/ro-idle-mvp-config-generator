@@ -1607,7 +1607,10 @@
           }
           guardCache = { guard: next, at: Date.now() };
         }
-        if (guardCache?.guard) root.pqStorageGuardUpdated?.(guardCache.guard);
+        if (guardCache?.guard) {
+          root.pqStorageGuardUpdated?.(guardCache.guard);
+          root.pqInventoryGuardUpdated?.(guardCache.guard);
+        }
       }
       const variant = item.cat === "equipment" ? ` [${item.cardSlots}] #${item.id}` : "";
       showToast("✓ " + item.name + variant + " · " + action.label);

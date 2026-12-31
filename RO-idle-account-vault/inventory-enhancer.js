@@ -1721,6 +1721,24 @@
     renderMountedShell();
   }
 
+  function makeGuardName(nameEl, fav, locked, lockTitle = "") {
+    const wrap = document.createElement("span");
+    wrap.className = "pq-inv-guard-name";
+    for (const [on, icon, label] of [[fav, "★", "已收藏"], [locked, "🔒", lockTitle || "已上鎖"]]) {
+      const slot = document.createElement("span");
+      slot.className = "pq-inv-guard-slot";
+      if (on) {
+        slot.textContent = icon;
+        slot.title = label;
+        slot.setAttribute("role", "img");
+        slot.setAttribute("aria-label", label);
+      }
+      wrap.append(slot);
+    }
+    wrap.append(nameEl);
+    return wrap;
+  }
+
   function renderListRow(entry, entriesOrder) {
     const uid = Number(entry.key);
     const isSelected = !state.batchMode && Number(state.selectedUid) === uid;
@@ -1754,52 +1772,41 @@
     top.className = "pq-inv-row-top";
     top.append(makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified)));
 
+    const nm = document.createElement("span");
+    nm.className = "pq-inv-row-name";
+    nm.textContent = entry.label;
+    nm.title = entry.label;
+    top.append(makeGuardName(nm, entry.isFav, entry.isStrongLocked, entry.guardHit?.label));
+    main.append(top);
+
+    const tags = document.createElement("div");
+    tags.className = "pq-inv-row-tags";
     if (entry.isEquipped) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag is-ok";
       t.textContent = "裝備";
       t.title = SLOT_LABELS[entry.equippedSlot] || "裝備中";
-      top.append(t);
+      tags.append(t);
     }
-    if (entry.isStrongLocked) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-danger";
-      t.textContent = "鎖";
-      t.title = entry.guardHit?.label || "已上鎖";
-      top.append(t);
-    }
-    if (entry.isFav) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-warn";
-      t.textContent = "★";
-      t.title = "已收藏";
-      top.append(t);
-    } else if (entry.guardHit && !entry.isStrongLocked) {
+    if (!entry.isFav && entry.guardHit && !entry.isStrongLocked) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag";
       t.textContent = "護";
       t.title = entry.guardHit.label;
-      top.append(t);
+      tags.append(t);
     }
-
-    const nm = document.createElement("span");
-    nm.className = "pq-inv-row-name";
-    nm.textContent = entry.label;
-    nm.title = entry.label;
-    top.append(nm);
-
     if (entry.item.broken) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag is-danger";
       t.textContent = "損壞";
-      top.append(t);
+      tags.append(t);
     }
     if (entry.item.bound) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag";
       t.textContent = "綁";
       t.title = "帳號綁定";
-      top.append(t);
+      tags.append(t);
     }
     if (entry.isAutoSell || entry.isAutoSellHeld) {
       const t = document.createElement("span");
@@ -1808,7 +1815,7 @@
       t.title = entry.isAutoSellHeld
         ? `在回城賣清單上（此件受保護不賣：${entry.heldInfo?.reason || "保護"}）`
         : "已設為回城賣出";
-      top.append(t);
+      tags.append(t);
     }
     if (entry.isAutoStorage) {
       const t = document.createElement("span");
@@ -1817,39 +1824,39 @@
       t.title = entry.autoStorageEnabled
         ? `已設為回城自動存倉${entry.autoStorageKeep > 0 ? `（身上保留 ${entry.autoStorageKeep} 個）` : ""}`
         : "在存倉清單上（回城存倉尚未啟用）";
-      top.append(t);
+      tags.append(t);
     }
     if (entry.isAutoDiscard) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag is-danger";
       t.textContent = "棄";
       t.title = "在丟棄清單上（掛機撿到會直接丟掉）";
-      top.append(t);
+      tags.append(t);
     }
     if (entry.isRarePickup) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag is-accent";
       t.textContent = "撿";
       t.title = "已設為必撿道具";
-      top.append(t);
+      tags.append(t);
     } else if (entry.isIgnoreDrop) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag";
       t.textContent = "略";
       t.title = "已設為不撿掉落";
-      top.append(t);
+      tags.append(t);
     }
     if (entry.isSupply) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag is-accent";
       t.textContent = "補給";
       t.title = "掛機補給設定用到的道具";
-      top.append(t);
+      tags.append(t);
     }
-    main.append(top);
 
     const right = document.createElement("div");
     right.className = "pq-inv-row-right";
+    if (tags.childElementCount) right.append(tags);
     const qtyEl = document.createElement("span");
     qtyEl.className = "pq-inv-qty";
     qtyEl.textContent = `×${entry.item.qty.toLocaleString()}`;
@@ -1915,20 +1922,24 @@
 
     const tr = document.createElement("div");
     tr.className = "pq-inv-tile-tr";
+    if (entry.isFav) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-guard-slot";
+      t.textContent = "★";
+      t.title = "已收藏";
+      tr.append(t);
+    }
     if (entry.isStrongLocked) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-danger";
-      t.textContent = "鎖";
+      t.className = "pq-inv-guard-slot";
+      t.textContent = "🔒";
+      t.title = entry.guardHit?.label || "已上鎖";
       tr.append(t);
-    } else if (entry.isFav) {
-      const t = document.createElement("span");
-      t.className = "pq-inv-tag is-warn";
-      t.textContent = "★";
-      tr.append(t);
-    } else if (entry.guardHit) {
+    } else if (!entry.isFav && entry.guardHit) {
       const t = document.createElement("span");
       t.className = "pq-inv-tag";
       t.textContent = "護";
+      t.title = entry.guardHit.label;
       tr.append(t);
     }
     if (tr.childElementCount) tile.append(tr);
@@ -2062,7 +2073,7 @@
       const cnt = document.createElement("span");
       cnt.className = "pq-inv-tag is-accent";
       cnt.textContent = `${g.entries.length} 件`;
-      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), nm, cnt);
+      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), makeGuardName(nm, g.anyFav, g.anyLocked), cnt);
 
       if (g.anyEquipped) {
         const b = document.createElement("span");
@@ -2080,12 +2091,6 @@
         const b = document.createElement("span");
         b.className = "pq-inv-tag is-card";
         b.textContent = "含卡";
-        toggleBtn.append(b);
-      }
-      if (g.anyLocked) {
-        const b = document.createElement("span");
-        b.className = "pq-inv-tag is-danger";
-        b.textContent = "鎖";
         toggleBtn.append(b);
       }
       head.append(toggleBtn);
@@ -3557,13 +3562,17 @@
     const title = document.createElement("strong");
     title.className = "pq-inv-title";
     title.textContent = "背包";
-    const locPill = document.createElement("span");
-    locPill.className = `pq-inv-pill-badge${dead ? " is-danger" : inTown ? " is-ok" : ""}`;
-    locPill.textContent = dead ? "死亡狀態" : `${getMapDisplayName(snap?.mapId)}${inTown ? "（城鎮）" : ""}`;
+    headL.append(title);
+    if (dead) {
+      const deadPill = document.createElement("span");
+      deadPill.className = "pq-inv-pill-badge is-danger";
+      deadPill.textContent = "死亡狀態";
+      headL.append(deadPill);
+    }
     const zPill = document.createElement("span");
-    zPill.className = "pq-inv-pill-badge";
-    zPill.textContent = `${zeny.toLocaleString()} z`;
-    headL.append(title, locPill, zPill);
+    zPill.className = "pq-inv-zeny-badge";
+    zPill.innerHTML = `<span class="pq-inv-zeny-lbl">持有</span><b>${zeny.toLocaleString()}</b><span class="pq-inv-zeny-unit">z</span>`;
+    headL.append(zPill);
 
     const meters = document.createElement("div");
     meters.className = "pq-inv-meters";
@@ -4117,6 +4126,13 @@
       }
     }
   });
+
+  root.pqInventoryGuardUpdated = (guard) => {
+    if (guard && typeof guard === "object") {
+      state.guard = guard;
+      if (state.mountedShell?.isConnected && !state.useNativeView) renderMountedShell();
+    }
+  };
 
   window.addEventListener("pq-item-guard-changed", (ev) => {
     if (ev?.detail?.guard && typeof ev.detail.guard === "object") {

@@ -166,6 +166,39 @@ html.night .pq-inv-shell {
   color: var(--pq-inv-danger);
 }
 
+.pq-inv-zeny-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 3px;
+  border: 1px solid var(--pq-inv-warn-bd);
+  background: var(--pq-inv-warn-bg);
+  color: #9c5f00;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pq-inv-zeny-badge b {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.pq-inv-zeny-lbl,
+.pq-inv-zeny-unit {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+html.night .pq-inv-zeny-badge {
+  color: #f3c95b;
+  border-color: rgba(243, 201, 91, 0.45);
+  background: rgba(243, 201, 91, 0.14);
+}
+
 .pq-inv-meter {
   display: flex;
   flex-direction: column;
@@ -760,10 +793,25 @@ html.night .pq-inv-shell {
 
 .pq-inv-row-top {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
+}
+
+.pq-inv-guard-name {
+  display: inline-grid;
+  grid-template-columns: 14px 15px minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pq-inv-guard-slot {
+  color: #efbd50;
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  user-select: none;
 }
 
 .pq-inv-row-name {
@@ -771,6 +819,15 @@ html.night .pq-inv-shell {
   font-size: 12px;
   min-width: 0;
   word-break: break-word;
+}
+
+.pq-inv-row-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-right: 2px;
 }
 
 .pq-inv-row-sub {
