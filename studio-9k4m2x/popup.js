@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=pq-664808f3e-1";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-1";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-2";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-1";
@@ -88,6 +88,8 @@ const HEAD_SLOTS = ["headTop", "headMid", "headLow"];
 const RIDING_JOBS = new Set(["knight", "lord_knight", "crusader", "paladin"]);
 const FALCON_JOBS = new Set(["hunter", "sniper"]);
 const CART_JOBS = new Set(["merchant", "merchant_high", "blacksmith", "whitesmith", "alchemist", "creator"]);
+const EXPANDED_JOB_ORDER = ["taekwon", "star_gladiator", "soul_linker", "gunslinger", "ninja", "supernovice"];
+const EXPANDED_JOBS = new Set(EXPANDED_JOB_ORDER);
 
 function cartMaxWeightFor(skills) {
   const lv = Math.max(1, Math.min(10, Math.floor(Number(skills?.MC_PUSHCART) || 10)));
@@ -1015,21 +1017,27 @@ function populateJobSelect(rebirths, currentJobId) {
   if (!builderInfo) return;
   const wantUpper = rebirths >= 1;
   const sel = $("build-job");
+  const expandedItems = EXPANDED_JOB_ORDER
+    .map(id => builderInfo.jobs.find(j => j.id === id))
+    .filter(Boolean);
   const groups = wantUpper
     ? [
       {label: "進階二轉（上限 Job 70）", items: builderInfo.jobs.filter(j => j.upper && j.tier === 2)},
+      {label: "擴充職業（不轉生，選取自動切 0 轉）", items: expandedItems, keepOrder: true},
       {label: "進階一轉（上限 Job 50）", items: builderInfo.jobs.filter(j => j.upper && j.tier === 1)},
       {label: "進階初學者", items: builderInfo.jobs.filter(j => j.upper && j.tier === 0)},
     ]
     : [
-      {label: "二轉（上限 Job 50）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 2)},
-      {label: "一轉／擴充（上限 Job 50／70／99）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 1)},
+      {label: "擴充職業（上限 Job 50／70／99）", items: expandedItems, keepOrder: true},
+      {label: "二轉（上限 Job 50）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 2 && !EXPANDED_JOBS.has(j.id))},
+      {label: "一轉（上限 Job 50）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 1 && !EXPANDED_JOBS.has(j.id))},
       {label: "初學者", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 0)},
     ];
   sel.replaceChildren(...groups.filter(g => g.items.length).map(group => {
     const og = document.createElement("optgroup");
     og.label = group.label;
-    for (const j of group.items.sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"))) {
+    const list = group.keepOrder ? group.items : group.items.slice().sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
+    for (const j of list) {
       og.append(new Option(j.name, j.id));
     }
     return og;
@@ -1050,11 +1058,14 @@ function renderBuildTab() {
   $("rebirth-11").classList.toggle("is-active", currentRebirths === 11);
   const startPts = currentRebirths === 0 ? 48 : 100 + (currentRebirths - 1) * EXTRA_STAT_PER_REBIRTH;
   const totalLvPts = totalStatPointsFor(c.baseLv, currentRebirths);
-  $("rebirth-hint").textContent = currentRebirths === 0
-    ? `0 轉一般職業：Lv.1 起始 48 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP 1.0×`
-    : currentRebirths === 1
-      ? `1 轉進階職業：Lv.1 起始 100 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25、Job 上限 70`
-      : `${currentRebirths} 轉進階職業：Lv.1 起始 ${format(startPts)} 點（100 + ${currentRebirths - 1}×${EXTRA_STAT_PER_REBIRTH}，目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25`;
+  const maxJLHint = jobDef?.maxJobLv ?? 70;
+  $("rebirth-hint").textContent = EXPANDED_JOBS.has(c.job)
+    ? `擴充職業（不轉生）：Lv.1 起始 48 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP 1.0×、Job 上限 ${maxJLHint}`
+    : currentRebirths === 0
+      ? `0 轉一般職業：Lv.1 起始 48 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP 1.0×`
+      : currentRebirths === 1
+        ? `1 轉進階職業：Lv.1 起始 100 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25、Job 上限 70`
+        : `${currentRebirths} 轉進階職業：Lv.1 起始 ${format(startPts)} 點（100 + ${currentRebirths - 1}×${EXTRA_STAT_PER_REBIRTH}，目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25`;
 
   populateJobSelect(currentRebirths, c.job);
   const maxJL = jobDef?.maxJobLv ?? 70;
@@ -8915,7 +8926,12 @@ $("build-rebirths").onchange = () => setRebirthCount(Number($("build-rebirths").
 
 $("build-job").onchange = () => {
   if (!snapshot) return;
-  snapshot.character.job = $("build-job").value;
+  const nextJob = $("build-job").value;
+  snapshot.character.job = nextJob;
+  if (EXPANDED_JOBS.has(nextJob) && currentRebirths > 0) {
+    currentRebirths = 0;
+    delete snapshot.character.rebirth;
+  }
   const jobDef = jobMap.get(snapshot.character.job);
   if (jobDef) snapshot.character.jobLv = jobDef.maxJobLv;
   void handleJobOrLevelChange({jobChanged: true});
