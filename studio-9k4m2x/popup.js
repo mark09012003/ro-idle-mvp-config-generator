@@ -1307,7 +1307,144 @@ function bindRepeatingStep(button, step) {
   window.addEventListener("blur", stopFromDocument);
 }
 
-function renderStatAllocator() {
+const statRowRefs = new Map();
+
+function ensureStatAllocatorRows() {
+  const host = $("stat-allocator");
+  if (!host) return false;
+  if (statRowRefs.size === STAT_KEYS.length && host.children.length === STAT_KEYS.length && statRowRefs.get("str")?.row?.parentElement === host) {
+    return true;
+  }
+  statRowRefs.clear();
+  const statNames = {str: "力量", agi: "敏捷", vit: "體力", int: "智力", dex: "靈巧", luk: "幸運"};
+  const frag = document.createDocumentFragment();
+
+  for (const key of STAT_KEYS) {
+    const upperKey = key.toUpperCase();
+    const row = document.createElement("div");
+    row.className = "stat-row";
+    row.setAttribute("role", "group");
+    row.dataset.stat = key;
+
+    const top = document.createElement("div");
+    top.className = "stat-top";
+    const meta = document.createElement("div");
+    meta.className = "stat-meta";
+    const code = document.createElement("span");
+    code.className = "stat-code";
+    code.textContent = upperKey;
+    const name = document.createElement("span");
+    name.className = "stat-name";
+    name.textContent = statNames[key] ?? "";
+    meta.append(code, name);
+
+    const cost = document.createElement("span");
+    cost.className = "stat-cost";
+    top.append(meta, cost);
+
+    const breakdown = document.createElement("div");
+    breakdown.className = "stat-breakdown";
+    const mkCell = (label, kind) => {
+      const cell = document.createElement("span");
+      cell.className = `stat-cell stat-cell-${kind}`;
+      const lab = document.createElement("span");
+      lab.className = "stat-cell-label";
+      lab.textContent = label;
+      const num = document.createElement("span");
+      num.className = "stat-cell-value";
+      cell.append(lab, num);
+      breakdown.append(cell);
+      return {cell, num};
+    };
+    const baseCell = mkCell("基礎", "base");
+    const equipCell = mkCell("裝備", "equip");
+    const finalCell = mkCell("最終", "final");
+
+    const sliderWrap = document.createElement("div");
+    sliderWrap.className = "stat-slider-wrap";
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "stat-slider";
+    slider.min = "1";
+    slider.max = "99";
+    slider.step = "1";
+    slider.value = "1";
+    slider.setAttribute("aria-label", `${upperKey} 滑桿調整（1～99）`);
+    sliderWrap.append(slider);
+
+    const controls = document.createElement("div");
+    controls.className = "stat-controls";
+    const btns = [];
+    const mkBtn = (label, delta) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "stat-step-btn";
+      b.textContent = label;
+      b.title = `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點（按住可連續調整）`;
+      b.setAttribute("aria-label", `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點`);
+      bindRepeatingStep(b, () => adjustStat(key, delta));
+      btns.push({btn: b, delta});
+      return b;
+    };
+
+    const input = document.createElement("input");
+    input.type = "number";
+    input.className = "stat-input";
+    input.min = "1";
+    input.max = "99";
+    input.inputMode = "numeric";
+    input.value = "1";
+    input.setAttribute("aria-label", `${upperKey} 基礎值（輸入後按 Enter 或移開焦點套用）`);
+    input.onchange = () => {
+      const target = Math.max(1, Math.min(99, Math.trunc(Number(input.value) || 1)));
+      setStatExact(key, target);
+    };
+    input.onkeydown = event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        input.blur();
+      }
+    };
+
+    slider.addEventListener("pointerdown", () => { slider.dataset.dragging = "1"; });
+    const clearDrag = () => { delete slider.dataset.dragging; };
+    slider.addEventListener("pointerup", clearDrag);
+    slider.addEventListener("pointercancel", clearDrag);
+    slider.addEventListener("input", () => {
+      if (!snapshot) return;
+      slider.dataset.dragging = "1";
+      const clamped = clampStatForPoints(key, Number(slider.value));
+      snapshot.character.stats[key] = clamped;
+      slider.value = String(clamped);
+      renderStatAllocator({activeSliderKey: key});
+    });
+    slider.addEventListener("change", () => {
+      delete slider.dataset.dragging;
+      renderStatAllocator();
+      scheduleStats();
+    });
+
+    controls.append(mkBtn("−10", -10), mkBtn("−1", -1), input, mkBtn("+1", 1), mkBtn("+10", 10));
+    row.append(top, breakdown, sliderWrap, controls);
+    frag.append(row);
+    statRowRefs.set(key, {
+      row,
+      cost,
+      baseNum: baseCell.num,
+      equipCell: equipCell.cell,
+      equipNum: equipCell.num,
+      finalNum: finalCell.num,
+      slider,
+      input,
+      btns,
+    });
+  }
+
+  host.replaceChildren(frag);
+  return true;
+}
+
+function renderStatAllocator({activeSliderKey = null} = {}) {
   if (!snapshot) return;
   const c = snapshot.character;
   const freeMode = $("build-free-stats").checked;
@@ -1329,174 +1466,62 @@ function renderStatAllocator() {
   }
   updateBuildValidationUi();
   renderBuildProgressBar();
-
   renderStatRadar();
+
+  if (!ensureStatAllocatorRows()) return;
 
   const statNames = {str: "力量", agi: "敏捷", vit: "體力", int: "智力", dex: "靈巧", luk: "幸運"};
   const panelBase = lastPreview?.base ?? null;
   const panelFinal = lastPreview?.current ?? panelBase;
-  $("stat-allocator").replaceChildren(...STAT_KEYS.map(key => {
+
+  for (const key of STAT_KEYS) {
+    const ref = statRowRefs.get(key);
+    if (!ref) continue;
     const val = Math.max(1, Math.min(99, Math.trunc(c.stats[key] ?? 1)));
     const upperKey = key.toUpperCase();
     const baseShown = panelBase?.[upperKey] ?? val;
     const finalShown = panelFinal?.[upperKey] ?? baseShown;
-    const equipBonus = baseShown - val;
-    const buffBonus = finalShown - baseShown;
+    const equipBonus = activeSliderKey ? (Number(ref.row.dataset.equip) || 0) : (baseShown - val);
+    const buffBonus = activeSliderKey ? (Number(ref.row.dataset.buff) || 0) : (finalShown - baseShown);
+    const displayFinal = activeSliderKey ? (val + equipBonus + buffBonus) : finalShown;
     const cost1 = val >= 99 ? 0 : statStepCost(val);
 
-    const row = document.createElement("div");
-    row.className = "stat-row";
-    row.setAttribute("role", "group");
-    row.dataset.stat = key;
-    row.dataset.base = String(val);
-    row.dataset.equip = String(equipBonus);
-    row.dataset.final = String(finalShown);
-    row.setAttribute(
+    ref.row.dataset.base = String(val);
+    ref.row.dataset.equip = String(equipBonus);
+    ref.row.dataset.buff = String(buffBonus);
+    ref.row.dataset.final = String(displayFinal);
+    ref.row.setAttribute(
       "aria-label",
-      `${statNames[key] ?? upperKey}：基礎 ${val}，裝備加成 ${equipBonus >= 0 ? "+" : ""}${equipBonus}，最終 ${finalShown}`
+      `${statNames[key] ?? upperKey}：基礎 ${val}，裝備加成 ${equipBonus >= 0 ? "+" : ""}${equipBonus}，最終 ${displayFinal}`
     );
-    row.title = `基礎配點 ${val}；裝備／被動 ${equipBonus >= 0 ? "+" : ""}${equipBonus}` +
+    ref.row.title = `基礎配點 ${val}；裝備／被動 ${equipBonus >= 0 ? "+" : ""}${equipBonus}` +
       (buffBonus !== 0 ? `；Buff ${buffBonus >= 0 ? "+" : ""}${buffBonus}` : "") +
-      `；最終 ${finalShown}`;
+      `；最終 ${displayFinal}`;
 
-    const top = document.createElement("div");
-    top.className = "stat-top";
+    ref.cost.textContent = val >= 99 ? "MAX" : `+1 耗 ${cost1}`;
+    ref.baseNum.textContent = String(val);
+    ref.equipCell.title = `裝備、套裝與被動技能合計 ${equipBonus >= 0 ? "+" : ""}${equipBonus}`;
+    ref.equipNum.textContent = equipBonus === 0 ? "±0" : `${equipBonus > 0 ? "+" : "−"}${Math.abs(equipBonus)}`;
+    ref.equipNum.classList.toggle("is-negative", equipBonus < 0);
+    ref.equipNum.classList.toggle("is-zero", equipBonus === 0);
+    ref.finalNum.textContent = String(displayFinal) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
 
-    const meta = document.createElement("div");
-    meta.className = "stat-meta";
-    const code = document.createElement("span");
-    code.className = "stat-code";
-    code.textContent = upperKey;
-    const name = document.createElement("span");
-    name.className = "stat-name";
-    name.textContent = statNames[key] ?? "";
-    meta.append(code, name);
+    if (document.activeElement !== ref.input) {
+      ref.input.value = String(val);
+    }
 
-    const cost = document.createElement("span");
-    cost.className = "stat-cost";
-    cost.textContent = val >= 99 ? "MAX" : `+1 耗 ${cost1}`;
-    top.append(meta, cost);
-
-    const breakdown = document.createElement("div");
-    breakdown.className = "stat-breakdown";
-    const addCell = (label, value, kind) => {
-      const cell = document.createElement("span");
-      cell.className = `stat-cell stat-cell-${kind}`;
-      if (kind === "equip") {
-        cell.title = `裝備、套裝與被動技能合計 ${equipBonus >= 0 ? "+" : ""}${equipBonus}`;
-      }
-      const lab = document.createElement("span");
-      lab.className = "stat-cell-label";
-      lab.textContent = label;
-      const num = document.createElement("span");
-      num.className = "stat-cell-value";
-      if (kind === "equip") {
-        if (equipBonus < 0) num.classList.add("is-negative");
-        else if (equipBonus === 0) num.classList.add("is-zero");
-      }
-      num.textContent = value;
-      cell.append(lab, num);
-      breakdown.append(cell);
-    };
-    addCell("基礎", String(val), "base");
-    addCell("裝備", equipBonus === 0 ? "±0" : `${equipBonus > 0 ? "+" : "−"}${Math.abs(equipBonus)}`, "equip");
-    const finalText = String(finalShown) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
-    addCell("最終", finalText, "final");
-
-    const controls = document.createElement("div");
-    controls.className = "stat-controls";
-
-    const mkBtn = (label, delta) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "stat-step-btn";
-      b.textContent = label;
-      b.title = `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點（按住可連續調整）`;
-      b.setAttribute("aria-label", `${upperKey} ${delta > 0 ? "增加" : "減少"} ${Math.abs(delta)} 點`);
-      if (delta < 0 && val <= 1) b.disabled = true;
-      if (delta > 0 && (val >= 99 || (!freeMode && remain < cost1))) b.disabled = true;
-      bindRepeatingStep(b, () => adjustStat(key, delta));
-      return b;
-    };
-
-    const input = document.createElement("input");
-    input.type = "number";
-    input.className = "stat-input";
-    input.min = "1";
-    input.max = "99";
-    input.inputMode = "numeric";
-    input.value = String(val);
-    input.setAttribute("aria-label", `${upperKey} 基礎值（輸入後按 Enter 或移開焦點套用）`);
-    input.onchange = () => {
-      const target = Math.max(1, Math.min(99, Math.trunc(Number(input.value) || 1)));
-      setStatExact(key, target);
-    };
-    input.onkeydown = event => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        input.blur();
-      }
-    };
-
-    controls.append(mkBtn("−10", -10), mkBtn("−1", -1), input, mkBtn("+1", 1), mkBtn("+10", 10));
-
-    // Interactive horizontal range slider for effortless 1-finger stat allocation
     const maxCap = freeMode ? 99 : maxAffordableForStat(key);
-    const sliderWrap = document.createElement("div");
-    sliderWrap.className = "stat-slider-wrap";
-    const slider = document.createElement("input");
-    slider.type = "range";
-    slider.className = "stat-slider";
-    slider.min = "1";
-    slider.max = "99";
-    slider.step = "1";
-    slider.value = String(val);
-    slider.setAttribute("aria-label", `${upperKey} 滑桿調整（1～99）`);
-    const updateSliderTrack = (v, cap) => {
-      slider.style.setProperty("--pct", `${((v - 1) / 98 * 100).toFixed(2)}%`);
-      slider.style.setProperty("--cap-pct", `${((cap - 1) / 98 * 100).toFixed(2)}%`);
-    };
-    updateSliderTrack(val, maxCap);
+    if (key !== activeSliderKey && !ref.slider.dataset.dragging) {
+      ref.slider.value = String(val);
+    }
+    ref.slider.style.setProperty("--pct", `${((val - 1) / 98 * 100).toFixed(2)}%`);
+    ref.slider.style.setProperty("--cap-pct", `${((maxCap - 1) / 98 * 100).toFixed(2)}%`);
 
-    slider.addEventListener("input", () => {
-      const clamped = clampStatForPoints(key, Number(slider.value));
-      c.stats[key] = clamped;
-      slider.value = String(clamped);
-      input.value = String(clamped);
-      const curCap = $("build-free-stats").checked ? 99 : maxAffordableForStat(key);
-      updateSliderTrack(clamped, curCap);
-      const newCost = clamped >= 99 ? 0 : statStepCost(clamped);
-      cost.textContent = clamped >= 99 ? "MAX" : `+1 耗 ${newCost}`;
-      const baseCell = breakdown.querySelector(".stat-cell-base .stat-cell-value");
-      if (baseCell) baseCell.textContent = String(clamped);
-      const finalCell = breakdown.querySelector(".stat-cell-final .stat-cell-value");
-      if (finalCell) {
-        const nextFinal = clamped + equipBonus + buffBonus;
-        finalCell.textContent = String(nextFinal) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
-      }
-      const nowUsed = spentStatPoints(c.stats);
-      const nowRem = totalPts - nowUsed;
-      pill.textContent = nowRem >= 0
-        ? `素質點數：已用 ${format(nowUsed)} ／ 可用 ${format(totalPts)}（剩餘 ${format(nowRem)} 點）`
-        : `超出素質點數 ${format(Math.abs(nowRem))} 點（已用 ${format(nowUsed)} ／ 可用 ${format(totalPts)}）`;
-      pill.classList.toggle("is-over", nowRem < 0);
-      if (meter && meterFill) {
-        const r = totalPts > 0 ? nowUsed / totalPts : 0;
-        meterFill.style.width = `${Math.max(0, Math.min(100, r * 100))}%`;
-        meter.classList.toggle("is-over", nowRem < 0);
-      }
-      renderStatRadar();
-    });
-    slider.addEventListener("change", () => {
-      renderStatAllocator();
-      scheduleStats();
-    });
-
-    sliderWrap.append(slider);
-
-    row.append(top, breakdown, sliderWrap, controls);
-    return row;
-  }));
+    for (const {btn, delta} of ref.btns) {
+      if (delta < 0) btn.disabled = val <= 1;
+      else btn.disabled = val >= 99 || (!freeMode && remain < cost1);
+    }
+  }
 }
 
 function maxAffordableForStat(key) {
