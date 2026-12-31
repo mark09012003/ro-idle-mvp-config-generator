@@ -543,6 +543,7 @@
     category = "all",
     query = "",
     equippedOnly = false,
+    hideEquipped = false,
     favOnly = false,
     lockFilter = "all", // "all" | "locked" | "unlocked"
     traitFilter = "all", // "all" | "carded" | "refined" | "unidentified" | "sellable"
@@ -579,6 +580,7 @@
       const equippedSlot = equippedMap.get(uid) || "";
       const isEquipped = Boolean(equippedSlot);
       if (equippedOnly && !isEquipped) continue;
+      if (hideEquipped && isEquipped) continue;
 
       const isFav = Boolean(Array.isArray(guard?.fav) && guard.fav.includes(Number(item.itemId)));
       if (favOnly && !isFav) continue;
@@ -924,6 +926,7 @@
   const LS_VIEW_MODE = "pq_inv_view_mode_v1"; // "list" | "grid"
   const LS_SORT_BY = "pq_inv_sort_by_v1";
   const LS_GROUP_BY_NAME = "pq_inv_group_name_v1";
+  const LS_HIDE_EQUIPPED = "pq_inv_hide_equipped_v1";
 
   function readLs(key, fallback) {
     try {
@@ -960,6 +963,7 @@
     queryDraft: "",
     category: "all",
     equippedOnly: false,
+    hideEquipped: readLs(LS_HIDE_EQUIPPED, "0") === "1",
     favOnly: false,
     lockFilter: "all",
     traitFilter: "all",
@@ -1810,7 +1814,7 @@
     }
     if (entry.isAutoSell || entry.isAutoSellHeld) {
       const t = document.createElement("span");
-      t.className = `pq-inv-tag${entry.isAutoSell ? " is-warn" : ""}`;
+      t.className = `pq-inv-tag${entry.isAutoSell ? " is-rule-sell" : ""}`;
       t.textContent = "賣";
       t.title = entry.isAutoSellHeld
         ? `在回城賣清單上（此件受保護不賣：${entry.heldInfo?.reason || "保護"}）`
@@ -1819,7 +1823,7 @@
     }
     if (entry.isAutoStorage) {
       const t = document.createElement("span");
-      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-ok" : ""}`;
+      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-rule-store" : ""}`;
       t.textContent = entry.autoStorageKeep > 0 ? `存·留${entry.autoStorageKeep}` : "存";
       t.title = entry.autoStorageEnabled
         ? `已設為回城自動存倉${entry.autoStorageKeep > 0 ? `（身上保留 ${entry.autoStorageKeep} 個）` : ""}`
@@ -1828,14 +1832,14 @@
     }
     if (entry.isAutoDiscard) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-danger";
+      t.className = "pq-inv-tag is-rule-discard";
       t.textContent = "棄";
       t.title = "在丟棄清單上（掛機撿到會直接丟掉）";
       tags.append(t);
     }
     if (entry.isRarePickup) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-accent";
+      t.className = "pq-inv-tag is-rule-supply";
       t.textContent = "撿";
       t.title = "已設為必撿道具";
       tags.append(t);
@@ -1848,7 +1852,7 @@
     }
     if (entry.isSupply) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-accent";
+      t.className = "pq-inv-tag is-rule-supply";
       t.textContent = "補給";
       t.title = "掛機補給設定用到的道具";
       tags.append(t);
@@ -1955,25 +1959,25 @@
     bl.className = "pq-inv-tile-bl";
     if (entry.isAutoSell || entry.isAutoSellHeld) {
       const t = document.createElement("span");
-      t.className = `pq-inv-tag${entry.isAutoSell ? " is-warn" : ""}`;
+      t.className = `pq-inv-tag${entry.isAutoSell ? " is-rule-sell" : ""}`;
       t.textContent = "賣";
       bl.append(t);
     }
     if (entry.isAutoStorage) {
       const t = document.createElement("span");
-      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-ok" : ""}`;
+      t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-rule-store" : ""}`;
       t.textContent = "存";
       bl.append(t);
     }
     if (entry.isAutoDiscard) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-danger";
+      t.className = "pq-inv-tag is-rule-discard";
       t.textContent = "棄";
       bl.append(t);
     }
     if (entry.isSupply) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-accent";
+      t.className = "pq-inv-tag is-rule-supply";
       t.textContent = "補";
       bl.append(t);
     }
@@ -3530,6 +3534,7 @@
       category: state.category,
       query: state.query,
       equippedOnly: state.equippedOnly,
+      hideEquipped: state.hideEquipped,
       favOnly: state.favOnly,
       lockFilter: state.lockFilter,
       traitFilter: state.traitFilter,
@@ -3693,7 +3698,20 @@
     const qFilters = document.createElement("div");
     qFilters.className = "pq-inv-quick-filters";
     qFilters.append(
-      mkChip("裝備中", state.equippedOnly, () => { state.equippedOnly = !state.equippedOnly; renderMountedShell(); }),
+      mkChip("隱藏裝備中", state.hideEquipped, () => {
+        state.hideEquipped = !state.hideEquipped;
+        if (state.hideEquipped) state.equippedOnly = false;
+        writeLs(LS_HIDE_EQUIPPED, state.hideEquipped ? "1" : "0");
+        renderMountedShell();
+      }, "隱藏目前穿在身上的裝備與箭矢"),
+      mkChip("裝備中", state.equippedOnly, () => {
+        state.equippedOnly = !state.equippedOnly;
+        if (state.equippedOnly) {
+          state.hideEquipped = false;
+          writeLs(LS_HIDE_EQUIPPED, "0");
+        }
+        renderMountedShell();
+      }),
       mkChip("★ 收藏", state.favOnly, () => { state.favOnly = !state.favOnly; renderMountedShell(); }),
       mkChip(
         state.lockFilter === "locked" ? "只看已鎖" : state.lockFilter === "unlocked" ? "只看未鎖" : "鎖定：全部",

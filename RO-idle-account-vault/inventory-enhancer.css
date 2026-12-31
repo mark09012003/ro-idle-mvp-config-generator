@@ -742,14 +742,6 @@ html.night .pq-inv-zeny-badge {
   background: color-mix(in srgb, var(--pq-inv-warn) 10%, var(--pq-inv-bg));
 }
 
-.pq-inv-row.is-equipped {
-  border-left: 2px solid var(--pq-inv-ok);
-}
-
-.pq-inv-row.is-selected.is-equipped {
-  box-shadow: inset 2px 0 0 var(--pq-inv-accent);
-}
-
 .pq-inv-row.is-muted {
   opacity: 0.62;
 }
@@ -851,11 +843,11 @@ html.night .pq-inv-zeny-badge {
 .pq-inv-tag {
   display: inline-flex;
   align-items: center;
-  height: 15px;
-  padding: 0 4px;
+  height: 17px;
+  padding: 0 5px;
   border-radius: 2px;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 700;
   line-height: 1;
   border: 1px solid var(--pq-inv-border);
   background: var(--pq-inv-bg2);
@@ -891,6 +883,54 @@ html.night .pq-inv-zeny-badge {
   border-color: var(--pq-inv-card-bd);
   background: var(--pq-inv-card-bg);
   color: var(--pq-inv-card);
+}
+
+.pq-inv-tag.is-rule-store {
+  border-color: rgba(21, 128, 61, 0.72);
+  background: rgba(22, 163, 74, 0.18);
+  color: #0e632f;
+}
+
+.pq-inv-tag.is-rule-supply {
+  border-color: rgba(29, 78, 216, 0.7);
+  background: rgba(37, 99, 235, 0.16);
+  color: #1d4ed8;
+}
+
+.pq-inv-tag.is-rule-sell {
+  border-color: rgba(180, 83, 9, 0.72);
+  background: rgba(217, 119, 6, 0.18);
+  color: #9a4700;
+}
+
+.pq-inv-tag.is-rule-discard {
+  border-color: rgba(185, 28, 28, 0.72);
+  background: rgba(220, 38, 38, 0.16);
+  color: #b91c1c;
+}
+
+html.night .pq-inv-tag.is-rule-store {
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(34, 197, 94, 0.22);
+  color: #7bf0a9;
+}
+
+html.night .pq-inv-tag.is-rule-supply {
+  border-color: rgba(96, 165, 250, 0.68);
+  background: rgba(59, 130, 246, 0.24);
+  color: #93c5fd;
+}
+
+html.night .pq-inv-tag.is-rule-sell {
+  border-color: rgba(251, 191, 36, 0.68);
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+html.night .pq-inv-tag.is-rule-discard {
+  border-color: rgba(248, 113, 113, 0.68);
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
 }
 
 .pq-inv-row-right {
@@ -985,10 +1025,6 @@ html.night .pq-inv-zeny-badge {
 .pq-inv-tile.is-picked {
   border-color: var(--pq-inv-warn-bd);
   background: color-mix(in srgb, var(--pq-inv-warn) 12%, var(--pq-inv-bg));
-}
-
-.pq-inv-tile.is-equipped {
-  border-color: var(--pq-inv-ok-bd);
 }
 
 .pq-inv-tile .pq-inv-ico {

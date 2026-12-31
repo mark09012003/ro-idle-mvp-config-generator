@@ -110,6 +110,11 @@ test("filterAndSortInventoryItems handles search, unidentified names, rules, and
   assert.equal(all[0].key, 1);
   assert.equal(all[0].isEquipped, true);
 
+  // hideEquipped hides worn items cleanly
+  const unequippedOnly = INV.filterAndSortInventoryItems(snapshot.inventory, { hideEquipped: true, snapshot, catalogs: mockCatalogs });
+  assert.equal(unequippedOnly.length, 5);
+  assert.equal(unequippedOnly.some((e) => e.key === 1), false);
+
   // Search by unidentified name finds unidentified dagger without leaking real name
   const unidRows = INV.filterAndSortInventoryItems(snapshot.inventory, {
     query: "短刀",
