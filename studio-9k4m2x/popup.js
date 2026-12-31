@@ -1208,7 +1208,7 @@ function renderPetSelector() {
   }
 }
 
-function renderStatRadar() {
+function renderStatRadar(liveTotals = null) {
   const svg = $("stat-radar");
   if (!svg || !snapshot) return;
   const NS = "http://www.w3.org/2000/svg";
@@ -1222,7 +1222,12 @@ function renderStatRadar() {
   const c = snapshot.character;
   const panelTotals = lastPreview?.current ?? lastPreview?.base ?? null;
   const bases = STAT_KEYS.map(k => Math.max(1, Math.min(99, Math.trunc(c.stats[k] ?? 1))));
-  const totals = STAT_KEYS.map((k, i) => Math.max(1, panelTotals?.[k.toUpperCase()] ?? bases[i]));
+  const totals = STAT_KEYS.map((k, i) => {
+    if (Array.isArray(liveTotals) && Number.isFinite(liveTotals[i])) {
+      return Math.max(1, Math.trunc(liveTotals[i]));
+    }
+    return Math.max(1, panelTotals?.[k.toUpperCase()] ?? bases[i]);
+  });
   const maxVal = Math.max(100, Math.ceil(Math.max(...totals, ...bases, 100) / 20) * 20);
 
   const cx = 180, cy = 150, R = 88;
@@ -1359,6 +1364,11 @@ function ensureStatAllocatorRows() {
     const baseCell = mkCell("基礎", "base");
     const equipCell = mkCell("裝備", "equip");
     const finalCell = mkCell("最終", "final");
+    const finalMain = document.createElement("span");
+    const finalBuff = document.createElement("span");
+    finalBuff.className = "stat-buff-tag";
+    finalBuff.hidden = true;
+    finalCell.num.append(finalMain, finalBuff);
 
     const sliderWrap = document.createElement("div");
     sliderWrap.className = "stat-slider-wrap";
@@ -1434,6 +1444,8 @@ function ensureStatAllocatorRows() {
       equipCell: equipCell.cell,
       equipNum: equipCell.num,
       finalNum: finalCell.num,
+      finalMain,
+      finalBuff,
       slider,
       input,
       btns,
@@ -1466,13 +1478,16 @@ function renderStatAllocator({activeSliderKey = null} = {}) {
   }
   updateBuildValidationUi();
   renderBuildProgressBar();
-  renderStatRadar();
 
-  if (!ensureStatAllocatorRows()) return;
+  if (!ensureStatAllocatorRows()) {
+    renderStatRadar();
+    return;
+  }
 
   const statNames = {str: "力量", agi: "敏捷", vit: "體力", int: "智力", dex: "靈巧", luk: "幸運"};
   const panelBase = lastPreview?.base ?? null;
   const panelFinal = lastPreview?.current ?? panelBase;
+  const liveTotals = [];
 
   for (const key of STAT_KEYS) {
     const ref = statRowRefs.get(key);
@@ -1484,6 +1499,7 @@ function renderStatAllocator({activeSliderKey = null} = {}) {
     const equipBonus = activeSliderKey ? (Number(ref.row.dataset.equip) || 0) : (baseShown - val);
     const buffBonus = activeSliderKey ? (Number(ref.row.dataset.buff) || 0) : (finalShown - baseShown);
     const displayFinal = activeSliderKey ? (val + equipBonus + buffBonus) : finalShown;
+    liveTotals.push(displayFinal);
     const cost1 = val >= 99 ? 0 : statStepCost(val);
 
     ref.row.dataset.base = String(val);
@@ -1504,7 +1520,14 @@ function renderStatAllocator({activeSliderKey = null} = {}) {
     ref.equipNum.textContent = equipBonus === 0 ? "±0" : `${equipBonus > 0 ? "+" : "−"}${Math.abs(equipBonus)}`;
     ref.equipNum.classList.toggle("is-negative", equipBonus < 0);
     ref.equipNum.classList.toggle("is-zero", equipBonus === 0);
-    ref.finalNum.textContent = String(displayFinal) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
+    ref.finalMain.textContent = String(displayFinal);
+    if (buffBonus !== 0) {
+      ref.finalBuff.textContent = `(${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})`;
+      ref.finalBuff.hidden = false;
+    } else {
+      ref.finalBuff.textContent = "";
+      ref.finalBuff.hidden = true;
+    }
 
     if (document.activeElement !== ref.input) {
       ref.input.value = String(val);
@@ -1522,6 +1545,7 @@ function renderStatAllocator({activeSliderKey = null} = {}) {
       else btn.disabled = val >= 99 || (!freeMode && remain < cost1);
     }
   }
+  renderStatRadar(liveTotals);
 }
 
 function maxAffordableForStat(key) {
