@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 地點與戰況增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.25
+// @version      1.44.81
 // @description  重製 playpq.com 主控台「地點與戰況／地點與目標」面板：零閃爍更新、傳送之陣一鍵前往、隊友輪替防擠壓、點擊目前地圖看詳情、彈出式選圖視窗（支援地圖／怪物／掉落物反查、小地圖預覽、怪物與道具詳情交叉跳轉）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -789,7 +789,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -998,6 +999,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -1181,6 +1183,20 @@
       if (it.noTrade) itemDet.noTrade = 1;
       if (it.refineable) itemDet.refineable = 1;
       if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
+      if (it.weaponType) itemDet.wType = String(it.weaponType);
+      if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
+      if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
+        itemDet.usable = 1;
+        if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
+          itemDet.box = 1;
+        }
+        if (it.effect.broadcast) itemDet.bcast = 1;
+      }
       if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
@@ -1450,6 +1466,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
@@ -2262,6 +2281,109 @@
     return btns.some((b) => (b.textContent || "").trim() === "前往");
   }
 
+  // Outward geographic order starting from Prontera (for towns & region tie-breaking)
+  const TOWN_OUTWARD_ORDER = [
+    "prontera",
+    "izlude",
+    "payon",
+    "pay_arche",
+    "geffen",
+    "morocc",
+    "moc_ruins",
+    "alberta",
+    "aldebaran",
+    "xmas",
+    "comodo",
+    "umbala",
+    "niflheim",
+    "ayothaya",
+    "gonryun",
+    "amatsu",
+    "louyang",
+    "moscovia",
+    "yuno",
+    "einbroch",
+    "einbech",
+    "hugel",
+    "lighthalzen",
+    "rachel",
+    "veins",
+    "manuk",
+  ];
+  const TOWN_OUTWARD_RANK = new Map(TOWN_OUTWARD_ORDER.map((id, idx) => [id, idx]));
+
+  // Canonical outward ring order from Prontera (matched by unmasked map ID so it works even with masked packs)
+  const REGION_OUTWARD_RULES = [
+    /^(prontera|prt_)/,
+    /^(izlude|iz_)/,
+    /^(payon|pay_(?!fild04$))/,
+    /^(geffen|gef_|orcsdun)/,
+    /^(morocc|moc_|in_sphinx|anthell|pay_fild04$)/,
+    /^(mjolnir_|mjo_dun)/,
+    /^(alberta|treasure|tur_dun)/,
+    /^(aldebaran|alde_|c_tower)/,
+    /^xmas/,
+    /^(comodo|cmd_|beach_dun)/,
+    /^(umbala|um_|yggdrasil)/,
+    /^(glast_|gl_)/,
+    /^(niflheim|nif_)/,
+    /^(ayothaya|ayo_)/,
+    /^(gonryun|gon_)/,
+    /^(amatsu|ama_)/,
+    /^(louyang|lou_)/,
+    /^(moscovia|mosk_)/,
+    /^(yuno|mag_dun|kh_dun)/,
+    /^(einbroch|einbech|ein_)/,
+    /^(hugel|hu_|abyss_|odin_)/,
+    /^(lighthalzen|lhz_)/,
+    /^(juperos|jupe_)/,
+    /^(rachel|ra_|ice_dun)/,
+    /^(veins|ve_|thor_)/,
+    /^(nameless|abbey)/,
+    /^(manuk|man_)/,
+  ];
+
+  function getMapOutwardRank(mapId) {
+    const id = String(mapId || "");
+    for (let i = 0; i < REGION_OUTWARD_RULES.length; i += 1) {
+      if (REGION_OUTWARD_RULES[i].test(id)) return i;
+    }
+    return REGION_OUTWARD_RULES.length;
+  }
+
+  function isFieldMapId(mapId) {
+    const id = String(mapId || "");
+    return /_fild\d*$/i.test(id)
+      || /^mjolnir_\d+$/i.test(id)
+      || id === "glast_01"
+      || id === "nameless_n"
+      || id === "yggdrasil01";
+  }
+
+  function compareMapIdNumeric(aId, bId) {
+    const aParts = String(aId || "").toLowerCase().split(/(\d+)/);
+    const bParts = String(bId || "").toLowerCase().split(/(\d+)/);
+    const len = Math.max(aParts.length, bParts.length);
+    for (let i = 0; i < len; i += 1) {
+      const ap = aParts[i];
+      const bp = bParts[i];
+      if (ap === bp) continue;
+      if (ap === undefined) return -1;
+      if (bp === undefined) return 1;
+      const aNum = /^\d+$/.test(ap);
+      const bNum = /^\d+$/.test(bp);
+      if (aNum && bNum) {
+        const diff = Number(ap) - Number(bp);
+        if (diff !== 0) return diff;
+        if (ap.length !== bp.length) return ap.length - bp.length;
+      } else {
+        const cmp = ap.localeCompare(bp, "en");
+        if (cmp !== 0) return cmp;
+      }
+    }
+    return 0;
+  }
+
   function buildMapPickerCatalog({ roCatalog, marketTowns, monsterMeta, mapDrops, itemLabels } = {}) {
     const monMeta = monsterMeta && typeof monsterMeta === "object" ? monsterMeta : {};
     const dropsByMap = mapDrops && typeof mapDrops === "object" ? mapDrops : {};
@@ -2369,9 +2491,50 @@
       });
     }
 
+    // Compute region-level progression stats (Prontera first -> outward low-to-high level -> intra-region numeric ID)
+    const regionStats = new Map();
+    for (const e of entries) {
+      if (e.isTown) continue;
+      let st = regionStats.get(e.region);
+      if (!st) {
+        st = { isProntera: false, outwardRank: Infinity, lvs: [], minLv: Infinity, maxLv: 0 };
+        regionStats.set(e.region, st);
+      }
+      const rank = getMapOutwardRank(e.id);
+      if (rank === 0) st.isProntera = true;
+      if (rank < st.outwardRank) st.outwardRank = rank;
+      const repLv = e.feeLv > 0 ? e.feeLv : (e.maxLv > 0 ? e.maxLv : e.minLv);
+      if (repLv > 0) st.lvs.push(repLv);
+      if (e.minLv > 0 && e.minLv < st.minLv) st.minLv = e.minLv;
+      if (e.maxLv > st.maxLv) st.maxLv = e.maxLv;
+    }
+    for (const st of regionStats.values()) {
+      const sortedLvs = st.lvs.slice().sort((x, y) => x - y);
+      st.medLv = sortedLvs.length ? sortedLvs[Math.floor(sortedLvs.length / 2)] : 9999;
+      st.avgLv = sortedLvs.length ? sortedLvs.reduce((acc, v) => acc + v, 0) / sortedLvs.length : 9999;
+      st.minLv = Number.isFinite(st.minLv) ? st.minLv : 0;
+    }
+
     entries.sort((a, b) => {
       if (a.isTown !== b.isTown) return a.isTown ? -1 : 1;
-      return a.region.localeCompare(b.region, "zh-Hant") || a.minLv - b.minLv || a.name.localeCompare(b.name, "zh-Hant");
+      if (a.isTown && b.isTown) {
+        const ra = TOWN_OUTWARD_RANK.has(a.id) ? TOWN_OUTWARD_RANK.get(a.id) : 999;
+        const rb = TOWN_OUTWARD_RANK.has(b.id) ? TOWN_OUTWARD_RANK.get(b.id) : 999;
+        return ra - rb || compareMapIdNumeric(a.id, b.id);
+      }
+      if (a.region !== b.region) {
+        const sa = regionStats.get(a.region);
+        const sb = regionStats.get(b.region);
+        if (sa.isProntera !== sb.isProntera) return sa.isProntera ? -1 : 1;
+        if (sa.medLv !== sb.medLv) return sa.medLv - sb.medLv;
+        if (Math.abs(sa.avgLv - sb.avgLv) > 1e-6) return sa.avgLv - sb.avgLv;
+        if (sa.outwardRank !== sb.outwardRank) return sa.outwardRank - sb.outwardRank;
+        return a.region.localeCompare(b.region, "zh-Hant");
+      }
+      const fa = isFieldMapId(a.id) ? 0 : 1;
+      const fb = isFieldMapId(b.id) ? 0 : 1;
+      if (fa !== fb) return fa - fb;
+      return compareMapIdNumeric(a.id, b.id);
     });
     return entries;
   }
@@ -3785,7 +3948,11 @@
         const sp1 = document.createElement("span");
         sp1.textContent = regionName;
         const sp2 = document.createElement("span");
-        sp2.textContent = `${rows.length} 張`;
+        const rMin = rows.reduce((acc, r) => (r.minLv > 0 ? Math.min(acc, r.minLv) : acc), Infinity);
+        const rMax = rows.reduce((acc, r) => Math.max(acc, r.maxLv || 0), 0);
+        sp2.textContent = (rMax > 0 && Number.isFinite(rMin))
+          ? `Lv.${rMin === rMax ? rMax : `${rMin}~${rMax}`} · ${rows.length} 張`
+          : `${rows.length} 張`;
         hd.append(sp1, sp2);
         frag.append(hd);
       }

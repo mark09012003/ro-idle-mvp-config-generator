@@ -205,6 +205,62 @@ test("buildMapPickerCatalog, computeMapWarpFee, and filterMapPickerEntries handl
   assert.deepEqual(L.filterMapPickerEntries(dropSearchCatalog, { query: "巴風特卡片" }).map((m) => m.id), ["map_high"]);
 });
 
+test("buildMapPickerCatalog sorts towns outward from Prontera, hunting regions low-to-high starting from Prontera, and maps numerically within each region", () => {
+  const ordered = L.buildMapPickerCatalog({
+    marketTowns: {
+      rachel: "拉赫",
+      morocc: "夢羅克",
+      prontera: "普隆德拉",
+      izlude: "依斯魯得島",
+      payon: "斐揚",
+    },
+    roCatalog: [
+      { id: "man_fild02", name: "魔怒克原野 02", region: "魔怒克", monsters: [{ id: 2001, name: "高階怪", lv: 110, kind: "normal" }] },
+      { id: "man_fild01", name: "魔怒克原野 01", region: "魔怒克", monsters: [{ id: 2001, name: "高階怪", lv: 110, kind: "normal" }] },
+      { id: "prt_sewb4", name: "地下水道 4樓", region: "普隆德拉", monsters: [{ id: 1004, name: "黃金蟲", lv: 56, kind: "normal" }] },
+      { id: "prt_fild10", name: "普隆德拉原野 10", region: "普隆德拉", monsters: [{ id: 1003, name: "中階怪", lv: 26, kind: "normal" }] },
+      { id: "prt_fild02", name: "普隆德拉原野 02", region: "普隆德拉", monsters: [{ id: 1002, name: "低階怪", lv: 12, kind: "normal" }] },
+      { id: "prt_sewb1", name: "地下水道 1樓", region: "普隆德拉", monsters: [{ id: 1001, name: "盜蟲", lv: 11, kind: "normal" }] },
+      { id: "gl_knt02", name: "古城騎士團 2樓", region: "克雷斯特漢姆古城", monsters: [{ id: 1502, name: "深淵", lv: 79, kind: "normal" }] },
+      { id: "glast_01", name: "克雷斯特漢姆古城", region: "克雷斯特漢姆古城", monsters: [{ id: 1501, name: "古城怪", lv: 48, kind: "normal" }] },
+      { id: "gl_knt01", name: "古城騎士團 1樓", region: "克雷斯特漢姆古城", monsters: [{ id: 1502, name: "深淵", lv: 79, kind: "normal" }] },
+      { id: "pay_dun00", name: "斐揚洞穴 1樓", region: "斐揚", monsters: [{ id: 1102, name: "殭屍", lv: 18, kind: "normal" }] },
+      { id: "pay_fild01", name: "斐揚森林 01", region: "斐揚", monsters: [{ id: 1101, name: "波利", lv: 4, kind: "normal" }] },
+    ],
+  });
+
+  // 1. Towns first, ordered outward from Prontera
+  assert.deepEqual(
+    ordered.filter((m) => m.isTown).map((m) => m.id),
+    ["prontera", "izlude", "payon", "morocc", "rachel"]
+  );
+
+  // 2. Hunting regions: Prontera first, then low-to-high level outward (斐揚 -> 古城 -> 魔怒克)
+  const huntRegions = [];
+  for (const m of ordered.filter((x) => !x.isTown)) {
+    if (huntRegions[huntRegions.length - 1] !== m.region) huntRegions.push(m.region);
+  }
+  assert.deepEqual(huntRegions, ["普隆德拉", "斐揚", "克雷斯特漢姆古城", "魔怒克"]);
+
+  // 3. Within each region: fields before dungeons, sorted numerically by map ID
+  assert.deepEqual(
+    ordered.filter((m) => m.region === "普隆德拉").map((m) => m.id),
+    ["prt_fild02", "prt_fild10", "prt_sewb1", "prt_sewb4"]
+  );
+  assert.deepEqual(
+    ordered.filter((m) => m.region === "斐揚").map((m) => m.id),
+    ["pay_fild01", "pay_dun00"]
+  );
+  assert.deepEqual(
+    ordered.filter((m) => m.region === "克雷斯特漢姆古城").map((m) => m.id),
+    ["glast_01", "gl_knt01", "gl_knt02"]
+  );
+  assert.deepEqual(
+    ordered.filter((m) => m.region === "魔怒克").map((m) => m.id),
+    ["man_fild01", "man_fild02"]
+  );
+});
+
 test("collectMapThumbEntriesFromPack and resolveMapThumbCandidate prioritize minimap over scene backdrop and combine base + watch packs", async () => {
   const pngA = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
   const jpgB = new Uint8Array([255, 216, 255, 4, 5, 6]);
