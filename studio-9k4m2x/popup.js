@@ -124,6 +124,36 @@ const ELEMENT_BUFF_IDS = new Set([
   "PR_ASPERSIO", "AS_ENCHANTPOISON", "SA_FLAMELAUNCHER", "SA_FROSTWEAPON",
   "SA_LIGHTNINGLOADER", "SA_SEISMICWEAPON", "itemEndowFire", "itemEndowWater", "itemEndowEarth", "itemEndowWind",
 ]);
+// Matches RO-idle-dps/engine.js spirit-link eligibility (ro(buffId, character)).
+const SPIRIT_BUFF_BASE_JOB = {
+  SL_SAGE: "sage",
+  SL_WIZARD: "wizard",
+  SL_MONK: "monk",
+  SL_PRIEST: "priest",
+  SL_ASSASIN: "assassin",
+  SL_CRUSADER: "crusader",
+  SL_KNIGHT: "knight",
+  SL_HUNTER: "hunter",
+  SL_BLACKSMITH: "blacksmith",
+  SL_ALCHEMIST: "alchemist",
+  SL_SUPERNOVICE: "supernovice",
+  SL_STAR: "star_gladiator",
+  SL_SOULLINKER: "soul_linker",
+  SL_ROGUE: "rogue",
+};
+function isSpiritBuffId(buffId) {
+  return buffId === "SL_HIGH" || buffId === "SL_BARDDANCER" || Object.hasOwn(SPIRIT_BUFF_BASE_JOB, buffId);
+}
+function isSpiritUsableByCharacter(buffId, character = snapshot?.character) {
+  if (!isSpiritBuffId(buffId)) return true;
+  if (!character?.job) return false;
+  if (buffId === "SL_HIGH") {
+    return Number(character.baseLv ?? 99) < 70 && character.job.endsWith("_high") && character.job !== "novice_high";
+  }
+  const baseJob = UPPER_TO_NORMAL[character.job] ?? character.job;
+  if (buffId === "SL_BARDDANCER") return baseJob === "bard" || baseJob === "dancer";
+  return SPIRIT_BUFF_BASE_JOB[buffId] === baseJob;
+}
 const ITEM_BUFF_PREFIXES = ["atkPotion", "matkPotion", "speedup", "aspdPotion", "poisonBottleAspd", "resist", "strFood", "agiFood", "vitFood", "intFood", "dexFood", "lukFood"];
 // Matches official ro-idle.app consumable useJobs / useLevel restrictions (ITEMS 656, 657).
 const ITEM_BUFF_RESTRICTIONS = {
@@ -6016,13 +6046,22 @@ function numberField(text, name, initial, min, max) {
 function buffSourceGroupOf(def) {
   const cat = buffCategoryOf(def);
   if (cat === "item") return "self";
-  if (cat === "song" || cat === "gospel") return "party";
+  if (cat === "song" || cat === "gospel" || isSpiritBuffId(def.id)) return "party";
   const jobDef = jobMap.get(snapshot?.character?.job);
   if (jobDef?.skillTree?.some(s => s.id === def.id)) return "self";
   return "party";
 }
 
 function getBuffRestriction(buffId, character = snapshot?.character) {
+  if (character && !isSpiritUsableByCharacter(buffId, character)) {
+    const jobName = jobMap.get(character.job)?.name ?? character.job ?? "目前職業";
+    return {
+      restricted: true,
+      reason: `目前職業（${jobName}）無法套用此靈魂技能`,
+      shortReason: "職業靈魂不符",
+      ruleSummary: "僅對應職業可使用此靈魂效果",
+    };
+  }
   const rule = ITEM_BUFF_RESTRICTIONS[buffId];
   if (!rule || !character) {
     return {restricted: false, reason: "", shortReason: "", ruleSummary: rule?.ruleSummary ?? ""};
@@ -6082,7 +6121,11 @@ function refreshBuffSourceGroups() {
   const defById = new Map(scenario.buffs.map(d => [d.id, d]));
   for (const row of host.querySelectorAll(".effect-row")) {
     const def = defById.get(row.dataset.effect);
-    if (def) row.dataset.sourceGroup = buffSourceGroupOf(def);
+    if (def) {
+      const grp = buffSourceGroupOf(def);
+      row.dataset.sourceGroup = grp;
+      if (row._buffCardSource) row._buffCardSource.textContent = grp === "self" ? "自放" : "隊友放";
+    }
   }
   refreshBuffEligibility();
   filterEffects("buff");
@@ -6141,6 +6184,7 @@ function effectRow(definition, isBuff = false) {
     arrow.textContent = "設定 ›";
     open.append(copy, arrow);
     open.onclick = () => selectBuffRow(row, {focusMobile: true});
+    row._buffCardSource = source;
     row._buffCardState = state;
     row._buffCardDuration = duration;
     row._buffCardButton = open;
@@ -6246,11 +6290,17 @@ function effectRow(definition, isBuff = false) {
 
 const effectLists = {buff: "extra-buffs", status: "monster-statuses"};
 
+function getVisibleScenarioBuffs() {
+  if (!scenario?.buffs) return [];
+  return scenario.buffs.filter(def => isSpiritUsableByCharacter(def.id, snapshot?.character));
+}
+
 function renderBuffGroups() {
   const host = $("extra-buffs");
   if (!host || !scenario?.buffs) return;
+  const visibleDefs = getVisibleScenarioBuffs();
   const grouped = new Map(BUFF_CATEGORY_META.map(meta => [meta.id, []]));
-  for (const def of scenario.buffs) {
+  for (const def of visibleDefs) {
     const cat = buffCategoryOf(def);
     if (!grouped.has(cat)) grouped.set(cat, []);
     grouped.get(cat).push(def);
@@ -6745,8 +6795,17 @@ function renderScenario() {
     return label;
   }));
 
-  if (!$("extra-buffs").querySelector(".effect-row")) {
+  const extraHost = $("extra-buffs");
+  const visibleBuffs = getVisibleScenarioBuffs();
+  const nextBuffSig = visibleBuffs.map(d => d.id).join(",");
+  if (extraHost.dataset.buffSig !== nextBuffSig || !extraHost.querySelector(".effect-row")) {
+    const prevSelected = extraHost.querySelector(".effect-row") ? readEffectsRaw("extra-buffs") : null;
     renderBuffGroups();
+    extraHost.dataset.buffSig = nextBuffSig;
+    if (selectedBuffId && !getBuffRow(selectedBuffId)) selectedBuffId = null;
+    if (prevSelected?.length) applyEffectsRaw("extra-buffs", prevSelected);
+  }
+  if (!$("monster-statuses").querySelector(".effect-row")) {
     $("monster-statuses").replaceChildren(...scenario.statuses.map(d => effectRow(d, false)));
   }
   syncActiveBuffControls();
@@ -7705,9 +7764,17 @@ async function refreshAttackSkillsAndStats() {
 
 async function refreshDerivedCatalogs() {
   if (!snapshot) return;
-  const [nextSkills, nextSupport, nextCatalog] = await Promise.all([engine("skills"), engine("supportSkills"), engine("equipment")]);
+  const [nextSkills, nextSupport, nextScenario, nextCatalog] = await Promise.all([
+    engine("skills"),
+    engine("supportSkills"),
+    engine("scenario"),
+    engine("equipment"),
+  ]);
   skills = nextSkills;
   supportSkillList = nextSupport;
+  scenario = nextScenario;
+  renderScenario();
+  refreshBuffSourceGroups();
   renderAttackSkillSelector();
   renderSupportSkillSelector();
   initEquipmentEditor(nextCatalog, true);
