@@ -213,6 +213,7 @@ export function createStudioSkillColumnsController({
   let previewBranchId = null;
   let simSkills = null;
   let lastRealJobId = null;
+  let mobileActiveTier = "0";
   const pinnedIds = new Set();
   let tooltipEl = null;
   let hoveredSkillId = null;
@@ -446,6 +447,7 @@ export function createStudioSkillColumnsController({
       if (lastRealJobId && lastRealJobId !== realJobId) {
         previewBranchId = null;
         simSkills = null;
+        mobileActiveTier = "0";
         pinnedIds.clear();
       }
       lastRealJobId = realJobId;
@@ -540,15 +542,59 @@ export function createStudioSkillColumnsController({
       subbar.append(hint);
       frag.append(subbar);
 
+      // ── Mobile Tier Switcher (shown <= 640px when >= 2 tiers) ─────────────
+      const validMobileKeys = new Set(visibleTiers.map((_, idx) => String(idx)));
+      validMobileKeys.add("all");
+      if (!validMobileKeys.has(mobileActiveTier)) {
+        mobileActiveTier = visibleTiers.length > 0 ? "0" : "all";
+      }
+      if (visibleTiers.length >= 2) {
+        const mTabs = document.createElement("div");
+        mTabs.className = "st-sk-mobile-tabs";
+        mTabs.setAttribute("role", "tablist");
+        mTabs.setAttribute("aria-label", "切換技能分欄");
+        visibleTiers.forEach((tier, idx) => {
+          const key = String(idx);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `st-sk-mobile-tab${mobileActiveTier === key ? " is-active" : ""}`;
+          btn.setAttribute("role", "tab");
+          btn.setAttribute("aria-selected", String(mobileActiveTier === key));
+          const tierPts = tier.entries.reduce((s, e) => s + (e.questJobLv != null ? 0 : (levels[e.id] || 0)), 0);
+          btn.textContent = `${tier.shortLabel} (${tierPts})`;
+          btn.addEventListener("click", () => {
+            if (mobileActiveTier === key) return;
+            mobileActiveTier = key;
+            onRequestRerender?.();
+          });
+          mTabs.append(btn);
+        });
+        const allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = `st-sk-mobile-tab${mobileActiveTier === "all" ? " is-active" : ""}`;
+        allBtn.setAttribute("role", "tab");
+        allBtn.setAttribute("aria-selected", String(mobileActiveTier === "all"));
+        allBtn.textContent = "全部";
+        allBtn.addEventListener("click", () => {
+          if (mobileActiveTier === "all") return;
+          mobileActiveTier = "all";
+          onRequestRerender?.();
+        });
+        mTabs.append(allBtn);
+        frag.append(mTabs);
+      }
+
       // ── Multi-Column Board ─────────────────────────────────────────────────
       const boardWrap = document.createElement("div");
       boardWrap.className = "st-sk-board-wrap";
       const board = document.createElement("div");
       board.className = `st-sk-board st-sk-cols-${Math.min(Math.max(visibleTiers.length, 1), 4)}`;
 
-      for (const tier of visibleTiers) {
+      for (let vIdx = 0; vIdx < visibleTiers.length; vIdx += 1) {
+        const tier = visibleTiers[vIdx];
         const col = document.createElement("div");
-        col.className = "st-sk-col";
+        const hideOnMobile = visibleTiers.length >= 2 && mobileActiveTier !== "all" && mobileActiveTier !== String(vIdx);
+        col.className = `st-sk-col${hideOnMobile ? " is-mobile-hidden" : ""}`;
 
         const head = document.createElement("div");
         head.className = "st-sk-col-head";

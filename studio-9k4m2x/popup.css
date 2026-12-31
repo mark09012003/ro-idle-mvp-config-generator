@@ -6074,3 +6074,615 @@ html[data-theme="dark"] .rail-dps-zeny {
   border-color: var(--accent, #2563eb);
   background: color-mix(in srgb, var(--accent, #2563eb) 6%, var(--surface));
 }
+
+/* =========================================================================
+   Mobile UI/UX Overhaul (<= 768px & <= 640px) — Native-App Ergonomics
+   Desktop (> 768px) layout remains completely unchanged.
+   ========================================================================= */
+.tab-label-short { display: none; }
+.st-sk-mobile-tabs { display: none; }
+.stats-head-mobile-acts {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mobile-hud-dps {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  min-height: 30px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-hud-dps.is-up {
+  border-color: color-mix(in srgb, var(--green) 50%, var(--border));
+  background: var(--green-soft);
+  color: var(--green);
+}
+.mobile-hud-dps.is-down {
+  border-color: color-mix(in srgb, var(--red) 50%, var(--border));
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+@media (max-width: 768px) {
+  .shell {
+    padding: 8px 8px calc(76px + env(safe-area-inset-bottom)) !important;
+  }
+
+  /* 1. Compact Mobile Topbar (~56px instead of 160-182px) */
+  .topbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 7px 9px !important;
+    margin-bottom: 6px;
+    border-radius: 10px;
+  }
+  .topbar-brand {
+    flex: 1 1 auto;
+    gap: 7px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .topbar-brand h1 {
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-sub {
+    font-size: 11px;
+  }
+  .topbar-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .topbar-actions .btn {
+    min-height: 32px !important;
+    padding: 3px 7px !important;
+    font-size: 11.5px !important;
+    border-radius: 7px;
+  }
+  #back-route { display: none !important; }
+  #mobile-char-toggle.is-active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* 2. Character Manager Bar: collapsed by default on mobile to keep screen 1 focused */
+  #char-bar:not([hidden]) {
+    display: none;
+  }
+  body.mobile-char-open #char-bar:not([hidden]) {
+    display: flex;
+    padding: 8px;
+    margin-bottom: 6px;
+    gap: 6px;
+  }
+
+  /* Compact status notice */
+  .status-banner {
+    padding: 6px 9px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+  }
+
+  /* 3. Ultra-Compact Collapsible Live Stats HUD (~80px collapsed) */
+  .studio-layout {
+    gap: 8px;
+  }
+  .stats-sidebar {
+    padding: 8px 9px !important;
+    margin-bottom: 0;
+  }
+  .stats-head {
+    gap: 6px;
+    margin-bottom: 6px;
+    align-items: center;
+  }
+  .stats-head h2 {
+    font-size: 13px;
+  }
+  #stats-caption {
+    display: none;
+  }
+  .stats-sidebar.is-expanded #stats-caption {
+    display: block;
+    font-size: 11px;
+  }
+  .stats-head-mobile-acts {
+    display: inline-flex !important;
+  }
+  #mobile-stats-toggle {
+    min-height: 30px !important;
+    padding: 2px 7px !important;
+    font-size: 11.5px !important;
+  }
+  .stats-kpi {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    margin-bottom: 0 !important;
+  }
+  .stats-kpi-tile {
+    padding: 5px 6px !important;
+    border-radius: 7px !important;
+    min-width: 0;
+  }
+  .stats-kpi-tile dt {
+    font-size: 10px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stats-kpi-tile dd {
+    font-size: 12.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Hide mouse-hover floating tooltips on mobile/touch so they never obscure tap lists */
+  .ro-item-tooltip,
+  .st-sk-tooltip {
+    display: none !important;
+  }
+  /* Hide bulky sidebar footer when collapsed (live DPS is already shown in mobile-hud-dps pill!) */
+  .stats-sidebar:not(.is-expanded) .sidebar-footer {
+    display: none !important;
+  }
+  .stats-sidebar.is-expanded .sidebar-footer {
+    display: flex;
+    margin-top: 8px;
+  }
+
+  /* Hide redundant horizontal-overflowing 5-step progress strip on mobile */
+  .build-progress-bar {
+    display: none !important;
+  }
+
+  /* 4. Fixed 6-Column Bottom Navigation Bar (thumb-reachable at any scroll depth!) */
+  .tab-nav.studio-main-tabs {
+    position: fixed !important;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 3px !important;
+    margin: 0 !important;
+    padding: 5px 6px calc(6px + env(safe-area-inset-bottom)) !important;
+    border-radius: 14px 14px 0 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--border-strong) !important;
+    background: color-mix(in srgb, var(--surface) 94%, transparent) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.14) !important;
+    overflow: visible !important;
+  }
+  .tab-nav.studio-main-tabs .tab-label-full { display: none; }
+  .tab-nav.studio-main-tabs .tab-label-short { display: inline; }
+  .tab-nav.studio-main-tabs .tab-btn {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-height: 44px !important;
+    padding: 4px 2px !important;
+    border-radius: 9px !important;
+    font-size: 11.5px !important;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap !important;
+  }
+  .tab-nav.studio-main-tabs .tab-badge {
+    font-size: 9.5px;
+    padding: 0 4px;
+    line-height: 1.3;
+    min-width: 14px;
+    margin-left: 0;
+  }
+
+  /* 5. Gear Editor Bottom Sheet — fix stretched 192px search box + compact sticky header */
+  .slot-editor:not([hidden]) {
+    max-height: 90dvh;
+    padding: 0 10px calc(14px + env(safe-area-inset-bottom)) !important;
+  }
+  .slot-editor-head {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--surface);
+    margin: 0 -10px 8px;
+    padding: 10px 10px 8px;
+    gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .slot-editor-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding-right: 54px;
+  }
+  .slot-editor-current {
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .slot-editor-actions {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px !important;
+    width: 100%;
+  }
+  .slot-editor-actions .btn {
+    min-height: 32px !important;
+    padding: 3px 4px !important;
+    font-size: 11px !important;
+    white-space: nowrap;
+  }
+  .slot-editor-actions .slot-editor-close {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    width: auto !important;
+    min-height: 30px !important;
+    padding: 2px 10px !important;
+    z-index: 6;
+  }
+  .slot-view-nav {
+    margin-bottom: 8px !important;
+    padding: 3px !important;
+  }
+  .slot-view-nav .tab-btn {
+    min-height: 36px !important;
+    font-size: 12.5px !important;
+  }
+  /* CRITICAL FIX: flex-basis 12rem became height 192px in column flex! */
+  .slot-filter-row {
+    display: flex;
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    align-items: center !important;
+    gap: 6px !important;
+    margin-bottom: 6px;
+  }
+  .slot-filter-row input[type="search"] {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    max-height: 40px !important;
+    padding: 4px 10px !important;
+    font-size: 13px !important;
+  }
+  .slot-filter-selects {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .slot-filter-selects label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    min-width: 0;
+  }
+  .slot-filter-selects select {
+    min-height: 34px !important;
+    padding: 3px 6px !important;
+    font-size: 12px !important;
+  }
+  .slot-quick-pills {
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  .slot-quick-pills .pill {
+    min-height: 30px !important;
+    padding: 2px 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* 6. Compact Panels & Forms Across All Tabs */
+  .panel {
+    padding: 10px !important;
+  }
+  .panel-head {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .panel-head h2 {
+    font-size: 14px;
+  }
+  .gear-source-note,
+  .buff-library-panel > .panel-head .hint,
+  .rec-head .hint {
+    display: none;
+  }
+
+  /* Build tab: keep Base Lv + Job Lv side-by-side */
+  .build-job-lv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .build-job-lv-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+  .rebirth-row {
+    flex-wrap: nowrap !important;
+    gap: 5px;
+  }
+  .rebirth-row .rebirth-select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .rebirth-row .btn-sm {
+    flex-shrink: 0;
+    padding: 0 9px;
+  }
+
+  /* Gear tab: compact autofill & loadouts so 10-slot grid starts higher */
+  .gear-autofill-bar {
+    padding: 8px 9px !important;
+    gap: 6px !important;
+  }
+  .gear-autofill-head .hint {
+    display: none;
+  }
+  .gear-autofill-controls {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    gap: 6px !important;
+    width: 100%;
+  }
+  .gear-autofill-controls select {
+    min-height: 36px !important;
+    font-size: 12px !important;
+  }
+  .gear-autofill-controls .btn {
+    min-height: 36px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+  }
+  .loadouts-bar {
+    padding: 7px 9px !important;
+    gap: 6px !important;
+  }
+  .gear-window-bar {
+    padding: 6px 8px !important;
+  }
+  .gear-hover-toggle {
+    display: none !important;
+  }
+
+  /* Buffs tab: compact filter controls */
+  .buff-filter-bar {
+    gap: 5px !important;
+    padding: 7px !important;
+  }
+  .buff-filter-bar .segment {
+    min-height: 34px !important;
+    padding: 0 8px !important;
+    font-size: 12px !important;
+  }
+  .buff-master-actions {
+    gap: 6px !important;
+  }
+  .buff-master-actions .btn {
+    min-height: 34px !important;
+  }
+
+  /* DPS tab: compact 2-col recommender, 2-col gear strip, side-by-side submit */
+  .rec-controls-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+  .rec-controls-3 > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .rec-controls-3 select,
+  .rec-controls-3 input[type="number"] {
+    min-height: 36px !important;
+    font-size: 12px !important;
+    padding: 4px 7px !important;
+  }
+  .dps-gear-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+  }
+  .dps-gear-slot-btn {
+    padding: 5px 6px !important;
+    gap: 5px !important;
+  }
+  .sim-submit-row {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) !important;
+    gap: 8px !important;
+  }
+  .live-dps-bar {
+    padding: 8px 9px !important;
+    gap: 6px !important;
+  }
+  .live-dps-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .live-dps-actions .btn,
+  .live-dps-actions .check {
+    min-height: 34px !important;
+    font-size: 12px !important;
+    padding: 3px 8px !important;
+  }
+
+  /* Tower tab: 2-col options grid & clean scrollable quick ranges */
+  .tower-quick-ranges {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tower-quick-ranges::-webkit-scrollbar { display: none; }
+  .tower-quick-ranges .btn {
+    flex-shrink: 0;
+    min-height: 32px !important;
+    font-size: 12px !important;
+  }
+  .tower-opts-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+  .tower-opts-grid label {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 3px;
+    font-size: 11.5px;
+    min-width: 0;
+  }
+  .tower-opts-grid input,
+  .tower-opts-grid select {
+    min-height: 36px !important;
+    font-size: 12px !important;
+    padding: 4px 7px !important;
+  }
+  .tower-run-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 7. Mobile Full-Width Skill Board + Tier Switcher (zero horizontal cutoff!) */
+  #skill-view-hint,
+  .st-sk-subhint {
+    display: none !important;
+  }
+  .skill-mode-bar {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    padding: 4px !important;
+  }
+  .skill-mode-bar .mode-tab {
+    min-height: 36px !important;
+    padding: 4px 4px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap;
+  }
+  .skill-toolbar {
+    gap: 6px !important;
+  }
+  .skill-toolbar .filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .skill-toolbar .filter-pills::-webkit-scrollbar { display: none; }
+  .skill-toolbar .filter-pills .pill {
+    flex-shrink: 0;
+    min-height: 32px !important;
+    font-size: 12px !important;
+  }
+  .st-sk-mobile-tabs {
+    display: flex !important;
+    gap: 5px;
+    margin: 6px 0 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .st-sk-mobile-tabs::-webkit-scrollbar { display: none; }
+  .st-sk-mobile-tab {
+    flex: 1 0 auto;
+    min-height: 36px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .st-sk-mobile-tab.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .st-sk-board-wrap {
+    overflow-x: visible !important;
+  }
+  .st-sk-board.st-sk-cols-1,
+  .st-sk-board.st-sk-cols-2,
+  .st-sk-board.st-sk-cols-3,
+  .st-sk-board.st-sk-cols-4 {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px !important;
+  }
+  .st-sk-col {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .st-sk-col.is-mobile-hidden {
+    display: none !important;
+  }
+  .st-sk-card {
+    padding: 6px 8px !important;
+  }
+  .st-sk-card-top {
+    gap: 6px !important;
+  }
+  .st-sk-name-txt {
+    font-size: 12.5px !important;
+  }
+  .st-sk-card-ctrl {
+    gap: 3px !important;
+  }
+  .st-sk-btn {
+    min-width: 28px !important;
+    height: 30px !important;
+    padding: 0 4px !important;
+    font-size: 12px !important;
+  }
+}
+
+@media (max-width: 390px) {
+  .topbar-brand h1 {
+    font-size: 12.5px;
+  }
+  .topbar-actions .btn {
+    padding: 3px 6px !important;
+    font-size: 11px !important;
+  }
+  .stats-kpi {
+    gap: 4px !important;
+  }
+  .stats-kpi-tile dd {
+    font-size: 12px !important;
+  }
+}

@@ -3,7 +3,7 @@ import {createTowerController} from "./tower-ui.js?v=pq-664808f3e-1";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-3";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-1";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-mobile1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -996,6 +996,9 @@ function switchTab(tabId) {
   }
   if (tabId === "tower") {
     towerCtrl?.onTabOpen();
+  }
+  if (prevTab !== tabId && window.matchMedia?.("(max-width: 768px)").matches) {
+    window.scrollTo({top: 0, behavior: "smooth"});
   }
 }
 
@@ -7250,6 +7253,16 @@ function updateRailDpsCard(result, options, {busy = false} = {}) {
     : `即時試算 DPS（${result.monster.name}）`;
   $("rail-dps-val").textContent = `${format(val)}${unit}`;
 
+  const mobileHudDps = $("mobile-hud-dps");
+  if (mobileHudDps) {
+    const baseVal = railDpsBaseline.dps;
+    const diff = val - baseVal;
+    const arrow = Math.abs(diff) < 0.5 ? "" : diff > 0 ? " ▲" : " ▼";
+    mobileHudDps.textContent = `${isSupport ? "輔助" : "DPS"} ${format(val)}${arrow}`;
+    mobileHudDps.classList.toggle("is-up", diff >= 0.5);
+    mobileHudDps.classList.toggle("is-down", diff <= -0.5);
+  }
+
   const deltaEl = $("rail-dps-delta");
   if (deltaEl) {
     const baseVal = railDpsBaseline.dps;
@@ -8840,13 +8853,24 @@ if ($("skill-tree-focus")) {
   };
 }
 
-// Mobile stats expand/collapse
+// Mobile stats expand/collapse & character manager toggle
 $("mobile-stats-toggle").onclick = () => {
   const sidebar = $("character-panel");
   const expanded = sidebar.classList.toggle("is-expanded");
   $("mobile-stats-toggle").setAttribute("aria-expanded", String(expanded));
-  $("mobile-stats-toggle").textContent = expanded ? "收合完整能力" : "展開完整能力";
+  $("mobile-stats-toggle").textContent = expanded ? "收合能力 ▴" : "展開能力 ▾";
 };
+if ($("mobile-hud-dps")) {
+  $("mobile-hud-dps").onclick = () => switchTab("simulate");
+}
+if ($("mobile-char-toggle")) {
+  $("mobile-char-toggle").onclick = () => {
+    const open = document.body.classList.toggle("mobile-char-open");
+    $("mobile-char-toggle").setAttribute("aria-expanded", String(open));
+    $("mobile-char-toggle").classList.toggle("is-active", open);
+    if (open) $("char-bar")?.scrollIntoView?.({behavior: "smooth", block: "nearest"});
+  };
+}
 
 // Tabs & 5-step progress bar click-to-jump (3-11)
 for (const btn of document.querySelectorAll(".tab-btn")) {

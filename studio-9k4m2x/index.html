@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-1">
-  <script type="module" src="popup.js?v=pq-664808f3e-3"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile1">
+  <script type="module" src="popup.js?v=pq-664808f3e-mobile1"></script>
 </head>
 <body>
   <div class="shell">
@@ -30,6 +30,7 @@
       </div>
       <div class="topbar-actions">
         <a id="back-route" class="btn btn-ghost" href="../" hidden>← 巡迴配置</a>
+        <button id="mobile-char-toggle" class="btn btn-outline mobile-only" type="button" aria-expanded="false" aria-controls="char-bar">角色管理</button>
         <button id="toggle-resource-pack" class="btn btn-outline" type="button" title="選用：手動匯入 playpq.com 資源包，顯示角色／魔物戰鬥動畫與裝備技能圖示">📦 資源包</button>
         <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="切換淺色或深色模式">深／淺色</button>
         <button id="toggle-import" class="btn btn-outline" type="button" hidden>匯入遊戲角色</button>
@@ -145,7 +146,10 @@
             <h2 id="stats-title">即時角色能力</h2>
             <p id="stats-caption" class="hint">載入中…</p>
           </div>
-          <button id="mobile-stats-toggle" class="btn btn-ghost mobile-only" type="button" aria-expanded="false">展開完整能力</button>
+          <div class="stats-head-mobile-acts mobile-only">
+            <button id="mobile-hud-dps" class="mobile-hud-dps" type="button" title="前往 DPS 試算">DPS —</button>
+            <button id="mobile-stats-toggle" class="btn btn-ghost btn-sm" type="button" aria-expanded="false">展開能力 ▾</button>
+          </div>
         </div>
 
         <!-- Always-visible Key KPI Row -->
@@ -219,13 +223,13 @@
           <button type="button" class="progress-step" data-progress-tab="buffs"><span class="progress-mark">●</span><span>4 Buff</span><small class="progress-hint"></small></button>
           <button type="button" class="progress-step" data-progress-tab="simulate"><span class="progress-mark">●</span><span>5 DPS</span><small class="progress-hint"></small></button>
         </nav>
-        <nav class="tab-nav" role="tablist" aria-label="功能分頁">
-          <button class="tab-btn is-active" type="button" role="tab" data-tab="build" aria-selected="true">角色配點</button>
-          <button class="tab-btn" type="button" role="tab" data-tab="skills" aria-selected="false">技能配點 <span id="tab-badge-skills" class="tab-badge"></span></button>
-          <button class="tab-btn" type="button" role="tab" data-tab="gear" aria-selected="false">裝備／卡片 <span id="tab-badge-gear" class="tab-badge" hidden></span></button>
-          <button class="tab-btn" type="button" role="tab" data-tab="buffs" aria-selected="false">角色 Buff <span id="tab-badge-buffs" class="tab-badge" hidden></span></button>
-          <button class="tab-btn tab-btn-sim" type="button" role="tab" data-tab="simulate" aria-selected="false">DPS 試算</button>
-          <button class="tab-btn tab-btn-tower" type="button" role="tab" data-tab="tower" aria-selected="false">魔物終結塔 <span id="tab-badge-tower" class="tab-badge" hidden></span></button>
+        <nav class="tab-nav studio-main-tabs" role="tablist" aria-label="功能分頁">
+          <button class="tab-btn is-active" type="button" role="tab" data-tab="build" aria-selected="true"><span class="tab-label-full">角色配點</span><span class="tab-label-short">配點</span></button>
+          <button class="tab-btn" type="button" role="tab" data-tab="skills" aria-selected="false"><span class="tab-label-full">技能配點</span><span class="tab-label-short">技能</span> <span id="tab-badge-skills" class="tab-badge"></span></button>
+          <button class="tab-btn" type="button" role="tab" data-tab="gear" aria-selected="false"><span class="tab-label-full">裝備／卡片</span><span class="tab-label-short">裝備</span> <span id="tab-badge-gear" class="tab-badge" hidden></span></button>
+          <button class="tab-btn" type="button" role="tab" data-tab="buffs" aria-selected="false"><span class="tab-label-full">角色 Buff</span><span class="tab-label-short">Buff</span> <span id="tab-badge-buffs" class="tab-badge" hidden></span></button>
+          <button class="tab-btn tab-btn-sim" type="button" role="tab" data-tab="simulate" aria-selected="false"><span class="tab-label-full">DPS 試算</span><span class="tab-label-short">DPS</span></button>
+          <button class="tab-btn tab-btn-tower" type="button" role="tab" data-tab="tower" aria-selected="false"><span class="tab-label-full">魔物終結塔</span><span class="tab-label-short">終結塔</span> <span id="tab-badge-tower" class="tab-badge" hidden></span></button>
         </nav>
 
         <!-- TAB 1: Character Identity, Rebirth, Levels & Stats -->
@@ -260,7 +264,7 @@
               </div>
             </div>
 
-            <div class="form-grid-3">
+            <div class="form-grid-3 build-job-lv-grid">
               <label class="field">
                 <span>職業</span>
                 <select id="build-job"></select>
@@ -817,7 +821,7 @@
                 </div>
               </details>
 
-              <div class="form-grid-3">
+              <div class="form-grid-3 build-job-lv-grid">
                 <label class="field">
                   <span>測試模式</span>
                   <select id="mode">
@@ -865,7 +869,7 @@
                         <select id="support-hpconv-lv"></select>
                       </label>
                     </div>
-                    <div class="form-grid-3">
+                    <div class="form-grid-3 build-job-lv-grid">
                       <label class="field">
                         <span>智者 SP 達幾 % 才互換</span>
                         <input id="support-sc-threshold" type="number" min="10" max="100" value="80">
@@ -881,7 +885,7 @@
                     </div>
                   </div>
                   <div id="support-opt-selfheal" class="support-opt-group" hidden>
-                    <div class="form-grid-3">
+                    <div class="form-grid-3 build-job-lv-grid">
                       <label class="field">
                         <span>自身 HP 回復來源</span>
                         <select id="support-self-heal-mode">
@@ -902,7 +906,7 @@
                     </div>
                   </div>
                   <div id="support-opt-ally" class="support-opt-group" hidden>
-                    <div class="form-grid-3">
+                    <div class="form-grid-3 build-job-lv-grid">
                       <label id="support-ally-max-hp-wrap" class="field">
                         <span>測試隊友最大 HP</span>
                         <input id="support-ally-max-hp" type="number" min="500" max="999999" value="15000">
@@ -1045,7 +1049,7 @@
                 </div>
               </details>
 
-              <div class="form-grid-2">
+              <div class="form-grid-2 sim-submit-row">
                 <button id="calculate" class="btn btn-primary btn-lg btn-full" type="submit">開始模擬計算 DPS</button>
                 <button id="reroll" class="btn btn-outline btn-lg btn-full" type="submit" title="換一組亂數，用目前設定重跑">重骰</button>
               </div>
