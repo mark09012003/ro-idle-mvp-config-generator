@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile2">
-  <script type="module" src="popup.js?v=pq-664808f3e-mobile2"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile3">
+  <script type="module" src="popup.js?v=pq-664808f3e-mobile3"></script>
 </head>
 <body>
   <div class="shell">
@@ -471,25 +471,9 @@
             </div>
 
             <div class="mobile-gear-quickbar" aria-label="裝備快捷工具">
-              <button id="mobile-gear-autofill-btn" class="btn btn-primary btn-sm" type="button" data-msheet-trigger="gear-autofill" aria-expanded="false">一鍵配滿</button>
               <button id="mobile-gear-loadouts-btn" class="btn btn-outline btn-sm" type="button" data-msheet-trigger="gear-loadouts" aria-expanded="false">配裝記憶</button>
               <button id="mobile-gear-sets-btn" class="btn btn-outline btn-sm" type="button" data-msheet-trigger="gear-sets" aria-expanded="false">套裝明細</button>
-              <button id="mobile-gear-reset-btn" class="btn btn-ghost btn-sm" type="button">還原</button>
-            </div>
-
-            <div class="gear-autofill-bar" id="gear-autofill-bar" aria-label="一鍵推薦配滿裝備">
-              <div class="gear-autofill-head">
-                <strong>✨ 一鍵推薦配滿 10 部位</strong>
-                <span class="hint">依目前職業與等級自動挑選最佳合法裝備並比較 DPS 變化（支援 10 秒內一鍵復原）。</span>
-              </div>
-              <div class="gear-autofill-controls">
-                <select id="gear-autofill-goal" aria-label="配裝優先方向">
-                  <option value="dps">優先輸出（ATK／MATK／洞數）</option>
-                  <option value="survival">優先生存（DEF／減傷／洞數）</option>
-                </select>
-                <button id="gear-autofill-btn" class="btn btn-primary btn-sm" type="button">一鍵配滿裝備</button>
-              </div>
-              <div id="gear-autofill-result" class="gear-autofill-result" hidden role="status"></div>
+              <button id="mobile-gear-reset-btn" class="btn btn-ghost btn-sm" type="button">還原全部</button>
             </div>
 
             <div class="loadouts-bar" id="gear-loadouts-bar" aria-label="整套配裝記憶">
@@ -554,44 +538,53 @@
                     </div>
                   </div>
                   <div class="slot-block">
-                    <div class="slot-filter-row">
-                      <input id="slot-item-search" type="search" aria-label="搜尋裝備" placeholder="搜尋裝備名稱、ID 或效果說明" autocomplete="off">
-                      <label class="check inline-check"><input id="slot-equippable-only" type="checkbox" checked> 只顯示可裝備</label>
+                    <div class="slot-picker-bar">
+                      <input id="slot-item-search" type="search" aria-label="搜尋裝備" placeholder="搜尋裝備名稱、ID 或效果…" autocomplete="off">
+                      <button id="slot-filter-toggle" class="btn btn-outline btn-sm slot-filter-toggle" type="button" aria-expanded="false" aria-controls="slot-filter-drawer">篩選 ▾</button>
+                      <button id="slot-picker-mode-btn" class="btn btn-outline btn-sm slot-picker-mode-btn" type="button" title="切換背包圖格／詳細清單" aria-label="切換裝備顯示模式">☰</button>
                     </div>
-                    <div class="slot-filter-row slot-filter-selects">
-                      <label>類別 <select id="slot-item-category"></select></label>
-                      <label>洞數 <select id="slot-item-sockets"></select></label>
-                      <label>來源
-                        <select id="slot-item-source">
-                          <option value="catalog">全部裝備</option>
-                          <option value="owned">背包裝備</option>
-                          <option value="sets">套裝裝備</option>
-                        </select>
-                      </label>
-                      <label>排序
-                        <select id="slot-item-sort">
-                          <option value="default">預設</option>
-                          <option value="atk">ATK 高→低</option>
-                          <option value="def">DEF 高→低</option>
-                          <option value="sockets">洞數多→少</option>
-                          <option value="level">等級高→低</option>
-                          <option value="name">名稱排序</option>
-                        </select>
-                      </label>
+                    <div id="slot-filter-drawer" class="slot-filter-drawer" hidden>
+                      <div class="slot-filter-drawer-top">
+                        <label class="check inline-check"><input id="slot-equippable-only" type="checkbox" checked> 只顯示可裝備</label>
+                        <button id="slot-filter-reset" class="btn btn-ghost btn-sm" type="button">重設篩選</button>
+                      </div>
+                      <div class="slot-filter-row slot-filter-selects">
+                        <label>類別 <select id="slot-item-category"></select></label>
+                        <label>洞數 <select id="slot-item-sockets"></select></label>
+                        <label>來源
+                          <select id="slot-item-source">
+                            <option value="catalog">全部裝備</option>
+                            <option value="owned">背包裝備</option>
+                            <option value="sets">套裝裝備</option>
+                          </select>
+                        </label>
+                        <label>排序
+                          <select id="slot-item-sort">
+                            <option value="default">預設</option>
+                            <option value="atk">ATK 高→低</option>
+                            <option value="def">DEF 高→低</option>
+                            <option value="sockets">洞數多→少</option>
+                            <option value="level">等級高→低</option>
+                            <option value="name">名稱排序</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div id="slot-item-quick-filters" class="slot-quick-pills" role="group" aria-label="裝備快速篩選">
+                        <button type="button" class="pill is-active" data-slot-qf="all">全部</button>
+                        <button type="button" class="pill" data-slot-qf="slotted">有洞</button>
+                        <button type="button" class="pill" data-slot-qf="effect">有特效</button>
+                        <button type="button" class="pill" data-slot-qf="set">套裝件</button>
+                      </div>
                     </div>
-                    <div id="slot-item-quick-filters" class="slot-quick-pills" role="group" aria-label="裝備快速篩選">
-                      <button type="button" class="pill is-active" data-slot-qf="all">全部</button>
-                      <button type="button" class="pill" data-slot-qf="slotted">有洞</button>
-                      <button type="button" class="pill" data-slot-qf="effect">有特效</button>
-                      <button type="button" class="pill" data-slot-qf="set">套裝件</button>
+                    <div class="slot-picker-meta">
+                      <span id="slot-item-count" class="muted" role="status"></span>
+                      <div id="slot-item-pages" class="slot-item-pages" hidden>
+                        <button id="slot-item-prev" class="btn btn-outline btn-sm" type="button">上一頁</button>
+                        <span id="slot-item-page" class="muted"></span>
+                        <button id="slot-item-next" class="btn btn-outline btn-sm" type="button">下一頁</button>
+                      </div>
                     </div>
-                    <div id="slot-item-count" class="muted" role="status"></div>
-                    <div id="slot-item-panel" class="slot-item-panel" role="group" aria-label="裝備搜尋結果"></div>
-                    <div id="slot-item-pages" class="slot-item-pages" hidden>
-                      <button id="slot-item-prev" class="btn btn-outline btn-sm" type="button">上一頁</button>
-                      <span id="slot-item-page" class="muted"></span>
-                      <button id="slot-item-next" class="btn btn-outline btn-sm" type="button">下一頁</button>
-                    </div>
+                    <div id="slot-item-panel" class="slot-item-panel is-bag-grid" role="group" aria-label="裝備搜尋結果"></div>
                     <p id="slot-item-desc" class="item-desc"></p>
                     <div id="slot-item-combos" class="slot-combos-box" hidden></div>
                   </div>

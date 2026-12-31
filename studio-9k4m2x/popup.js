@@ -4,7 +4,7 @@ import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySuppor
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-mobile1";
-import {initStudioMobileShell} from "./mobile-shell.js?v=pq-664808f3e-mobile2";
+import {initStudioMobileShell} from "./mobile-shell.js?v=pq-664808f3e-mobile3";
 
 const $ = id => document.getElementById(id);
 const mobileShell = initStudioMobileShell();
@@ -1440,20 +1440,83 @@ function renderStatAllocator() {
 
     controls.append(mkBtn("−10", -10), mkBtn("−1", -1), input, mkBtn("+1", 1), mkBtn("+10", 10));
 
-    const bar = document.createElement("div");
-    bar.className = "stat-bar";
-    const fill = document.createElement("div");
-    fill.className = "stat-bar-fill";
-    fill.style.width = `${Math.round(val / 99 * 100)}%`;
-    bar.append(fill);
+    // Interactive horizontal range slider for effortless 1-finger stat allocation
+    const maxCap = freeMode ? 99 : maxAffordableForStat(key);
+    const sliderWrap = document.createElement("div");
+    sliderWrap.className = "stat-slider-wrap";
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "stat-slider";
+    slider.min = "1";
+    slider.max = "99";
+    slider.step = "1";
+    slider.value = String(val);
+    slider.setAttribute("aria-label", `${upperKey} 滑桿調整（1～99）`);
+    const updateSliderTrack = (v, cap) => {
+      slider.style.setProperty("--pct", `${((v - 1) / 98 * 100).toFixed(2)}%`);
+      slider.style.setProperty("--cap-pct", `${((cap - 1) / 98 * 100).toFixed(2)}%`);
+    };
+    updateSliderTrack(val, maxCap);
 
-    row.append(top, breakdown, controls, bar);
+    slider.addEventListener("input", () => {
+      const clamped = clampStatForPoints(key, Number(slider.value));
+      c.stats[key] = clamped;
+      slider.value = String(clamped);
+      input.value = String(clamped);
+      const curCap = $("build-free-stats").checked ? 99 : maxAffordableForStat(key);
+      updateSliderTrack(clamped, curCap);
+      const newCost = clamped >= 99 ? 0 : statStepCost(clamped);
+      cost.textContent = clamped >= 99 ? "MAX" : `+1 耗 ${newCost}`;
+      const baseCell = breakdown.querySelector(".stat-cell-base .stat-cell-value");
+      if (baseCell) baseCell.textContent = String(clamped);
+      const finalCell = breakdown.querySelector(".stat-cell-final .stat-cell-value");
+      if (finalCell) {
+        const nextFinal = clamped + equipBonus + buffBonus;
+        finalCell.textContent = String(nextFinal) + (buffBonus !== 0 ? ` (${buffBonus > 0 ? "+" : "−"}${Math.abs(buffBonus)})` : "");
+      }
+      const nowUsed = spentStatPoints(c.stats);
+      const nowRem = totalPts - nowUsed;
+      pill.textContent = nowRem >= 0
+        ? `素質點數：已用 ${format(nowUsed)} ／ 可用 ${format(totalPts)}（剩餘 ${format(nowRem)} 點）`
+        : `超出素質點數 ${format(Math.abs(nowRem))} 點（已用 ${format(nowUsed)} ／ 可用 ${format(totalPts)}）`;
+      pill.classList.toggle("is-over", nowRem < 0);
+      if (meter && meterFill) {
+        const r = totalPts > 0 ? nowUsed / totalPts : 0;
+        meterFill.style.width = `${Math.max(0, Math.min(100, r * 100))}%`;
+        meter.classList.toggle("is-over", nowRem < 0);
+      }
+      renderStatRadar();
+    });
+    slider.addEventListener("change", () => {
+      renderStatAllocator();
+      scheduleStats();
+    });
+
+    sliderWrap.append(slider);
+
+    row.append(top, breakdown, sliderWrap, controls);
     return row;
   }));
 }
 
-function setStatExact(key, desired) {
-  if (!snapshot) return;
+function maxAffordableForStat(key) {
+  if (!snapshot) return 99;
+  const c = snapshot.character;
+  const totalPts = totalStatPointsFor(c.baseLv, currentRebirths);
+  const otherSpent = spentStatPoints({...c.stats, [key]: 1});
+  let best = 1;
+  let acc = otherSpent;
+  while (best < 99) {
+    const cost = statStepCost(best);
+    if (acc + cost > totalPts) break;
+    acc += cost;
+    best++;
+  }
+  return Math.max(best, Math.min(99, Math.trunc(c.stats[key] ?? 1)));
+}
+
+function clampStatForPoints(key, desired) {
+  if (!snapshot) return 1;
   const freeMode = $("build-free-stats").checked;
   const c = snapshot.character;
   let val = Math.max(1, Math.min(99, Math.trunc(desired)));
@@ -1470,7 +1533,12 @@ function setStatExact(key, desired) {
     }
     val = best;
   }
-  c.stats[key] = val;
+  return val;
+}
+
+function setStatExact(key, desired) {
+  if (!snapshot) return;
+  snapshot.character.stats[key] = clampStatForPoints(key, desired);
   renderStatAllocator();
   scheduleStats();
 }
@@ -4495,7 +4563,39 @@ function getSlotSetMatches(slot, items) {
 }
 
 let slotItemPage = 0;
-const SLOT_ITEM_PAGE_SIZE = 36;
+const SLOT_ITEM_PAGE_SIZE = 48;
+let slotPickerViewMode = (() => {
+  try {
+    return localStorage.getItem("ro-idle-studio-slot-picker-mode") === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
+})();
+
+function syncSlotFilterToggleBadge() {
+  const btn = $("slot-filter-toggle");
+  if (!btn) return;
+  let activeCount = 0;
+  if ($("slot-equippable-only") && !$("slot-equippable-only").checked) activeCount++;
+  if ($("slot-item-category")?.value) activeCount++;
+  if ($("slot-item-sockets")?.value !== "" && $("slot-item-sockets")?.value != null) activeCount++;
+  if (($("slot-item-source")?.value || "catalog") !== "catalog") activeCount++;
+  if (($("slot-item-sort")?.value || "default") !== "default") activeCount++;
+  if (slotItemQuickFilter !== "all") activeCount++;
+  const expanded = !$("slot-filter-drawer")?.hidden;
+  btn.textContent = activeCount > 0
+    ? `篩選(${activeCount}) ${expanded ? "▴" : "▾"}`
+    : `篩選 ${expanded ? "▴" : "▾"}`;
+  btn.classList.toggle("is-has-filter", activeCount > 0);
+  btn.setAttribute("aria-expanded", String(expanded));
+}
+
+function syncSlotPickerModeBtn() {
+  const btn = $("slot-picker-mode-btn");
+  if (!btn) return;
+  btn.textContent = slotPickerViewMode === "grid" ? "☰" : "⊞";
+  btn.title = slotPickerViewMode === "grid" ? "切換為詳細清單" : "切換為背包圖格";
+}
 
 function setSlotView(view) {
   $("slot-editor").scrollTop = 0;
@@ -4579,11 +4679,13 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
   const pageCount = Math.max(1, Math.ceil(results.length / SLOT_ITEM_PAGE_SIZE));
   slotItemPage = Math.min(slotItemPage, pageCount - 1);
   const start = slotItemPage * SLOT_ITEM_PAGE_SIZE;
-  $("slot-item-count").textContent = `符合 ${results.length} 件裝備（滑鼠移上檢視完整數值與套裝）`;
+  syncSlotFilterToggleBadge();
+  syncSlotPickerModeBtn();
+  $("slot-item-count").textContent = `共 ${results.length} 件`;
   $("slot-item-pages").hidden = pageCount <= 1;
   $("slot-item-prev").disabled = slotItemPage === 0;
   $("slot-item-next").disabled = slotItemPage === pageCount - 1;
-  $("slot-item-page").textContent = `${slotItemPage + 1} / ${pageCount}`;
+  $("slot-item-page").textContent = `${slotItemPage + 1}/${pageCount}`;
 
   const def = entry ? itemMap.get(entry.itemId) : null;
   $("slot-item-desc").textContent = def
@@ -4592,6 +4694,9 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
   renderSlotItemCombos(def?.id ?? null);
 
   const panel = $("slot-item-panel");
+  const isBagGrid = slotPickerViewMode === "grid";
+  panel.classList.toggle("is-bag-grid", isBagGrid);
+
   const buttons = results.slice(start, start + SLOT_ITEM_PAGE_SIZE).map(({item, stack}) => {
     const check = canEquip(item, slot);
     const isCurrent = stack
@@ -4599,58 +4704,103 @@ function renderSlotItemOptions(slot, entry, {resetScroll = false} = {}) {
       : entry?.itemId === item.id;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `slot-item-card${isCurrent ? " is-current" : ""}`;
     button.setAttribute("aria-pressed", String(isCurrent));
     button.disabled = !check.ok;
 
     const iconEl = createGearSlotIcon(slot, item, slotName);
-    const main = document.createElement("div");
-    main.className = "slot-item-card-main";
-
-    const headRow = document.createElement("div");
-    headRow.className = "slot-item-card-head";
-    const name = document.createElement("span");
-    name.className = "slot-item-card-name";
-    name.textContent = `${stack?.refine ? `+${stack.refine} ` : ""}${item.name}${item.cardSlots ? ` [${item.cardSlots}]` : ""}`;
-    headRow.append(name);
-    if (isCurrent) {
-      const curTag = document.createElement("span");
-      curTag.className = "slot-item-cur-pill";
-      curTag.textContent = "✓ 裝備中";
-      headRow.append(curTag);
-    }
-
-    const stats = document.createElement("div");
-    stats.className = "slot-item-card-chips";
-    const addChip = (txt, cls = "") => {
-      const sp = document.createElement("span");
-      sp.className = `gear-mini-chip${cls ? ` is-${cls}` : ""}`;
-      sp.textContent = txt;
-      stats.append(sp);
-    };
-    if (item.weaponType) addChip(weaponTypeLabel[item.weaponType] ?? item.weaponType);
-    if (item.weaponLevel) addChip(`Lv.${item.weaponLevel}武`);
-    if (item.atk) addChip(`ATK ${item.atk}`, "atk");
-    if (item.def) addChip(`DEF ${item.def}`, "def");
-    if (item.cardSlots > 0) addChip(`${item.cardSlots}洞`);
-    if (item.equipLevel > 1) addChip(`Lv.${item.equipLevel}`);
     const match = setMatches?.get(item.id);
-    if (match?.completes) addChip("可湊齊套裝", "ok");
-    else if (match?.otherMatched) addChip(`套裝 ${match.afterCount}/${match.total}`, "ok");
-    if (ownedIds.has(item.id)) addChip("背包", "accent");
-    if (stack?.broken) addChip("損壞", "warn");
-    if (check.reason) addChip(check.reason, "warn");
+    const isOwned = ownedIds.has(item.id);
 
-    main.append(headRow, stats);
+    if (isBagGrid) {
+      // Backpack-style compact icon tile!
+      button.className = `slot-bag-tile${isCurrent ? " is-current" : ""}${match?.completes ? " is-set-ready" : ""}`;
+      button.title = `${item.name}${item.cardSlots ? ` [${item.cardSlots}]` : ""}${item.desc ? ` — ${item.desc}` : ""}`;
 
-    const detail = stack?.cards?.length ? `已插卡：${formatCardNamesCompact(stack.cards)}${item.desc ? ` · ${item.desc}` : ""}` : item.desc;
-    if (detail) {
-      const description = document.createElement("span");
-      description.className = "slot-item-card-desc";
-      description.textContent = detail.replace(/\s+/g, " ").trim();
-      main.append(description);
+      if (stack?.refine > 0 || isOwned || isCurrent) {
+        const tl = document.createElement("span");
+        tl.className = `slot-bag-badge is-tl${isCurrent ? " is-cur" : isOwned ? " is-own" : ""}`;
+        tl.textContent = isCurrent ? "✓" : stack?.refine > 0 ? `+${stack.refine}` : "包";
+        button.append(tl);
+      }
+      if (item.cardSlots > 0) {
+        const tr = document.createElement("span");
+        tr.className = "slot-bag-badge is-tr";
+        tr.textContent = `[${item.cardSlots}]`;
+        button.append(tr);
+      }
+
+      const icoWrap = document.createElement("span");
+      icoWrap.className = "slot-bag-ico";
+      icoWrap.append(iconEl);
+
+      const nm = document.createElement("span");
+      nm.className = "slot-bag-name";
+      nm.textContent = `${stack?.refine ? `+${stack.refine} ` : ""}${item.name}`;
+
+      const statTxt = item.atk
+        ? `ATK ${item.atk}`
+        : item.def
+          ? `DEF ${item.def}`
+          : match?.completes
+            ? "湊套裝"
+            : item.weaponType
+              ? (weaponTypeLabel[item.weaponType] ?? "")
+              : (item.equipLevel > 1 ? `Lv.${item.equipLevel}` : "");
+      const sub = document.createElement("span");
+      sub.className = `slot-bag-stat${item.atk ? " is-atk" : item.def ? " is-def" : match?.completes ? " is-ok" : ""}`;
+      sub.textContent = check.reason || statTxt || "—";
+
+      button.append(icoWrap, nm, sub);
+    } else {
+      button.className = `slot-item-card${isCurrent ? " is-current" : ""}`;
+      const main = document.createElement("div");
+      main.className = "slot-item-card-main";
+
+      const headRow = document.createElement("div");
+      headRow.className = "slot-item-card-head";
+      const name = document.createElement("span");
+      name.className = "slot-item-card-name";
+      name.textContent = `${stack?.refine ? `+${stack.refine} ` : ""}${item.name}${item.cardSlots ? ` [${item.cardSlots}]` : ""}`;
+      headRow.append(name);
+      if (isCurrent) {
+        const curTag = document.createElement("span");
+        curTag.className = "slot-item-cur-pill";
+        curTag.textContent = "✓ 裝備中";
+        headRow.append(curTag);
+      }
+
+      const stats = document.createElement("div");
+      stats.className = "slot-item-card-chips";
+      const addChip = (txt, cls = "") => {
+        const sp = document.createElement("span");
+        sp.className = `gear-mini-chip${cls ? ` is-${cls}` : ""}`;
+        sp.textContent = txt;
+        stats.append(sp);
+      };
+      if (item.weaponType) addChip(weaponTypeLabel[item.weaponType] ?? item.weaponType);
+      if (item.weaponLevel) addChip(`Lv.${item.weaponLevel}武`);
+      if (item.atk) addChip(`ATK ${item.atk}`, "atk");
+      if (item.def) addChip(`DEF ${item.def}`, "def");
+      if (item.cardSlots > 0) addChip(`${item.cardSlots}洞`);
+      if (item.equipLevel > 1) addChip(`Lv.${item.equipLevel}`);
+      if (match?.completes) addChip("可湊齊套裝", "ok");
+      else if (match?.otherMatched) addChip(`套裝 ${match.afterCount}/${match.total}`, "ok");
+      if (isOwned) addChip("背包", "accent");
+      if (stack?.broken) addChip("損壞", "warn");
+      if (check.reason) addChip(check.reason, "warn");
+
+      main.append(headRow, stats);
+
+      const detail = stack?.cards?.length ? `已插卡：${formatCardNamesCompact(stack.cards)}${item.desc ? ` · ${item.desc}` : ""}` : item.desc;
+      if (detail) {
+        const description = document.createElement("span");
+        description.className = "slot-item-card-desc";
+        description.textContent = detail.replace(/\s+/g, " ").trim();
+        main.append(description);
+      }
+      button.append(iconEl, main);
     }
-    button.append(iconEl, main);
+
     attachItemHoverTooltip(button, () => ({
       def: item,
       entry: stack || (isCurrent ? entry : null),
@@ -8885,8 +9035,36 @@ for (const btn of document.querySelectorAll(".tab-btn")) {
 for (const stepBtn of document.querySelectorAll("[data-progress-tab]")) {
   stepBtn.onclick = () => switchTab(stepBtn.dataset.progressTab);
 }
-if ($("gear-autofill-btn")) {
-  $("gear-autofill-btn").onclick = () => { void autoFillRecommendedGear(); };
+if ($("slot-filter-toggle")) {
+  $("slot-filter-toggle").onclick = () => {
+    const drawer = $("slot-filter-drawer");
+    if (!drawer) return;
+    drawer.hidden = !drawer.hidden;
+    syncSlotFilterToggleBadge();
+  };
+}
+if ($("slot-filter-reset")) {
+  $("slot-filter-reset").onclick = () => {
+    if ($("slot-equippable-only")) $("slot-equippable-only").checked = true;
+    if ($("slot-item-category")) $("slot-item-category").value = "";
+    if ($("slot-item-sockets")) $("slot-item-sockets").value = "";
+    if ($("slot-item-source")) $("slot-item-source").value = "catalog";
+    if ($("slot-item-sort")) $("slot-item-sort").value = "default";
+    slotItemQuickFilter = "all";
+    for (const pill of document.querySelectorAll("#slot-item-quick-filters [data-slot-qf]")) {
+      pill.classList.toggle("is-active", pill.dataset.slotQf === "all");
+    }
+    slotItemPage = 0;
+    if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot), {resetScroll: true});
+  };
+}
+if ($("slot-picker-mode-btn")) {
+  $("slot-picker-mode-btn").onclick = () => {
+    slotPickerViewMode = slotPickerViewMode === "grid" ? "list" : "grid";
+    try { localStorage.setItem("ro-idle-studio-slot-picker-mode", slotPickerViewMode); } catch {}
+    syncSlotPickerModeBtn();
+    if (selectedSlot) renderSlotItemOptions(selectedSlot, effectiveSlotEntry(selectedSlot), {resetScroll: true});
+  };
 }
 $("quick-go-sim").onclick = () => {
   if (activeTab === "simulate") {

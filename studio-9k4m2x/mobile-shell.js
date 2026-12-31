@@ -333,9 +333,6 @@ export function initStudioMobileShell({ onAfterTabSync } = {}) {
     openSheet("skill-tools", $("mobile-skill-tools-panel"), "技能篩選・檢視模式・重設");
   });
 
-  $("mobile-gear-autofill-btn")?.addEventListener("click", () => {
-    openSheet("gear-autofill", $("gear-autofill-bar"), "一鍵推薦配滿 10 部位");
-  });
   $("mobile-gear-loadouts-btn")?.addEventListener("click", () => {
     openSheet("gear-loadouts", $("gear-loadouts-bar"), "整套配裝記憶");
   });

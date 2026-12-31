@@ -7104,7 +7104,7 @@ html[data-theme="dark"] .rail-dps-zeny {
   }
   .mobile-gear-quickbar {
     display: grid !important;
-    grid-template-columns: 1.2fr 1fr 1fr auto;
+    grid-template-columns: 1fr 1fr auto;
     gap: 5px;
     margin-bottom: 8px;
   }
@@ -7219,4 +7219,331 @@ html[data-theme="dark"] .rail-dps-zeny {
     padding: 10px 4px;
     font-size: 11px;
   }
+}
+
+/* =========================================================================
+   6-Stat Horizontal Range Sliders (Desktop & Mobile)
+   ========================================================================= */
+.stat-slider-wrap {
+  display: flex;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.stat-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.stat-slider:focus {
+  outline: none !important;
+}
+
+.stat-slider::-webkit-slider-runnable-track {
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--stat-color, var(--accent)) 0%,
+    var(--stat-color, var(--accent)) var(--pct, 0%),
+    color-mix(in srgb, var(--stat-color, var(--accent)) 22%, var(--border)) var(--pct, 0%),
+    color-mix(in srgb, var(--stat-color, var(--accent)) 22%, var(--border)) var(--cap-pct, 100%),
+    color-mix(in srgb, var(--border) 85%, transparent) var(--cap-pct, 100%),
+    color-mix(in srgb, var(--border) 85%, transparent) 100%
+  );
+}
+
+.stat-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -6.5px;
+  border-radius: 50%;
+  background: var(--stat-color, var(--accent));
+  border: 2.5px solid var(--surface);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+  transition: transform 0.1s ease;
+}
+
+.stat-slider:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.stat-slider::-moz-range-track {
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+.stat-slider::-moz-range-progress {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--stat-color, var(--accent));
+}
+
+.stat-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--stat-color, var(--accent));
+  border: 2.5px solid var(--surface);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+}
+
+@media (max-width: 768px) {
+  .stat-slider {
+    height: 28px !important;
+    min-height: 28px !important;
+  }
+  .stat-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -7.5px;
+  }
+}
+
+/* =========================================================================
+   Backpack-Style Compact Equipment Picker + Collapsible Filter Bar
+   ========================================================================= */
+.slot-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.slot-picker-bar input[type="search"] {
+  flex: 1 1 auto !important;
+  min-width: 0;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 4px 9px !important;
+  font-size: 13px !important;
+}
+
+.slot-filter-toggle {
+  flex-shrink: 0;
+  min-height: 36px !important;
+  padding: 0 9px !important;
+  font-size: 12px !important;
+}
+
+.slot-filter-toggle.is-has-filter {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+.slot-picker-mode-btn {
+  flex-shrink: 0;
+  width: 36px;
+  min-height: 36px !important;
+  padding: 0 !important;
+  font-size: 15px !important;
+}
+
+.slot-filter-drawer {
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slot-filter-drawer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slot-picker-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+}
+
+.slot-picker-meta .slot-item-pages {
+  margin: 0 !important;
+  gap: 5px;
+}
+
+.slot-picker-meta .slot-item-pages .btn {
+  min-height: 26px !important;
+  padding: 1px 7px !important;
+  font-size: 11px !important;
+}
+
+/* Backpack-style compact icon tile grid */
+.slot-item-panel.is-bag-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)) !important;
+  gap: 6px !important;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+@media (max-width: 768px) {
+  .slot-item-panel.is-bag-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    max-height: 46dvh;
+  }
+}
+
+.slot-bag-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  padding: 7px 5px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s, background-color 0.12s, transform 0.08s;
+}
+
+.slot-bag-tile:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.slot-bag-tile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.slot-bag-tile.is-current {
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.slot-bag-tile.is-set-ready:not(.is-current) {
+  border-color: color-mix(in srgb, var(--green) 55%, var(--border));
+}
+
+.slot-bag-tile:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.slot-bag-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.slot-bag-ico .gear-slot-icon {
+  width: 34px !important;
+  height: 34px !important;
+  flex-basis: 34px !important;
+}
+
+.slot-bag-name {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.22;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  width: 100%;
+}
+
+.slot-bag-stat {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.slot-bag-stat.is-atk { color: var(--red); }
+.slot-bag-stat.is-def { color: var(--accent); }
+.slot-bag-stat.is-ok { color: var(--green); }
+
+.slot-bag-badge {
+  position: absolute;
+  top: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.slot-bag-badge.is-tl { left: 3px; }
+.slot-bag-badge.is-tr { right: 3px; }
+.slot-bag-badge.is-cur {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.slot-bag-badge.is-own {
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 50%, var(--border));
+  color: var(--green);
+}
+
+/* Compact 1-row refine bar inside slot-editor */
+#slot-refine-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+#slot-refine-block label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#slot-refine-block .refine-controls {
+  max-width: 170px;
+}
+#slot-refine-block .refine-controls button,
+#slot-refine-block .refine-controls select {
+  min-height: 32px !important;
+  height: 32px !important;
 }
