@@ -75,11 +75,24 @@ const userscript = `// ==UserScript==
                   const parsed = JSON.parse(event.data);
                   const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
                   if (snap && typeof snap === "object") {
+                    let mergedSnap = snap;
+                    const prevSnap = latestSnapshotMsg && String(latestSnapshotMsg.characterId) === String(match[1])
+                      ? latestSnapshotMsg.snapshot
+                      : null;
+                    if (prevSnap && typeof prevSnap === "object") {
+                      for (const k of [...(Array.isArray(parsed?.kept) ? parsed.kept : []), "config", "profiles", "stats"]) {
+                        if (mergedSnap[k] === undefined && prevSnap[k] !== undefined) {
+                          if (mergedSnap === snap) mergedSnap = { ...snap };
+                          mergedSnap[k] = prevSnap[k];
+                        }
+                      }
+                    }
                     latestSnapshotMsg = {
                       source: "ro-vault-log-stream",
                       type: "snapshot",
                       characterId: match[1],
-                      snapshot: snap,
+                      snapshot: mergedSnap,
+                      ...(Array.isArray(parsed?.kept) ? { kept: parsed.kept } : {}),
                     };
                     window.postMessage(latestSnapshotMsg, window.location.origin);
                   }

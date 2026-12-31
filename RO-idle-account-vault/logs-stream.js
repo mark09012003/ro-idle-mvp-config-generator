@@ -832,7 +832,22 @@
                     if (knownRev !== undefined && rev < knownRev) return;
                     if (knownRev === undefined || rev > knownRev) lastCmdRevByChar.set(cid, rev);
                   }
-                  forward({type: "snapshot", characterId: cid, snapshot: snap});
+                  let mergedSnap = snap;
+                  const prevSnap = latestSnapshotMsg && String(latestSnapshotMsg.characterId) === String(cid)
+                    ? latestSnapshotMsg.snapshot
+                    : null;
+                  if (prevSnap && typeof prevSnap === "object") {
+                    const keptKeys = Array.isArray(parsed?.kept) ? parsed.kept : [];
+                    const preserve = new Set([...keptKeys, "config", "profiles", "stats"]);
+                    let patched = false;
+                    for (const k of preserve) {
+                      if (mergedSnap[k] === undefined && prevSnap[k] !== undefined) {
+                        if (!patched) { mergedSnap = { ...mergedSnap }; patched = true; }
+                        mergedSnap[k] = prevSnap[k];
+                      }
+                    }
+                  }
+                  forward({type: "snapshot", characterId: cid, snapshot: mergedSnap, ...(Array.isArray(parsed?.kept) ? {kept: parsed.kept} : {})});
                 }
               }
             } catch (error) {}

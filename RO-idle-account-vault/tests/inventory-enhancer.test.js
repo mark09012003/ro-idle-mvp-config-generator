@@ -242,3 +242,28 @@ test("computeRefineInfo calculates safe refine plans, batch copies, and town/ski
   assert.equal(wornInfo.safeSteps.length, 3);
   assert.equal(wornInfo.canSkillRefine, true);
 });
+
+test("mergePartialSnapshot preserves config/profiles/stats across partial=1 SSE ticks for same character", () => {
+  const prev = {
+    character: { id: 42, zeny: 1000 },
+    config: { autoSell: [7053], autoStorage: { enabled: true, items: [1201] } },
+    profiles: { farm: {} },
+    stats: { kills: 100 },
+    inventory: [{ uid: 1, itemId: 7053, qty: 10 }],
+  };
+  // Partial SSE tick omits config, profiles, stats
+  const partialNext = {
+    character: { id: 42, zeny: 1500 },
+    inventory: [{ uid: 1, itemId: 7053, qty: 12 }],
+  };
+  const merged = INV.mergePartialSnapshot(prev, partialNext, ["config", "profiles", "stats"]);
+  assert.equal(merged.character.zeny, 1500);
+  assert.deepEqual(merged.config, prev.config);
+  assert.deepEqual(merged.profiles, prev.profiles);
+  assert.deepEqual(merged.stats, prev.stats);
+
+  // Switching characters must NOT leak previous character's config
+  const otherChar = { character: { id: 99, zeny: 50 }, inventory: [] };
+  const switched = INV.mergePartialSnapshot(prev, otherChar, ["config"]);
+  assert.equal(switched.config, undefined);
+});

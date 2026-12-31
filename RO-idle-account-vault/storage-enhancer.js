@@ -5617,7 +5617,16 @@
       const charChanged = state.charId && incomingId != null && String(state.charId) !== String(incomingId);
       if (incomingId != null) state.charId = String(incomingId);
       ingestHeldItems(msg, msg.snapshot);
-      state.snapshot = msg.snapshot;
+      if (charChanged || !state.snapshot) {
+        state.snapshot = msg.snapshot;
+      } else {
+        const merged = { ...msg.snapshot };
+        for (const k of [...(Array.isArray(msg.kept) ? msg.kept : []), "config", "profiles", "stats"]) {
+          if (merged[k] === undefined && state.snapshot[k] !== undefined) merged[k] = state.snapshot[k];
+        }
+        state.snapshot = merged;
+      }
+      if (!state.snapshot?.config) void fetchFreshSnapshot(true);
       if (charChanged) {
         resetStorageView();
         state.mailPicked = {};

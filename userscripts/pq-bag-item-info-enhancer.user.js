@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 背包物品資訊與快速補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.72
+// @version      1.44.73
 // @description  重製 playpq.com 背包「物品資訊」面板（緊湊規格卡、自然比例物品圖、統一快捷動作列、淺色／夜間高對比），整合掛機用途・順位・補給快速設定，並支援點「進階設定」自動展開與聚焦道具規則。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -48,11 +48,24 @@
                   const parsed = JSON.parse(event.data);
                   const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
                   if (snap && typeof snap === "object") {
+                    let mergedSnap = snap;
+                    const prevSnap = latestSnapshotMsg && String(latestSnapshotMsg.characterId) === String(match[1])
+                      ? latestSnapshotMsg.snapshot
+                      : null;
+                    if (prevSnap && typeof prevSnap === "object") {
+                      for (const k of [...(Array.isArray(parsed?.kept) ? parsed.kept : []), "config", "profiles", "stats"]) {
+                        if (mergedSnap[k] === undefined && prevSnap[k] !== undefined) {
+                          if (mergedSnap === snap) mergedSnap = { ...snap };
+                          mergedSnap[k] = prevSnap[k];
+                        }
+                      }
+                    }
                     latestSnapshotMsg = {
                       source: "ro-vault-log-stream",
                       type: "snapshot",
                       characterId: match[1],
-                      snapshot: snap,
+                      snapshot: mergedSnap,
+                      ...(Array.isArray(parsed?.kept) ? { kept: parsed.kept } : {}),
                     };
                     window.postMessage(latestSnapshotMsg, window.location.origin);
                   }
@@ -8387,6 +8400,26 @@
     return [...map.values()];
   }
 
+  function mergePartialSnapshot(prev, next, kept = null) {
+    if (!next || typeof next !== "object") return prev || null;
+    if (!prev || typeof prev !== "object") return next;
+    const prevId = prev.character?.id;
+    const nextId = next.character?.id;
+    if (prevId != null && nextId != null && String(prevId) !== String(nextId)) {
+      return next;
+    }
+    const keys = new Set([...(Array.isArray(kept) ? kept : []), "config", "profiles", "stats", "autoSellHeld"]);
+    let out = next;
+    let copied = false;
+    for (const k of keys) {
+      if (out[k] === undefined && prev[k] !== undefined) {
+        if (!copied) { out = { ...out }; copied = true; }
+        out[k] = prev[k];
+      }
+    }
+    return out;
+  }
+
   function findInventoryPageRoot(doc) {
     if (!doc?.querySelector) return null;
     const searchInput = doc.querySelector('input[aria-label="搜尋物品"]');
@@ -8531,6 +8564,7 @@
     computeRefineInfo,
     filterAndSortInventoryItems,
     groupInventoryEntries,
+    mergePartialSnapshot,
     findInventoryPageRoot,
     pickRangeSelection,
   };
@@ -8978,7 +9012,7 @@
   }
 
   async function fetchFreshSnapshot(force = false) {
-    if (!force && state.snapshot?.character && state.snapshot?.inventory) return state.snapshot;
+    if (!force && state.snapshot?.character && state.snapshot?.inventory && state.snapshot?.config) return state.snapshot;
     const cid = await resolveCharId();
     if (!cid) return state.snapshot;
     try {
@@ -11723,11 +11757,16 @@
       const charChanged = state.charId && incomingId != null && String(state.charId) !== String(incomingId);
       if (incomingId != null) state.charId = String(incomingId);
       ingestHeldItems(msg, msg.snapshot);
-      state.snapshot = msg.snapshot;
+      state.snapshot = charChanged
+        ? msg.snapshot
+        : mergePartialSnapshot(state.snapshot, msg.snapshot, msg.kept);
       if (charChanged) {
         state.selectedUid = null;
         state.batchPicked.clear();
         state.cfgDraft = null;
+      }
+      if (!state.snapshot?.config) {
+        void fetchFreshSnapshot(true);
       }
       pruneSelection();
       if (state.mountedShell?.isConnected && !state.useNativeView) {

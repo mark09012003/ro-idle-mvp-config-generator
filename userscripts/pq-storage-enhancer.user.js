@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 卡普拉倉庫與好友寄送增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.66
+// @version      1.44.73
 // @description  全面重製 playpq.com 個人卡普拉倉庫與好友寄送介面：同名裝備分組折疊、強大搜尋／分類／篩選／排序、雙欄快捷存取與即時負重格數計算、自動縮減至可拿上限、安全倉庫賣出模式，並整合工具級一鍵收信進倉與跨背包＋倉庫自動分批寄信。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -48,11 +48,24 @@
                   const parsed = JSON.parse(event.data);
                   const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
                   if (snap && typeof snap === "object") {
+                    let mergedSnap = snap;
+                    const prevSnap = latestSnapshotMsg && String(latestSnapshotMsg.characterId) === String(match[1])
+                      ? latestSnapshotMsg.snapshot
+                      : null;
+                    if (prevSnap && typeof prevSnap === "object") {
+                      for (const k of [...(Array.isArray(parsed?.kept) ? parsed.kept : []), "config", "profiles", "stats"]) {
+                        if (mergedSnap[k] === undefined && prevSnap[k] !== undefined) {
+                          if (mergedSnap === snap) mergedSnap = { ...snap };
+                          mergedSnap[k] = prevSnap[k];
+                        }
+                      }
+                    }
                     latestSnapshotMsg = {
                       source: "ro-vault-log-stream",
                       type: "snapshot",
                       characterId: match[1],
-                      snapshot: snap,
+                      snapshot: mergedSnap,
+                      ...(Array.isArray(parsed?.kept) ? { kept: parsed.kept } : {}),
                     };
                     window.postMessage(latestSnapshotMsg, window.location.origin);
                   }
@@ -731,7 +744,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -940,6 +954,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -1123,6 +1138,20 @@
       if (it.noTrade) itemDet.noTrade = 1;
       if (it.refineable) itemDet.refineable = 1;
       if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
+      if (it.weaponType) itemDet.wType = String(it.weaponType);
+      if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
+      if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
+        itemDet.usable = 1;
+        if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
+          itemDet.box = 1;
+        }
+        if (it.effect.broadcast) itemDet.bcast = 1;
+      }
       if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
@@ -1392,6 +1421,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
@@ -7272,7 +7304,16 @@
       const charChanged = state.charId && incomingId != null && String(state.charId) !== String(incomingId);
       if (incomingId != null) state.charId = String(incomingId);
       ingestHeldItems(msg, msg.snapshot);
-      state.snapshot = msg.snapshot;
+      if (charChanged || !state.snapshot) {
+        state.snapshot = msg.snapshot;
+      } else {
+        const merged = { ...msg.snapshot };
+        for (const k of [...(Array.isArray(msg.kept) ? msg.kept : []), "config", "profiles", "stats"]) {
+          if (merged[k] === undefined && state.snapshot[k] !== undefined) merged[k] = state.snapshot[k];
+        }
+        state.snapshot = merged;
+      }
+      if (!state.snapshot?.config) void fetchFreshSnapshot(true);
       if (charChanged) {
         resetStorageView();
         state.mailPicked = {};
