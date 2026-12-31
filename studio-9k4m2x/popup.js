@@ -1,6 +1,6 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
 import {createTowerController} from "./tower-ui.js?v=pq-664808f3e-1";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-2";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-3";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-1";
@@ -14,7 +14,7 @@ const DUMMY_PRESETS = {
   highboss: {def: 60, vit: 80, mdef: 35, int: 70, lv: 99, agi: 80, luk: 40, element: "neutral", elementLv: 1, race: "demon", size: "large", boss: true},
   mdef: {def: 20, vit: 40, mdef: 60, int: 120, lv: 99, agi: 50, luk: 20, element: "neutral", elementLv: 1, race: "demihuman", size: "medium", boss: true},
 };
-const MAX_REBIRTHS = 11;
+const MAX_REBIRTHS = 1;
 
 const COMBO_BY_ID = new Map(ITEM_COMBOS.map(c => [c.id, c]));
 const JOB_CARD_SETS = ITEM_COMBOS.filter(c => Boolean(c.jobSetName));
@@ -1055,17 +1055,13 @@ function renderBuildTab() {
   $("build-rebirths").value = String(currentRebirths);
   $("rebirth-0").classList.toggle("is-active", currentRebirths === 0);
   $("rebirth-1").classList.toggle("is-active", currentRebirths === 1);
-  $("rebirth-11").classList.toggle("is-active", currentRebirths === 11);
-  const startPts = currentRebirths === 0 ? 48 : 100 + (currentRebirths - 1) * EXTRA_STAT_PER_REBIRTH;
   const totalLvPts = totalStatPointsFor(c.baseLv, currentRebirths);
   const maxJLHint = jobDef?.maxJobLv ?? 70;
   $("rebirth-hint").textContent = EXPANDED_JOBS.has(c.job)
     ? `擴充職業（不轉生）：Lv.1 起始 48 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP 1.0×、Job 上限 ${maxJLHint}`
     : currentRebirths === 0
       ? `0 轉一般職業：Lv.1 起始 48 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP 1.0×`
-      : currentRebirths === 1
-        ? `1 轉進階職業：Lv.1 起始 100 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25、Job 上限 70`
-        : `${currentRebirths} 轉進階職業：Lv.1 起始 ${format(startPts)} 點（100 + ${currentRebirths - 1}×${EXTRA_STAT_PER_REBIRTH}，目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25`;
+      : `1 轉進階職業：Lv.1 起始 100 點（目前 Lv.${c.baseLv} 共 ${format(totalLvPts)} 點）、基礎 HP／SP ×1.25、Job 上限 70`;
 
   populateJobSelect(currentRebirths, c.job);
   const maxJL = jobDef?.maxJobLv ?? 70;
@@ -8921,7 +8917,6 @@ function setRebirthCount(nextCount) {
 
 $("rebirth-0").onclick = () => setRebirthCount(0);
 $("rebirth-1").onclick = () => setRebirthCount(1);
-$("rebirth-11").onclick = () => setRebirthCount(11);
 $("build-rebirths").onchange = () => setRebirthCount(Number($("build-rebirths").value));
 
 $("build-job").onchange = () => {
