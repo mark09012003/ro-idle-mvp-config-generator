@@ -172,6 +172,7 @@
       ele: held?.element || detail.ele || "",
       unidentifiedName: held?.unidentifiedName || detail.unid || "",
       affix: detail.affix || (held?.affix?.text ? [String(held.affix.text), held.affix.postfix ? 1 : 0] : null),
+      quiverId: Number(detail.quiver || 0) || 0,
       refineable: Boolean(held?.refineable || detail.refineable),
       noSell,
       noTrade,
@@ -458,6 +459,86 @@
     return [];
   }
 
+  function computeRefineInfo(item, meta, snapshot, catalogs) {
+    if (!item || !meta || meta.category !== "equipment" || !meta.refineable || item.unidentified || item.broken) {
+      return null;
+    }
+    const lv = Math.max(0, Math.floor(Number(item.refine) || 0));
+    if (lv >= 10) return { maxed: true, lv };
+    const isWeapon = Boolean(meta.wType || meta.wLv > 0 || (meta.slots || []).includes("weapon"));
+    const safeLimit = isWeapon ? Math.max(4, 8 - Math.min(4, Math.max(1, Number(meta.wLv) || 1))) : 4;
+    const stepsMap = catalogs?.toolsCatalog?.steps || {};
+    const stepList = isWeapon ? (stepsMap[String(meta.wLv || 1)] || null) : (stepsMap.armor || null);
+    const rawStep = Array.isArray(stepList) ? stepList[lv] : null;
+    const step = Array.isArray(rawStep)
+      ? { material: Number(rawStep[0]), materialName: String(rawStep[1]), rate: Number(rawStep[2]), price: Number(rawStep[3]) }
+      : null;
+
+    const inv = Array.isArray(snapshot?.inventory) ? snapshot.inventory : [];
+    const countMat = (id) => inv.filter((i) => Number(i.itemId) === Number(id)).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+    const equippedMap = buildEquippedSlotMap(snapshot);
+    const worn = equippedMap.has(Number(item.uid));
+    const refineTowns = Array.isArray(catalogs?.toolsCatalog?.refineTowns) ? catalogs.toolsCatalog.refineTowns : [];
+    const inRefineTown = refineTowns.length ? refineTowns.includes(String(snapshot?.mapId || "")) : REPAIR_TOWNS.has(String(snapshot?.mapId || ""));
+
+    // Safe refine plan from lv -> safeLimit
+    const safeSteps = [];
+    let safeZeny = 0;
+    const safeMats = new Map();
+    if (Array.isArray(stepList) && lv < safeLimit) {
+      for (let i = lv; i < safeLimit; i += 1) {
+        const s = stepList[i];
+        if (!Array.isArray(s)) break;
+        safeSteps.push({ material: Number(s[0]), materialName: String(s[1]), price: Number(s[3]) });
+        safeZeny += Number(s[3]) || 0;
+        const mId = Number(s[0]);
+        const prev = safeMats.get(mId) || { id: mId, name: String(s[1]), qty: 0 };
+        prev.qty += 1;
+        safeMats.set(mId, prev);
+      }
+    }
+    const zeny = Number(snapshot?.character?.zeny || 0);
+    const canAffordSafe = safeSteps.length > 0 && zeny >= safeZeny
+      && [...safeMats.values()].every((m) => countMat(m.id) >= m.qty);
+
+    // Batch safe-refine identical copies (unequipped, unlocked, same refine/cards/forged)
+    let batchCount = 0;
+    if (!worn && safeSteps.length > 0) {
+      const sigOf = (x) => JSON.stringify([x.itemId, x.refine || 0, x.cards || [], x.forged || null, Boolean(x.bound), x.expiresWallMs || 0]);
+      const targetSig = sigOf(item);
+      batchCount = inv.filter((x) => x && !equippedMap.has(Number(x.uid)) && !x.locked && !x.unidentified && !x.broken && sigOf(x) === targetSig).length;
+    }
+
+    const enrichedMatId = isWeapon ? (meta.wLv >= 3 ? 7620 : 0) : 7619;
+    const enrichedHave = enrichedMatId ? countMat(enrichedMatId) : 0;
+    const hdMatId = isWeapon ? (meta.wLv >= 3 ? 6240 : 0) : 6241;
+    const hdHave = hdMatId ? countMat(hdMatId) : 0;
+    const wsLv = Number(snapshot?.character?.skills?.WS_WEAPONREFINE || 0);
+    const canSkillRefine = isWeapon && wsLv > lv;
+
+    return {
+      maxed: false,
+      lv,
+      isWeapon,
+      safeLimit,
+      worn,
+      inRefineTown,
+      step,
+      stepMatHave: step ? countMat(step.material) : 0,
+      safeSteps,
+      safeZeny,
+      safeMats: [...safeMats.values()],
+      canAffordSafe,
+      batchCount,
+      enrichedMatId,
+      enrichedHave,
+      hdMatId,
+      hdHave,
+      canHd: lv >= safeLimit && hdMatId > 0 && hdHave > 0,
+      canSkillRefine,
+    };
+  }
+
   function filterAndSortInventoryItems(items, {
     category = "all",
     query = "",
@@ -465,7 +546,7 @@
     favOnly = false,
     lockFilter = "all", // "all" | "locked" | "unlocked"
     traitFilter = "all", // "all" | "carded" | "refined" | "unidentified" | "sellable"
-    ruleFilter = "all", // "all" | "autoSell" | "autoStorage" | "supply"
+    ruleFilter = "all", // "all" | "autoSell" | "autoStorage" | "autoDiscard" | "rarePickup" | "supply"
     sortBy = "default", // "default" | "equipped" | "id" | "name" | "qty" | "weight" | "refine"
     guard = null,
     snapshot = null,
@@ -477,7 +558,13 @@
     const supplyIds = collectSupplyItemIds(snapshot?.config);
     const autoSellSet = new Set((snapshot?.config?.autoSell || []).map(Number));
     const autoStorageSet = new Set((snapshot?.config?.autoStorage?.items || []).map(Number));
+    const autoStorageKeepMap = snapshot?.config?.autoStorage?.keep && typeof snapshot.config.autoStorage.keep === "object"
+      ? snapshot.config.autoStorage.keep
+      : {};
     const autoStorageEnabled = Boolean(snapshot?.config?.autoStorage?.enabled);
+    const autoDiscardSet = new Set((snapshot?.config?.autoDiscard || []).map(Number));
+    const rarePickupSet = new Set((snapshot?.config?.rarePickup || []).map(Number));
+    const ignoreDropsSet = new Set((snapshot?.config?.ignoreDrops || []).map(Number));
     const autoSellHeld = snapshot?.autoSellHeld || {};
     const enriched = [];
 
@@ -512,11 +599,20 @@
         if (!sc.ok) continue;
       }
 
-      const isAutoSell = autoSellSet.has(Number(item.itemId)) && !autoSellHeld[uid];
-      const isAutoStorage = autoStorageSet.has(Number(item.itemId));
-      const isSupply = supplyIds.has(Number(item.itemId));
-      if (ruleFilter === "autoSell" && !isAutoSell) continue;
+      const iid = Number(item.itemId);
+      const heldInfo = autoSellHeld[uid] || null;
+      const isAutoSell = autoSellSet.has(iid) && !heldInfo;
+      const isAutoSellHeld = autoSellSet.has(iid) && Boolean(heldInfo);
+      const isAutoStorage = autoStorageSet.has(iid);
+      const autoStorageKeep = Math.max(0, Math.floor(Number(autoStorageKeepMap[String(iid)] || 0)));
+      const isAutoDiscard = autoDiscardSet.has(iid);
+      const isRarePickup = rarePickupSet.has(iid);
+      const isIgnoreDrop = ignoreDropsSet.has(iid);
+      const isSupply = supplyIds.has(iid);
+      if (ruleFilter === "autoSell" && !isAutoSell && !isAutoSellHeld) continue;
       if (ruleFilter === "autoStorage" && !isAutoStorage) continue;
+      if (ruleFilter === "autoDiscard" && !isAutoDiscard) continue;
+      if (ruleFilter === "rarePickup" && !isRarePickup) continue;
       if (ruleFilter === "supply" && !isSupply) continue;
 
       const label = formatInventoryItemLabel(item, catalogs);
@@ -552,8 +648,14 @@
         isStrongLocked,
         isSupply,
         isAutoSell,
+        isAutoSellHeld,
+        heldInfo,
         isAutoStorage,
+        autoStorageKeep,
         autoStorageEnabled,
+        isAutoDiscard,
+        isRarePickup,
+        isIgnoreDrop,
         totalWeight10,
       });
     }
@@ -776,6 +878,7 @@
     getInventoryQuickAction,
     cardMatchesEquipSlotType,
     listCompatibleCardTargets,
+    computeRefineInfo,
     filterAndSortInventoryItems,
     groupInventoryEntries,
     findInventoryPageRoot,
@@ -969,7 +1072,7 @@
           keys: [
             "dropCatalog", "itemDetails", "mailItems",
             "marketSlots", "marketWeights", "marketTowns",
-            "itemSupplyMeta", "itemLabels",
+            "itemSupplyMeta", "itemLabels", "toolsCatalog",
           ],
         });
         if (res?.ok && res.catalogs) {
@@ -1677,18 +1780,42 @@
       t.title = "帳號綁定";
       top.append(t);
     }
-    if (entry.isAutoSell) {
+    if (entry.isAutoSell || entry.isAutoSellHeld) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-warn";
+      t.className = `pq-inv-tag${entry.isAutoSell ? " is-warn" : ""}`;
       t.textContent = "賣";
-      t.title = "已設為回城賣出";
+      t.title = entry.isAutoSellHeld
+        ? `在回城賣清單上（此件受保護不賣：${entry.heldInfo?.reason || "保護"}）`
+        : "已設為回城賣出";
       top.append(t);
     }
     if (entry.isAutoStorage) {
       const t = document.createElement("span");
       t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-ok" : ""}`;
-      t.textContent = "存";
-      t.title = entry.autoStorageEnabled ? "已設為回城自動存倉" : "在存倉清單上（回城存倉尚未啟用）";
+      t.textContent = entry.autoStorageKeep > 0 ? `存·留${entry.autoStorageKeep}` : "存";
+      t.title = entry.autoStorageEnabled
+        ? `已設為回城自動存倉${entry.autoStorageKeep > 0 ? `（身上保留 ${entry.autoStorageKeep} 個）` : ""}`
+        : "在存倉清單上（回城存倉尚未啟用）";
+      top.append(t);
+    }
+    if (entry.isAutoDiscard) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "棄";
+      t.title = "在丟棄清單上（掛機撿到會直接丟掉）";
+      top.append(t);
+    }
+    if (entry.isRarePickup) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-accent";
+      t.textContent = "撿";
+      t.title = "已設為必撿道具";
+      top.append(t);
+    } else if (entry.isIgnoreDrop) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag";
+      t.textContent = "略";
+      t.title = "已設為不撿掉落";
       top.append(t);
     }
     if (entry.isSupply) {
@@ -1794,9 +1921,9 @@
 
     const bl = document.createElement("div");
     bl.className = "pq-inv-tile-bl";
-    if (entry.isAutoSell) {
+    if (entry.isAutoSell || entry.isAutoSellHeld) {
       const t = document.createElement("span");
-      t.className = "pq-inv-tag is-warn";
+      t.className = `pq-inv-tag${entry.isAutoSell ? " is-warn" : ""}`;
       t.textContent = "賣";
       bl.append(t);
     }
@@ -1804,6 +1931,18 @@
       const t = document.createElement("span");
       t.className = `pq-inv-tag${entry.autoStorageEnabled ? " is-ok" : ""}`;
       t.textContent = "存";
+      bl.append(t);
+    }
+    if (entry.isAutoDiscard) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-danger";
+      t.textContent = "棄";
+      bl.append(t);
+    }
+    if (entry.isSupply) {
+      const t = document.createElement("span");
+      t.className = "pq-inv-tag is-accent";
+      t.textContent = "補";
       bl.append(t);
     }
     if (bl.childElementCount) tile.append(bl);
@@ -2005,6 +2144,10 @@
 
     const townMode = autoSell.includes(itemId) ? "sell" : autoStorageItems.includes(itemId) ? "store" : "keep";
     const pickMode = rarePickup.includes(itemId) ? "rare" : ignoreDrops.includes(itemId) ? "ignore" : "normal";
+    const autoDiscard = Array.isArray(cfg.autoDiscard) ? cfg.autoDiscard.map(Number) : [];
+    const inDiscardList = autoDiscard.includes(itemId);
+    const keepMap = cfg.autoStorage?.keep && typeof cfg.autoStorage.keep === "object" ? cfg.autoStorage.keep : {};
+    const curKeep = Math.max(0, Math.floor(Number(keepMap[String(itemId)] || 0)));
 
     const updateSimpleRule = async (patchFn, okLabel) => {
       if (!M) return;
@@ -2031,12 +2174,97 @@
           const stItems = (d.autoStorage?.items || []).filter((x) => Number(x) !== itemId);
           if (val === "sell") d.autoSell.push(itemId);
           else if (val === "store") stItems.push(itemId);
-          d.autoStorage = { ...(d.autoStorage || { enabled: false, threshold: 50 }), items: stItems, enabled: val === "store" ? true : Boolean(d.autoStorage?.enabled && stItems.length > 0) };
+          d.autoStorage = {
+            ...(d.autoStorage || { enabled: false, threshold: 50 }),
+            items: stItems,
+            enabled: val === "store" ? true : Boolean(d.autoStorage?.enabled && stItems.length > 0),
+          };
         }, `已更新「${meta.name}」回城處置：${lbl}`);
       });
       townRow.append(b);
     }
     grid.append(townRow);
+
+    // Auto-storage keep quantity & enable notice
+    if (townMode === "store") {
+      const keepRow = document.createElement("div");
+      keepRow.className = "pq-inv-cfg-row";
+      const kLbl = document.createElement("span");
+      kLbl.className = "pq-inv-cfg-lbl";
+      kLbl.textContent = "存倉保留";
+      const kIn = document.createElement("input");
+      kIn.type = "number"; kIn.min = "0"; kIn.max = "30000"; kIn.className = "pq-inv-num-in";
+      kIn.value = String(curKeep);
+      kIn.disabled = state.busy;
+      const kSave = document.createElement("button");
+      kSave.type = "button"; kSave.className = "pq-inv-mini-pill"; kSave.textContent = "套用保留數";
+      kSave.disabled = state.busy;
+      kSave.addEventListener("click", () => {
+        const v = Math.max(0, Math.min(30000, Math.floor(Number(kIn.value) || 0)));
+        void updateSimpleRule((d) => {
+          const nextKeep = { ...(d.autoStorage?.keep || {}) };
+          if (v > 0) nextKeep[String(itemId)] = v;
+          else delete nextKeep[String(itemId)];
+          d.autoStorage = { ...(d.autoStorage || { enabled: true, threshold: 50, items: [] }), keep: nextKeep };
+        }, v > 0 ? `已設定「${meta.name}」存倉時身上保留 ${v} 個` : `已取消「${meta.name}」存倉保留數`);
+      });
+      keepRow.append(kLbl, document.createTextNode("身上留"), kIn, document.createTextNode("個"), kSave);
+      if (!cfg.autoStorage?.enabled) {
+        const enSt = document.createElement("button");
+        enSt.type = "button"; enSt.className = "pq-inv-mini-pill is-active"; enSt.textContent = "立即開啟回城存倉";
+        enSt.addEventListener("click", () => void updateSimpleRule((d) => {
+          d.autoStorage = { ...(d.autoStorage || { threshold: 50, items: [itemId] }), enabled: true };
+        }, "已開啟回城自動存倉"));
+        keepRow.append(enSt);
+      }
+      grid.append(keepRow);
+    }
+
+    // Equipment allowAutoSell / autoSellHeld controls
+    if (entry.item.sellOk && meta.category === "equipment") {
+      const aRow = document.createElement("div");
+      aRow.className = "pq-inv-cfg-row";
+      const sp = document.createElement("span");
+      sp.className = "pq-inv-inline-note is-danger";
+      sp.textContent = "此件裝備已允許回城賣（回城賣清單有它時會直接賣掉）";
+      const cancelAllow = document.createElement("button");
+      cancelAllow.type = "button"; cancelAllow.className = "pq-inv-mini-pill"; cancelAllow.textContent = "取消允許";
+      cancelAllow.disabled = state.busy;
+      cancelAllow.addEventListener("click", () => void runAction(
+        () => sendCommand({ type: "allowAutoSell", uid: entry.item.uid, allowed: false }, { maxAttempts: 1 }),
+        "已取消此裝備的允許回城賣"
+      ));
+      aRow.append(sp, cancelAllow);
+      grid.append(aRow);
+    } else if (entry.heldInfo) {
+      const aRow = document.createElement("div");
+      aRow.className = "pq-inv-cfg-row";
+      const sp = document.createElement("span");
+      sp.className = "pq-inv-inline-note";
+      sp.textContent = `回城賣不賣此件：${entry.heldInfo.reason}`;
+      aRow.append(sp);
+      if (entry.heldInfo.unlockable) {
+        const allowB = document.createElement("button");
+        allowB.type = "button"; allowB.className = "pq-inv-mini-pill is-danger"; allowB.textContent = "允許回城賣";
+        allowB.disabled = state.busy;
+        allowB.addEventListener("click", () => {
+          state.confirmModal = {
+            title: "允許這件裝備回城賣？",
+            lines: [{ name: entry.label, right: entry.heldInfo.reason }],
+            note: "允許後下次回城將把這件裝備直接賣給商店且無法復原（穿著、上鎖、精煉、插卡的仍不會賣）。",
+            confirmLabel: "確認允許回城賣",
+            danger: true,
+            onConfirm: () => void runAction(
+              () => sendCommand({ type: "allowAutoSell", uid: entry.item.uid, allowed: true }, { maxAttempts: 1 }),
+              "已允許這件裝備回城賣"
+            ),
+          };
+          renderMountedShell();
+        });
+        aRow.append(allowB);
+      }
+      grid.append(aRow);
+    }
 
     const pickRow = document.createElement("div");
     pickRow.className = "pq-inv-cfg-row";
@@ -2060,6 +2288,30 @@
       });
       pickRow.append(b);
     }
+    const discListBtn = document.createElement("button");
+    discListBtn.type = "button";
+    discListBtn.className = `pq-inv-chip${inDiscardList ? " is-danger-on" : ""}`;
+    discListBtn.textContent = inDiscardList ? "移出丟棄清單" : "加入丟棄清單";
+    discListBtn.title = inDiscardList
+      ? "目前在丟棄清單中：掛機中偷到、撿到會直接丟掉（點擊移出）"
+      : "掛機中偷到、撿到這個道具時直接丟掉，不進背包";
+    discListBtn.disabled = state.busy;
+    discListBtn.addEventListener("click", () => {
+      if (inDiscardList) {
+        void updateSimpleRule((d) => {
+          d.autoDiscard = (d.autoDiscard || []).filter((x) => Number(x) !== itemId);
+        }, `已將「${meta.name}」移出丟棄清單`);
+      } else {
+        const risky = meta.category === "card" || (meta.category === "equipment" && meta.cardSlots > 0);
+        if (risky && !window.confirm(`「${meta.name}」是卡片或有洞裝備，加入後掛機撿到會直接丟掉且無法找回，確定加入丟棄清單？`)) return;
+        void updateSimpleRule((d) => {
+          const cur = (d.autoDiscard || []).map(Number);
+          if (!cur.includes(itemId)) cur.push(itemId);
+          d.autoDiscard = cur;
+        }, `已將「${meta.name}」加入丟棄清單`);
+      }
+    });
+    pickRow.append(discListBtn);
     grid.append(pickRow);
 
     // 2. Full Potion Role, Priority Queue & Supply Quick-Config (powered by PQBagItemConfigEnhancer)
@@ -2689,6 +2941,28 @@
       }
     }
 
+    // Arrow -> Make Quiver (every 500 arrows = 1 quiver)
+    if (meta.category === "ammo" && meta.quiverId > 0) {
+      const haveArrows = (snap?.inventory || []).filter((i) => Number(i.itemId) === Number(item.itemId)).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+      const maxQuivers = Math.min(100, Math.floor(haveArrows / 500));
+      const qName = getItemMetaFromCatalog(meta.quiverId, state.catalogs).name;
+      if (maxQuivers >= 1) {
+        const qIn = document.createElement("input");
+        qIn.type = "number"; qIn.className = "pq-inv-num-in"; qIn.min = "1"; qIn.max = String(maxQuivers);
+        qIn.value = String(maxQuivers);
+        qIn.disabled = state.busy || dead;
+        const qBtn = document.createElement("button");
+        qBtn.type = "button"; qBtn.className = "pq-inv-btn";
+        qBtn.textContent = `做成${qName}`;
+        qBtn.disabled = state.busy || dead;
+        qBtn.addEventListener("click", () => {
+          const n = Math.max(1, Math.min(maxQuivers, Math.floor(Number(qIn.value) || 1)));
+          void runAction(() => sendCommand({ type: "makeQuiver", itemId: item.itemId, qty: n }, { maxAttempts: 1 }), `已做成 ${qName} ×${n}`);
+        });
+        primaryRow.append(qIn, qBtn);
+      }
+    }
+
     // Rough Ore Purify (756 -> 984, 757 -> 985)
     const oreRec = ORE_RECIPES.find((r) => r.oreId === Number(item.itemId));
     if (oreRec && !item.locked && item.qty >= 5) {
@@ -2882,7 +3156,154 @@
     }
     scroll.append(actSec);
 
-    // 4. Integrated Hangup / Supply Config Section
+    // 4. Equipment Refine Section (Safe / Batch Safe / NPC / Enriched / HD / Skill Refine)
+    const refInfo = computeRefineInfo(item, meta, snap, state.catalogs);
+    if (refInfo && !refInfo.maxed && refInfo.step) {
+      const rSec = document.createElement("div");
+      rSec.className = "pq-inv-section";
+      const rHd = document.createElement("div");
+      rHd.className = "pq-inv-section-hd";
+      rHd.textContent = `裝備精煉（+${refInfo.lv} → +${refInfo.lv + 1} · 安全上限 +${refInfo.safeLimit}）`;
+      rSec.append(rHd);
+
+      const rMeta = document.createElement("div");
+      rMeta.className = "pq-inv-inline-note";
+      rMeta.textContent = `成功率 ${refInfo.step.rate}% · 費用 ${refInfo.step.price.toLocaleString()} z · ${refInfo.step.materialName} ×1（持有 ${refInfo.stepMatHave}）${refInfo.step.rate < 100 ? " · 失敗會損壞消失" : ""}`;
+      rSec.append(rMeta);
+
+      const rRow = document.createElement("div");
+      rRow.className = "pq-inv-act-row";
+      const safeCostTxt = refInfo.safeSteps.length > 0
+        ? `${refInfo.safeZeny.toLocaleString()} z、${refInfo.safeMats.map((m) => `${m.name}×${m.qty}`).join("、")}`
+        : "";
+
+      if (refInfo.worn && refInfo.inRefineTown) {
+        const goB = document.createElement("button");
+        goB.type = "button"; goB.className = "pq-inv-btn is-primary";
+        goB.textContent = `精煉 +${refInfo.lv + 1}（${refInfo.step.rate}%）`;
+        goB.disabled = state.busy || dead || refInfo.stepMatHave < 1 || Number(snap?.character?.zeny || 0) < refInfo.step.price;
+        goB.addEventListener("click", () => {
+          const doRef = () => void runAction(() => sendCommand({ type: "refine", uid: item.uid }, { maxAttempts: 1 }), `已執行精煉 ${entry.label}`);
+          if (refInfo.step.rate < 100) {
+            state.confirmModal = {
+              title: `確認精煉 +${refInfo.lv} → +${refInfo.lv + 1}`,
+              lines: [{ name: entry.label, right: `成功率 ${refInfo.step.rate}%` }],
+              note: `費用 ${refInfo.step.price.toLocaleString()} z、${refInfo.step.materialName} ×1。超過安全值失敗時裝備（含插卡）會永久消失！`,
+              confirmLabel: "確認精煉",
+              danger: true,
+              onConfirm: doRef,
+            };
+            renderMountedShell();
+          } else {
+            doRef();
+          }
+        });
+        rRow.append(goB);
+
+        if (refInfo.enrichedHave > 0 && refInfo.lv >= refInfo.safeLimit) {
+          const enName = getItemMetaFromCatalog(refInfo.enrichedMatId, state.catalogs).name;
+          const enB = document.createElement("button");
+          enB.type = "button"; enB.className = "pq-inv-btn";
+          enB.textContent = `用${enName}精煉（剩 ${refInfo.enrichedHave}）`;
+          enB.disabled = state.busy || dead;
+          enB.addEventListener("click", () => {
+            state.confirmModal = {
+              title: `確認濃縮精煉 +${refInfo.lv} → +${refInfo.lv + 1}`,
+              lines: [{ name: entry.label, right: `${enName} ×1` }],
+              note: "濃縮礦石可提高成功率，失敗時裝備仍會消失，確定要精煉嗎？",
+              confirmLabel: "確認濃縮精煉",
+              danger: true,
+              onConfirm: () => void runAction(() => sendCommand({ type: "refine", uid: item.uid, enriched: true }, { maxAttempts: 1 }), "已執行濃縮精煉"),
+            };
+            renderMountedShell();
+          });
+          rRow.append(enB);
+        }
+
+        if (refInfo.canHd) {
+          const hdName = getItemMetaFromCatalog(refInfo.hdMatId, state.catalogs).name;
+          const hdB = document.createElement("button");
+          hdB.type = "button"; hdB.className = "pq-inv-btn";
+          hdB.textContent = `用${hdName}精煉（剩 ${refInfo.hdHave}）`;
+          hdB.disabled = state.busy || dead;
+          hdB.addEventListener("click", () => {
+            state.confirmModal = {
+              title: `確認高濃縮精煉 +${refInfo.lv} → +${refInfo.lv + 1}`,
+              lines: [{ name: entry.label, right: `${hdName} ×1` }],
+              note: "高濃縮礦石失敗時裝備不會損壞，只會降級，確定要精煉嗎？",
+              confirmLabel: "確認高濃縮精煉",
+              danger: false,
+              onConfirm: () => void runAction(() => sendCommand({ type: "refine", uid: item.uid, hd: true }, { maxAttempts: 1 }), "已執行高濃縮精煉"),
+            };
+            renderMountedShell();
+          });
+          rRow.append(hdB);
+        }
+      }
+
+      if (refInfo.inRefineTown && refInfo.safeSteps.length > 0) {
+        const safeB = document.createElement("button");
+        safeB.type = "button"; safeB.className = "pq-inv-btn is-primary";
+        safeB.textContent = `一鍵安全精煉至 +${refInfo.safeLimit}`;
+        safeB.title = safeCostTxt;
+        safeB.disabled = state.busy || dead || !refInfo.canAffordSafe;
+        safeB.addEventListener("click", () => void runAction(
+          () => sendCommand({ type: "refineSafe", uid: item.uid }, { maxAttempts: 1 }),
+          `已安全精煉至 +${refInfo.safeLimit}`
+        ));
+        rRow.append(safeB);
+
+        if (refInfo.batchCount >= 2) {
+          const batchB = document.createElement("button");
+          batchB.type = "button"; batchB.className = "pq-inv-btn";
+          batchB.textContent = `批次安全精煉（${refInfo.batchCount} 件）`;
+          batchB.disabled = state.busy || dead || !refInfo.canAffordSafe;
+          batchB.addEventListener("click", () => {
+            state.confirmModal = {
+              title: `批次安全精煉至 +${refInfo.safeLimit}`,
+              lines: [{ name: `${entry.label} ×${refInfo.batchCount} 件`, right: "100% 成功" }],
+              note: `單件費用 ${safeCostTxt}；材料或 Zeny 不足時會在最後一件停下，已上鎖的會自動略過。`,
+              confirmLabel: `確認精煉 ${refInfo.batchCount} 件`,
+              danger: false,
+              onConfirm: () => void runAction(() => sendCommand({ type: "refineSafeBatch", uid: item.uid }, { maxAttempts: 1 }), "已完成批次安全精煉"),
+            };
+            renderMountedShell();
+          });
+          rRow.append(batchB);
+        }
+      }
+
+      if (refInfo.canSkillRefine) {
+        const skB = document.createElement("button");
+        skB.type = "button"; skB.className = "pq-inv-btn";
+        skB.textContent = `神工匠武器精練 +${refInfo.lv + 1}`;
+        skB.disabled = state.busy || dead || refInfo.stepMatHave < 1;
+        skB.addEventListener("click", () => {
+          state.confirmModal = {
+            title: `確認神工匠武器精練 +${refInfo.lv} → +${refInfo.lv + 1}`,
+            lines: [{ name: entry.label, right: `${refInfo.step.materialName} ×1 · SP 5` }],
+            note: "超過安全值時失敗武器會損壞消失，確定要精練嗎？",
+            confirmLabel: "確認技能精練",
+            danger: refInfo.lv >= refInfo.safeLimit,
+            onConfirm: () => void runAction(() => sendCommand({ type: "refine", uid: item.uid, skill: true }, { maxAttempts: 1 }), "已執行神工匠武器精練"),
+          };
+          renderMountedShell();
+        });
+        rRow.append(skB);
+      }
+
+      if (rRow.childElementCount) {
+        rSec.append(rRow);
+      } else if (!refInfo.inRefineTown) {
+        const note = document.createElement("div");
+        note.className = "pq-inv-inline-note";
+        note.textContent = "目前所在位置無精煉服務（請回普隆德拉、夢羅克、斐揚、艾爾貝塔等城鎮）。";
+        rSec.append(note);
+      }
+      scroll.append(rSec);
+    }
+
+    // 5. Integrated Hangup / Supply Config Section
     renderIntegratedConfigSection(scroll, entry);
   }
 
@@ -3268,6 +3689,14 @@
         state.ruleFilter = state.ruleFilter === "autoStorage" ? "all" : "autoStorage";
         renderMountedShell();
       }),
+      mkChip("丟棄清單", state.ruleFilter === "autoDiscard", () => {
+        state.ruleFilter = state.ruleFilter === "autoDiscard" ? "all" : "autoDiscard";
+        renderMountedShell();
+      }),
+      mkChip("補給", state.ruleFilter === "supply", () => {
+        state.ruleFilter = state.ruleFilter === "supply" ? "all" : "supply";
+        renderMountedShell();
+      }),
       mkChip("同名分組", state.groupByName, () => {
         state.groupByName = !state.groupByName;
         writeLs(LS_GROUP_BY_NAME, state.groupByName ? "1" : "0");
@@ -3492,7 +3921,41 @@
         renderMountedShell();
       });
 
-      acts.append(lockB, unlockB, discB, sellB);
+      const setBatchRule = (ruleKind) => {
+        const M = root.QuickConfigModel;
+        if (!M || !snap?.config || !pickedEntries.length) return;
+        const ids = [...new Set(pickedEntries.map((e) => Number(e.item.itemId)))];
+        const draft = M.clone(M.ensureDraftShape(snap.config));
+        draft.autoSell = (draft.autoSell || []).filter((x) => !ids.includes(Number(x)));
+        const stItems = (draft.autoStorage?.items || []).filter((x) => !ids.includes(Number(x)));
+        if (ruleKind === "sell") {
+          for (const id of ids) {
+            const m = getItemMetaFromCatalog(id, state.catalogs);
+            if (!m.noSell) draft.autoSell.push(id);
+          }
+        } else if (ruleKind === "store") {
+          for (const id of ids) stItems.push(id);
+        }
+        draft.autoStorage = {
+          ...(draft.autoStorage || { enabled: false, threshold: 50 }),
+          items: stItems,
+          enabled: ruleKind === "store" ? true : Boolean(draft.autoStorage?.enabled && stItems.length > 0),
+        };
+        const lbl = ruleKind === "store" ? "自動存倉" : "回城賣";
+        void runAction(() => sendCommand({ type: "updateConfig", config: draft }), `已將 ${ids.length} 種道具設為${lbl}`);
+      };
+
+      const batchStoreB = document.createElement("button");
+      batchStoreB.type = "button"; batchStoreB.className = "pq-inv-btn"; batchStoreB.textContent = "批次設存倉";
+      batchStoreB.disabled = state.busy || pickedEntries.length === 0;
+      batchStoreB.addEventListener("click", () => setBatchRule("store"));
+
+      const batchSellRuleB = document.createElement("button");
+      batchSellRuleB.type = "button"; batchSellRuleB.className = "pq-inv-btn"; batchSellRuleB.textContent = "批次設回城賣";
+      batchSellRuleB.disabled = state.busy || pickedEntries.length === 0;
+      batchSellRuleB.addEventListener("click", () => setBatchRule("sell"));
+
+      acts.append(batchStoreB, batchSellRuleB, lockB, unlockB, discB, sellB);
       foot.append(metaEl, acts);
       itemsPane.append(foot);
     }

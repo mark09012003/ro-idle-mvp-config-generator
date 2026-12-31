@@ -121,8 +121,8 @@ const userscript = `// ==UserScript==
 
     const IDB_CACHE_NAME = "pq-tm-bag-item-cache";
     const IDB_CACHE_STORE = "kv";
-    const IDB_CACHE_KEY = "catalogs_v14";
-    const CATALOG_SCHEMA_VERSION = 14;
+    const IDB_CACHE_KEY = "catalogs_v15";
+    const CATALOG_SCHEMA_VERSION = 15;
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\\/(?:item|monster|skill|map)\\/|client\\/backdrop\\/map\\/|avatar\\/manifest\\.json)/;
 
@@ -374,6 +374,7 @@ const userscript = `// ==UserScript==
           marketTowns: built.marketTowns,
           itemSupplyMeta: built.itemSupplyMeta,
           itemLabels: built.itemLabels,
+          toolsCatalog: built.toolsCatalog,
         };
         memoryCache = {
           schemaVersion: CATALOG_SCHEMA_VERSION,

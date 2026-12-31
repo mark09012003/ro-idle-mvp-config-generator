@@ -201,3 +201,44 @@ test("formatInventoryItemLabel renders authentic RO card-affixed and forged equi
     "+5 二級強悍 火屬性 短劍（鐵匠A製作）"
   );
 });
+
+test("computeRefineInfo calculates safe refine plans, batch copies, and town/skill refine eligibility", () => {
+  const catalogsWithRefine = {
+    ...mockCatalogs,
+    toolsCatalog: {
+      refineTowns: ["prontera"],
+      steps: {
+        "1": Array.from({ length: 10 }, (_, i) => [1010, "強化武器金屬-級數一", i < 7 ? 100 : 60, 50]),
+        armor: Array.from({ length: 10 }, (_, i) => [985, "鋁", i < 4 ? 100 : 60, 2000]),
+      },
+    },
+  };
+  const snap = {
+    mapId: "prontera",
+    character: { zeny: 50000, skills: { WS_WEAPONREFINE: 5 } },
+    equipment: { weapon: 10 },
+    inventory: [
+      { uid: 10, itemId: 1201, qty: 1, refine: 4 },
+      { uid: 11, itemId: 1201, qty: 1, refine: 0 },
+      { uid: 12, itemId: 1201, qty: 1, refine: 0 },
+      { uid: 13, itemId: 1010, qty: 20 },
+    ],
+  };
+  const daggerMeta = INV.getItemMetaFromCatalog(1201, catalogsWithRefine);
+
+  // Unequipped +0 Lv.1 weapon has safe limit +7 and 2 identical batch copies
+  const unequippedInfo = INV.computeRefineInfo(snap.inventory[1], daggerMeta, snap, catalogsWithRefine);
+  assert.equal(unequippedInfo.safeLimit, 7);
+  assert.equal(unequippedInfo.worn, false);
+  assert.equal(unequippedInfo.safeSteps.length, 7);
+  assert.equal(unequippedInfo.canAffordSafe, true);
+  assert.equal(unequippedInfo.batchCount, 2);
+  assert.equal(unequippedInfo.canSkillRefine, true);
+
+  // Equipped +4 Lv.1 weapon
+  const wornInfo = INV.computeRefineInfo(snap.inventory[0], daggerMeta, snap, catalogsWithRefine);
+  assert.equal(wornInfo.worn, true);
+  assert.equal(wornInfo.inRefineTown, true);
+  assert.equal(wornInfo.safeSteps.length, 3);
+  assert.equal(wornInfo.canSkillRefine, true);
+});

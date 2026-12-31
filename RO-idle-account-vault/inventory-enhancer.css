@@ -369,7 +369,8 @@ html.night .pq-inv-shell {
 }
 
 .pq-inv-mini-pill.is-danger,
-.pq-inv-mini-pill.is-danger-on {
+.pq-inv-mini-pill.is-danger-on,
+.pq-inv-chip.is-danger-on {
   border-color: var(--pq-inv-danger-bd);
   background: var(--pq-inv-danger-bg);
   color: var(--pq-inv-danger);

@@ -1063,6 +1063,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
