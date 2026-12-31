@@ -1,63 +1,388 @@
-[data-pq-store-hidden], .pq-store[hidden] { display: none !important; }
-fieldset.pq-store {
+/* PQ小助手：商店與 NPC 頁面強化樣式（比照倉庫／攤位／背包的統一 Classic／夜間設計語言，零表情符號） */
+
+[data-pq-store-hidden],
+.pq-store[hidden],
+.pq-sh-native-balance-hidden,
+.pq-sh-item-id-hidden,
+nav.pq-store-native-hidden {
+  display: none !important;
+}
+
+/* ── Unified Design Tokens (exact match with Storage / Backpack / Vending) ── */
+.pq-sh-header,
+.pq-sh-restore-bar,
+.pq-shop-layout {
+  --pq-sh-bg: var(--face, #ece9d8);
+  --pq-sh-bg2: var(--face-2, #f5f3ea);
+  --pq-sh-inset: var(--sunken-bg, rgba(128, 128, 128, 0.08));
+  --pq-sh-border: var(--edge-mid, #aca899);
+  --pq-sh-border-soft: rgba(128, 128, 128, 0.28);
+  --pq-sh-text: var(--text, #1b1b1b);
+  --pq-sh-dim: var(--text-dim, #575757);
+  --pq-sh-accent: var(--accent, #2b5b9e);
+  --pq-sh-accent-bg: color-mix(in srgb, var(--accent, #2b5b9e) 12%, transparent);
+  --pq-sh-accent-bd: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));
+  --pq-sh-tab-on: var(--tab-on, #d4d0c8);
+  --pq-sh-ok: #1f6f43;
+  --pq-sh-ok-bg: rgba(31, 111, 67, 0.1);
+  --pq-sh-ok-bd: rgba(31, 111, 67, 0.42);
+  --pq-sh-warn: #8a5300;
+  --pq-sh-warn-bg: rgba(184, 134, 11, 0.12);
+  --pq-sh-warn-bd: rgba(184, 134, 11, 0.45);
+  --pq-sh-danger: var(--danger, #a61d1d);
+  --pq-sh-danger-bg: rgba(185, 28, 28, 0.1);
+  --pq-sh-danger-bd: rgba(185, 28, 28, 0.42);
+  --pq-sh-hover: color-mix(in srgb, var(--accent, #2b5b9e) 8%, var(--face-2, #f5f3ea));
+  --pq-sh-picked: color-mix(in srgb, var(--accent, #2b5b9e) 16%, var(--face, #ece9d8));
+
+  color: var(--pq-sh-text);
+  font-size: 12px;
+  line-height: 1.38;
+  box-sizing: border-box;
+}
+
+html.night .pq-sh-header,
+html.night .pq-sh-restore-bar,
+html.night .pq-shop-layout {
+  --pq-sh-bg: var(--face, #1e222b);
+  --pq-sh-bg2: var(--face-2, #252a35);
+  --pq-sh-inset: rgba(8, 11, 18, 0.42);
+  --pq-sh-border: var(--edge-mid, #444d63);
+  --pq-sh-border-soft: rgba(148, 163, 184, 0.2);
+  --pq-sh-text: var(--text, #dde2ec);
+  --pq-sh-dim: var(--text-dim, #98a0b3);
+  --pq-sh-accent: var(--accent, #8ab4f8);
+  --pq-sh-tab-on: var(--tab-on, #313847);
+  --pq-sh-ok: #5ec28f;
+  --pq-sh-ok-bg: rgba(94, 194, 143, 0.12);
+  --pq-sh-ok-bd: rgba(94, 194, 143, 0.38);
+  --pq-sh-warn: #e2b053;
+  --pq-sh-warn-bg: rgba(226, 176, 83, 0.12);
+  --pq-sh-warn-bd: rgba(226, 176, 83, 0.38);
+  --pq-sh-danger: var(--danger, #e57373);
+  --pq-sh-danger-bg: rgba(229, 115, 115, 0.13);
+  --pq-sh-danger-bd: rgba(229, 115, 115, 0.42);
+  --pq-sh-hover: rgba(255, 255, 255, 0.05);
+  --pq-sh-picked: rgba(138, 180, 248, 0.16);
+}
+
+.pq-sh-header *,
+.pq-sh-restore-bar *,
+.pq-store * {
+  box-sizing: border-box;
+}
+
+/* ── Unified Top Header Bar & Restore Bar ── */
+.pq-sh-header,
+.pq-sh-restore-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 8px;
+  padding: 5px 8px;
+  margin: 0;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 3px;
+  background: var(--pq-sh-bg);
+}
+
+.pq-sh-header[hidden],
+.pq-sh-restore-bar[hidden] {
+  display: none !important;
+}
+
+.pq-sh-head-l,
+.pq-sh-head-r,
+.pq-sh-meters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.pq-sh-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--pq-sh-text);
+}
+
+.pq-sh-restore-note {
+  font-size: 11.5px;
+  color: var(--pq-sh-dim);
+}
+
+/* Prominent Gold Zeny Pill (exact match with Backpack, same font size) */
+.pq-sh-zeny-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 3px;
+  border: 1px solid var(--pq-sh-warn-bd);
+  background: var(--pq-sh-warn-bg);
+  color: #9c5f00;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pq-sh-zeny-badge b {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.pq-sh-zeny-lbl,
+.pq-sh-zeny-unit {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+html.night .pq-sh-zeny-badge {
+  color: #f3c95b;
+  border-color: rgba(243, 201, 91, 0.45);
+  background: rgba(243, 201, 91, 0.14);
+}
+
+/* Compact Status Pills (Discount / Overcharge) */
+.pq-sh-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  height: 20px;
+  border-radius: 3px;
+  border: 1px solid var(--pq-sh-border);
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-dim);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pq-sh-pill-badge.is-ok {
+  border-color: var(--pq-sh-ok-bd);
+  background: var(--pq-sh-ok-bg);
+  color: var(--pq-sh-ok);
+}
+
+.pq-sh-pill-badge.is-warn {
+  border-color: var(--pq-sh-warn-bd);
+  background: var(--pq-sh-warn-bg);
+  color: var(--pq-sh-warn);
+}
+
+/* Weight Progress Meter (exact match with Storage / Backpack) */
+.pq-sh-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 145px;
+}
+
+.pq-sh-meter-lbl {
+  font-size: 10.5px;
+  color: var(--pq-sh-dim);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.pq-sh-meter-lbl.is-warn {
+  color: var(--pq-sh-warn);
+  font-weight: 600;
+}
+
+.pq-sh-meter-lbl.is-danger {
+  color: var(--pq-sh-danger);
+  font-weight: 700;
+}
+
+.pq-sh-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--pq-sh-inset);
+  border: 1px solid var(--pq-sh-border);
+  overflow: hidden;
+}
+
+.pq-sh-bar-fill {
+  height: 100%;
+  background: var(--pq-sh-accent);
+  transition: width 120ms ease;
+}
+
+.pq-sh-bar-fill.is-warn {
+  background: var(--pq-sh-warn);
+}
+
+.pq-sh-bar-fill.is-danger {
+  background: var(--pq-sh-danger);
+}
+
+/* Unified Flat Buttons & Segmented Switch */
+.pq-sh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 2px;
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pq-sh-btn.is-primary {
+  border-color: var(--pq-sh-accent-bd);
+  background: var(--pq-sh-picked);
+  color: var(--pq-sh-accent);
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-sh-btn:enabled:hover {
+    background: var(--pq-sh-hover);
+    border-color: var(--pq-sh-accent-bd);
+  }
+}
+
+.pq-sh-seg {
+  display: inline-flex;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--pq-sh-bg2);
+}
+
+.pq-sh-seg[hidden] {
+  display: none !important;
+}
+
+.pq-sh-seg-btn {
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--pq-sh-dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pq-sh-seg-btn + .pq-sh-seg-btn {
+  border-left: 1px solid var(--pq-sh-border);
+}
+
+.pq-sh-seg-btn[aria-pressed="true"] {
+  background: var(--pq-sh-picked);
+  color: var(--pq-sh-accent);
+  font-weight: 700;
+}
+
+/* ── Sidebar / Navigation Panel (replaces old beveled fieldset.pq-store) ── */
+.pq-store {
   min-width: 0;
   margin: 0;
-  padding: 6px 8px 10px;
-  color: var(--text, inherit);
+  padding: 6px;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 3px;
+  background: var(--pq-sh-bg);
+  color: var(--pq-sh-text);
   font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
+
 .pq-store-bar {
   display: flex;
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-}
-.pq-store-title {
-  font-size: 13px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-.pq-store-bar .pq-store-link:last-child { margin-left: auto; }
-.pq-store-back {
-  font-weight: 600;
-  padding-inline: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--pq-sh-border-soft);
 }
 
-/* Unified top-level section tabs (通用商人 / 城鎮商店 / NPC 服務) */
+.pq-store-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pq-sh-text);
+  overflow-wrap: anywhere;
+}
+
+.pq-store-back {
+  height: 24px;
+  padding: 0 8px;
+  font-weight: 700;
+}
+
+/* Top-level UI2 section tabs (通用商人 / 城鎮商店 / NPC 服務) */
 .pq-store-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin: 8px 0 6px;
+  gap: 3px;
   padding: 3px;
-  background: var(--face-2, rgba(127, 145, 173, 0.12));
-  border: 1px solid var(--edge-mid, #b6becb);
+  background: var(--pq-sh-inset);
+  border: 1px solid var(--pq-sh-border);
   border-radius: 3px;
 }
+
 .pq-store .pq-store-tab {
   min-width: 0;
-  min-height: 30px;
+  min-height: 26px;
   height: auto;
   margin: 0;
-  padding: 4px 6px;
-  font-size: 12px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--pq-sh-dim);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
   text-align: center;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
+
 .pq-store .pq-store-tab[aria-current="page"] {
+  background: var(--pq-sh-picked);
+  border-color: var(--pq-sh-accent-bd);
+  color: var(--pq-sh-accent);
   font-weight: 700;
 }
 
-/* Mobile portal cards for square landing (預設不進入通用商店) */
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-store .pq-store-tab:not([aria-current="page"]):hover {
+    background: var(--pq-sh-hover);
+    color: var(--pq-sh-text);
+  }
+}
+
+/* Mobile portal cards (預設不進入通用商店) */
 .pq-store-portal-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 7px;
-  margin-top: 8px;
+  gap: 6px;
 }
+
 .pq-store .pq-store-portal {
   display: flex;
   flex-direction: column;
@@ -65,73 +390,93 @@ fieldset.pq-store {
   justify-content: center;
   gap: 2px;
   width: 100%;
-  min-height: 50px;
+  min-height: 48px;
   height: auto;
   margin: 0;
-  padding: 9px 12px;
+  padding: 8px 10px;
   text-align: left;
+  border: 1px solid var(--pq-sh-border);
+  border-left: 3px solid var(--pq-sh-accent);
   border-radius: 3px;
-  border-left: 3px solid var(--title-3, var(--edge-dark, #7084a1));
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-text);
+  font-family: inherit;
+  cursor: pointer;
 }
+
 .pq-store-portal-name {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   line-height: 1.3;
+  color: var(--pq-sh-text);
 }
+
 .pq-store-portal-hint {
   font-size: 11px;
   font-weight: 400;
-  color: var(--text-dim, #68758b);
+  color: var(--pq-sh-dim);
   line-height: 1.35;
 }
 
-/* Quick merchant/NPC filter input */
+/* Quick merchant / NPC filter input (IME-safe) */
 .pq-store-filter {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 8px 0 4px;
 }
+
 .pq-store-filter-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
-  padding: 2px 8px;
-  font-size: 12px;
-  box-sizing: border-box;
+  height: 25px;
+  padding: 2px 7px;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 2px;
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
 }
+
+.pq-store-filter-input:focus {
+  border-color: var(--pq-sh-accent-bd);
+}
+
 .pq-store .pq-store-filter-clear {
   flex: 0 0 auto;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
+  width: 24px;
+  min-width: 24px;
+  height: 25px;
   padding: 0;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1;
 }
+
 .pq-store-empty {
   padding: 14px 8px;
   text-align: center;
-  color: var(--text-dim, #68758b);
-  font-size: 12px;
+  color: var(--pq-sh-dim);
+  font-size: 11.5px;
 }
 
-/* Categorized merchant sections & uniform aligned button grids */
+/* Categorized merchant sections & crisp flat merchant buttons */
 .pq-store-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 6px;
 }
+
 .pq-store-section {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 6px 7px 7px;
-  background: var(--face-2, rgba(127, 145, 173, 0.08));
-  border: 1px solid var(--edge-mid, rgba(127, 145, 173, 0.35));
+  gap: 4px;
+  padding: 5px 6px 6px;
+  background: var(--pq-sh-bg2);
+  border: 1px solid var(--pq-sh-border-soft);
   border-radius: 3px;
 }
+
 .pq-store-category {
   display: flex;
   align-items: center;
@@ -139,253 +484,444 @@ fieldset.pq-store {
   gap: 6px;
   margin: 0;
   padding: 0 1px 3px;
-  border-bottom: 1px solid var(--edge-mid, rgba(127, 145, 173, 0.28));
-  font-size: 11.5px;
+  border-bottom: 1px solid var(--pq-sh-border-soft);
+  font-size: 11px;
   font-weight: 700;
-  color: var(--text-dim, inherit);
+  color: var(--pq-sh-dim);
 }
+
 .pq-store-count {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   padding: 0 5px;
-  border-radius: 999px;
-  background: var(--face, rgba(127, 145, 173, 0.14));
-  border: 1px solid var(--edge-mid, rgba(127, 145, 173, 0.35));
-  color: var(--text-dim, inherit);
+  border-radius: 2px;
+  background: var(--pq-sh-inset);
+  border: 1px solid var(--pq-sh-border-soft);
+  color: var(--pq-sh-dim);
   font-variant-numeric: tabular-nums;
 }
+
 .pq-store-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
+  gap: 4px;
 }
+
 @media (max-width: 320px) {
-  .pq-store-grid { grid-template-columns: minmax(0, 1fr); }
+  .pq-store-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
+
 @media (min-width: 520px) {
-  .pq-store-grid { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
+  .pq-store-grid {
+    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  }
 }
+
 .pq-store .pq-store-merchant {
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 30px;
+  min-height: 28px;
   height: auto;
   margin: 0;
-  padding: 6px 8px;
+  padding: 4px 7px;
+  border: 1px solid var(--pq-sh-border-soft);
+  border-left: 2px solid var(--pq-sh-border);
+  border-radius: 2px;
+  background: var(--pq-sh-bg);
+  color: var(--pq-sh-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
   justify-content: flex-start;
   line-height: 1.3;
-  border-radius: 4px;
-  border-left: 2px solid var(--edge-dark, #7084a1);
-}
-.pq-store .pq-store-merchant[aria-current="page"] {
-  font-weight: 700;
-  border-left-width: 3px;
+  cursor: pointer;
 }
 
-nav.pq-store-native-hidden { display: none !important; }
+.pq-store .pq-store-merchant[aria-current="page"] {
+  background: var(--pq-sh-picked);
+  border-color: var(--pq-sh-accent-bd);
+  border-left: 3px solid var(--pq-sh-accent);
+  color: var(--pq-sh-accent);
+  font-weight: 700;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-store .pq-store-merchant:not([aria-current="page"]):hover {
+    background: var(--pq-sh-hover);
+    border-color: var(--pq-sh-border);
+  }
+}
+
+/* ── Desktop 2-Pane Workspace Layout (Fixed Max Height + Independent Scroll) ── */
 .pq-store-wide {
   display: grid !important;
-  grid-template-columns: 188px minmax(0, 1fr);
-  grid-template-rows: repeat(5, max-content);
-  gap: 0 8px;
-  align-items: start;
-  align-content: start;
+  grid-template-columns: 204px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 5px 6px !important;
+  align-items: stretch;
+  align-content: stretch;
   box-sizing: border-box;
-  max-height: var(--pq-height, 85dvh);
-  overflow: auto;
+  height: var(--pq-height, calc(100dvh - 88px));
+  max-height: var(--pq-height, calc(100dvh - 88px));
+  min-height: 320px;
+  overflow: hidden;
   padding-block: 0;
 }
-.pq-store-wide > :not(.pq-store) { grid-column: 2; min-width: 0; }
+
+/* Classic mode: .pq-sh-header is a direct child of root, spanning full top width */
+.pq-store-wide > .pq-sh-header {
+  grid-area: 1 / 1 / 2 / -1;
+}
+
+/* When .pq-sh-header lives outside root (UI2), root only needs 1 content row */
+.pq-store-wide:not(:has(> .pq-sh-header)) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .pq-store-wide > .pq-store {
   grid-column: 1;
+  grid-row: 2;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.pq-store-wide:not(:has(> .pq-sh-header)) > .pq-store {
+  grid-row: 1;
+}
+
+.pq-store-wide > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.pq-store-wide:not(:has(> .pq-sh-header)) > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {
+  grid-row: 1;
+}
+
+/* When UI2 town/square has multiple non-hidden siblings in column 2, stack them cleanly inside a single scrolling grid */
+.pq-store-wide.pq-store-multi-right {
+  grid-template-rows: repeat(5, max-content);
+  overflow-y: auto;
+}
+
+.pq-store-wide.pq-store-multi-right > .pq-store {
   grid-row: 1 / -1;
   position: sticky;
   top: 0;
-  max-height: var(--pq-height, 85dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
-  box-sizing: border-box;
-  padding-top: 0;
+  max-height: var(--pq-height, calc(100dvh - 88px));
 }
-.pq-store-wide:has(> .pq-shop-balance) {
-  grid-template-rows: auto minmax(0, 1fr);
-  height: var(--pq-height, 85dvh);
-  overflow: hidden;
+
+.pq-store-wide.pq-store-multi-right > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar):not(.pq-sh-native-balance-hidden) {
+  grid-row: auto;
+  overflow: visible;
 }
-.pq-store-wide > p.pq-shop-balance { grid-area: 1 / 1 / 2 / -1; }
-.pq-store-wide:has(> .pq-shop-balance) > :is(.pq-store, fieldset.xp-group) {
-  grid-row: 2;
-  position: relative;
-  top: auto;
-  min-height: 0;
-  max-height: none;
-  align-self: stretch;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.pq-store-wide > fieldset.xp-group:not(.pq-store) > legend.legend { top: 0 !important; }
-.pq-shop-balance .pq-shop-original { float: right; margin-inline-start: 8px; }
+
 .pq-store-wide .pq-store-tabs {
   grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-  margin: 4px 0 6px;
+  gap: 2px;
 }
+
 .pq-store-wide .pq-store-tab {
-  min-height: 26px;
-  padding: 3px 6px;
+  min-height: 24px;
+  padding: 3px 7px;
   text-align: left;
   justify-content: flex-start;
 }
+
 .pq-store-wide .pq-store-section {
-  padding: 5px 5px 6px;
-  gap: 4px;
-}
-.pq-store-wide .pq-store-grid {
-  grid-template-columns: minmax(0, 1fr);
+  padding: 4px 5px 5px;
   gap: 3px;
 }
-.pq-store-wide .pq-store-merchant {
-  min-height: 28px;
-  padding: 4px 7px;
-}
-.pq-store-wide .pq-store-bar { margin-bottom: 4px; }
 
-/* Keep the original balance and active shop caption visible while scrolling. */
-.pq-shop-balance {
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  background: var(--face, #fff);
-  padding-block: 5px;
-  margin: 0;
+.pq-store-wide .pq-store-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
 }
+
+.pq-store-wide .pq-store-merchant {
+  min-height: 25px;
+  padding: 3px 7px;
+}
+
+/* ── Clean Flat Right Content Pane (Active Shop / NPC Panel) ── */
+.pq-shop-layout > fieldset.xp-group:not(.pq-store) {
+  margin: 0 !important;
+  padding: 0 8px 8px !important;
+  border: 1px solid var(--pq-sh-border) !important;
+  border-radius: 3px !important;
+  background: var(--pq-sh-bg) !important;
+  box-shadow: none !important;
+}
+
 .pq-shop-layout > fieldset.xp-group:not(.pq-store) > legend.legend {
   position: sticky;
-  top: var(--pq-shop-offset, 0px);
+  top: 0;
   z-index: 5;
+  display: block;
+  width: calc(100% + 16px);
+  margin: 0 -8px 6px !important;
+  padding: 5px 8px !important;
+  float: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--pq-sh-border) !important;
+  border-radius: 2px 2px 0 0 !important;
+  background: var(--pq-sh-bg2) !important;
+  color: var(--pq-sh-text) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  box-shadow: none !important;
 }
 
-.pq-shop-folded { display: none !important; }
-.pq-shop-layout .pq-shop-name { cursor: pointer; }
-@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
-  .pq-shop-layout .pq-shop-name:is(:hover, :focus-visible) { text-decoration: underline dotted; text-underline-offset: 3px; }
+/* Clean Town-Wide Search Bar inside 城鎮商店 (no longer hidden!) */
+.pq-shop-layout label.pq-sh-town-search {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px !important;
+  padding: 4px 6px;
+  border: 1px solid var(--pq-sh-border-soft);
+  border-radius: 3px;
+  background: var(--pq-sh-bg2);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pq-sh-dim);
 }
-.pq-shop-layout .pq-shop-name .whitespace-pre-line { cursor: text; display: flow-root; }
-.pq-shop-layout table:has(.pq-buy-count) th:last-child { width: 270px; }
+
+.pq-shop-layout label.pq-sh-town-search input[type="search"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  margin: 0 !important;
+  padding: 2px 7px;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 2px;
+  background: var(--pq-sh-bg);
+  color: var(--pq-sh-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.pq-shop-layout label.pq-sh-town-search input[type="search"]:focus {
+  border-color: var(--pq-sh-accent-bd);
+}
+
+.pq-shop-layout > fieldset.xp-group:not(.pq-store) h4 {
+  margin: 8px 0 4px;
+  padding: 2px 6px;
+  border-left: 3px solid var(--pq-sh-accent);
+  background: var(--pq-sh-bg2);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--pq-sh-text);
+}
+
+/* ── Product Rows: Collapsible Description & Interactive Buy Controls ── */
+.pq-shop-folded {
+  display: none !important;
+}
+
+.pq-shop-layout .pq-shop-name {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-shop-layout .pq-shop-name:is(:hover, :focus-visible) {
+    color: var(--pq-sh-accent);
+  }
+}
+
+.pq-shop-layout .pq-shop-name .whitespace-pre-line {
+  cursor: text;
+  display: flow-root;
+  color: var(--pq-sh-dim);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  padding: 5px 7px;
+  margin-top: 4px;
+  border-radius: 2px;
+  border-left: 2px solid var(--pq-sh-border);
+  background: var(--pq-sh-inset);
+}
+
+/* Quantity Stepper, Quick Presets (10 / 100 / 50%) & Buy Button */
 .pq-shop-layout :is(td, div):has(> .pq-buy-count) {
   white-space: nowrap;
   vertical-align: middle;
   text-align: right;
-  padding-block: 4px;
+  padding-block: 3px;
 }
+
 .pq-shop-layout :is(td, div):has(> .pq-buy-count) > div {
   white-space: normal;
   margin-top: 2px;
-  line-height: 1.35;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--pq-sh-dim);
 }
-.pq-shop-layout button.xp-btn.pq-buy-step,
+
+.pq-shop-layout button.pq-buy-step,
+.pq-shop-layout button.pq-buy-preset,
 .pq-shop-layout input.pq-buy-count,
-.pq-shop-layout .pq-buy-step + button.xp-btn {
+.pq-shop-layout .pq-buy-btn {
   box-sizing: border-box;
-  height: 24px;
-  min-height: 24px;
+  height: 22px;
+  min-height: 22px;
   line-height: 1.2;
   vertical-align: middle;
   margin: 0;
-  padding: 0 3px;
-  font-size: 12px;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 2px;
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  box-shadow: none;
 }
-.pq-shop-layout button.xp-btn.pq-buy-step {
-  width: 24px;
-  min-width: 24px;
+
+.pq-shop-layout button.pq-buy-step {
+  width: 22px;
+  min-width: 22px;
+  padding: 0;
   font-size: 13px;
   line-height: 1;
+  cursor: pointer;
 }
+
+.pq-shop-layout button.pq-buy-preset {
+  padding: 0 5px;
+  min-width: 22px;
+  font-size: 10.5px;
+  color: var(--pq-sh-dim);
+  cursor: pointer;
+}
+
+.pq-shop-layout button.pq-buy-preset.is-half {
+  border-color: var(--pq-sh-ok-bd);
+  background: var(--pq-sh-ok-bg);
+  color: var(--pq-sh-ok);
+}
+
+.pq-shop-layout button.pq-buy-preset:disabled,
+.pq-shop-layout button.pq-buy-step:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
 .pq-shop-layout input.pq-buy-count {
   width: 48px;
-  margin-inline: 4px;
+  padding: 0 3px;
   text-align: center;
+  background: var(--pq-sh-bg);
   appearance: textfield;
 }
-.pq-shop-layout .pq-buy-step + button.xp-btn {
-  margin-left: 8px;
-  min-width: 24px;
+
+.pq-shop-layout input.pq-buy-count:focus {
+  outline: none;
+  border-color: var(--pq-sh-accent-bd);
+}
+
+.pq-buy-count::-webkit-inner-spin-button,
+.pq-buy-count::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.pq-shop-layout .pq-buy-btn {
+  margin-left: 3px;
+  padding: 0 8px;
+  min-width: 66px;
   width: max-content;
   white-space: nowrap;
-  padding-inline: 5px;
-  font-weight: normal;
-}
-.pq-buy-count::-webkit-inner-spin-button,
-.pq-buy-count::-webkit-outer-spin-button { appearance: none; margin: 0; }
-@media (max-width: 639px) {
-  .pq-shop-layout table:has(.pq-buy-count) th:last-child { width: auto; }
+  border-color: var(--pq-sh-accent-bd);
+  background: var(--pq-sh-picked);
+  color: var(--pq-sh-accent);
+  font-weight: 700;
+  cursor: pointer;
 }
 
-/* 手機短螢幕／橫向模式：解除固定視窗高度鎖定，避免商單區被壓扁 */
-@media (max-height: 560px), (max-width: 639px) {
-  .pq-store-wide,
-  .pq-store-wide:has(> .pq-shop-balance) {
-    height: auto !important;
-    max-height: none !important;
-    overflow: visible !important;
+.pq-shop-layout .pq-buy-btn:disabled {
+  opacity: 0.45;
+  border-color: var(--pq-sh-border);
+  background: var(--pq-sh-bg2);
+  color: var(--pq-sh-dim);
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-shop-layout button.pq-buy-step:enabled:hover,
+  .pq-shop-layout button.pq-buy-preset:enabled:hover {
+    background: var(--pq-sh-hover);
+    border-color: var(--pq-sh-accent-bd);
+    color: var(--pq-sh-text);
   }
-  .pq-store-wide > .pq-store,
-  .pq-store-wide:has(> .pq-shop-balance) > :is(.pq-store, fieldset.xp-group) {
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
-  .pq-shop-balance {
-    padding-block: 3px;
-  }
-  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
-    padding: 7px 8px;
-    gap: 4px 8px;
+  .pq-shop-layout .pq-buy-btn:enabled:hover {
+    filter: brightness(1.08);
   }
 }
 
-/* Keep native item and checkout nodes so React owns all prices and actions. */
+/* ── Product Table -> Unified Card Grid & Compact List View ── */
 .pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
-  /* The native legend floats. Its clearing sibling is hidden in town shops. */
   clear: both;
   display: block;
   width: 100%;
+  container-type: inline-size;
 }
+
 .pq-shop-layout table:has(tr > td:nth-child(4):last-child > .pq-buy-count) > thead {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
   overflow: hidden;
 }
+
+/* Card View (default when NOT .pq-shop-compact) */
 .pq-shop-layout tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
-  gap: 8px;
-  padding-block: 3px 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 6px;
+  padding-block: 2px 6px;
 }
+
 .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
   display: grid;
   grid-template-columns: 1fr auto;
-  grid-template-rows: 1fr auto auto;
+  grid-template-rows: auto auto auto;
   gap: 4px 8px;
   padding: 6px 8px;
-  background: var(--face-2, #f5f7fa);
-  border: 1px solid var(--edge-mid, #b6becb);
+  background: var(--pq-sh-bg2);
+  border: 1px solid var(--pq-sh-border);
   border-radius: 3px;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   min-width: 0;
 }
+
 @media (hover: hover) and (pointer: fine) and (min-width: 781px) {
-  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover,:focus-within) {
-    border-color: var(--edge-dark, #7084a1);
+  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count):is(:hover, :focus-within) {
+    border-color: var(--pq-sh-accent-bd);
+    background: var(--pq-sh-hover);
   }
 }
+
 .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td {
   width: auto;
   padding: 0;
@@ -394,97 +930,134 @@ nav.pq-store-native-hidden { display: none !important; }
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
-  color: var(--text, inherit);
+  color: var(--pq-sh-text);
 }
+
 .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {
   grid-column: 1 / -1;
   font-size: 12px;
-  font-weight: bold;
+  font-weight: 600;
 }
-.pq-shop-layout td:first-child .whitespace-pre-line {
-  clear: both;
-  font-size: 12px;
-  font-weight: normal;
-  line-height: 1.6;
-  padding-top: 6px;
+
+/* Price cell */
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #9c5f00;
+  white-space: nowrap;
 }
-.pq-shop-layout tr:has(> td > .pq-buy-count) > td[data-pq-label]::before {
+
+html.night .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {
+  color: #f3c95b;
+}
+
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) s {
+  color: var(--pq-sh-dim);
+  font-weight: 400;
+  font-size: 10.5px;
+  margin-right: 4px;
+}
+
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2)::after {
+  content: " z";
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+/* Owned cell */
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3) {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pq-sh-dim);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)::before {
+  content: "持有 ×";
+  color: var(--pq-sh-dim);
+  font-weight: 400;
+  font-size: 10.5px;
+}
+
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3).is-owned {
+  color: var(--pq-sh-ok);
+}
+
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td[data-pq-label]::before {
   content: attr(data-pq-label);
-  color: var(--text-dim, #68758b);
-  margin-right: 6px;
-  font-size: 12px;
+  color: var(--pq-sh-dim);
+  margin-right: 5px;
+  font-size: 10.5px;
+  font-weight: 400;
 }
+
+.pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)[data-pq-label]::before {
+  content: "持有 ×";
+  margin-right: 0;
+}
+
+/* Buy action cell */
 .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--edge-mid, #b6becb);
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 1px solid var(--pq-sh-border-soft);
 }
-.pq-shop-layout td:nth-child(4):last-child input.pq-buy-count { margin: 0; }
-.pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn {
-  flex: 0 0 auto;
-  margin-left: 4px;
-  color: var(--title-text, inherit);
-  background: linear-gradient(var(--title-1, #e3ebf6),var(--title-3, #c6d5e7));
-}
-@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
-  .pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn:enabled:hover {
-    filter: brightness(1.15);
-  }
-}
+
 .pq-shop-layout td:nth-child(4):last-child:has(> .pq-buy-count) > div {
   flex-basis: 100%;
-  font-size: 12px;
-  color: var(--text-dim, #68758b);
+  text-align: left;
 }
-.pq-shop-layout tbody:has(.pq-buy-count) > tr:not(:has(.pq-buy-count)) { grid-column: 1 / -1; }
 
-.pq-shop-layout div:has(> p.whitespace-pre-line):has(> div > .pq-buy-count) {
-  padding: 10px;
-  background: var(--face-2, #f5f7fa);
-  border: 1px solid var(--edge-mid, #b6becb);
-  border-radius: 3px;
+.pq-shop-layout tbody:has(.pq-buy-count) > tr:not(:has(.pq-buy-count)) {
+  grid-column: 1 / -1;
 }
-.pq-shop-layout div:has(> .pq-buy-count) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.pq-shop-layout div:has(> .pq-buy-count) > div { flex-basis: 100%; }
-.pq-shop-layout div > .pq-buy-step + button.xp-btn { flex: 0 0 auto; }
 
-.pq-shop-view { display: inline-flex; gap: 2px; vertical-align: middle; }
-.pq-shop-view[hidden] { display: none !important; }
-.pq-shop-balance .pq-shop-view { float: right; }
-.pq-shop-view .pq-view-option { font-size: 12px; padding-inline: 8px; }
-.pq-shop-view .pq-view-option[aria-pressed="true"] { font-weight: bold; }
-.pq-shop-balance::after { content: ""; display: block; clear: both; }
-
-.pq-shop-compact table:has(td:nth-child(4) > .pq-buy-count) { container-type: inline-size; }
+/* ── Compact List View (清單 — matches Storage / Backpack rows) ── */
 .pq-shop-layout.pq-shop-compact tbody:has(tr > td:nth-child(4):last-child > .pq-buy-count) {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
+  padding-block: 0;
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 3px;
+  background: var(--pq-sh-bg2);
+  overflow: hidden;
 }
+
 .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
-  padding: 4px 6px;
+  padding: 5px 8px;
   border: 0;
-  border-bottom: 1px solid var(--edge-mid, #b6becb);
+  border-bottom: 1px solid var(--pq-sh-border-soft);
   border-radius: 0;
-  gap: 3px 6px;
+  background: transparent;
+  gap: 3px 8px;
   align-items: center;
 }
-.pq-shop-compact tbody tr:nth-child(even):has(.pq-buy-count) { background: var(--face, #fff); }
-@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
-  .pq-shop-compact tbody tr:has(.pq-buy-count):is(:hover,:focus-within) { background: var(--face-dark, #eef3fa); }
+
+.pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count):last-child {
+  border-bottom: 0;
 }
+
+.pq-shop-layout.pq-shop-compact tbody tr:nth-child(even):has(.pq-buy-count) {
+  background: color-mix(in srgb, var(--pq-sh-inset) 50%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 781px) {
+  .pq-shop-layout.pq-shop-compact tbody tr:has(.pq-buy-count):is(:hover, :focus-within) {
+    background: var(--pq-sh-hover);
+  }
+}
+
 @container (min-width: 560px) {
   .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
-    grid-template-columns: minmax(0, 1fr) auto 270px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-rows: auto auto;
+    align-items: center;
   }
   .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {
     grid-column: 1 / 3;
@@ -496,57 +1069,84 @@ nav.pq-store-native-hidden { display: none !important; }
     justify-content: flex-end;
     text-align: right;
   }
+  .pq-shop-layout.pq-shop-compact td:nth-child(4):last-child:has(> .pq-buy-count) > div {
+    text-align: right;
+  }
 }
 
-/* Match storage quantities and vending controls, keeping native purchase actions. */
-.pq-shop-layout, .pq-shop-balance {
-  --pq-shop-selected: color-mix(in srgb, var(--accent, #2b5b9e) 14%, var(--face, #fff));
+@container (min-width: 740px) {
+  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
+    grid-template-columns: minmax(0, 1fr) minmax(96px, auto) minmax(56px, auto) minmax(305px, auto);
+    grid-template-rows: auto;
+    column-gap: 10px;
+  }
+  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child {
+    grid-column: 1;
+  }
+  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2) {
+    text-align: right;
+  }
+  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(2)[data-pq-label]::before {
+    content: none;
+  }
+  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)[data-pq-label]::before {
+    content: "×";
+  }
+  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child {
+    grid-area: 1 / 4;
+  }
 }
-.pq-shop-layout .pq-store .xp-btn,
-.pq-shop-view .xp-btn.pq-view-option,
-.pq-shop-layout .pq-buy-step + button.xp-btn,
-.pq-shop-layout button.xp-btn.pq-buy-step,
-.pq-shop-layout input.pq-buy-count {
-  border-radius: 3px;
-  box-shadow: none;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.pq-shop-layout .pq-store .xp-btn[aria-current="page"],
-.pq-shop-view .xp-btn.pq-view-option[aria-pressed="true"],
-.pq-shop-layout td:nth-child(4):last-child .pq-buy-step + button.xp-btn {
-  background: var(--pq-shop-selected);
-  color: var(--text, inherit);
-  border-color: color-mix(in srgb, var(--accent, #2b5b9e) 48%, var(--edge-mid, #aca899));
-}
-.pq-shop-layout table tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3) {
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-align: right;
-}
-.pq-shop-layout table tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:nth-child(3)::before {
-  content: "×";
-  margin: 0;
-  color: inherit;
-  font-size: inherit;
-}
-.pq-shop-layout td:nth-child(4):last-child:has(> .pq-buy-count) > div {
-  font-size: 11px;
-  line-height: 1.3;
-}
+
+/* ── UI2 Goods (ListDetail) Polish ── */
 .pq-shop-layout [role="listbox"] [role="option"] {
-  padding: 4px 6px;
-  border-radius: 3px;
+  padding: 4px 7px;
+  border-radius: 2px;
   font-variant-numeric: tabular-nums;
 }
-@container (min-width: 720px) {
-  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
-    grid-template-columns: minmax(0, 1fr) minmax(110px, auto) minmax(54px, auto) 270px;
-    grid-template-rows: auto;
-    column-gap: 12px;
+
+.pq-shop-layout div:has(> p.whitespace-pre-line):has(> div > .pq-buy-count) {
+  padding: 8px 10px;
+  background: var(--pq-sh-bg2);
+  border: 1px solid var(--pq-sh-border);
+  border-radius: 3px;
+}
+
+.pq-shop-layout div:has(> .pq-buy-count) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pq-shop-layout div:has(> .pq-buy-count) > div {
+  flex-basis: 100%;
+  text-align: left;
+}
+
+/* ── Mobile / Short-Y Responsive Mode ── */
+@media (max-height: 560px), (max-width: 639px) {
+  .pq-store-wide,
+  .pq-store-wide.pq-store-multi-right {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
   }
-  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:first-child { grid-column: 1; }
-  .pq-shop-layout.pq-shop-compact tr:has(> td:nth-child(4):last-child > .pq-buy-count) > td:last-child { grid-area: 1 / 4; }
+  .pq-store-wide > .pq-store,
+  .pq-store-wide > :not(.pq-store):not(.pq-sh-header):not(.pq-sh-restore-bar) {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .pq-sh-header {
+    padding: 4px 6px;
+    gap: 4px 6px;
+  }
+  .pq-sh-meter {
+    min-width: 120px;
+  }
+  .pq-shop-layout tr:has(> td:nth-child(4):last-child > .pq-buy-count) {
+    padding: 6px 7px;
+    gap: 4px 6px;
+  }
 }

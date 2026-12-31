@@ -69,12 +69,55 @@
     ]);
   }
 
+  function parseShopHeaderText(rawText) {
+    const s = String(rawText || "");
+    const zenyMatch = s.match(/持有\s*Zeny\s*[：:]\s*([\d,]+)/i);
+    const discountMatch = s.match(/低價買進\s*[-−–]?\s*(\d+(?:\.\d+)?)\s*%/);
+    const overchargeMatch = s.match(/高價賣出\s*\+?\s*(\d+(?:\.\d+)?)\s*%/);
+    const weightMatch = s.match(/負重\s*[：:]\s*([\d,.]+)\s*\/\s*([\d,.]+)\s*[（(]\s*(\d+(?:\.\d+)?)\s*%\s*[）)]/);
+    const zenyText = zenyMatch ? zenyMatch[1] : "";
+    const zeny = zenyText ? Number(zenyText.replace(/,/g, "")) : null;
+    return {
+      zenyText,
+      zeny: Number.isFinite(zeny) ? zeny : null,
+      discount: discountMatch ? Number(discountMatch[1]) : 0,
+      overcharge: overchargeMatch ? Number(overchargeMatch[1]) : 0,
+      weightText: weightMatch ? weightMatch[1] : "",
+      weightMaxText: weightMatch ? weightMatch[2] : "",
+      weightPercent: weightMatch ? Number(weightMatch[3]) : null,
+    };
+  }
+
+  function parseMaxBuy50(rawText) {
+    const m = String(rawText || "").match(/50%\s*內還能買\s*([\d,]+)\s*個/);
+    if (!m) return null;
+    const n = Number(m[1].replace(/,/g, ""));
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : null;
+  }
+
+  function extractItemMetaFromText(nameText, idText) {
+    const idMatch = String(idText || nameText || "").match(/#\s*(\d+)/);
+    const itemId = idMatch ? Number(idMatch[1]) : null;
+    let itemName = String(nameText || "")
+      .replace(/#\s*\d+/g, "")
+      .replace(/[（(][^）)]*(?:Lv|職業|等級)[^）)]*[）)]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return {
+      itemId: Number.isFinite(itemId) && itemId > 0 ? itemId : null,
+      itemName,
+    };
+  }
+
   const exported = {
     isWideShopViewport,
     shouldAutoEnterStore,
     displayMerchantLabel,
     filterMerchantEntries,
     groupMerchants,
+    parseShopHeaderText,
+    parseMaxBuy50,
+    extractItemMetaFromText,
   };
   if (typeof module === "object" && module.exports) {
     module.exports = exported;
@@ -90,16 +133,16 @@
   let pendingEnterGeneralAt = 0;
   const text = node => (node?.textContent || "").trim();
   const title = node => text(node.querySelector(":scope > legend")).replace(/^[▶▼]\s*/, "");
-  const group = '[aria-label="選擇商店"]';
+  const groupSel = '[aria-label="選擇商店"]';
   const fields = root => [...root.querySelectorAll(":scope > fieldset.xp-group:not(.pq-store)")];
   const make = (tag, label, cls) => {
     const node = document.createElement(tag);
-    node.className = cls;
-    node.textContent = label;
+    if (cls) node.className = cls;
+    if (label) node.textContent = label;
     return node;
   };
-  function button(label, action, cls = "pq-store-link") {
-    const node = make("button", label, "xp-btn small " + cls);
+  function button(label, action, cls = "") {
+    const node = make("button", label, cls);
     node.type = "button";
     node.addEventListener("click", action);
     return node;
@@ -109,7 +152,7 @@
   function describe(root, kind) {
     const panels = fields(root);
     const town = kind === "town" ? root : panels.find(p => /^城鎮商店(?:：|$)/.test(title(p)));
-    const selector = town?.querySelector(group);
+    const selector = town?.querySelector(groupSel);
     const stores = [...(selector?.querySelectorAll("button[aria-pressed]") || [])];
     const entries = [];
     const add = (category, label, panel, tab = null) => {
@@ -142,8 +185,132 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  const viewKey = "pq-shop-view";
+  let compact = true;
+  try { compact = localStorage.getItem(viewKey) !== "cards"; } catch {}
+
+  function createHeaderUI(root, kind, state) {
+    const header = make("header", "", "pq-sh-header");
+    header.setAttribute("aria-label", "商店狀態列");
+
+    const headL = make("div", "", "pq-sh-head-l");
+    const titleEl = make("span", "商店與 NPC", "pq-sh-title");
+    const zenyBadge = make("span", "", "pq-sh-zeny-badge");
+    zenyBadge.hidden = true;
+    const zenyLbl = make("span", "Zeny", "pq-sh-zeny-lbl");
+    const zenyVal = make("b", "", "");
+    const zenyUnit = make("span", "z", "pq-sh-zeny-unit");
+    zenyBadge.append(zenyLbl, zenyVal, zenyUnit);
+
+    const discountPill = make("span", "", "pq-sh-pill-badge is-ok");
+    discountPill.hidden = true;
+    const overchargePill = make("span", "", "pq-sh-pill-badge");
+    overchargePill.hidden = true;
+    headL.append(titleEl, zenyBadge, discountPill, overchargePill);
+
+    const headR = make("div", "", "pq-sh-head-r");
+
+    const meter = make("div", "", "pq-sh-meter");
+    meter.hidden = true;
+    const meterLbl = make("span", "", "pq-sh-meter-lbl");
+    const bar = make("div", "", "pq-sh-bar");
+    const barFill = make("div", "", "pq-sh-bar-fill");
+    bar.append(barFill);
+    meter.append(meterLbl, bar);
+
+    const view = make("span", "", "pq-sh-seg");
+    view.setAttribute("role", "group");
+    view.setAttribute("aria-label", "商品顯示模式");
+    view.hidden = true;
+    const viewButtons = [];
+    for (const [label, isList] of [["清單", true], ["卡片", false]]) {
+      const opt = button(label, () => {
+        compact = isList;
+        try { localStorage.setItem(viewKey, isList ? "list" : "cards"); } catch {}
+        for (const entry of mounts.values()) entry.renderView?.();
+      }, "pq-sh-seg-btn");
+      opt.title = isList ? "清單：每列一件商品" : "卡片：多欄商品卡片";
+      view.append(opt);
+      viewButtons.push(opt);
+    }
+
+    const origBtn = button("原版介面", () => {
+      state.original = true;
+      update(root, kind, true);
+      syncHeaderState(root, state);
+      syncQuantities();
+    }, "pq-sh-btn");
+
+    headR.append(meter, view, origBtn);
+    header.append(headL, headR);
+
+    const restoreBar = make("div", "", "pq-sh-restore-bar");
+    restoreBar.hidden = true;
+    const restoreNote = make("span", "目前顯示遊戲原版商店介面", "pq-sh-restore-note");
+    const restoreBtn = button("切回強化商店", () => {
+      state.original = false;
+      update(root, kind, true);
+      syncHeaderState(root, state);
+      syncQuantities();
+    }, "pq-sh-btn is-primary");
+    restoreBar.append(restoreNote, restoreBtn);
+
+    state.header = header;
+    state.restoreBar = restoreBar;
+    state.view = view;
+    state.ui = { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill, viewButtons };
+    state.renderView = () => {
+      root.classList.toggle("pq-shop-compact", compact && !state.original);
+      viewButtons.forEach((opt, i) => {
+        const active = compact === (i === 0);
+        opt.setAttribute("aria-pressed", String(active));
+      });
+    };
+    state.renderView();
+  }
+
+  function syncHeaderFromBalance(state) {
+    if (!state.ui) return;
+    const raw = state.balance ? text(state.balance) : "";
+    const info = parseShopHeaderText(raw);
+    const { zenyBadge, zenyVal, discountPill, overchargePill, meter, meterLbl, barFill } = state.ui;
+
+    if (info.zenyText) {
+      zenyVal.textContent = info.zenyText;
+      zenyBadge.hidden = false;
+    } else {
+      zenyBadge.hidden = true;
+    }
+
+    if (info.discount > 0) {
+      discountPill.textContent = "低價買進 -" + info.discount + "%";
+      discountPill.hidden = false;
+    } else {
+      discountPill.hidden = true;
+    }
+
+    if (info.overcharge > 0) {
+      overchargePill.textContent = "高價賣出 +" + info.overcharge + "%";
+      overchargePill.hidden = false;
+    } else {
+      overchargePill.hidden = true;
+    }
+
+    if (info.weightText && info.weightMaxText && info.weightPercent !== null) {
+      const pct = Math.max(0, Math.floor(info.weightPercent));
+      const tone = pct >= 90 ? "is-danger" : pct >= 50 ? "is-warn" : "";
+      meterLbl.textContent = "負重 " + info.weightText + " / " + info.weightMaxText + " (" + pct + "%)";
+      meterLbl.className = "pq-sh-meter-lbl" + (tone ? " " + tone : "");
+      barFill.style.width = Math.min(100, pct) + "%";
+      barFill.className = "pq-sh-bar-fill" + (tone ? " " + tone : "");
+      meter.hidden = false;
+    } else {
+      meter.hidden = true;
+    }
+  }
+
   function mount(root, kind) {
-    const menu = make("fieldset", "", "xp-group pq-store");
+    const menu = make("aside", "", "pq-store");
     menu.setAttribute("aria-label", "商店導覽");
     const nav = kind === "classic" ? null : root.parentElement.previousElementSibling;
     const container = nav?.parentElement || root;
@@ -164,7 +331,9 @@
       filter: "",
       signature: "",
       hidden: new Set(),
+      styledTownSearches: new Set(),
     };
+    createHeaderUI(root, kind, state);
     state.checkViewport = () => {
       if (mounts.get(root) !== state) return;
       const nextWide = isWideShopViewport(container.clientWidth, window.innerHeight);
@@ -172,6 +341,7 @@
       state.wide = nextWide;
       if (!nextWide && !state.current) state.browsing = true;
       update(root, kind);
+      syncHeaderState(root, state);
     };
     state.resize = new ResizeObserver(state.checkViewport);
     state.resize.observe(container);
@@ -184,6 +354,8 @@
   function reveal(state) {
     for (const node of state.hidden) node.removeAttribute("data-pq-store-hidden");
     state.hidden.clear();
+    for (const lbl of state.styledTownSearches) lbl.classList.remove("pq-sh-town-search");
+    state.styledTownSearches.clear();
   }
 
   function buildNavTabs(state, kind) {
@@ -201,7 +373,6 @@
         tab.click();
       }, "pq-store-tab");
       if (isCurrent) {
-        link.classList.add("primary");
         link.setAttribute("aria-current", "page");
       }
       tabs.append(link);
@@ -219,7 +390,7 @@
       for (const entry of entries) {
         const card = document.createElement("button");
         card.type = "button";
-        card.className = "xp-btn pq-store-portal";
+        card.className = "pq-store-portal";
         const titleEl = make("span", displayMerchantLabel(entry.label), "pq-store-portal-name");
         const hintText = PORTAL_HINTS[entry.label] || "";
         card.append(titleEl);
@@ -238,7 +409,6 @@
       for (const entry of entries) {
         const merchant = button(displayMerchantLabel(entry.label), () => enter(entry), "pq-store-merchant");
         if (entry.key === current?.key) {
-          merchant.classList.add("primary");
           merchant.setAttribute("aria-current", "page");
         }
         state.links.set(entry.key, merchant);
@@ -268,7 +438,6 @@
       for (const entry of matches) {
         const merchant = button(displayMerchantLabel(entry.label), () => enter(entry), "pq-store-merchant");
         if (entry.key === current?.key) {
-          merchant.classList.add("primary");
           merchant.setAttribute("aria-current", "page");
         }
         state.links.set(entry.key, merchant);
@@ -282,7 +451,11 @@
   function update(root, kind, focus = false) {
     const state = mounts.get(root) || mount(root, kind);
     const { menu } = state;
-    if (menu.parentNode !== root) root.prepend(menu);
+    if (state.restoreBar?.parentNode === root) {
+      if (menu.previousElementSibling !== state.restoreBar) state.restoreBar.after(menu);
+    } else if (menu.parentNode !== root) {
+      root.prepend(menu);
+    }
     const { entries, panels, town, selector } = describe(root, kind);
     const wide = state.wide && !state.original && entries.length > 0;
     let current = entries.find(e => e.key === state.current);
@@ -294,13 +467,14 @@
     state.current = current?.key || "";
     const hideNativeNav = !state.original && entries.length > 0;
     root.classList.toggle("pq-store-wide", wide);
+    root.classList.toggle("pq-store-multi-right", wide && (kind === "town" || kind === "square"));
     root.classList.toggle("pq-store-browsing", !wide && !state.original && !current && entries.length > 0);
     state.nav?.classList.toggle("pq-store-native-hidden", hideNativeNav);
 
     const hidden = new Set();
     if (!state.original && entries.length) {
       const targets = (kind === "square" || kind === "town")
-        ? [...root.children].filter(n => n !== menu)
+        ? [...root.children].filter(n => n !== menu && n !== state.header && n !== state.restoreBar)
         : panels;
       for (const panel of targets) {
         if (!current || (kind !== "town" && kind !== "square" && current.panel !== panel)) hidden.add(panel);
@@ -311,41 +485,56 @@
       }
       if (current?.tab && selector) {
         hidden.add(selector);
-        const search = town.querySelector('input[type="search"]')?.closest("label");
-        if (search) hidden.add(search);
       }
+      // Keep town-wide search bar visible and cleanly styled when inside 城鎮商店!
+      const searchLabel = town?.querySelector('input[type="search"]')?.closest("label");
+      if (searchLabel) {
+        searchLabel.classList.add("pq-sh-town-search");
+        state.styledTownSearches.add(searchLabel);
+      }
+    } else {
+      for (const lbl of state.styledTownSearches) lbl.classList.remove("pq-sh-town-search");
+      state.styledTownSearches.clear();
     }
+
     for (const node of state.hidden) if (!hidden.has(node)) node.removeAttribute("data-pq-store-hidden");
     for (const node of hidden) if (!node.hasAttribute("data-pq-store-hidden")) node.setAttribute("data-pq-store-hidden", "");
     state.hidden = hidden;
-    const signature = JSON.stringify([entries.map(e => e.key), wide ? null : state.current, state.original, wide, town && kind === "classic" ? title(town) : ""]);
+
+    const signature = JSON.stringify([
+      entries.map(e => e.key),
+      wide ? null : state.current,
+      state.original,
+      wide,
+      town && kind === "classic" ? title(town) : "",
+    ]);
 
     if (wide && state.current !== state.lastShop) {
       root.scrollTop = 0;
       if (current?.panel) current.panel.scrollTop = 0;
     }
+
     if (signature === state.signature) {
       if (wide && state.lastShop !== state.current) {
-        const previous = state.links.get(state.lastShop);
-        previous?.classList.remove("primary");
+        const previous = state.links?.get(state.lastShop);
         previous?.removeAttribute("aria-current");
-        const next = state.links.get(state.current);
-        next?.classList.add("primary");
+        const next = state.links?.get(state.current);
         next?.setAttribute("aria-current", "page");
         state.lastShop = state.current;
       }
-      syncViewVisibility(state, wide, current);
+      syncViewVisibility(root, state, wide, current);
       return;
     }
     state.signature = signature;
     state.links = new Map();
     state.lastShop = state.current;
     const previousScroll = menu.scrollTop;
-    state.action?.remove();
-    state.action = null;
     menu.replaceChildren();
-    menu.hidden = !entries.length;
-    if (!entries.length) return;
+    menu.hidden = state.original || !entries.length;
+    if (state.original || !entries.length) {
+      syncViewVisibility(root, state, wide, current);
+      return;
+    }
 
     const reset = () => {
       if (kind === "town" || state.original) clearTownSearch(describe(root, kind).town);
@@ -354,33 +543,21 @@
       state.original = false;
       state.filter = "";
       update(root, kind, true);
+      syncHeaderState(root, state);
+      syncQuantities();
     };
 
     const bar = make("div", "", "pq-store-bar");
-    menu.append(make("legend", "城鎮商店導覽", "legend"), bar);
+    menu.append(bar);
 
-    if (state.original) {
-      bar.append(button("返回導覽選單", reset));
-    } else if (current && !wide) {
+    if (current && !wide) {
       bar.append(
-        button("‹ 店家選單", reset, "pq-store-back"),
+        button("‹ 店家選單", reset, "pq-sh-btn pq-store-back"),
         make("strong", displayMerchantLabel(current.label), "pq-store-title"),
       );
-      state.action = button("原版列表", () => {
-        state.original = true;
-        update(root, kind, true);
-      });
-      placeOriginal(state, state.balance);
     } else {
-      const townName = kind === "classic" && town ? title(town).split("：")[1] :
-        kind === "town" ? text(root.querySelector(":scope > p:first-of-type")) : "";
-      const heading = townName || (kind === "npc" ? "NPC 服務" : "城鎮商店與 NPC");
+      const heading = kind === "npc" ? "NPC 服務導覽" : kind === "square" ? "商店分類" : "店家與 NPC";
       bar.append(make("strong", heading, "pq-store-title"));
-      state.action = button("原版列表", () => {
-        state.original = true;
-        update(root, kind, true);
-      });
-      placeOriginal(state, state.balance);
 
       if (state.nav && kind !== "square") {
         const tabs = buildNavTabs(state, kind);
@@ -401,13 +578,15 @@
           live.tab.click();
         }
         update(root, kind, true);
+        syncHeaderState(root, state);
+        syncQuantities();
       };
 
-      if (kind !== "square" && entries.length >= 6) {
+      if (kind !== "square" && entries.length >= 5) {
         const filterWrap = make("div", "", "pq-store-filter");
         const input = document.createElement("input");
         input.type = "search";
-        input.className = "xp-input pq-store-filter-input";
+        input.className = "pq-store-filter-input";
         input.placeholder = "篩選店家或 NPC…";
         input.setAttribute("aria-label", "篩選店家或 NPC");
         input.value = state.filter;
@@ -417,14 +596,20 @@
           clearBtn.hidden = true;
           renderMerchantList(list, { entries, kind, current, state, enter });
           input.focus({ preventScroll: true });
-        }, "pq-store-filter-clear");
+        }, "pq-sh-btn pq-store-filter-clear");
         clearBtn.setAttribute("aria-label", "清除篩選");
         clearBtn.hidden = !state.filter;
-        input.addEventListener("input", () => {
+
+        let composing = false;
+        const applyFilter = () => {
           state.filter = input.value;
           clearBtn.hidden = !state.filter;
           renderMerchantList(list, { entries, kind, current, state, enter });
-        });
+        };
+        input.addEventListener("compositionstart", () => { composing = true; });
+        input.addEventListener("compositionend", () => { composing = false; applyFilter(); });
+        input.addEventListener("input", () => { if (!composing) applyFilter(); });
+
         filterWrap.append(input, clearBtn);
         menu.append(filterWrap);
       }
@@ -433,8 +618,7 @@
       renderMerchantList(list, { entries, kind, current, state, enter });
     }
 
-    placeView(root, state, state.balance);
-    syncViewVisibility(state, wide, current);
+    syncViewVisibility(root, state, wide, current);
     if (wide) menu.scrollTop = previousScroll;
     if (focus) {
       (menu.querySelector('[aria-current="page"]') || menu.querySelector("button"))?.focus({ preventScroll: true });
@@ -442,69 +626,53 @@
     }
   }
 
-  function syncViewVisibility(state, wide, current) {
+  function syncViewVisibility(root, state, wide, current) {
     if (!state.view) return;
-    // Hide product card/list toggle while browsing the mobile store selection menu.
-    state.view.hidden = !wide && !state.original && !current;
+    if (state.original || (!wide && !current)) {
+      state.view.hidden = true;
+      return;
+    }
+    const hasTable = Boolean(root.querySelector('table td:nth-child(4) > input[type="number"][aria-label$="購買數量"]'));
+    state.view.hidden = !hasTable;
   }
 
-  const quantitySelector = 'input[type="number"][aria-label$="購買數量"]';
-  const steppers = new Map();
-
-  function placeOriginal(state, balance) {
-    if (!state.action) return;
-    const pinned = Boolean(balance && state.wide);
-    const target = pinned ? balance : state.menu.querySelector(".pq-store-bar");
-    state.action.classList.toggle("pq-shop-original", pinned);
-    if (target && state.action.parentNode !== target) {
-      if (pinned) target.prepend(state.action);
-      else target.append(state.action);
-    }
-  }
-
-  const viewKey = "pq-shop-view";
-  let compact = true;
-  try { compact = localStorage.getItem(viewKey) !== "cards"; } catch {}
-
-  function placeView(root, state, balance) {
-    if (!state.view) {
-      const view = make("span", "", "pq-shop-view");
-      view.setAttribute("role", "group");
-      view.setAttribute("aria-label", "商品瀏覽");
-      for (const [label, list] of [["清單", true], ["列表", false]]) {
-        const option = button(label, () => {
-          compact = list;
-          try { localStorage.setItem(viewKey, list ? "list" : "cards"); } catch {}
-          for (const entry of mounts.values()) entry.renderView?.();
-        }, "pq-view-option");
-        option.title = list ? "清單：每列一件商品" : "列表：商品卡片";
-        view.append(option);
-      }
-      state.view = view;
-      state.renderView = () => {
-        root.classList.toggle("pq-shop-compact", compact);
-        [...view.children].forEach((option, i) => {
-          const active = compact === (i === 0);
-          option.setAttribute("aria-pressed", String(active));
-          option.classList.toggle("primary", active);
-        });
-      };
-      state.renderView();
-    }
-    const target = balance || state.menu.querySelector(".pq-store-bar");
-    if (target && state.view.parentNode !== target) {
-      if (balance && state.action?.parentNode === balance) state.action.after(state.view);
-      else if (balance) balance.prepend(state.view);
-      else target.append(state.view);
-    }
-  }
-
-  function pinHeaders(root, state) {
+  function syncHeaderState(root, state) {
     const area = state.nav ? state.nav.parentElement.parentElement : root;
     const balance = [...area.children].find(n => n.tagName === "P" && /持有\s*Zeny/i.test(text(n)));
-    placeOriginal(state, balance);
-    placeView(root, state, balance);
-    syncViewVisibility(state, state.wide && !state.original, state.current);
+
+    if (state.balance !== balance) {
+      state.balance?.classList.remove("pq-sh-native-balance-hidden");
+      state.balanceObserver?.disconnect();
+      state.balance = balance;
+      if (balance) {
+        state.balanceObserver = new MutationObserver(() => {
+          syncHeaderFromBalance(state);
+          for (const pair of steppers.values()) {
+            if (pair.root === root) pair.refresh();
+          }
+        });
+        state.balanceObserver.observe(balance, { childList: true, subtree: true, characterData: true });
+      }
+    }
+
+    // Keep unified header & restoreBar at the very top of `area` (both desktop & mobile)
+    if (area.firstElementChild !== state.header || state.header.nextElementSibling !== state.restoreBar) {
+      area.prepend(state.header, state.restoreBar);
+    }
+    if (state.restoreBar.parentNode === root && state.menu.previousElementSibling !== state.restoreBar) {
+      state.restoreBar.after(state.menu);
+    }
+
+    const enhanced = !state.original;
+    state.header.hidden = !enhanced;
+    state.restoreBar.hidden = enhanced;
+    if (balance) {
+      balance.classList.toggle("pq-sh-native-balance-hidden", enhanced);
+    }
+    root.classList.toggle("pq-shop-layout", enhanced);
+    state.renderView?.();
+    syncHeaderFromBalance(state);
+
     if (!state.bounds) {
       state.fit = () => {
         let bottom = window.innerHeight;
@@ -513,7 +681,7 @@
             bottom = Math.min(bottom, el.getBoundingClientRect().top + el.clientHeight);
           }
         }
-        const height = Math.max(180, Math.floor(bottom - root.getBoundingClientRect().top - 10));
+        const height = Math.max(240, Math.floor(bottom - root.getBoundingClientRect().top - 8));
         root.style.setProperty("--pq-height", height + "px");
       };
       state.bounds = new ResizeObserver(state.fit);
@@ -521,19 +689,7 @@
       window.addEventListener("resize", state.fit);
     }
     state.fit();
-    if (state.balance !== balance) {
-      state.balance?.classList.remove("pq-shop-balance");
-      state.headerResize?.disconnect();
-      state.balance = balance;
-      if (balance) {
-        balance.classList.add("pq-shop-balance");
-        state.headerResize = new ResizeObserver(() => {
-          root.style.setProperty("--pq-shop-offset", balance.getBoundingClientRect().height + "px");
-        });
-        state.headerResize.observe(balance);
-      } else root.style.removeProperty("--pq-shop-offset");
-    }
-    root.classList.add("pq-shop-layout");
+    syncViewVisibility(root, state, state.wide && !state.original, state.current);
   }
 
   function attachDescription(input) {
@@ -572,58 +728,146 @@
     };
   }
 
+  const quantitySelector = 'input[type="number"][aria-label$="購買數量"]';
+  const steppers = new Map();
+
+  function setInputValue(input, next) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(next));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function cleanupStepper(input, pair) {
+    for (const cell of pair.labels) delete cell.dataset.pqLabel;
+    if (pair.ownedCell) pair.ownedCell.classList.remove("is-owned");
+    if (pair.idSmall) pair.idSmall.classList.remove("pq-sh-item-id-hidden");
+    if (pair.metaHost) {
+      delete pair.metaHost.dataset.pqItemId;
+      delete pair.metaHost.dataset.pqItemName;
+    }
+    if (pair.buyBtn) pair.buyBtn.classList.remove("pq-buy-btn");
+    pair.detail?.();
+    pair.minus.remove();
+    pair.plus.remove();
+    for (const btn of pair.presets) btn.remove();
+    input.removeEventListener("input", pair.refresh);
+    input.classList.remove("pq-buy-count");
+    steppers.delete(input);
+  }
+
   function syncQuantities() {
     for (const [input, pair] of steppers) {
-      if (input.isConnected && mounts.has(pair.root) && input.matches(quantitySelector) &&
+      const state = mounts.get(pair.root);
+      if (input.isConnected && state && !state.original && input.matches(quantitySelector) &&
           input.previousElementSibling === pair.minus && input.nextElementSibling === pair.plus) {
         pair.refresh();
         continue;
       }
-      for (const cell of pair.labels) delete cell.dataset.pqLabel;
-      pair.detail?.();
-      pair.minus.remove();
-      pair.plus.remove();
-      input.removeEventListener("input", pair.refresh);
-      input.classList.remove("pq-buy-count");
-      steppers.delete(input);
+      cleanupStepper(input, pair);
     }
-    for (const root of mounts.keys()) {
+
+    for (const [root, state] of mounts) {
+      if (state.original) continue;
       for (const input of root.querySelectorAll(quantitySelector)) {
         if (steppers.has(input)) continue;
         const min = () => Number(input.min || 1);
         const max = () => Number(input.max || 30000);
-        const change = delta => {
+        const setQty = value => {
           if (input.disabled || input.readOnly || !input.isConnected) return;
-          const value = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) + delta : min();
-          const next = Math.min(max(), Math.max(min(), value));
-          // Use the native setter so the game's controlled input updates its total and weight.
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(next));
-          input.dispatchEvent(new Event("input", { bubbles: true }));
+          const next = Math.min(max(), Math.max(min(), Math.floor(value)));
+          setInputValue(input, next);
           refresh();
         };
+        const change = delta => {
+          const currentVal = Number.isFinite(input.valueAsNumber) ? Math.floor(input.valueAsNumber) : min();
+          setQty(currentVal + delta);
+        };
+
+        const buyBtn = input.nextElementSibling?.tagName === "BUTTON" ? input.nextElementSibling : null;
+        if (buyBtn) buyBtn.classList.add("pq-buy-btn");
+
         const minus = button("−", () => change(-1), "pq-buy-step");
         const plus = button("+", () => change(1), "pq-buy-step");
+        const p10 = button("10", () => setQty(10), "pq-buy-preset");
+        p10.title = "數量設為 10";
+        const p100 = button("100", () => setQty(100), "pq-buy-preset");
+        p100.title = "數量設為 100";
+        const p50 = button("50%", () => {
+          const n = parseMaxBuy50(text(weightDiv()));
+          if (n && n > 0) setQty(n);
+        }, "pq-buy-preset is-half");
+        p50.title = "設為 50% 負重內最多可買數量";
+
+        const presets = [p10, p100, p50];
+        const weightDiv = () => input.parentElement?.querySelector(":scope > div");
+
+        const row = input.closest("tr");
+        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement
+          ? [row.cells[1], row.cells[2]] : [];
+        labels.forEach((cell, i) => {
+          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
+        });
+        const ownedCell = labels[1] || null;
+
+        // Extract item ID & clean name for right-click context menu and hide raw #id text
+        const metaHost = row || input.parentElement?.parentElement || null;
+        const nameSource = row ? row.cells[0] : metaHost?.firstElementChild;
+        const idSmall = nameSource?.querySelector("small") || null;
+        if (idSmall && /^#\s*\d+$/.test(text(idSmall))) {
+          idSmall.classList.add("pq-sh-item-id-hidden");
+        }
+        if (metaHost && nameSource) {
+          const clone = nameSource.cloneNode(true);
+          clone.querySelectorAll(".whitespace-pre-line").forEach(n => n.remove());
+          const meta = extractItemMetaFromText(text(clone), idSmall ? text(idSmall) : "");
+          if (meta.itemId) metaHost.dataset.pqItemId = String(meta.itemId);
+          if (meta.itemName) metaHost.dataset.pqItemName = meta.itemName;
+        }
+
         function refresh() {
           const locked = input.disabled || input.readOnly;
-          const label = input.getAttribute("aria-label");
+          const label = input.getAttribute("aria-label") || "";
           minus.setAttribute("aria-label", "減少" + label);
           plus.setAttribute("aria-label", "增加" + label);
           minus.disabled = locked || input.valueAsNumber <= min();
           plus.disabled = locked || input.valueAsNumber >= max();
+          p10.disabled = locked;
+          p100.disabled = locked;
+
+          const max50 = parseMaxBuy50(text(weightDiv()));
+          if (max50 === null) {
+            p50.hidden = true;
+          } else {
+            p50.hidden = false;
+            p50.disabled = locked || max50 <= 0;
+            p50.title = max50 > 0 ? "50% 負重內最多可買 " + max50.toLocaleString() + " 個" : "目前負重已達 50% 以上";
+          }
+
+          if (ownedCell) {
+            const ownedNum = Number(text(ownedCell).replace(/,/g, ""));
+            ownedCell.classList.toggle("is-owned", Number.isFinite(ownedNum) && ownedNum > 0);
+          }
         }
+
         input.classList.add("pq-buy-count");
         input.before(minus);
-        input.after(plus);
+        input.after(plus, p10, p100, p50);
         input.addEventListener("input", refresh);
-        const row = input.closest("tr");
-        const labels = row?.cells.length === 4 && row.cells[3] === input.parentElement ?
-          [row.cells[1], row.cells[2]] : [];
-        labels.forEach((cell, i) => {
-          cell.dataset.pqLabel = text(row.closest("table").tHead?.rows[0]?.cells[i + 1]) || ["單價", "持有"][i];
+        steppers.set(input, {
+          root,
+          labels,
+          ownedCell,
+          idSmall: idSmall && /^#\s*\d+$/.test(text(idSmall)) ? idSmall : null,
+          metaHost,
+          buyBtn,
+          minus,
+          plus,
+          presets,
+          refresh,
+          detail: attachDescription(input),
         });
-        steppers.set(input, { root, labels, minus, plus, refresh, detail: attachDescription(input) });
         refresh();
       }
+      syncViewVisibility(root, state, state.wide && !state.original, state.current);
     }
   }
 
@@ -651,13 +895,12 @@
       window.removeEventListener("resize", state.checkViewport);
       state.bounds?.disconnect();
       window.removeEventListener("resize", state.fit);
-      state.action?.remove();
+      state.balanceObserver?.disconnect();
+      state.balance?.classList.remove("pq-sh-native-balance-hidden");
+      state.header?.remove();
+      state.restoreBar?.remove();
       root.style.removeProperty("--pq-height");
-      state.headerResize?.disconnect();
-      state.balance?.classList.remove("pq-shop-balance");
-      state.view?.remove();
-      root.classList.remove("pq-shop-layout", "pq-shop-compact", "pq-store-wide", "pq-store-browsing");
-      root.style.removeProperty("--pq-shop-offset");
+      root.classList.remove("pq-shop-layout", "pq-shop-compact", "pq-store-wide", "pq-store-multi-right", "pq-store-browsing");
       state.nav?.classList.remove("pq-store-native-hidden");
       reveal(state);
       state.menu.remove();
@@ -665,26 +908,31 @@
     }
     for (const [root, kind] of roots) {
       update(root, kind);
-      pinHeaders(root, mounts.get(root));
+      syncHeaderState(root, mounts.get(root));
     }
     syncQuantities();
   }
+
   // MutationObserver batches a render's edits before paint. A timer here
   // exposes the game's unstyled rows and expanded descriptions for several frames.
   const observer = new MutationObserver(records => {
     const relevant = records.some(r => {
-      if (r.target.closest?.(".pq-store")) return false;
+      if (r.target.closest?.(".pq-store, .pq-sh-header, .pq-sh-restore-bar")) return false;
+      if (r.type === "attributes" && r.target.classList?.contains("pq-shop-name")) return false;
       if (r.target.closest?.(".pq-shop-layout") || r.target.closest?.('nav[aria-label="設定分類"]')) return true;
       if (r.type !== "childList") return false;
-      if (r.target.previousElementSibling?.matches('nav[aria-label="設定分類"]')) return true;
-      if (r.target.closest?.(".pq-shop-balance") && [...r.removedNodes].some(n =>
-          n.matches?.(".pq-shop-original,.pq-shop-view"))) return true;
+      if (r.target.previousElementSibling?.matches?.('nav[aria-label="設定分類"]')) return true;
       if (mounts.size && [...mounts.keys()].some(root => !root.isConnected)) return true;
       return [...r.addedNodes].some(node => node.nodeType === 1 &&
         (node.matches("nav,fieldset,legend") || node.querySelector("nav,fieldset,legend")));
     });
     if (relevant) scan();
   });
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-current", "aria-expanded"] });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["aria-current", "aria-expanded"],
+  });
   scan();
 })();
