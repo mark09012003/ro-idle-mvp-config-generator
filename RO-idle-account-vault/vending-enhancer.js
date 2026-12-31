@@ -187,6 +187,12 @@
         { id: "weapon:whip", name: "鞭子" },
         { id: "weapon:book", name: "書" },
         { id: "weapon:katar", name: "拳刃" },
+        { id: "weapon:revolver", name: "左輪手槍" },
+        { id: "weapon:rifle", name: "來福槍" },
+        { id: "weapon:shotgun", name: "霰彈槍" },
+        { id: "weapon:gatling", name: "格林機關槍" },
+        { id: "weapon:grenade", name: "榴彈發射器" },
+        { id: "weapon:huuma", name: "風魔飛鏢" },
       ],
     },
     {

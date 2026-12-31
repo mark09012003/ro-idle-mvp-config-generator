@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 背包物品資訊與快速補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.80
+// @version      1.44.82
 // @description  重製 playpq.com 背包「物品資訊」面板（緊湊規格卡、自然比例物品圖、統一快捷動作列、淺色／夜間高對比），整合掛機用途・順位・補給快速設定，並支援點「進階設定」自動展開與聚焦道具規則。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -2270,6 +2270,9 @@
     ["acolyte", null], ["priest", "high_priest"], ["monk", "champion"],
     ["merchant", null], ["blacksmith", "whitesmith"], ["alchemist", "creator"],
     ["thief", null], ["assassin", "assassin_cross"], ["rogue", "stalker"],
+    ["supernovice", null],
+    ["taekwon", null], ["star_gladiator", null], ["soul_linker", null],
+    ["gunslinger", null], ["ninja", null],
   ];
 
   function formatJobFamilyLabel(jobId, jobLabels = null) {

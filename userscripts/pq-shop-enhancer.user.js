@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 城鎮商店與 NPC 導覽
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.79
+// @version      1.44.82
 // @description  依分類切換商人與 NPC，支援購買數量加減及商品說明收合。
 // @match        https://playpq.com/*
 // @run-at       document-idle

@@ -498,7 +498,13 @@ const EDITABLE_SLOTS = [
 ] as const;
 type EditableSlot = typeof EDITABLE_SLOTS[number];
 const HEAD_SLOTS: readonly EditableSlot[] = ["headTop", "headMid", "headLow"];
-const TWO_HANDED_WEAPON_TYPES = new Set(["2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar"]);
+const TWO_HANDED_WEAPON_TYPES = new Set([
+  "2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar",
+  "revolver", "rifle", "shotgun", "gatling", "grenade", "huuma",
+]);
+const AMMO_REQUIRED_WEAPONS = new Set([
+  "bow", "instrument", "whip", "revolver", "rifle", "shotgun", "gatling", "grenade",
+]);
 
 type EquipOverride = {itemId: number | null; refine?: number; cards?: number[]};
 type EquipOverrides = Partial<Record<EditableSlot, EquipOverride>>;
@@ -1407,7 +1413,7 @@ function prepareEncounter(
   }
   if (before !== state.equipment.ammo && getAmmo(state.inventory, state.equipment)) return "rule";
   const weaponType = derived(state).weaponType;
-  if (["bow", "instrument", "whip"].includes(weaponType) && !getAmmo(state.inventory, state.equipment)) {
+  if (AMMO_REQUIRED_WEAPONS.has(weaponType) && !getAmmo(state.inventory, state.equipment)) {
     refillAmmo(state, () => {}, { equipOnly: true });
   }
   return null;
@@ -3319,13 +3325,21 @@ export function recommendOneStep(
 
     const breadthFactor = Math.max(0.45, Math.min(2.4, stepBudget / 80));
 
-    // 1. Ammo recommendations (bow / instrument / whip)
+    // 1. Ammo recommendations (bow / instrument / whip / gunslinger firearms)
     let ammoRecommendations: OneStepRecommendation[] = [];
-    if ((scope === "all" || scope === "ammo") && ["bow", "instrument", "whip"].includes(stepDerived.weaponType)) {
+    if ((scope === "all" || scope === "ammo") && AMMO_REQUIRED_WEAPONS.has(stepDerived.weaponType)) {
+      const wantAmmoType = stepDerived.weaponType === "grenade"
+        ? "grenade"
+        : ["revolver", "rifle", "shotgun", "gatling"].includes(stepDerived.weaponType)
+          ? "bullet"
+          : "arrow";
+      const ammoLabel = wantAmmoType === "grenade" ? "榴彈" : wantAmmoType === "bullet" ? "子彈" : "箭矢";
       const currentAmmoId = getAmmo(stepState.inventory, stepState.equipment)?.def.id;
       const ammoDrafts: DraftCandidate[] = [];
       for (const def of ITEMS.values()) {
         if (def.category !== "ammo" || def.id === currentAmmoId) continue;
+        const defAmmoType = (def as { ammoType?: string }).ammoType ?? "arrow";
+        if (defAmmoType !== wantAmmoType) continue;
         if (!withinBudget()) break;
         evaluatedCount++;
         const fastDps = evalFastDps(snapshot, { ...stepSimOpts, scenario: { ...stepScenario, ammoItemId: def.id } }, seed);
@@ -3333,9 +3347,9 @@ export function recommendOneStep(
           ammoDrafts.push({
             kind: "ammo",
             slot: "ammo",
-            slotName: "箭矢",
+            slotName: ammoLabel,
             itemId: def.id,
-            title: `換箭矢：${def.name}`,
+            title: `換${ammoLabel}：${def.name}`,
             subtitle: `ATK ${def.atk ?? 0} · ${REC_ELEMENT_NAMES[def.element ?? "neutral"] ?? (def.element ?? "無")}屬性`,
             detail: def.desc ?? "",
             applyPatch: { ammoItemId: def.id },

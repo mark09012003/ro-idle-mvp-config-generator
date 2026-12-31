@@ -694,7 +694,7 @@ export function createTowerController(ctx) {
     // 4. 80F Fallen Bishop Pneuma advisory
     if (inRange(80)) {
       const rangedDps = party.filter(m => ["sniper", "hunter"].includes(m.snapshot?.character?.job || "")).length;
-      const hasCounter = party.some(m => ["high_wizard", "wizard", "professor", "sage", "whitesmith", "assassin_cross", "lord_knight", "champion", "creator"].includes(m.snapshot?.character?.job || ""));
+      const hasCounter = party.some(m => ["high_wizard", "wizard", "professor", "sage", "whitesmith", "assassin_cross", "lord_knight", "champion", "creator", "star_gladiator", "soul_linker", "gunslinger", "ninja"].includes(m.snapshot?.character?.job || ""));
       if (rangedDps > 0 && !hasCounter) {
         items.push({
           tone: "info",

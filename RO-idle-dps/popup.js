@@ -1,4 +1,4 @@
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-09f4f4145-1";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -1518,9 +1518,12 @@ function clearStatsDisplay() {
 }
 
 function showEquipment({equipment, ammo, weaponType, attackElement, missingRuleAmmo}) {
+  const isGun = ["revolver", "rifle", "shotgun", "gatling", "grenade"].includes(weaponType);
   const arrow = ammo
-    ? `${ammo.name} ×${format(ammo.quantity)} · 箭 ATK ${format(ammo.atk)} · ${element[ammo.element] ?? ammo.element}屬性${ammo.simulated ? "（模擬）" : ammo.manual ? "（手動）" : ammo.fromRule ? "（自動換裝）" : ammo.fromBag ? "（背包補）" : ""}`
-    : weaponType === "bow" ? "目前使用弓，尚未選擇或裝備箭矢。" : "箭矢欄為空。";
+    ? `${ammo.name} ×${format(ammo.quantity)} · 彈藥 ATK ${format(ammo.atk)} · ${element[ammo.element] ?? ammo.element}屬性${ammo.simulated ? "（模擬）" : ammo.manual ? "（手動）" : ammo.fromRule ? "（自動換裝）" : ammo.fromBag ? "（背包補）" : ""}`
+    : weaponType === "bow" ? "目前使用弓，尚未選擇或裝備箭矢。"
+      : isGun ? "目前使用槍械，尚未選擇或裝備子彈／榴彈。"
+        : "彈藥欄為空。";
   $("ammo-summary").textContent = `${arrow} ｜ 普攻屬性：${element[attackElement] ?? attackElement}` +
     (missingRuleAmmo ? `。換裝規則指定的 ${missingRuleAmmo} 無庫存。` : "");
   $("equipment-list").replaceChildren(...(equipment.length ? equipment.map(({slot, name, refine, broken, cards}) => {

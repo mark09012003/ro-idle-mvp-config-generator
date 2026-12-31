@@ -59,7 +59,13 @@ const RESURRECT_HP_PCT = [10, 30, 50, 80] as const;
 const SEGMENT_CHECKPOINT_FLOORS = new Set([26, 51, 76, 96, 100, 101]);
 
 const HEAD_SLOTS: readonly EquipSlot[] = ["headTop", "headMid", "headLow"];
-const TWO_HANDED_WEAPON_TYPES = new Set(["2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar"]);
+const TWO_HANDED_WEAPON_TYPES = new Set([
+  "2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar",
+  "revolver", "rifle", "shotgun", "gatling", "grenade", "huuma",
+]);
+const TOWER_AMMO_WEAPONS = new Set([
+  "bow", "instrument", "whip", "revolver", "rifle", "shotgun", "gatling", "grenade",
+]);
 
 const PURE_SUPPORT_JOBS = new Set([
   "acolyte", "priest", "high_priest", "bard", "clown", "dancer", "gypsy",
@@ -1441,11 +1447,15 @@ function setupActor(member: TowerMemberInput, seed: number, partySize: number, s
   } else if (state.equipment.weapon !== undefined) {
     const wSt = state.inventory.items.find(i => i.uid === state.equipment.weapon);
     const wDef = wSt ? ITEMS.get(wSt.itemId) : undefined;
-    if (wDef?.category === "equipment" && (wDef.weaponType === "bow" || wDef.weaponType === "instrument" || wDef.weaponType === "whip")) {
-      const defaultArrow = 1750; // Arrow
-      ammoItemId = defaultArrow;
-      ensureInventoryItemWithinWeight(state, defaultArrow, Math.max(500, sup.ammoQty ?? 1500), 85);
-      const aStack = state.inventory.items.find(i => i.itemId === defaultArrow && i.qty > 0);
+    if (wDef?.category === "equipment" && wDef.weaponType && TOWER_AMMO_WEAPONS.has(wDef.weaponType)) {
+      const defaultAmmo = wDef.weaponType === "grenade"
+        ? 13203 // Flare Sphere
+        : ["revolver", "rifle", "shotgun", "gatling"].includes(wDef.weaponType)
+          ? 13200 // Bullet
+          : 1750; // Arrow
+      ammoItemId = defaultAmmo;
+      ensureInventoryItemWithinWeight(state, defaultAmmo, Math.max(500, sup.ammoQty ?? 1500), 85);
+      const aStack = state.inventory.items.find(i => i.itemId === defaultAmmo && i.qty > 0);
       if (aStack) state.equipment.ammo = aStack.uid;
     }
   }
@@ -2142,12 +2152,13 @@ function runSingleTrial(
           const wUid = actor.state.equipment.weapon;
           const wSt = wUid !== undefined ? actor.state.inventory.items.find(i => i.uid === wUid) : undefined;
           const wDef = wSt ? ITEMS.get(wSt.itemId) : undefined;
-          if (wDef?.category === "equipment" && (wDef.weaponType === "bow" || wDef.weaponType === "instrument" || wDef.weaponType === "whip") && actor.state.equipment.ammo === undefined) {
+          if (wDef?.category === "equipment" && wDef.weaponType && TOWER_AMMO_WEAPONS.has(wDef.weaponType) && actor.state.equipment.ammo === undefined) {
+            const ammoWord = wDef.weaponType === "grenade" ? "榴彈" : ["revolver", "rifle", "shotgun", "gatling"].includes(wDef.weaponType) ? "子彈" : "箭矢";
             pushFloorLog({
               actor: actor.name,
               kind: "death",
               key: true,
-              text: `⚠ ${actor.name} 裝備 ${wDef.name} 但沒有箭矢，無法攻擊！`,
+              text: `⚠ ${actor.name} 裝備 ${wDef.name} 但沒有${ammoWord}，無法攻擊！`,
             });
           }
         }

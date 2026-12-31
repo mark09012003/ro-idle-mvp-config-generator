@@ -372,10 +372,10 @@ replace_once(
 replace_once(
     """    let out = id === 'PA_PRESSURE' ? { kind: 'hit' as const, damage: 500 + 300 * lv, elementMod: 100, hits: 1 }
       // 雜項傷害有屬性時（強酸火煙瓶投擲：無屬性，battle_calc_misc_attack 的 battle_attr_fix）每段乘屬性倍率；重力原野 IgnoreElement 不乘
-      : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; return { kind: 'hit' as const, damage: Math.floor(e.misc(lv, d.total.int, mob) * em / 100) * miscHits, elementMod: em, hits: miscHits }; })()""",
+      : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; return { kind: 'hit' as const, damage: Math.floor(e.misc(lv, d.total.int, mob, miscAmount(s, id, lv, !!mob.boss)) * em / 100) * miscHits, elementMod: em, hits: miscHits }; })()""",
     """    let out = id === 'PA_PRESSURE' ? (() => { const __rc = rollExtraSkillCrit(s.rng.combat, d, mob); let __dmg = 500 + 300 * lv; if (__rc.crit && __rc.critAtkRate) __dmg += Math.floor((__dmg * __rc.critAtkRate) / 100); return { kind: 'hit' as const, damage: __dmg, elementMod: 100, hits: 1, ...(__rc.crit ? { crit: true } : {}) }; })()
       // 雜項傷害有屬性時（強酸火煙瓶投擲：無屬性，battle_calc_misc_attack 的 battle_attr_fix）每段乘屬性倍率；重力原野 IgnoreElement 不乘
-      : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; const __rc = rollExtraSkillCrit(s.rng.combat, d, mob); let __per = Math.floor(e.misc(lv, d.total.int, mob) * em / 100); if (__rc.crit && __rc.critAtkRate) __per += Math.floor((__per * __rc.critAtkRate) / 100); return { kind: 'hit' as const, damage: __per * miscHits, elementMod: em, hits: miscHits, ...(__rc.crit ? { crit: true } : {}) }; })()""",
+      : e.type === 'weapon' && e.misc ? (() => { const em = e.element ? attackerElementMod(d, e.element, mob.element, mob.elementLv) : 100; const __rc = rollExtraSkillCrit(s.rng.combat, d, mob); let __per = Math.floor(e.misc(lv, d.total.int, mob, miscAmount(s, id, lv, !!mob.boss)) * em / 100); if (__rc.crit && __rc.critAtkRate) __per += Math.floor((__per * __rc.critAtkRate) / 100); return { kind: 'hit' as const, damage: __per * miscHits, elementMod: em, hits: miscHits, ...(__rc.crit ? { crit: true } : {}) }; })()""",
 )
 replace_once(
     """  // 天使之怒（battle.cpp SC_AETERNA）：下一次受到的傷害 ×2

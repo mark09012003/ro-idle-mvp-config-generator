@@ -8,8 +8,8 @@ import {
   loadMobSpriteBundle,
   loadStandingAvatarBundle,
   subscribeResourcePack,
-} from "./resource-pack.js?v=pq-09f4f4145-1";
-import { createSkillFxEngine } from "./skill-fx.js?v=pq-09f4f4145-1";
+} from "./resource-pack.js?v=pq-664808f3e-1";
+import { createSkillFxEngine } from "./skill-fx.js?v=pq-664808f3e-1";
 
 const STAGE_W = 640;
 const STAGE_H = 248;
@@ -18,7 +18,7 @@ const PLAYER_Y = 176;
 const MOB_X = 462;
 const MOB_Y = 176;
 const DUMMY_MONSTER_ID = 999999;
-const DUMMY_SPRITE_URL = new URL("./training-dummy.png?v=pq-09f4f4145-1", import.meta.url).href;
+const DUMMY_SPRITE_URL = new URL("./training-dummy.png?v=pq-664808f3e-1", import.meta.url).href;
 let dummySpritePromise = null;
 let dummySpriteImg = null;
 
@@ -1228,6 +1228,18 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
     if (/assassin|rogue|stalker|thief/.test(j)) {
       return { body: "#7c3aed", trim: "#c4b5fd", cape: "#3b0764", weapon: "dagger", hat: "hood", badge: "刺" };
     }
+    if (/ninja/.test(j)) {
+      return { body: "#312e81", trim: "#a5b4fc", cape: "#1e1b4b", weapon: "dagger", hat: "hood", badge: "忍" };
+    }
+    if (/gunslinger/.test(j)) {
+      return { body: "#475569", trim: "#f59e0b", cape: "#1e293b", weapon: "bow", hat: "feather", badge: "槍" };
+    }
+    if (/taekwon|star_gladiator/.test(j)) {
+      return { body: "#ea580c", trim: "#fed7aa", cape: "#7c2d12", weapon: "fist", hat: "band", badge: "拳" };
+    }
+    if (/soul_linker/.test(j)) {
+      return { body: "#0d9488", trim: "#99f6e4", cape: "#134e4a", weapon: "staff", hat: "halo", badge: "靈" };
+    }
     if (/blacksmith|whitesmith|alchemist|creator|merchant/.test(j)) {
       return { body: "#ca8a04", trim: "#fde047", cape: "#713f12", weapon: "axe", hat: "band", badge: "商" };
     }
@@ -1356,9 +1368,9 @@ export function createDpsStageController(containerEl, { onRequestImportPack } = 
 
       // Weapon shaped by equipped weaponType (or job default)
       const wt = String(meta.weaponType || "");
-      const weaponKind = wt === "bow" ? "bow"
+      const weaponKind = (wt === "bow" || wt === "revolver" || wt === "rifle" || wt === "shotgun" || wt === "gatling" || wt === "grenade") ? "bow"
         : (wt === "staff" || wt === "2hStaff" || wt === "book") ? "staff"
-          : (wt === "dagger" || wt === "katar") ? "dagger"
+          : (wt === "dagger" || wt === "katar" || wt === "huuma") ? "dagger"
             : (wt === "1hAxe" || wt === "2hAxe" || wt === "mace") ? "axe"
               : (wt === "1hSpear" || wt === "2hSpear") ? "spear"
                 : wt === "knuckle" ? "fist"
@@ -1865,6 +1877,10 @@ function getPreviewJobStyle(jobId) {
   if (/hunter|sniper|archer/.test(j)) return { body: "#16a34a", trim: "#86efac", cape: "#14532d", weapon: "bow", hat: "feather" };
   if (/bard|clown|dancer|gypsy/.test(j)) return { body: "#db2777", trim: "#fbcfe8", cape: "#831843", weapon: "harp", hat: "feather" };
   if (/assassin|rogue|stalker|thief/.test(j)) return { body: "#7c3aed", trim: "#c4b5fd", cape: "#3b0764", weapon: "dagger", hat: "hood" };
+  if (/ninja/.test(j)) return { body: "#312e81", trim: "#a5b4fc", cape: "#1e1b4b", weapon: "dagger", hat: "hood" };
+  if (/gunslinger/.test(j)) return { body: "#475569", trim: "#f59e0b", cape: "#1e293b", weapon: "bow", hat: "feather" };
+  if (/taekwon|star_gladiator/.test(j)) return { body: "#ea580c", trim: "#fed7aa", cape: "#7c2d12", weapon: "fist", hat: "band" };
+  if (/soul_linker/.test(j)) return { body: "#0d9488", trim: "#99f6e4", cape: "#134e4a", weapon: "staff", hat: "halo" };
   if (/blacksmith|whitesmith|alchemist|creator|merchant/.test(j)) return { body: "#ca8a04", trim: "#fde047", cape: "#713f12", weapon: "axe", hat: "band" };
   return { body: "#3b82f6", trim: "#93c5fd", cape: "#1e3a8a", weapon: "sword", hat: "band" };
 }
@@ -1998,9 +2014,9 @@ function drawPreviewFallbackChar(ctx, cx, cy, spec) {
 
   // Weapon
   const wt = String(spec.weaponType || "");
-  const wk = wt === "bow" ? "bow"
+  const wk = (wt === "bow" || wt === "revolver" || wt === "rifle" || wt === "shotgun" || wt === "gatling" || wt === "grenade") ? "bow"
     : (wt === "staff" || wt === "2hStaff" || wt === "book") ? "staff"
-      : (wt === "dagger" || wt === "katar") ? "dagger"
+      : (wt === "dagger" || wt === "katar" || wt === "huuma") ? "dagger"
         : (wt === "1hAxe" || wt === "2hAxe" || wt === "mace") ? "axe"
           : (wt === "1hSpear" || wt === "2hSpear") ? "spear"
             : wt === "knuckle" ? "fist"

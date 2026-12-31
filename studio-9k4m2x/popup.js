@@ -1,9 +1,9 @@
 import {EXTRA_COMBO_ITEM_NAMES, ITEM_COMBOS} from "./combos-data.js?v=pq-76a5343c9-2";
-import {createTowerController} from "./tower-ui.js?v=20261210-rec35";
-import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-09f4f4145-1";
-import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-09f4f4145-1";
-import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-09f4f4145-1";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-09f4f4145-1";
+import {createTowerController} from "./tower-ui.js?v=pq-664808f3e-1";
+import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-1";
+import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
+import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
+import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-1";
 
 const $ = id => document.getElementById(id);
 const ASSET_VER = SITE_ASSET_VERSION;
@@ -75,9 +75,14 @@ const weaponTypeLabel = {
   "1hAxe":"單手斧", "2hAxe":"雙手斧", "1hSpear":"單手矛", "2hSpear":"雙手矛",
   "2hStaff":"雙手杖", mace:"鈍器", book:"書本", staff:"單手杖",
   bow:"弓", knuckle:"拳套", instrument:"樂器", whip:"鞭子",
+  revolver:"左輪手槍", rifle:"來福槍", shotgun:"霰彈槍",
+  gatling:"格林機關槍", grenade:"榴彈發射器", huuma:"風魔飛鏢",
 };
 const STAT_KEYS = ["str", "agi", "vit", "int", "dex", "luk"];
-const TWO_HANDED_TYPES = new Set(["2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar"]);
+const TWO_HANDED_TYPES = new Set([
+  "2hSword", "2hSpear", "2hAxe", "2hMace", "2hStaff", "bow", "katar",
+  "revolver", "rifle", "shotgun", "gatling", "grenade", "huuma",
+]);
 const LEFT_HAND_TYPES = new Set(["dagger", "1hSword", "1hAxe"]);
 const HEAD_SLOTS = ["headTop", "headMid", "headLow"];
 const RIDING_JOBS = new Set(["knight", "lord_knight", "crusader", "paladin"]);
@@ -121,8 +126,8 @@ const ITEM_BUFF_RESTRICTIONS = {
   aspdPotion2: {
     useLevel: 40,
     useJobs: new Set([
-      "alchemist", "archer", "assassin", "blacksmith", "crusader", "hunter", "knight", "mage",
-      "merchant", "monk", "novice", "rogue", "sage", "supernovice", "swordman", "thief", "wizard",
+      "alchemist", "archer", "assassin", "blacksmith", "crusader", "gunslinger", "hunter", "knight", "mage",
+      "merchant", "monk", "ninja", "novice", "rogue", "sage", "soul_linker", "star_gladiator", "supernovice", "swordman", "taekwon", "thief", "wizard",
       "creator", "archer_high", "assassin_cross", "whitesmith", "paladin", "sniper", "lord_knight",
       "mage_high", "merchant_high", "champion", "novice_high", "stalker", "professor",
       "swordman_high", "thief_high", "high_wizard",
@@ -132,11 +137,11 @@ const ITEM_BUFF_RESTRICTIONS = {
   aspdPotion3: {
     useLevel: 85,
     useJobs: new Set([
-      "alchemist", "blacksmith", "crusader", "knight", "mage", "merchant", "rogue", "swordman", "wizard",
+      "alchemist", "blacksmith", "crusader", "gunslinger", "knight", "mage", "merchant", "rogue", "soul_linker", "star_gladiator", "swordman", "taekwon", "wizard",
       "creator", "whitesmith", "paladin", "lord_knight", "mage_high", "merchant_high", "stalker",
       "swordman_high", "high_wizard",
     ]),
-    ruleSummary: "Lv.85 以上；限劍士系、商人系、法師／巫師系、流氓／神行太保使用",
+    ruleSummary: "Lv.85 以上；限劍士／商人／法師／流氓／跆拳／拳聖／悟靈士／神槍手系使用",
   },
 };
 
@@ -1018,7 +1023,7 @@ function populateJobSelect(rebirths, currentJobId) {
     ]
     : [
       {label: "二轉（上限 Job 50）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 2)},
-      {label: "一轉／擴充（上限 Job 50／99）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 1)},
+      {label: "一轉／擴充（上限 Job 50／70／99）", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 1)},
       {label: "初學者", items: builderInfo.jobs.filter(j => !j.upper && j.tier === 0)},
     ];
   sel.replaceChildren(...groups.filter(g => g.items.length).map(group => {
@@ -3051,6 +3056,8 @@ const GEAR_ICON_PATHS = {
   instrument: ["M9 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M11 14 19 3", "M19 3h2v4h-2z"],
   whip: ["M4 20c6 0 6-8 12-8 3 0 3 4 0 4", "M4 20l-1 1"],
   katar: ["M12 3l6 6-6 6-6-6 6-6Z", "M6 9H3v6h3", "M12 9v6"],
+  gun: ["M3 10h14l3-2v4l-3 1h-7l-2 6H5l2-6H3v-3Z", "M14 10V8h4"],
+  huuma: ["M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z", "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"],
   shield: ["M12 3 20 6v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z", "M12 7v9"],
   helmet: ["M4 13a8 8 0 0 1 16 0v3H4v-3Z", "M4 16h16", "M9 16v4M15 16v4", "M8 10h8"],
   mid: ["M3 12h3M18 12h3", "M6 10h4a2 2 0 0 1 0 4H6a2 2 0 0 1 0-4ZM14 10h4a2 2 0 0 1 0 4h-4a2 2 0 0 1 0-4Z", "M10 12h4"],
@@ -3077,6 +3084,8 @@ function gearIconKeyFor(slotId, def) {
     if (/instrument/i.test(type)) return "instrument";
     if (/whip/i.test(type)) return "whip";
     if (/katar/i.test(type)) return "katar";
+    if (/revolver|rifle|shotgun|gatling|grenade/i.test(type)) return "gun";
+    if (/huuma/i.test(type)) return "huuma";
     return "sword";
   }
   if (slotId === "shield") return "shield";
@@ -6741,7 +6750,7 @@ function updateMonsterPreview() {
     const row = document.createElement("div");
     row.style.cssText = "display:flex;align-items:center;gap:10px;";
     const thumb = document.createElement("img");
-    thumb.src = "./training-dummy.png?v=pq-09f4f4145-1";
+    thumb.src = "./training-dummy.png?v=pq-664808f3e-1";
     thumb.alt = "測試用木樁";
     thumb.width = 34;
     thumb.height = 44;

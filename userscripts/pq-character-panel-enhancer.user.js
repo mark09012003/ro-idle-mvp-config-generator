@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 人物頁面與六維儀表板增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.25
+// @version      1.44.82
 // @description  強化 playpq.com 人物頁面：整合裝備與形象、新增六維能力雷達圖、快速試算配點（+1／+5／+10／指定目標與批次送出），並以精簡角色儀表板取代冗長原生能力頁（含完整 HP／SP／負重／ATK／ASPD／Buff 細節）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -782,7 +782,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -991,6 +992,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -1174,6 +1176,20 @@
       if (it.noTrade) itemDet.noTrade = 1;
       if (it.refineable) itemDet.refineable = 1;
       if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
+      if (it.weaponType) itemDet.wType = String(it.weaponType);
+      if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
+      if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
+        itemDet.usable = 1;
+        if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
+          itemDet.box = 1;
+        }
+        if (it.effect.broadcast) itemDet.bcast = 1;
+      }
       if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
@@ -1443,6 +1459,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
@@ -1728,6 +1747,8 @@
     "1hSpear": "單手矛", "2hSpear": "雙手矛", "1hAxe": "單手斧", "2hAxe": "雙手斧",
     mace: "鈍器", "2hMace": "雙手鈍器", staff: "杖", "2hStaff": "雙手杖",
     bow: "弓", knuckle: "拳套", instrument: "樂器", whip: "鞭子", book: "書", katar: "拳刃",
+    revolver: "左輪手槍", rifle: "來福槍", shotgun: "霰彈槍",
+    gatling: "格林機關槍", grenade: "榴彈發射器", huuma: "風魔飛鏢",
   };
 
   function statRaiseCost(currentVal) {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 技能加點與寵物補給增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.25
+// @version      1.44.82
 // @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -736,7 +736,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -945,6 +946,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -1128,6 +1130,20 @@
       if (it.noTrade) itemDet.noTrade = 1;
       if (it.refineable) itemDet.refineable = 1;
       if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
+      if (it.weaponType) itemDet.wType = String(it.weaponType);
+      if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
+      if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
+        itemDet.usable = 1;
+        if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
+          itemDet.box = 1;
+        }
+        if (it.effect.broadcast) itemDet.bcast = 1;
+      }
       if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
@@ -1397,6 +1413,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
@@ -2165,6 +2184,9 @@
     ["acolyte", null], ["priest", "high_priest"], ["monk", "champion"],
     ["merchant", null], ["blacksmith", "whitesmith"], ["alchemist", "creator"],
     ["thief", null], ["assassin", "assassin_cross"], ["rogue", "stalker"],
+    ["supernovice", null],
+    ["taekwon", null], ["star_gladiator", null], ["soul_linker", null],
+    ["gunslinger", null], ["ninja", null],
   ];
 
   function formatJobFamilyLabel(jobId, jobLabels = null) {

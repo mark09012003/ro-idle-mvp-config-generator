@@ -3952,7 +3952,7 @@
       const generalRules = mergedAll.filter((r) => !isArrowOrQuiver(r.itemId) && r.itemId !== pet?.id);
       const SOURCE_BTNS = [["townBuy", "商店"], ["restock", "倉庫"], ["both", "雙補"]];
       const jobCode = String(qstate.snapshot?.job || "").toLowerCase();
-      const isArcherJob = /archer|hunter|sniper|bard|clown|dancer|gypsy|rogue|stalker/.test(jobCode);
+      const isArcherJob = /archer|hunter|sniper|bard|clown|dancer|gypsy|rogue|stalker|gunslinger|ninja/.test(jobCode);
 
       const renderSupplyRow = (rule) => {
         const notSoldInShop = (rule.source === "townBuy" || rule.source === "both") && !M.isShopBuyableItem(rule.itemId);

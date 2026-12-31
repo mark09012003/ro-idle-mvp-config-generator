@@ -22,6 +22,8 @@
     "1hSpear": "單手矛", "2hSpear": "雙手矛", "1hAxe": "單手斧", "2hAxe": "雙手斧",
     mace: "鈍器", "2hMace": "雙手鈍器", staff: "杖", "2hStaff": "雙手杖",
     bow: "弓", knuckle: "拳套", instrument: "樂器", whip: "鞭子", book: "書", katar: "拳刃",
+    revolver: "左輪手槍", rifle: "來福槍", shotgun: "霰彈槍",
+    gatling: "格林機關槍", grenade: "榴彈發射器", huuma: "風魔飛鏢",
   };
 
   function statRaiseCost(currentVal) {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 地點與戰況增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.81
+// @version      1.44.82
 // @description  重製 playpq.com 主控台「地點與戰況／地點與目標」面板：零閃爍更新、傳送之陣一鍵前往、隊友輪替防擠壓、點擊目前地圖看詳情、彈出式選圖視窗（支援地圖／怪物／掉落物反查、小地圖預覽、怪物與道具詳情交叉跳轉）。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -1751,7 +1751,7 @@
   };
   const SIZE_NAMES = { small: "小型", medium: "中型", large: "大型" };
   const CATEGORY_NAMES = {
-    consumable: "消耗品", equipment: "裝備", ammo: "箭矢", card: "卡片", material: "材料", etc: "其他",
+    consumable: "消耗品", equipment: "裝備", ammo: "箭矢與彈藥", card: "卡片", material: "材料", etc: "其他",
   };
   const EQUIP_SLOT_NAMES = {
     weapon: "武器", shield: "盾牌", armor: "鎧甲", garment: "披肩", shoes: "鞋子",
@@ -1766,6 +1766,8 @@
     "1hSpear": "單手矛", "2hSpear": "雙手矛", "1hAxe": "單手斧", "2hAxe": "雙手斧",
     mace: "鈍器", "2hMace": "雙手鈍器", staff: "手杖", "2hStaff": "雙手杖",
     bow: "弓", knuckle: "拳套", instrument: "樂器", whip: "鞭子", book: "書", katar: "拳刃",
+    revolver: "左輪手槍", rifle: "來福槍", shotgun: "霰彈槍",
+    gatling: "格林機關槍", grenade: "榴彈發射器", huuma: "風魔飛鏢",
   };
   // Pre-Renewal attribute table: [defLv - 1][atkIdx][defIdx]
   const ATTRIBUTE_TABLE = [

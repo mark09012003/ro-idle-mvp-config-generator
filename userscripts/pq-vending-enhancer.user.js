@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PQ 手推車與攤位增強器
 // @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// @version      1.44.59
+// @version      1.44.82
 // @description  全面重製 playpq.com 手推車與攤位頁面：逛攤位全服搜尋自動補全／書籤／只看本城與比價、手推車雙欄快選／滑選／同名分組、開攤一鍵查市價／快捷定價／扣稅試算／上架範本、收購商店身上有貨自動匹配與範本。
 // @author       Mark Jheng
 // @match        https://playpq.com/*
@@ -721,7 +721,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -930,6 +931,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -1113,6 +1115,20 @@
       if (it.noTrade) itemDet.noTrade = 1;
       if (it.refineable) itemDet.refineable = 1;
       if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
+      if (it.weaponType) itemDet.wType = String(it.weaponType);
+      if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
+      if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
+        itemDet.usable = 1;
+        if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
+          itemDet.box = 1;
+        }
+        if (it.effect.broadcast) itemDet.bcast = 1;
+      }
       if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
@@ -1382,6 +1398,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
@@ -1832,6 +1851,12 @@
         { id: "weapon:whip", name: "鞭子" },
         { id: "weapon:book", name: "書" },
         { id: "weapon:katar", name: "拳刃" },
+        { id: "weapon:revolver", name: "左輪手槍" },
+        { id: "weapon:rifle", name: "來福槍" },
+        { id: "weapon:shotgun", name: "霰彈槍" },
+        { id: "weapon:gatling", name: "格林機關槍" },
+        { id: "weapon:grenade", name: "榴彈發射器" },
+        { id: "weapon:huuma", name: "風魔飛鏢" },
       ],
     },
     {

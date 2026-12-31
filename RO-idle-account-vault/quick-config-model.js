@@ -505,6 +505,9 @@
     ["acolyte", null], ["priest", "high_priest"], ["monk", "champion"],
     ["merchant", null], ["blacksmith", "whitesmith"], ["alchemist", "creator"],
     ["thief", null], ["assassin", "assassin_cross"], ["rogue", "stalker"],
+    ["supernovice", null],
+    ["taekwon", null], ["star_gladiator", null], ["soul_linker", null],
+    ["gunslinger", null], ["ninja", null],
   ];
 
   function formatJobFamilyLabel(jobId, jobLabels = null) {
