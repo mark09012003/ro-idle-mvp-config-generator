@@ -272,3 +272,15 @@ test("mergePartialSnapshot preserves config/profiles/stats across partial=1 SSE 
   const switched = INV.mergePartialSnapshot(prev, otherChar, ["config"]);
   assert.equal(switched.config, undefined);
 });
+
+test("inventory-enhancer uses /commands plural route with { commandId, command } envelope and where:'inventory'", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "inventory-enhancer.js"), "utf8");
+  assert.doesNotMatch(src, /\/api\/characters\/[^"'`]+\/command(?![s])/, "must not call singular /command route");
+  assert.match(src, /\/api\/characters\/\$\{encodeURIComponent\(cid\)\}\/commands/);
+  assert.match(src, /body:\s*JSON\.stringify\(\{\s*commandId,\s*command\s*\}\)/);
+  assert.match(src, /"x-ro-config-level":\s*"11"/);
+  assert.doesNotMatch(src, /type:\s*"purifyOre"[^}]*where:\s*"bag"/);
+  assert.match(src, /type:\s*"purifyOre"[^}]*where:\s*"inventory"/);
+});

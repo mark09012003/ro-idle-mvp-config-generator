@@ -1433,11 +1433,18 @@
     let lastErr = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/command`, {
+        const commandId = globalThis.crypto?.randomUUID
+          ? globalThis.crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/commands`, {
           method: "POST",
           credentials: "same-origin",
-          headers: { "content-type": "application/json", "x-ro-client": "1" },
-          body: JSON.stringify(command),
+          headers: {
+            "content-type": "application/json",
+            "x-ro-client": "1",
+            "x-ro-config-level": "11",
+          },
+          body: JSON.stringify({ commandId, command }),
           signal: AbortSignal.timeout(15000),
         });
         const text = await res.text();
@@ -1446,15 +1453,25 @@
         if (!res.ok || body?.ok === false) {
           const code = String(body?.error?.code || body?.code || "");
           const msg = body?.error?.message || body?.message || `HTTP ${res.status}`;
-          if (attempt < maxAttempts && RETRYABLE_CODES.has(code)) {
+          if (attempt < maxAttempts && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
             await new Promise((r) => setTimeout(r, 420 * attempt));
             continue;
           }
           throw new Error(msg);
         }
-        const snap = body?.view?.snapshot || body?.snapshot || null;
-        ingestHeldItems(body, body?.view, snap);
-        if (snap && typeof snap === "object") state.snapshot = snap;
+        const view = body?.view && typeof body.view === "object" ? body.view : null;
+        const snap = view?.snapshot || body?.snapshot || null;
+        ingestHeldItems(body, view, snap);
+        if (snap && typeof snap === "object") {
+          state.snapshot = snap;
+          try {
+            window.postMessage({
+              source: "ro-vault-cmd-view",
+              characterId: cid,
+              view: view?.snapshot ? view : { snapshot: snap },
+            }, window.location.origin);
+          } catch {}
+        }
         if (Array.isArray(body?.sellBacks)) state.sellBacks = body.sellBacks;
         pruneSelection();
         return body;
@@ -3001,7 +3018,7 @@
       mkOne.textContent = `合成 1 顆${oreRec.fallbackTo}`;
       mkOne.disabled = state.busy || dead;
       mkOne.addEventListener("click", () => void runAction(
-        () => sendCommand({ type: "purifyOre", itemId: oreRec.toId, qty: 1, where: "bag" }),
+        () => sendCommand({ type: "purifyOre", itemId: oreRec.toId, qty: 1, where: "inventory" }),
         `已合成 1 顆${oreRec.fallbackTo}`
       ));
       const mkAll = document.createElement("button");
@@ -3009,7 +3026,7 @@
       mkAll.textContent = `全部合成 (${maxMake})`;
       mkAll.disabled = state.busy || dead;
       mkAll.addEventListener("click", () => void runAction(
-        () => sendCommand({ type: "purifyOre", itemId: oreRec.toId, qty: maxMake, where: "bag" }),
+        () => sendCommand({ type: "purifyOre", itemId: oreRec.toId, qty: maxMake, where: "inventory" }),
         `已合成 ${maxMake} 顆${oreRec.fallbackTo}`
       ));
       primaryRow.append(mkOne, mkAll);
