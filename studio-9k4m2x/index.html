@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile1">
-  <script type="module" src="popup.js?v=pq-664808f3e-mobile1"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile2">
+  <script type="module" src="popup.js?v=pq-664808f3e-mobile2"></script>
 </head>
 <body>
   <div class="shell">
@@ -35,6 +35,20 @@
         <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="切換淺色或深色模式">深／淺色</button>
         <button id="toggle-import" class="btn btn-outline" type="button" hidden>匯入遊戲角色</button>
         <button id="refresh" class="btn btn-primary" type="button" hidden>更新角色</button>
+      </div>
+      <!-- Compact Single-Row Mobile App Bar (<= 768px only) -->
+      <div class="mobile-topbar-row">
+        <button id="mobile-topbar-role-btn" class="mobile-role-chip" type="button" data-msheet-trigger="char" aria-expanded="false" title="切換或管理角色">
+          <span class="brand-mark brand-mark-sm" aria-hidden="true">⚔</span>
+          <span class="mobile-role-texts">
+            <strong id="mobile-role-name">載入中…</strong>
+            <small id="mobile-role-meta">模擬工作室</small>
+          </span>
+        </button>
+        <div class="mobile-topbar-right">
+          <button id="mobile-topbar-stats" class="mobile-hud-dps" type="button" data-msheet-trigger="stats" aria-expanded="false" title="開啟即時角色能力與 DPS 基準">DPS — ▾</button>
+          <button id="mobile-topbar-menu" class="mobile-icon-btn" type="button" data-msheet-trigger="menu" aria-expanded="false" aria-label="開啟工具選單">☰</button>
+        </div>
       </div>
     </header>
 
@@ -233,9 +247,14 @@
         </nav>
 
         <!-- TAB 1: Character Identity, Rebirth, Levels & Stats -->
-        <section id="tab-build" class="tab-panel" role="tabpanel">
+        <section id="tab-build" class="tab-panel" role="tabpanel" data-mobile-sub="stats">
+          <div class="mobile-subtabs" role="tablist" aria-label="配點子分頁">
+            <button type="button" class="mobile-subtab is-active" role="tab" data-build-sub="stats" aria-selected="true">六圍配點</button>
+            <button type="button" class="mobile-subtab" role="tab" data-build-sub="identity" aria-selected="false">職業・寵物</button>
+            <button type="button" class="mobile-subtab" role="tab" data-build-sub="radar" aria-selected="false">形象・雷達</button>
+          </div>
           <div class="build-workspace-grid">
-          <div class="panel">
+          <div class="panel build-identity-panel">
             <div class="panel-head">
               <div>
                 <h2>基本資料與職業設定</h2>
@@ -364,17 +383,19 @@
         <!-- TAB 2: Skill Tree Allocator -->
         <section id="tab-skills" class="tab-panel" role="tabpanel" hidden>
           <div class="panel">
-            <div class="panel-head">
+            <div class="panel-head skill-panel-head">
               <div>
                 <h2>技能樹配點</h2>
                 <p id="skill-points-summary" class="points-pill">已配技能點：—</p>
               </div>
-              <div class="panel-head-actions">
+              <div class="panel-head-actions skill-head-actions">
                 <label class="check inline-check"><input id="build-free-skills" type="checkbox"> 不限技能點</label>
                 <button id="skills-learn-quests" class="btn btn-outline btn-sm" type="button">全學任務技能</button>
                 <button id="skills-reset" class="btn btn-outline btn-sm" type="button">重置技能</button>
               </div>
+              <button id="mobile-skill-tools-btn" class="btn btn-outline btn-sm mobile-sheet-pill" type="button" data-msheet-trigger="skill-tools" aria-expanded="false">篩選／模式 ▾</button>
             </div>
+            <div id="mobile-skill-tools-panel" class="skill-controls-drawer">
             <div class="skill-mode-bar" role="group" aria-label="技能顯示方式">
               <button id="skill-view-columns" class="mode-tab is-active" type="button" data-skill-view="columns">⊞ 並排配點（推薦）</button>
               <button id="skill-view-list" class="mode-tab" type="button" data-skill-view="list">☰ 清單模式</button>
@@ -392,6 +413,7 @@
                 <button class="pill" type="button" data-skill-filter="attack">主動攻擊</button>
                 <button class="pill" type="button" data-skill-filter="learned">已學習</button>
               </div>
+            </div>
             </div>
             <p id="skill-view-hint" class="hint">點擊技能或「＋」會自動補足前置等級（綠色實線箭頭＝已達成，虛線箭頭＝未達成）；右鍵或「−」降級。</p>
             <section id="plagiarism-settings" class="skill-inspector" hidden>
@@ -448,6 +470,13 @@
               </div>
             </div>
 
+            <div class="mobile-gear-quickbar" aria-label="裝備快捷工具">
+              <button id="mobile-gear-autofill-btn" class="btn btn-primary btn-sm" type="button" data-msheet-trigger="gear-autofill" aria-expanded="false">一鍵配滿</button>
+              <button id="mobile-gear-loadouts-btn" class="btn btn-outline btn-sm" type="button" data-msheet-trigger="gear-loadouts" aria-expanded="false">配裝記憶</button>
+              <button id="mobile-gear-sets-btn" class="btn btn-outline btn-sm" type="button" data-msheet-trigger="gear-sets" aria-expanded="false">套裝明細</button>
+              <button id="mobile-gear-reset-btn" class="btn btn-ghost btn-sm" type="button">還原</button>
+            </div>
+
             <div class="gear-autofill-bar" id="gear-autofill-bar" aria-label="一鍵推薦配滿裝備">
               <div class="gear-autofill-head">
                 <strong>✨ 一鍵推薦配滿 10 部位</strong>
@@ -490,9 +519,11 @@
                 </div>
                 <div id="gear-grid" class="gear-layout" role="list" aria-label="裝備部位">
                 </div>
+                <div id="mobile-gear-sets-sheet" class="gear-sets-host">
                 <div id="gear-sets-panel" class="gear-sets-panel" hidden></div>
 
                 <div id="job-card-sets-panel" class="job-card-sets-panel" hidden></div>
+                </div>
               </div>
 
               <div id="slot-editor" class="slot-editor" hidden>
@@ -633,12 +664,16 @@
                     <label class="check inline-check"><input id="auto-buffs" type="checkbox" checked> 允許使用道具及掛機自補 Buff</label>
                   </div>
                   <div class="buff-toolbar">
-                    <label class="buff-search-wrap">
-                      <span class="sr-only">搜尋 Buff 名稱或代碼</span>
-                      <input id="buff-filter" type="search" aria-label="搜尋 Buff 名稱或代碼" placeholder="搜尋 Buff 名稱或代碼">
-                      <button id="buff-filter-clear" class="btn btn-ghost btn-sm" type="button" aria-label="清除搜尋" hidden>清除</button>
-                    </label>
-                    <div class="buff-filter-bar" aria-label="Buff 篩選">
+                    <div class="buff-search-row">
+                      <label class="buff-search-wrap">
+                        <span class="sr-only">搜尋 Buff 名稱或代碼</span>
+                        <input id="buff-filter" type="search" aria-label="搜尋 Buff 名稱或代碼" placeholder="搜尋 Buff 名稱或代碼">
+                        <button id="buff-filter-clear" class="btn btn-ghost btn-sm" type="button" aria-label="清除搜尋" hidden>清除</button>
+                      </label>
+                      <button id="mobile-buff-filter-btn" class="btn btn-outline btn-sm mobile-sheet-pill" type="button" data-msheet-trigger="buff-filter" aria-expanded="false">篩選 ▾</button>
+                      <button id="mobile-buff-selected-btn" class="btn btn-outline btn-sm mobile-sheet-pill" type="button">已選</button>
+                    </div>
+                    <div id="mobile-buff-filter-wrap" class="buff-filter-bar" aria-label="Buff 篩選">
                       <div class="filter-group">
                         <span class="filter-group-label" id="buff-src-label">來源</span>
                         <div class="segmented" id="buff-source-pills" role="group" aria-labelledby="buff-src-label">
@@ -703,7 +738,7 @@
         </section>
 
         <!-- TAB 5: DPS Simulation & Results -->
-        <section id="tab-simulate" class="tab-panel" role="tabpanel" hidden>
+        <section id="tab-simulate" class="tab-panel" role="tabpanel" hidden data-mobile-sub="target">
           <!-- Sticky Live DPS & Quick Compare Bar -->
           <section id="live-dps-bar" class="live-dps-bar" aria-label="即時試算與快捷操作">
             <div class="live-dps-readout">
@@ -724,6 +759,13 @@
               <button id="live-compare-record" class="btn btn-outline btn-sm" type="button">＋ 加入比較</button>
             </div>
           </section>
+
+          <div class="mobile-subtabs mobile-subtabs-4" role="tablist" aria-label="DPS 試算子分頁">
+            <button type="button" class="mobile-subtab is-active" role="tab" data-sim-sub="target" aria-selected="true">目標設定</button>
+            <button type="button" class="mobile-subtab" role="tab" data-sim-sub="result" aria-selected="false">結果舞台</button>
+            <button type="button" class="mobile-subtab" role="tab" data-sim-sub="gear" aria-selected="false">快速換裝</button>
+            <button type="button" class="mobile-subtab" role="tab" data-sim-sub="recommend" aria-selected="false">智慧推薦</button>
+          </div>
 
           <div class="sim-workspace-grid">
           <div class="sim-col-left">
@@ -1277,7 +1319,12 @@
         </section>
 
         <!-- TAB 6: Endless Tower Multi-Character Party Simulator -->
-        <section id="tab-tower" class="tab-panel" role="tabpanel" hidden>
+        <section id="tab-tower" class="tab-panel" role="tabpanel" hidden data-mobile-sub="config">
+          <div class="mobile-subtabs" role="tablist" aria-label="終結塔子分頁">
+            <button type="button" class="mobile-subtab is-active" role="tab" data-tower-sub="config" aria-selected="true">樓層條件</button>
+            <button type="button" class="mobile-subtab" role="tab" data-tower-sub="party" aria-selected="false">模擬隊伍</button>
+            <button type="button" class="mobile-subtab" role="tab" data-tower-sub="report" aria-selected="false">戰報結果</button>
+          </div>
           <div class="tower-workspace">
             <section class="panel tower-config-panel">
               <div class="panel-head">

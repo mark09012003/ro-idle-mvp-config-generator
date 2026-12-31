@@ -4,8 +4,10 @@ import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySuppor
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
 import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-mobile1";
+import {initStudioMobileShell} from "./mobile-shell.js?v=pq-664808f3e-mobile2";
 
 const $ = id => document.getElementById(id);
+const mobileShell = initStudioMobileShell();
 const ASSET_VER = SITE_ASSET_VERSION;
 const DUMMY_MONSTER_ID = 999999;
 const DUMMY_PRESETS = {
@@ -997,8 +999,9 @@ function switchTab(tabId) {
   if (tabId === "tower") {
     towerCtrl?.onTabOpen();
   }
+  mobileShell?.onMainTabChanged();
   if (prevTab !== tabId && window.matchMedia?.("(max-width: 768px)").matches) {
-    window.scrollTo({top: 0, behavior: "smooth"});
+    window.scrollTo({top: 0, behavior: "instant"});
   }
 }
 
@@ -1010,6 +1013,7 @@ function updateHeaderRole() {
   const rebirthStr = currentRebirths > 0 ? `${currentRebirths}轉` : "0轉";
   const srcStr = currentIsCustom ? "自訂" : "匯入";
   $("role").textContent = `${c.name} · ${jobName}（${rebirthStr}）· Base ${c.baseLv}／Job ${c.jobLv} · ${srcStr}`;
+  mobileShell?.syncRoleChip(c.name, `${jobName} · Lv${c.baseLv}/${c.jobLv}`);
 }
 
 // =========================================================================
@@ -3180,7 +3184,8 @@ function mountSlotEditorForTab(tabId = activeTab) {
 function setSlotEditorOverlay(open) {
   const backdrop = $("slot-editor-backdrop");
   if (!backdrop) return;
-  const show = Boolean(open && activeTab === "gear" && slotEditorOverlayQuery.matches);
+  const isMobileSim = activeTab === "simulate" && window.matchMedia?.("(max-width: 768px)").matches;
+  const show = Boolean(open && ((activeTab === "gear" && slotEditorOverlayQuery.matches) || isMobileSim));
   backdrop.hidden = !show;
   document.body.classList.toggle("slot-editor-open", show);
 }
@@ -7254,14 +7259,15 @@ function updateRailDpsCard(result, options, {busy = false} = {}) {
   $("rail-dps-val").textContent = `${format(val)}${unit}`;
 
   const mobileHudDps = $("mobile-hud-dps");
+  const railDiff = val - railDpsBaseline.dps;
+  const railArrow = Math.abs(railDiff) < 0.5 ? "" : railDiff > 0 ? " ▲" : " ▼";
+  const shortDpsText = `${isSupport ? "輔助" : "DPS"} ${format(val)}${railArrow}`;
   if (mobileHudDps) {
-    const baseVal = railDpsBaseline.dps;
-    const diff = val - baseVal;
-    const arrow = Math.abs(diff) < 0.5 ? "" : diff > 0 ? " ▲" : " ▼";
-    mobileHudDps.textContent = `${isSupport ? "輔助" : "DPS"} ${format(val)}${arrow}`;
-    mobileHudDps.classList.toggle("is-up", diff >= 0.5);
-    mobileHudDps.classList.toggle("is-down", diff <= -0.5);
+    mobileHudDps.textContent = shortDpsText;
+    mobileHudDps.classList.toggle("is-up", railDiff >= 0.5);
+    mobileHudDps.classList.toggle("is-down", railDiff <= -0.5);
   }
+  mobileShell?.syncLiveDps(shortDpsText, {up: railDiff >= 0.5, down: railDiff <= -0.5});
 
   const deltaEl = $("rail-dps-delta");
   if (deltaEl) {

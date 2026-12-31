@@ -6686,3 +6686,537 @@ html[data-theme="dark"] .rail-dps-zeny {
     font-size: 12px !important;
   }
 }
+
+/* =========================================================================
+   Mobile Floating-Sheet & Zero-Scroll Deconstructed Architecture (<= 768px)
+   Desktop (> 768px) hides all mobile-only triggers & renders normal flow.
+   ========================================================================= */
+.mobile-topbar-row,
+.mobile-subtabs,
+.mobile-sheet-pill,
+.mobile-gear-quickbar,
+.msheet-header,
+.msheet-backdrop,
+.msheet-menu-panel,
+.msheet-extra-acts {
+  display: none;
+}
+.skill-controls-drawer,
+.gear-sets-host,
+.buff-search-row {
+  display: contents;
+}
+
+@media (max-width: 768px) {
+  body.msheet-lock {
+    overflow: hidden;
+  }
+
+  .shell {
+    padding: 52px 8px calc(66px + env(safe-area-inset-bottom)) !important;
+  }
+
+  /* ── 1. Sticky 46px Single-Row Mobile App Bar ──────────────────────────── */
+  .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 65;
+    margin: 0 !important;
+    padding: 5px 8px !important;
+    min-height: 46px;
+    border-radius: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--border-strong) !important;
+    background: color-mix(in srgb, var(--surface) 95%, transparent) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08) !important;
+  }
+  .topbar > .topbar-brand,
+  .topbar > .topbar-actions {
+    display: none !important;
+  }
+  .mobile-topbar-row {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+  .mobile-role-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1 1 auto;
+    padding: 2px 4px 2px 2px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    border-radius: 8px;
+  }
+  .mobile-role-chip:active {
+    background: var(--surface-2);
+  }
+  .brand-mark-sm {
+    width: 28px !important;
+    height: 28px !important;
+    border-radius: 7px !important;
+    font-size: 13px !important;
+  }
+  .mobile-role-texts {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.15;
+  }
+  .mobile-role-texts strong {
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-role-texts small {
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-topbar-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .mobile-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mobile-icon-btn.is-active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* ── 2. Auto-Fading Floating Status Toast (0px flow space!) ────────────── */
+  .status-banner:not(:empty) {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    z-index: 62;
+    margin: 0 !important;
+    padding: 7px 11px !important;
+    border-radius: 10px;
+    font-size: 11.5px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+  .status-banner.is-mobile-dismissed,
+  .status-banner:empty {
+    display: none !important;
+  }
+
+  /* ── 3. Floating Bottom Sheets Infrastructure ──────────────────────────── */
+  .msheet-backdrop:not([hidden]) {
+    display: block !important;
+    position: fixed;
+    inset: 0;
+    z-index: 84;
+    background: rgba(7, 12, 20, 0.52);
+    backdrop-filter: blur(2px);
+  }
+  .msheet-header {
+    display: flex !important;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    background: var(--surface);
+    margin: -12px -12px 10px;
+    padding: 7px 12px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .msheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin: 0 auto 6px;
+  }
+  .msheet-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .msheet-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .msheet-close-btn {
+    min-height: 30px !important;
+    padding: 2px 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* Hidden from normal vertical flow until summoned as floating sheet! */
+  #character-panel:not(.is-msheet-open),
+  #char-bar:not(.is-msheet-open),
+  #mobile-skill-tools-panel:not(.is-msheet-open),
+  #gear-autofill-bar:not(.is-msheet-open),
+  #gear-loadouts-bar:not(.is-msheet-open),
+  #mobile-gear-sets-sheet:not(.is-msheet-open),
+  #mobile-buff-filter-wrap:not(.is-msheet-open),
+  #mobile-tools-sheet:not(.is-msheet-open) {
+    display: none !important;
+  }
+
+  /* Active Floating Bottom Sheet appearance */
+  .is-msheet-open {
+    display: block !important;
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    top: auto !important;
+    z-index: 88 !important;
+    margin: 0 !important;
+    max-height: 84dvh !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    border-radius: 16px 16px 0 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--border-strong) !important;
+    background: var(--surface) !important;
+    padding: 12px 12px calc(16px + env(safe-area-inset-bottom)) !important;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.34) !important;
+  }
+
+  /* Stats Sheet details inside floating sheet */
+  #character-panel.is-msheet-open .stats-head { display: none !important; }
+  #character-panel.is-msheet-open .stats-detail-wrap { display: block !important; }
+  #character-panel.is-msheet-open .sidebar-footer { display: flex !important; margin-top: 10px; }
+
+  /* Char Manager inside floating sheet */
+  #char-bar.is-msheet-open {
+    display: flex !important;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Tools Menu Grid inside floating sheet */
+  .msheet-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .msheet-menu-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    text-decoration: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  .msheet-menu-tile:active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .msheet-menu-tile strong {
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .msheet-menu-tile span {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+
+  /* Gear Sets inside floating sheet */
+  #mobile-gear-sets-sheet.is-msheet-open .gear-sets-panel:not([hidden]),
+  #mobile-gear-sets-sheet.is-msheet-open .job-card-sets-panel:not([hidden]) {
+    display: block !important;
+    margin-top: 6px;
+  }
+  #mobile-gear-sets-sheet.is-msheet-open:has(> .gear-sets-panel[hidden]):has(> .job-card-sets-panel[hidden])::after {
+    content: "目前尚未觸發任何套裝或職業卡套效果。";
+    display: block;
+    padding: 18px 8px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Skill controls drawer inside floating sheet */
+  #mobile-skill-tools-panel.is-msheet-open {
+    display: flex !important;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .skill-panel-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    margin-bottom: 6px !important;
+  }
+  .skill-panel-head h2 {
+    display: none;
+  }
+  .skill-panel-head .points-pill {
+    margin: 0 !important;
+    font-size: 11.5px !important;
+    padding: 4px 8px !important;
+  }
+  .skill-head-actions {
+    display: none !important;
+  }
+  .mobile-sheet-pill {
+    display: inline-flex !important;
+    flex-shrink: 0;
+    min-height: 32px !important;
+    padding: 3px 9px !important;
+    font-size: 11.5px !important;
+    border-radius: 999px !important;
+  }
+  .mobile-sheet-pill.is-active {
+    background: var(--accent) !important;
+    border-color: var(--accent) !important;
+    color: #fff !important;
+  }
+
+  /* ── 4. Segmented Sub-View Bars (Zero Long Scroll inside Tabs) ─────────── */
+  .mobile-subtabs {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 8px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .mobile-subtabs.mobile-subtabs-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .mobile-subtab {
+    min-height: 34px;
+    padding: 4px 4px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .mobile-subtab.is-active {
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  }
+
+  /* TAB 1 (Build): 3 clean single-screen views */
+  #tab-build[data-mobile-sub="stats"] .build-identity-panel,
+  #tab-build[data-mobile-sub="stats"] .radar-card {
+    display: none !important;
+  }
+  #tab-build[data-mobile-sub="identity"] .stats-builder-panel {
+    display: none !important;
+  }
+  #tab-build[data-mobile-sub="radar"] .build-identity-panel,
+  #tab-build[data-mobile-sub="radar"] #stat-allocator,
+  #tab-build[data-mobile-sub="radar"] .stats-builder-panel > .panel-head {
+    display: none !important;
+  }
+  #tab-build .stat-breakdown-hint {
+    display: none;
+  }
+  #tab-build .stats-builder-panel > .panel-head {
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  #tab-build .stats-builder-panel > .panel-head h2 {
+    display: none;
+  }
+  #tab-build .points-pill {
+    font-size: 11.5px;
+    padding: 3px 8px;
+  }
+  .stat-allocator {
+    gap: 6px !important;
+  }
+  .stat-row {
+    gap: 4px !important;
+    padding: 5px 8px 5px 10px !important;
+  }
+  .stat-code { font-size: 13px; }
+  .stat-cell {
+    flex-direction: row !important;
+    justify-content: space-between !important;
+    padding: 2px 6px !important;
+    border-radius: 5px !important;
+  }
+  .stat-cell-label { font-size: 10px !important; }
+  .stat-cell-value,
+  .stat-cell-final .stat-cell-value { font-size: 12.5px !important; }
+  .stat-controls {
+    grid-template-columns: repeat(2, 40px) minmax(44px, 1fr) repeat(2, 40px) !important;
+  }
+  .stat-step-btn,
+  .stat-input {
+    min-height: 34px !important;
+    height: 34px !important;
+    font-size: 13px !important;
+  }
+  .stat-bar { height: 3px; }
+
+  /* TAB 3 (Gear): Compact quickbar + immediate 10-slot equipment grid on Screen 1 */
+  #tab-gear > .panel > .panel-head {
+    display: none !important;
+  }
+  .mobile-gear-quickbar {
+    display: grid !important;
+    grid-template-columns: 1.2fr 1fr 1fr auto;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .mobile-gear-quickbar .btn {
+    min-height: 34px !important;
+    padding: 3px 6px !important;
+    font-size: 11.5px !important;
+  }
+
+  /* TAB 4 (Buffs): Compact search + floating filter trigger, list starts immediately! */
+  .buff-library-panel > .panel-head,
+  .buff-master-actions,
+  #buff-selected-tray {
+    display: none !important;
+  }
+  .buff-search-row {
+    display: flex !important;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    margin-bottom: 6px;
+  }
+  .buff-search-row .buff-search-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .buff-search-row #buff-filter {
+    min-height: 36px !important;
+    height: 36px !important;
+    font-size: 13px !important;
+  }
+
+  /* TAB 5 (DPS Simulate): Compact Live Bar + 4 zero-scroll sub-views */
+  #live-dps-bar {
+    margin-bottom: 6px !important;
+    padding: 7px 9px !important;
+  }
+  #live-dps-bar .live-dps-meta {
+    display: none;
+  }
+  #tab-simulate[data-mobile-sub="target"] #dps-quick-gear,
+  #tab-simulate[data-mobile-sub="target"] .sim-col-right {
+    display: none !important;
+  }
+  #tab-simulate[data-mobile-sub="result"] .sim-col-left,
+  #tab-simulate[data-mobile-sub="result"] #dps-recommender-panel {
+    display: none !important;
+  }
+  #tab-simulate[data-mobile-sub="gear"] #calculator,
+  #tab-simulate[data-mobile-sub="gear"] .sim-col-right {
+    display: none !important;
+  }
+  #tab-simulate[data-mobile-sub="recommend"] .sim-col-left,
+  #tab-simulate[data-mobile-sub="recommend"] #dps-compare-panel,
+  #tab-simulate[data-mobile-sub="recommend"] #result {
+    display: none !important;
+  }
+  /* Floating slot editor even when opened from DPS tab's 快速換裝 on mobile! */
+  .dps-inline-slot-editor-host .slot-editor:not([hidden]) {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 95 !important;
+    max-height: 88dvh !important;
+    overflow-y: auto !important;
+    border-radius: 16px 16px 0 0 !important;
+    box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.35) !important;
+    padding: 0 10px calc(14px + env(safe-area-inset-bottom)) !important;
+  }
+
+  /* TAB 6 (Tower): 3 clean single-screen sub-views */
+  #tab-tower[data-mobile-sub="config"] .tower-party-panel,
+  #tab-tower[data-mobile-sub="config"] #tower-config-editor,
+  #tab-tower[data-mobile-sub="config"] #tower-result,
+  #tab-tower[data-mobile-sub="config"] #tower-history {
+    display: none !important;
+  }
+  #tab-tower[data-mobile-sub="party"] .tower-config-panel,
+  #tab-tower[data-mobile-sub="party"] #tower-result,
+  #tab-tower[data-mobile-sub="party"] #tower-history {
+    display: none !important;
+  }
+  #tab-tower[data-mobile-sub="report"] .tower-config-panel,
+  #tab-tower[data-mobile-sub="report"] .tower-party-panel,
+  #tab-tower[data-mobile-sub="report"] #tower-config-editor {
+    display: none !important;
+  }
+  #tab-tower[data-mobile-sub="report"] .tower-workspace:has(> #tower-result[hidden]):has(> #tower-history[hidden])::after {
+    content: "尚未執行終結塔模擬，請先於「樓層條件」點擊「開始魔物終結塔模擬」。";
+    display: block;
+    padding: 28px 14px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  /* Compact footer above bottom nav */
+  .msheet-extra-acts {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .site-footer {
+    margin-top: 12px;
+    padding: 10px 4px;
+    font-size: 11px;
+  }
+}
