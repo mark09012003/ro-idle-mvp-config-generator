@@ -790,12 +790,11 @@ html.night .pq-inv-zeny-badge {
   min-width: 0;
 }
 
-.pq-inv-guard-name {
+.pq-inv-guard-slots {
   display: inline-grid;
-  grid-template-columns: 14px 15px minmax(0, 1fr);
+  grid-template-columns: 14px 15px;
   align-items: center;
-  min-width: 0;
-  flex: 1 1 auto;
+  flex-shrink: 0;
 }
 
 .pq-inv-guard-slot {
@@ -809,6 +808,7 @@ html.night .pq-inv-zeny-badge {
 .pq-inv-row-name {
   font-weight: 500;
   font-size: 12px;
+  flex: 1 1 auto;
   min-width: 0;
   word-break: break-word;
 }

@@ -1725,9 +1725,9 @@
     renderMountedShell();
   }
 
-  function makeGuardName(nameEl, fav, locked, lockTitle = "") {
+  function makeGuardSlots(fav, locked, lockTitle = "") {
     const wrap = document.createElement("span");
-    wrap.className = "pq-inv-guard-name";
+    wrap.className = "pq-inv-guard-slots";
     for (const [on, icon, label] of [[fav, "★", "已收藏"], [locked, "🔒", lockTitle || "已上鎖"]]) {
       const slot = document.createElement("span");
       slot.className = "pq-inv-guard-slot";
@@ -1739,7 +1739,6 @@
       }
       wrap.append(slot);
     }
-    wrap.append(nameEl);
     return wrap;
   }
 
@@ -1774,13 +1773,16 @@
     main.className = "pq-inv-row-main";
     const top = document.createElement("div");
     top.className = "pq-inv-row-top";
-    top.append(makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified)));
+    top.append(
+      makeGuardSlots(entry.isFav, entry.isStrongLocked, entry.guardHit?.label),
+      makeItemIconEl(entry.item.itemId, entry.meta.name, Boolean(entry.item.unidentified))
+    );
 
     const nm = document.createElement("span");
     nm.className = "pq-inv-row-name";
     nm.textContent = entry.label;
     nm.title = entry.label;
-    top.append(makeGuardName(nm, entry.isFav, entry.isStrongLocked, entry.guardHit?.label));
+    top.append(nm);
     main.append(top);
 
     const ruleSlots = document.createElement("div");
@@ -2074,7 +2076,7 @@
       const cnt = document.createElement("span");
       cnt.className = "pq-inv-tag is-accent";
       cnt.textContent = `${g.entries.length} 件`;
-      toggleBtn.append(chev, makeItemIconEl(g.itemId, g.name), makeGuardName(nm, g.anyFav, g.anyLocked), cnt);
+      toggleBtn.append(chev, makeGuardSlots(g.anyFav, g.anyLocked), makeItemIconEl(g.itemId, g.name), nm, cnt);
 
       if (g.anyEquipped) {
         const b = document.createElement("span");
