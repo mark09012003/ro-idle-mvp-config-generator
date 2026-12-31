@@ -135,7 +135,7 @@ const userscript = `// ==UserScript==
     const IDB_CACHE_NAME = "pq-tm-bag-item-cache";
     const IDB_CACHE_STORE = "kv";
     const IDB_CACHE_KEY = "catalogs_v15";
-    const CATALOG_SCHEMA_VERSION = 16;
+    const CATALOG_SCHEMA_VERSION = 17;
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\\/(?:item|monster|skill|map)\\/|client\\/backdrop\\/map\\/|avatar\\/manifest\\.json)/;
 
@@ -348,7 +348,8 @@ const userscript = `// ==UserScript==
           memoryCache.schemaVersion === CATALOG_SCHEMA_VERSION &&
           memoryCache.assetKey === assetKey &&
           memoryCache.catalogs?.itemSupplyMeta &&
-          Object.keys(memoryCache.catalogs.itemSupplyMeta).length > 0
+          Object.keys(memoryCache.catalogs.itemSupplyMeta).length > 0 &&
+          memoryCache.catalogs?.equipReq?.items
         ) {
           memoryCache = { ...memoryCache, checkedAt: Date.now(), watchManifest };
           void idbWrite(IDB_CACHE_KEY, memoryCache);
@@ -388,6 +389,8 @@ const userscript = `// ==UserScript==
           itemSupplyMeta: built.itemSupplyMeta,
           itemLabels: built.itemLabels,
           toolsCatalog: built.toolsCatalog,
+          equipReq: built.equipReq,
+          jobLabels: built.jobLabels,
         };
         memoryCache = {
           schemaVersion: CATALOG_SCHEMA_VERSION,

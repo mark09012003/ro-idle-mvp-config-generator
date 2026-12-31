@@ -119,6 +119,101 @@
     return added;
   }
 
+  const SLOT_LABELS = {
+    weapon: "右手武器",
+    shield: "左手盾牌",
+    leftHand: "左手",
+    headTop: "頭上",
+    headMid: "頭中",
+    headLow: "頭下",
+    armor: "鎧甲",
+    garment: "披肩",
+    shoes: "鞋子",
+    accessory1: "飾品 1",
+    accessory2: "飾品 2",
+    ammo: "箭矢",
+  };
+
+  const WEAPON_TYPE_LABELS = {
+    fist: "空手",
+    dagger: "短劍",
+    "1hSword": "單手劍",
+    "2hSword": "雙手劍",
+    "1hSpear": "單手矛",
+    "2hSpear": "雙手矛",
+    "1hAxe": "單手斧",
+    "2hAxe": "雙手斧",
+    mace: "鈍器",
+    "2hMace": "雙手鈍器",
+    staff: "手杖",
+    "2hStaff": "雙手杖",
+    bow: "弓",
+    knuckle: "拳套",
+    instrument: "樂器",
+    whip: "鞭子",
+    book: "書",
+    katar: "拳刃",
+    revolver: "左輪手槍",
+    rifle: "來福槍",
+    shotgun: "霰彈槍",
+    gatling: "格林機關槍",
+    grenade: "榴彈發射器",
+    huuma: "風魔飛鏢",
+  };
+
+  function resolveEquipReqMeta(idStr, category, held, catalogs) {
+    const reqEntry = catalogs?.equipReq?.items?.[idStr];
+    const hasEquipReq = Boolean(
+      category === "equipment"
+      && (Array.isArray(reqEntry) || held?.equipLevel != null || held?.jobs != null)
+    );
+    const equipLvRaw = held?.equipLevel != null
+      ? Number(held.equipLevel)
+      : (Array.isArray(reqEntry) ? Number(reqEntry[0]) : 0);
+    const equipLv = Number.isFinite(equipLvRaw) && equipLvRaw > 0 ? equipLvRaw : 0;
+    const reqWType = Array.isArray(reqEntry) && typeof reqEntry[2] === "string" ? reqEntry[2] : "";
+    const jobLabels = catalogs?.jobLabels || {};
+
+    let jobsLabel = "";
+    if (held?.jobs === "all") {
+      jobsLabel = "全職業";
+    } else if (Array.isArray(held?.jobs)) {
+      if (held.jobs.length === 0) {
+        jobsLabel = "目前無可裝備職業";
+      } else {
+        const seen = new Set();
+        const names = [];
+        for (const j of held.jobs) {
+          const label = String(jobLabels[j] || j);
+          if (!seen.has(label)) { seen.add(label); names.push(label); }
+        }
+        jobsLabel = names.join("、");
+      }
+    } else if (Array.isArray(reqEntry)) {
+      const jobIdx = Number(reqEntry[1]);
+      if (jobIdx < 0) {
+        jobsLabel = "全職業";
+      } else {
+        const jobList = catalogs?.equipReq?.jobSets?.[jobIdx];
+        if (Array.isArray(jobList)) {
+          if (jobList.length === 0) {
+            jobsLabel = "目前無可裝備職業";
+          } else {
+            const seen = new Set();
+            const names = [];
+            for (const j of jobList) {
+              const label = String(jobLabels[j] || j);
+              if (!seen.has(label)) { seen.add(label); names.push(label); }
+            }
+            jobsLabel = names.join("、");
+          }
+        }
+      }
+    }
+
+    return { hasEquipReq, equipLv, jobsLabel, reqWType };
+  }
+
   function getItemMetaFromCatalog(itemId, catalogs) {
     const idNum = Number(itemId);
     const idStr = String(itemId);
@@ -164,6 +259,7 @@
     const noSell = Boolean(det?.noSell ?? held?.noSell ?? builtin?.noSell);
     const noTrade = Boolean(det?.noTrade ?? held?.noTrade ?? builtin?.noTrade);
     const iconId = Number(held?.iconId ?? held?.orig ?? held?.of ?? builtin?.iconId ?? 0) || idNum;
+    const { hasEquipReq, equipLv, jobsLabel, reqWType } = resolveEquipReqMeta(idStr, category, held, catalogs);
     return {
       id: idNum,
       iconId,
@@ -179,11 +275,15 @@
       atk: det?.atk ?? held?.atk ?? null,
       def: det?.def ?? held?.def ?? null,
       wLv: det?.wLv ?? held?.weaponLevel ?? 0,
+      wType: held?.weaponType || det?.wType || reqWType || "",
       ele: det?.ele || held?.element || "",
       slotType: det?.slotType || held?.slotType || "",
       buy: det?.buy ?? held?.buy ?? 0,
       refineable: Boolean(det?.refineable ?? held?.refineable),
       useLv: det?.useLv ?? held?.useLevel ?? 0,
+      equipLv,
+      hasEquipReq,
+      jobsLabel,
     };
   }
 
@@ -4740,9 +4840,9 @@
 
       const specs = document.createElement("div");
       specs.className = "pq-st-spec-grid";
-      const addSpec = (k, v) => {
+      const addSpec = (k, v, opts = null) => {
         const c = document.createElement("div");
-        c.className = "pq-st-spec-cell";
+        c.className = `pq-st-spec-cell${opts?.full ? " is-full" : ""}`;
         const sk = document.createElement("span");
         sk.textContent = k;
         const sv = document.createElement("b");
@@ -4754,10 +4854,23 @@
       addSpec("來源", where === "storage" ? "卡普拉倉庫" : "背包");
       addSpec("單個重量", `${meta.weight}`);
       addSpec("賣店價", meta.noSell ? "不可販售" : `${ocSell.toLocaleString()} z`);
-      if (meta.atk) addSpec("ATK", String(meta.atk));
-      if (meta.def != null && meta.category === "equipment") addSpec("DEF", String(meta.def));
-      if (meta.wLv > 0) addSpec("武器等級", `Lv.${meta.wLv}`);
-      if (meta.cardSlots > 0) addSpec("插槽", `${meta.cardSlots} 洞`);
+      if (!item.unidentified) {
+        if (meta.atk) addSpec("ATK", String(meta.atk));
+        if (meta.def != null && meta.category === "equipment") addSpec("DEF", String(meta.def));
+        if (meta.wType && WEAPON_TYPE_LABELS[meta.wType]) addSpec("武器類型", WEAPON_TYPE_LABELS[meta.wType]);
+        if (meta.wLv > 0) addSpec("武器等級", `Lv.${meta.wLv}`);
+        if (meta.cardSlots > 0) addSpec("插槽", `${meta.cardSlots} 洞`);
+        if (meta.category === "equipment") {
+          if (meta.equipLv > 0) addSpec("裝備等級", `Lv.${meta.equipLv} 以上`);
+          else if (meta.hasEquipReq) addSpec("裝備等級", "無限制");
+        } else if (meta.useLv > 0) {
+          addSpec("需求等級", `Lv.${meta.useLv}`);
+        }
+        if (meta.slots.length) addSpec("部位", meta.slots.map((s) => SLOT_LABELS[s] || s).join("／"));
+        if (meta.category === "equipment" && meta.jobsLabel) {
+          addSpec("可裝備職業", meta.jobsLabel, { full: true });
+        }
+      }
       dlg.append(specs);
 
       if (cardNames.length > 0) {

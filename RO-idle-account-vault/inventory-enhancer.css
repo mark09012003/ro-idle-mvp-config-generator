@@ -56,11 +56,18 @@ body.pq-inv-dragging * {
 }
 
 .pq-inv-shell.is-native-mode {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 9998;
+  width: auto;
+  max-width: calc(100vw - 28px);
   height: auto;
   max-height: none;
   min-height: 0;
   overflow: visible;
   container-type: normal;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
 }
 
 .pq-inv-shell > .pq-inv-header,
@@ -1243,6 +1250,19 @@ html.night .pq-inv-tag.is-rule-discard {
 
 .pq-inv-spec-cell span {
   color: var(--pq-inv-dim);
+  flex: 0 0 auto;
+}
+
+.pq-inv-spec-cell.is-full {
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pq-inv-spec-cell.is-full b {
+  word-break: break-word;
+  line-height: 1.42;
+  font-weight: 600;
 }
 
 .pq-inv-desc-box {

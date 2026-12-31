@@ -1359,6 +1359,19 @@ html.night .pq-st-shell {
 
 .pq-st-spec-cell span {
   color: var(--pq-st-dim);
+  flex: 0 0 auto;
+}
+
+.pq-st-spec-cell.is-full {
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pq-st-spec-cell.is-full b {
+  word-break: break-word;
+  line-height: 1.42;
+  font-weight: 600;
 }
 
 .pq-st-desc-box {

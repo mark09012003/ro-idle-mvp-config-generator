@@ -69,6 +69,33 @@
     ammo: "箭矢",
   };
 
+  const WEAPON_TYPE_LABELS = {
+    fist: "空手",
+    dagger: "短劍",
+    "1hSword": "單手劍",
+    "2hSword": "雙手劍",
+    "1hSpear": "單手矛",
+    "2hSpear": "雙手矛",
+    "1hAxe": "單手斧",
+    "2hAxe": "雙手斧",
+    mace: "鈍器",
+    "2hMace": "雙手鈍器",
+    staff: "手杖",
+    "2hStaff": "雙手杖",
+    bow: "弓",
+    knuckle: "拳套",
+    instrument: "樂器",
+    whip: "鞭子",
+    book: "書",
+    katar: "拳刃",
+    revolver: "左輪手槍",
+    rifle: "來福槍",
+    shotgun: "霰彈槍",
+    gatling: "格林機關槍",
+    grenade: "榴彈發射器",
+    huuma: "風魔飛鏢",
+  };
+
   const BUILTIN_CUSTOM_ITEMS = {
     900040: { name: "同系轉職券", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, usable: true },
     900041: { name: "全職業轉職券", category: "consumable", sell: 0, weight: 0, noTrade: true, noSell: true, usable: true },
@@ -116,6 +143,59 @@
     return targetMap;
   }
 
+  function resolveEquipReqMeta(idStr, category, held, catalogs) {
+    const reqEntry = catalogs?.equipReq?.items?.[idStr];
+    const hasEquipReq = Boolean(
+      category === "equipment"
+      && (Array.isArray(reqEntry) || held?.equipLevel != null || held?.jobs != null)
+    );
+    const equipLvRaw = held?.equipLevel != null
+      ? Number(held.equipLevel)
+      : (Array.isArray(reqEntry) ? Number(reqEntry[0]) : 0);
+    const equipLv = Number.isFinite(equipLvRaw) && equipLvRaw > 0 ? equipLvRaw : 0;
+    const reqWType = Array.isArray(reqEntry) && typeof reqEntry[2] === "string" ? reqEntry[2] : "";
+    const jobLabels = catalogs?.jobLabels || {};
+
+    let jobsLabel = "";
+    if (held?.jobs === "all") {
+      jobsLabel = "全職業";
+    } else if (Array.isArray(held?.jobs)) {
+      if (held.jobs.length === 0) {
+        jobsLabel = "目前無可裝備職業";
+      } else {
+        const seen = new Set();
+        const names = [];
+        for (const j of held.jobs) {
+          const label = String(jobLabels[j] || j);
+          if (!seen.has(label)) { seen.add(label); names.push(label); }
+        }
+        jobsLabel = names.join("、");
+      }
+    } else if (Array.isArray(reqEntry)) {
+      const jobIdx = Number(reqEntry[1]);
+      if (jobIdx < 0) {
+        jobsLabel = "全職業";
+      } else {
+        const jobList = catalogs?.equipReq?.jobSets?.[jobIdx];
+        if (Array.isArray(jobList)) {
+          if (jobList.length === 0) {
+            jobsLabel = "目前無可裝備職業";
+          } else {
+            const seen = new Set();
+            const names = [];
+            for (const j of jobList) {
+              const label = String(jobLabels[j] || j);
+              if (!seen.has(label)) { seen.add(label); names.push(label); }
+            }
+            jobsLabel = names.join("、");
+          }
+        }
+      }
+    }
+
+    return { hasEquipReq, equipLv, jobsLabel, reqWType };
+  }
+
   function getItemMetaFromCatalog(itemId, catalogs) {
     const id = Number(itemId);
     const idStr = String(id);
@@ -151,6 +231,7 @@
       || (held?.effect && ((Array.isArray(held.effect.box?.items) && held.effect.box.items.length > 0) || held.effect.bundle) && !held.effect.broadcast)
     );
     const isBroadcast = Boolean(detail.bcast || held?.effect?.broadcast);
+    const { hasEquipReq, equipLv, jobsLabel, reqWType } = resolveEquipReqMeta(idStr, category, held, catalogs);
 
     return {
       id,
@@ -166,9 +247,12 @@
       atk: held?.atk ?? detail.atk ?? 0,
       def: held?.def ?? detail.def ?? null,
       wLv: held?.weaponLevel ?? detail.wLv ?? 0,
-      wType: held?.weaponType || detail.wType || "",
+      wType: held?.weaponType || detail.wType || reqWType || "",
       twoHanded: Boolean(held?.twoHanded || detail.twoHand),
       useLv: held?.useLevel ?? detail.useLv ?? 0,
+      equipLv,
+      hasEquipReq,
+      jobsLabel,
       ele: held?.element || detail.ele || "",
       unidentifiedName: held?.unidentifiedName || detail.unid || "",
       affix: detail.affix || (held?.affix?.text ? [String(held.affix.text), held.affix.postfix ? 1 : 0] : null),
@@ -1098,6 +1182,7 @@
             "dropCatalog", "itemDetails", "mailItems",
             "marketSlots", "marketWeights", "marketTowns",
             "itemSupplyMeta", "itemLabels", "toolsCatalog",
+            "equipReq", "jobLabels",
           ],
         });
         if (res?.ok && res.catalogs) {
@@ -2854,9 +2939,9 @@
     // 2. Specs Grid
     const specs = document.createElement("div");
     specs.className = "pq-inv-spec-grid";
-    const addSpec = (k, v) => {
+    const addSpec = (k, v, opts = null) => {
       const c = document.createElement("div");
-      c.className = "pq-inv-spec-cell";
+      c.className = `pq-inv-spec-cell${opts?.full ? " is-full" : ""}`;
       const sk = document.createElement("span"); sk.textContent = k;
       const sv = document.createElement("b"); sv.textContent = v;
       c.append(sk, sv);
@@ -2869,10 +2954,19 @@
     if (!item.unidentified) {
       if (meta.atk) addSpec("ATK", String(meta.atk));
       if (meta.def != null && meta.category === "equipment") addSpec("DEF", String(meta.def));
+      if (meta.wType && WEAPON_TYPE_LABELS[meta.wType]) addSpec("武器類型", WEAPON_TYPE_LABELS[meta.wType]);
       if (meta.wLv > 0) addSpec("武器等級", `Lv.${meta.wLv}`);
       if (meta.cardSlots > 0) addSpec("插槽", `${meta.cardSlots} 洞`);
-      if (meta.useLv > 0) addSpec("需求等級", `Lv.${meta.useLv}`);
+      if (meta.category === "equipment") {
+        if (meta.equipLv > 0) addSpec("裝備等級", `Lv.${meta.equipLv} 以上`);
+        else if (meta.hasEquipReq) addSpec("裝備等級", "無限制");
+      } else if (meta.useLv > 0) {
+        addSpec("需求等級", `Lv.${meta.useLv}`);
+      }
       if (meta.slots.length) addSpec("部位", meta.slots.map((s) => SLOT_LABELS[s] || s).join("／"));
+      if (meta.category === "equipment" && meta.jobsLabel) {
+        addSpec("可裝備職業", meta.jobsLabel, { full: true });
+      }
     }
     scroll.append(specs);
 
@@ -3522,6 +3616,7 @@
     shell.classList.toggle("is-native-mode", state.useNativeView);
 
     if (state.useNativeView) {
+      shell.style.removeProperty("--pq-inv-max-h");
       const bar = document.createElement("div");
       bar.className = "pq-inv-restore-bar";
       bar.innerHTML = "<span>目前已切換為遊戲原版背包介面</span>";

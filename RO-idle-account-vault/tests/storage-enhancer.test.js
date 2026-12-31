@@ -411,3 +411,40 @@ test("storage defaults to numeric item ID order after pinned items", () => {
   });
   assert.deepEqual(rows.map(row => row.item.itemId), [7053, 756, 1201, 2405]);
 });
+
+test("storage getItemMetaFromCatalog resolves equipLv, jobsLabel, and weapon type from equipReq & heldItems", () => {
+  const catalogsWithReq = {
+    ...mockCatalogs,
+    equipReq: {
+      jobSets: [["archer", "hunter", "sniper"]],
+      items: {
+        "1201": [15, 0, "dagger"],
+        "2405": [35, -1],
+      },
+    },
+    jobLabels: {
+      archer: "弓箭手",
+      hunter: "獵人",
+      sniper: "神射手",
+      ninja: "忍者",
+    },
+    heldItemsById: new Map([
+      [13301, { id: 13301, name: "風魔翼型飛鏢", category: "equipment", equipLevel: 65, weaponType: "huuma", jobs: ["ninja"], slots: ["weapon"] }],
+    ]),
+  };
+
+  const dagger = SE.getItemMetaFromCatalog(1201, catalogsWithReq);
+  assert.equal(dagger.hasEquipReq, true);
+  assert.equal(dagger.equipLv, 15);
+  assert.equal(dagger.wType, "dagger");
+  assert.equal(dagger.jobsLabel, "弓箭手、獵人、神射手");
+
+  const boots = SE.getItemMetaFromCatalog(2405, catalogsWithReq);
+  assert.equal(boots.equipLv, 35);
+  assert.equal(boots.jobsLabel, "全職業");
+
+  const huuma = SE.getItemMetaFromCatalog(13301, catalogsWithReq);
+  assert.equal(huuma.equipLv, 65);
+  assert.equal(huuma.wType, "huuma");
+  assert.equal(huuma.jobsLabel, "忍者");
+});

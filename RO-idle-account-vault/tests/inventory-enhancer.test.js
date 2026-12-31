@@ -284,3 +284,55 @@ test("inventory-enhancer uses /commands plural route with { commandId, command }
   assert.doesNotMatch(src, /type:\s*"purifyOre"[^}]*where:\s*"bag"/);
   assert.match(src, /type:\s*"purifyOre"[^}]*where:\s*"inventory"/);
 });
+
+test("getItemMetaFromCatalog resolves equipment level, job restrictions, and weapon type from equipReq & heldItems", () => {
+  const catalogsWithReq = {
+    ...mockCatalogs,
+    equipReq: {
+      jobSets: [["swordsman", "knight", "lord_knight"], []],
+      items: {
+        "1201": [12, 0, "dagger"],
+        "2405": [40, -1],
+        "2499": [55, 1],
+      },
+    },
+    jobLabels: {
+      swordsman: "劍士",
+      knight: "騎士",
+      lord_knight: "騎士領主",
+      gunslinger: "神槍手",
+    },
+    heldItemsById: new Map([
+      [13100, { id: 13100, name: "六連發左輪", category: "equipment", equipLevel: 24, weaponType: "revolver", jobs: ["gunslinger"], slots: ["weapon"] }],
+    ]),
+  };
+
+  const dagger = INV.getItemMetaFromCatalog(1201, catalogsWithReq);
+  assert.equal(dagger.hasEquipReq, true);
+  assert.equal(dagger.equipLv, 12);
+  assert.equal(dagger.wType, "dagger");
+  assert.equal(dagger.jobsLabel, "劍士、騎士、騎士領主");
+
+  const boots = INV.getItemMetaFromCatalog(2405, catalogsWithReq);
+  assert.equal(boots.equipLv, 40);
+  assert.equal(boots.jobsLabel, "全職業");
+
+  const unplayable = INV.getItemMetaFromCatalog(2499, catalogsWithReq);
+  assert.equal(unplayable.equipLv, 55);
+  assert.equal(unplayable.jobsLabel, "目前無可裝備職業");
+
+  const revolver = INV.getItemMetaFromCatalog(13100, catalogsWithReq);
+  assert.equal(revolver.equipLv, 24);
+  assert.equal(revolver.wType, "revolver");
+  assert.equal(revolver.jobsLabel, "神槍手");
+});
+
+test("native backpack mode floats out of Classic flex-row flow so it never squeezes the native backpack", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "..", "inventory-enhancer.css"), "utf8");
+  const block = css.match(/\.pq-inv-shell\.is-native-mode\s*\{[^}]*\}/);
+  assert.ok(block, "expected .pq-inv-shell.is-native-mode rule");
+  assert.match(block[0], /position:\s*fixed/);
+  assert.match(block[0], /width:\s*auto/);
+});
