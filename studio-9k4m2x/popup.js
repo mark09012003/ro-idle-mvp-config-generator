@@ -3372,6 +3372,85 @@ let hoverTooltipsEnabled = (() => {
 })();
 let slotItemQuickFilter = "all";
 let cardBrowserCategory = "all";
+let cardPickerViewMode = (() => {
+  try { return localStorage.getItem("ro-idle-studio-card-picker-mode-v1") === "list" ? "list" : "grid"; }
+  catch { return "grid"; }
+})();
+let cardFilterDrawerOpen = false;
+
+function createCardIconEl(card) {
+  const NS = "http://www.w3.org/2000/svg";
+  const wrap = document.createElement("span");
+  wrap.className = "gear-slot-icon card-tile-icon";
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", card?.name || "卡片");
+
+  const renderFallback = () => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("focusable", "false");
+    svg.classList.add("gear-slot-icon-svg");
+    const frame = document.createElementNS(NS, "rect");
+    frame.setAttribute("x", "4.5");
+    frame.setAttribute("y", "2.5");
+    frame.setAttribute("width", "15");
+    frame.setAttribute("height", "19");
+    frame.setAttribute("rx", "2.2");
+    frame.setAttribute("fill", "none");
+    frame.setAttribute("stroke", "currentColor");
+    frame.setAttribute("stroke-width", "1.7");
+    const art = document.createElementNS(NS, "rect");
+    art.setAttribute("x", "7.5");
+    art.setAttribute("y", "5.5");
+    art.setAttribute("width", "9");
+    art.setAttribute("height", "8");
+    art.setAttribute("rx", "1");
+    art.setAttribute("fill", "currentColor");
+    art.setAttribute("opacity", "0.28");
+    const line1 = document.createElementNS(NS, "path");
+    line1.setAttribute("d", "M7.5 16.2h9M7.5 18.8h6");
+    line1.setAttribute("stroke", "currentColor");
+    line1.setAttribute("stroke-width", "1.6");
+    line1.setAttribute("stroke-linecap", "round");
+    svg.append(frame, art, line1);
+    wrap.replaceChildren(svg);
+    wrap.classList.remove("has-item-img");
+  };
+
+  const renderImg = url => {
+    const img = document.createElement("img");
+    img.className = "gear-slot-icon-img";
+    img.src = url;
+    img.alt = "";
+    img.width = 28;
+    img.height = 28;
+    wrap.replaceChildren(img);
+    wrap.classList.add("has-item-img");
+  };
+
+  if (card?.id) {
+    const syncUrl = getItemIconUrlSync(card.id);
+    if (syncUrl) {
+      renderImg(syncUrl);
+      return wrap;
+    }
+    renderFallback();
+    getItemIconUrl(card.id).then(url => {
+      if (url && wrap.isConnected) renderImg(url);
+    });
+    return wrap;
+  }
+  renderFallback();
+  return wrap;
+}
+
+function summarizeCardBrief(desc) {
+  let raw = String(desc || "").replace(/\s+/g, " ").trim();
+  if (!raw) return "—";
+  raw = raw.replace(/^插在[^上\s]{1,12}上[：:\s]*/, "").trim();
+  const first = raw.split(/[。\n；;]/)[0].trim();
+  return first.length > 15 ? `${first.slice(0, 14)}…` : first;
+}
 let lastGearStats = null;
 
 // ── Shared RO Equipment & Card Floating Hover Tooltip ───────────────────────
@@ -4417,56 +4496,56 @@ function cardMatchesSetFilter(card, filterVal) {
 function renderSlotCardSetFilter(slot, def) {
   const bar = $("slot-card-set-filter");
   const infoBox = $("slot-card-set-info");
-  if (!bar || !infoBox) return;
+  if (!infoBox) return;
 
   const slotType = cardSlotTypeFor(slot, def);
   const matchingJobSets = getMatchingJobCardSets();
   const matchingIds = new Set(matchingJobSets.map(c => c.id));
 
-  const mkPill = (label, value) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `pill${slotCardSetFilter === value ? " is-active" : ""}`;
-    btn.setAttribute("aria-pressed", String(slotCardSetFilter === value));
-    btn.textContent = label;
-    btn.onclick = () => {
-      slotCardSetFilter = value;
+  if (bar) {
+    const mkPill = (label, value) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `pill${slotCardSetFilter === value ? " is-active" : ""}`;
+      btn.setAttribute("aria-pressed", String(slotCardSetFilter === value));
+      btn.textContent = label;
+      btn.onclick = () => {
+        slotCardSetFilter = value;
+        renderSlotCardSetFilter(slot, def);
+        renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
+      };
+      return btn;
+    };
+
+    const pills = [mkPill("全部卡片", "all")];
+    for (const combo of matchingJobSets) {
+      const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
+      pills.push(mkPill(`${combo.jobSetName}${slotCount ? ` (${slotCount})` : ""}`, combo.id));
+    }
+    pills.push(mkPill("所有套卡", "any_card_set"));
+
+    const otherSelect = document.createElement("select");
+    otherSelect.setAttribute("aria-label", "選擇其他職業套卡篩選");
+    otherSelect.append(new Option("其他職業套卡…", ""));
+    for (const combo of JOB_CARD_SETS) {
+      if (matchingIds.has(combo.id)) continue;
+      const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
+      otherSelect.append(new Option(
+        `${combo.jobSetName}${slotCount ? `（此部位 ${slotCount} 張）` : "（此部位無）"}`,
+        combo.id
+      ));
+    }
+    otherSelect.value = (!matchingIds.has(slotCardSetFilter) && COMBO_BY_ID.has(slotCardSetFilter))
+      ? slotCardSetFilter
+      : "";
+    otherSelect.onchange = () => {
+      slotCardSetFilter = otherSelect.value || "all";
       renderSlotCardSetFilter(slot, def);
-      bar.querySelector('button[aria-pressed="true"]')?.focus();
       renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
     };
-    return btn;
-  };
 
-  const pills = [mkPill("全部卡片", "all")];
-  for (const combo of matchingJobSets) {
-    const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
-    pills.push(mkPill(`${combo.jobSetName}${slotCount ? ` (${slotCount})` : ""}`, combo.id));
+    bar.replaceChildren(...pills, otherSelect);
   }
-  pills.push(mkPill("所有套卡", "any_card_set"));
-
-  const otherSelect = document.createElement("select");
-  otherSelect.setAttribute("aria-label", "選擇其他職業套卡篩選");
-  otherSelect.append(new Option("其他職業套卡…", ""));
-  for (const combo of JOB_CARD_SETS) {
-    if (matchingIds.has(combo.id)) continue;
-    const slotCount = combo.items.filter(cid => cardMap.get(cid)?.slotType === slotType).length;
-    otherSelect.append(new Option(
-      `${combo.jobSetName}${slotCount ? `（此部位 ${slotCount} 張）` : "（此部位無）"}`,
-      combo.id
-    ));
-  }
-  otherSelect.value = (!matchingIds.has(slotCardSetFilter) && COMBO_BY_ID.has(slotCardSetFilter))
-    ? slotCardSetFilter
-    : "";
-  otherSelect.onchange = () => {
-    slotCardSetFilter = otherSelect.value || "all";
-    renderSlotCardSetFilter(slot, def);
-    bar.querySelector("select")?.focus();
-    renderSlotCardPickers(slot, effectiveSlotEntry(slot), def);
-  };
-
-  bar.replaceChildren(...pills, otherSelect);
 
   const selectedCombo = COMBO_BY_ID.get(slotCardSetFilter);
   if (selectedCombo) {
@@ -5120,69 +5199,140 @@ function renderCardPickerOptions(host, slot, def, activeIndex, maxSlots) {
   const term = cardPickerUi.slot === slot ? cardPickerUi.term : "";
   const matching = compatibleCardsFor(slot, def, term, cardBrowserCategory);
   const curCards = effectiveSlotEntry(slot)?.cards ?? [];
+  const socketCounts = new Map();
+  for (const cid of curCards) {
+    if (cid) socketCounts.set(cid, (socketCounts.get(cid) ?? 0) + 1);
+  }
+  const isBagGrid = cardPickerViewMode === "grid";
   const list = document.createElement("div");
-  list.className = "card-picker-options";
+  list.className = `card-picker-options${isBagGrid ? " is-bag-grid" : ""}`;
   list.setAttribute("role", "group");
   list.setAttribute("aria-label", `插槽 ${activeIndex + 1} 相容卡片`);
   if (!matching.length) {
     const empty = document.createElement("p");
     empty.className = "card-picker-empty";
-    empty.textContent = "沒有符合條件的相容卡片，請調整搜尋關鍵字或分類。";
+    empty.textContent = "沒有符合條件的相容卡片，請調整搜尋關鍵字或篩選。";
     list.append(empty);
   } else {
     for (const card of matching) {
       const isSelectedHere = curCards[activeIndex] === card.id;
-      const row = document.createElement("div");
-      row.className = `card-browser-row${isSelectedHere ? " is-active" : ""}`;
-      row.dataset.cardId = String(card.id);
-
-      const info = document.createElement("div");
-      info.className = "card-browser-info";
-      const headLine = document.createElement("div");
-      headLine.className = "card-browser-name-line";
-      const name = document.createElement("strong");
-      name.className = "card-option-name";
-      name.textContent = card.name;
-      headLine.append(name);
+      const insertedCount = socketCounts.get(card.id) ?? 0;
       const openCombos = (COMBOS_BY_ITEM_ID.get(card.id) ?? []).filter(isComboOpenInPq);
-      if (openCombos.length) {
-        const tag = document.createElement("span");
-        tag.className = "gear-mini-chip is-ok";
-        tag.textContent = openCombos[0].jobSetName || "套卡";
-        headLine.append(tag);
-      }
-      const desc = document.createElement("span");
-      desc.className = "card-option-desc";
-      desc.textContent = card.desc?.replace(/\s+/g, " ").trim() || "無額外效果說明";
-      info.append(headLine, desc);
 
-      const btns = document.createElement("div");
-      btns.className = "card-browser-btns";
-      const insertBtn = document.createElement("button");
-      insertBtn.type = "button";
-      insertBtn.className = `btn btn-sm ${isSelectedHere ? "btn-primary" : "btn-outline"}`;
-      insertBtn.textContent = isSelectedHere ? `✓ 槽${activeIndex + 1}` : `插槽${activeIndex + 1}`;
-      insertBtn.title = `將 ${card.name} 插入插槽 ${activeIndex + 1}`;
-      insertBtn.onclick = () => {
-        hideItemHoverTooltip();
-        applyCardToSocket(slot, activeIndex, card.id);
-      };
-      btns.append(insertBtn);
-      if (maxSlots >= 2) {
-        const allBtn = document.createElement("button");
-        allBtn.type = "button";
-        allBtn.className = "btn btn-ghost btn-sm";
-        allBtn.textContent = "全插";
-        allBtn.title = `將全部 ${maxSlots} 個插槽都插入 ${card.name}`;
-        allBtn.onclick = () => {
+      if (isBagGrid) {
+        const tile = document.createElement("div");
+        tile.className = `slot-bag-tile card-bag-tile${isSelectedHere ? " is-current" : insertedCount > 0 ? " is-in-other" : ""}${openCombos.length ? " is-set-ready" : ""}`;
+        tile.dataset.cardId = String(card.id);
+        tile.setAttribute("role", "button");
+        tile.tabIndex = 0;
+        tile.setAttribute("aria-pressed", String(isSelectedHere));
+        tile.title = `${card.name}${card.desc ? ` — ${card.desc.replace(/\s+/g, " ").trim()}` : ""}`;
+        tile.onclick = () => {
           hideItemHoverTooltip();
-          applyCardToSocket(slot, activeIndex, card.id, {fillAll: true});
+          applyCardToSocket(slot, activeIndex, card.id);
         };
-        btns.append(allBtn);
+        tile.onkeydown = e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            hideItemHoverTooltip();
+            applyCardToSocket(slot, activeIndex, card.id);
+          }
+        };
+
+        if (isSelectedHere || insertedCount > 0) {
+          const tl = document.createElement("span");
+          tl.className = `slot-bag-badge is-tl${isSelectedHere ? " is-cur" : " is-own"}`;
+          tl.textContent = isSelectedHere ? (insertedCount > 1 ? `✓×${insertedCount}` : "✓") : `×${insertedCount}`;
+          tile.append(tl);
+        }
+
+        if (maxSlots >= 2) {
+          const allBtn = document.createElement("button");
+          allBtn.type = "button";
+          allBtn.className = "slot-bag-badge is-tr card-bag-fill-all";
+          allBtn.textContent = "全插";
+          allBtn.title = `全部 ${maxSlots} 個插槽都插入 ${card.name}`;
+          allBtn.onclick = e => {
+            e.stopPropagation();
+            hideItemHoverTooltip();
+            applyCardToSocket(slot, activeIndex, card.id, {fillAll: true});
+          };
+          tile.append(allBtn);
+        } else if (openCombos.length) {
+          const tr = document.createElement("span");
+          tr.className = "slot-bag-badge is-tr is-own";
+          tr.textContent = "套";
+          tile.append(tr);
+        }
+
+        const icoWrap = document.createElement("span");
+        icoWrap.className = "slot-bag-ico";
+        icoWrap.append(createCardIconEl(card));
+
+        const nm = document.createElement("span");
+        nm.className = "slot-bag-name";
+        nm.textContent = card.name;
+
+        const sub = document.createElement("span");
+        sub.className = `slot-bag-stat${openCombos.length ? " is-ok" : ""}`;
+        sub.textContent = summarizeCardBrief(card.desc);
+
+        tile.append(icoWrap, nm, sub);
+        attachItemHoverTooltip(tile, () => ({card}), {placement: "outside-editor", anchorEl: tile, delay: 320});
+        list.append(tile);
+      } else {
+        const row = document.createElement("div");
+        row.className = `card-browser-row${isSelectedHere ? " is-active" : ""}`;
+        row.dataset.cardId = String(card.id);
+
+        const ico = createCardIconEl(card);
+        const info = document.createElement("div");
+        info.className = "card-browser-info";
+        const headLine = document.createElement("div");
+        headLine.className = "card-browser-name-line";
+        const name = document.createElement("strong");
+        name.className = "card-option-name";
+        name.textContent = card.name;
+        headLine.append(name);
+        if (openCombos.length) {
+          const tag = document.createElement("span");
+          tag.className = "gear-mini-chip is-ok";
+          tag.textContent = openCombos[0].jobSetName || "套卡";
+          headLine.append(tag);
+        }
+        const desc = document.createElement("span");
+        desc.className = "card-option-desc";
+        desc.textContent = card.desc?.replace(/\s+/g, " ").trim() || "無額外效果說明";
+        info.append(headLine, desc);
+
+        const btns = document.createElement("div");
+        btns.className = "card-browser-btns";
+        const insertBtn = document.createElement("button");
+        insertBtn.type = "button";
+        insertBtn.className = `btn btn-sm ${isSelectedHere ? "btn-primary" : "btn-outline"}`;
+        insertBtn.textContent = isSelectedHere ? `✓ 槽${activeIndex + 1}` : `插槽${activeIndex + 1}`;
+        insertBtn.title = `將 ${card.name} 插入插槽 ${activeIndex + 1}`;
+        insertBtn.onclick = () => {
+          hideItemHoverTooltip();
+          applyCardToSocket(slot, activeIndex, card.id);
+        };
+        btns.append(insertBtn);
+        if (maxSlots >= 2) {
+          const allBtn = document.createElement("button");
+          allBtn.type = "button";
+          allBtn.className = "btn btn-ghost btn-sm";
+          allBtn.textContent = "全插";
+          allBtn.title = `將全部 ${maxSlots} 個插槽都插入 ${card.name}`;
+          allBtn.onclick = () => {
+            hideItemHoverTooltip();
+            applyCardToSocket(slot, activeIndex, card.id, {fillAll: true});
+          };
+          btns.append(allBtn);
+        }
+        row.append(ico, info, btns);
+        attachItemHoverTooltip(info, () => ({card}), {placement: "outside-editor", anchorEl: row, delay: 360});
+        list.append(row);
       }
-      row.append(info, btns);
-      attachItemHoverTooltip(info, () => ({card}), {placement: "outside-editor", anchorEl: row, delay: 360});
-      list.append(row);
     }
   }
   host.replaceChildren(list);
@@ -5277,24 +5427,44 @@ function renderSlotCardPickers(slot, entry, def) {
     if (notes.length) frag.append(...notes);
   }
 
-  // 2. Always-open unified Card Browser directly below sockets
-  const browser = document.createElement("div");
-  browser.className = "card-picker card-browser";
-
-  const head = document.createElement("div");
-  head.className = "card-picker-head";
-  const title = document.createElement("span");
-  title.innerHTML = `選擇卡片插入 <strong>插槽 ${activeIdx + 1}</strong>`;
-  const countBadge = document.createElement("span");
-  countBadge.className = "card-picker-count";
-  head.append(title, countBadge);
+  // 2. Backpack-style compact Card Picker (single-row search + collapsible filter drawer + tile/list toggle)
+  const pickerBar = document.createElement("div");
+  pickerBar.className = "slot-picker-bar";
 
   const search = document.createElement("input");
   search.type = "search";
-  search.className = "card-picker-search";
-  search.placeholder = "搜尋卡片名稱或效果（例如：人型、暴擊、ATK、MATK、攻速、減傷）";
+  search.placeholder = `搜尋插入「槽${activeIdx + 1}」的卡片或效果…`;
   search.value = cardPickerUi.term || "";
   search.setAttribute("aria-label", `搜尋插槽 ${activeIdx + 1} 的相容卡片`);
+
+  const filterToggle = document.createElement("button");
+  filterToggle.type = "button";
+  filterToggle.className = "btn btn-outline btn-sm slot-filter-toggle";
+  filterToggle.setAttribute("aria-expanded", String(cardFilterDrawerOpen));
+
+  const modeBtn = document.createElement("button");
+  modeBtn.type = "button";
+  modeBtn.className = "btn btn-outline btn-sm slot-picker-mode-btn";
+
+  pickerBar.append(search, filterToggle, modeBtn);
+
+  // Collapsible filter drawer (category + card set filters live inside here!)
+  const drawer = document.createElement("div");
+  drawer.id = "slot-card-filter-drawer";
+  drawer.className = "slot-filter-drawer";
+  drawer.hidden = !cardFilterDrawerOpen;
+
+  const drawerTop = document.createElement("div");
+  drawerTop.className = "slot-filter-drawer-top";
+  const drawerLbl = document.createElement("span");
+  drawerLbl.className = "muted";
+  drawerLbl.style.fontSize = "11.5px";
+  drawerLbl.textContent = "卡片效果與套卡篩選";
+  const resetFilterBtn = document.createElement("button");
+  resetFilterBtn.type = "button";
+  resetFilterBtn.className = "btn btn-ghost btn-sm";
+  resetFilterBtn.textContent = "重設篩選";
+  drawerTop.append(drawerLbl, resetFilterBtn);
 
   const catPills = document.createElement("div");
   catPills.className = "slot-quick-pills card-cat-pills";
@@ -5308,11 +5478,43 @@ function renderSlotCardPickers(slot, entry, def) {
     ["combo", "套卡"],
   ];
 
+  const setFilterBar = document.createElement("div");
+  setFilterBar.id = "slot-card-set-filter";
+  setFilterBar.className = "card-set-filter";
+
+  drawer.append(drawerTop, catPills, setFilterBar);
+
+  const metaRow = document.createElement("div");
+  metaRow.className = "slot-picker-meta";
+  const countBadge = document.createElement("span");
+  countBadge.className = "muted";
+  const targetBadge = document.createElement("span");
+  targetBadge.className = "muted";
+  targetBadge.innerHTML = `點擊卡片插入 <strong>槽 ${activeIdx + 1}</strong>`;
+  metaRow.append(countBadge, targetBadge);
+
   const optionsHost = document.createElement("div");
   optionsHost.className = "card-picker-options-host";
+
+  const syncCardFilterToggle = () => {
+    const activeCount = (cardBrowserCategory !== "all" ? 1 : 0) + (slotCardSetFilter !== "all" ? 1 : 0);
+    filterToggle.textContent = activeCount > 0 ? `篩選 (${activeCount}) ▾` : "篩選 ▾";
+    filterToggle.classList.toggle("is-has-filter", activeCount > 0);
+    filterToggle.setAttribute("aria-expanded", String(!drawer.hidden));
+  };
+
+  const syncCardModeBtn = () => {
+    const isGrid = cardPickerViewMode === "grid";
+    modeBtn.textContent = isGrid ? "☰" : "▦";
+    modeBtn.title = isGrid ? "切換為詳細清單檢視" : "切換為背包圖格檢視";
+    modeBtn.setAttribute("aria-label", modeBtn.title);
+  };
+
   const updateOptions = () => {
     const count = renderCardPickerOptions(optionsHost, slot, def, activeIdx, maxSlots);
-    countBadge.textContent = `${count} 張相容卡片`;
+    countBadge.textContent = `共 ${count} 張相容卡片`;
+    syncCardFilterToggle();
+    syncCardModeBtn();
   };
 
   for (const [catId, catLabel] of CARD_CATS) {
@@ -5328,16 +5530,38 @@ function renderSlotCardPickers(slot, entry, def) {
     catPills.append(b);
   }
 
+  filterToggle.onclick = () => {
+    cardFilterDrawerOpen = drawer.hidden;
+    drawer.hidden = !cardFilterDrawerOpen;
+    syncCardFilterToggle();
+  };
+
+  modeBtn.onclick = () => {
+    cardPickerViewMode = cardPickerViewMode === "grid" ? "list" : "grid";
+    try { localStorage.setItem("ro-idle-studio-card-picker-mode-v1", cardPickerViewMode); } catch {}
+    updateOptions();
+  };
+
+  resetFilterBtn.onclick = () => {
+    cardBrowserCategory = "all";
+    slotCardSetFilter = "all";
+    cardPickerUi.term = "";
+    search.value = "";
+    catPills.querySelectorAll(".pill").forEach((el, i) => el.classList.toggle("is-active", i === 0));
+    renderSlotCardSetFilter(slot, def);
+    updateOptions();
+  };
+
   search.oninput = () => {
     cardPickerUi.term = search.value;
     updateOptions();
   };
 
-  browser.append(head, search, catPills, optionsHost);
-  updateOptions();
-  frag.append(browser);
-
+  frag.append(pickerBar, drawer, metaRow, optionsHost);
   $("slot-cards-list").replaceChildren(frag);
+  // Populate the set filter bar inside the newly mounted drawer
+  renderSlotCardSetFilter(slot, def);
+  updateOptions();
 }
 
 function initEquipmentEditor(catalog, keepOverrides = false) {
