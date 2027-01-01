@@ -6992,18 +6992,212 @@ function setAllActiveBuffs(checked) {
   saveStudioDraftIfDirty();
 }
 
+const BULLET_GUN_TYPES = new Set(["revolver", "rifle", "gatling", "shotgun"]);
+const ALL_GUN_TYPES = new Set(["revolver", "rifle", "gatling", "shotgun", "grenade"]);
+const AMMO_TYPE_LABEL = {
+  arrow: "箭矢",
+  bullet: "子彈",
+  grenade: "榴彈",
+  dagger: "投擲短劍",
+  shuriken: "飛鏢",
+  kunai: "苦無",
+};
+
+function getCurrentWeaponType() {
+  const entry = effectiveSlotEntry("weapon");
+  const def = entry ? itemMap.get(entry.itemId) : null;
+  return def?.weaponType || lastPreview?.weaponType || "";
+}
+
+function requiredAmmoInfoForWeapon(weaponType) {
+  if (weaponType === "bow") {
+    return {kind: "arrow", label: "箭矢", weaponLabel: "弓", defaultId: 1750, optional: false};
+  }
+  if (BULLET_GUN_TYPES.has(weaponType)) {
+    return {kind: "bullet", label: "子彈", weaponLabel: weaponTypeLabel[weaponType] ?? "槍械", defaultId: 13200, optional: false};
+  }
+  if (weaponType === "grenade") {
+    return {kind: "grenade", label: "榴彈", weaponLabel: "榴彈發射器", defaultId: 13203, optional: false};
+  }
+  if (weaponType === "instrument" || weaponType === "whip") {
+    return {kind: "arrow", label: "箭矢", weaponLabel: weaponTypeLabel[weaponType] ?? weaponType, defaultId: 1750, optional: true};
+  }
+  return null;
+}
+
+function isAmmoCompatibleWithWeapon(ammoDef, weaponType) {
+  if (!ammoDef) return false;
+  const kind = ammoDef.ammoType || "arrow";
+  if (weaponType === "bow" || weaponType === "instrument" || weaponType === "whip") return kind === "arrow";
+  if (BULLET_GUN_TYPES.has(weaponType)) return kind === "bullet";
+  if (weaponType === "grenade") return kind === "grenade";
+  return true;
+}
+
+function formatAmmoOptionLabel(a) {
+  const typeTag = AMMO_TYPE_LABEL[a.ammoType || "arrow"] ?? "彈藥";
+  return `[${typeTag}] ${a.name} · ${element[a.element] ?? a.element} · ${a.quantity ? `背包 ${format(a.quantity)}` : "模擬 1,000"}${a.configured ? " · 換裝規則" : ""}`;
+}
+
+function syncAmmoChoiceForWeapon() {
+  const ammoSel = $("ammo-choice");
+  if (!ammoSel || !scenario?.ammo) return;
+  const weaponType = getCurrentWeaponType();
+  const req = requiredAmmoInfoForWeapon(weaponType);
+  const jobId = snapshot?.character?.job || "";
+  const labelEl = $("ammo-choice-label");
+  if (labelEl) {
+    if (req?.kind === "arrow") labelEl.textContent = "起始箭矢";
+    else if (req?.kind === "bullet") labelEl.textContent = "起始子彈";
+    else if (req?.kind === "grenade") labelEl.textContent = "起始榴彈";
+    else if (jobId === "ninja") labelEl.textContent = "起始飛鏢／苦無";
+    else labelEl.textContent = "起始箭矢／彈藥";
+  }
+
+  const sig = `${weaponType}|${jobId}|${scenario.ammo.map(a => `${a.id}:${a.quantity}:${a.configured ? 1 : 0}`).join(",")}`;
+  if (ammoSel.dataset.ammoSig !== sig) {
+    const selected = ammoSel.value;
+    const autoText = req?.kind === "bullet"
+      ? "依換裝／目前裝備／自動補子彈"
+      : req?.kind === "grenade"
+        ? "依換裝／目前裝備／自動補榴彈"
+        : req?.kind === "arrow"
+          ? "依換裝／目前裝備／自動補箭"
+          : "依換裝／目前裝備／自動補彈";
+    const nodes = [new Option(autoText, "")];
+    if (req) {
+      const compat = scenario.ammo.filter(a => isAmmoCompatibleWithWeapon(a, weaponType));
+      const others = scenario.ammo.filter(a => !isAmmoCompatibleWithWeapon(a, weaponType));
+      if (compat.length) {
+        const og = document.createElement("optgroup");
+        og.label = `目前武器適用（${req.label}）`;
+        for (const a of compat) og.append(new Option(formatAmmoOptionLabel(a), a.id));
+        nodes.push(og);
+      }
+      if (others.length) {
+        const og = document.createElement("optgroup");
+        og.label = "其他武器彈藥（目前武器不適用）";
+        for (const a of others) og.append(new Option(formatAmmoOptionLabel(a), a.id));
+        nodes.push(og);
+      }
+    } else {
+      for (const a of scenario.ammo) nodes.push(new Option(formatAmmoOptionLabel(a), a.id));
+    }
+    ammoSel.replaceChildren(...nodes);
+    if (scenario.ammo.some(a => String(a.id) === selected)) ammoSel.value = selected;
+    ammoSel.disabled = !scenario.ammo.length;
+    ammoSel.dataset.ammoSig = sig;
+  }
+  updateAmmoCompatHint();
+}
+
+function getEffectiveAmmoDef() {
+  const manualId = Number($("ammo-choice")?.value || 0);
+  if (manualId && scenario?.ammo) {
+    return scenario.ammo.find(a => a.id === manualId) ?? null;
+  }
+  const previewAmmoId = Number(lastPreview?.ammo?.id || 0);
+  if (previewAmmoId && scenario?.ammo) {
+    return scenario.ammo.find(a => a.id === previewAmmoId) ?? null;
+  }
+  return null;
+}
+
+function diagnoseAmmoOrWeaponIssue() {
+  if (!snapshot) return null;
+  const weaponType = getCurrentWeaponType();
+  const req = requiredAmmoInfoForWeapon(weaponType);
+  const manualId = Number($("ammo-choice")?.value || 0);
+  const selAmmo = manualId ? (scenario?.ammo?.find(a => a.id === manualId) ?? null) : null;
+  const effAmmo = getEffectiveAmmoDef();
+
+  // 1. Check weapon-required ammo (bow -> arrow, revolver/rifle/gatling/shotgun -> bullet, grenade -> grenade)
+  if (req && !req.optional) {
+    if (selAmmo && !isAmmoCompatibleWithWeapon(selAmmo, weaponType)) {
+      const selTypeLbl = AMMO_TYPE_LABEL[selAmmo.ammoType || "arrow"] ?? "彈藥";
+      const extraNote = selAmmo.ammoType === "grenade"
+        ? "（「火焰／雷擊／毒物／暗盲／冰凍子彈」實際為榴彈發射器專用，一般槍械請改選「子彈／銀色子彈／紅色子彈」）"
+        : "";
+      return {
+        kind: "ammo-mismatch",
+        req,
+        message: `目前裝備「${req.weaponLabel}」需使用「${req.label}」；目前選取的「${selAmmo.name}」為「${selTypeLbl}」，無法射擊！${extraNote}`,
+      };
+    }
+    if (!effAmmo || !isAmmoCompatibleWithWeapon(effAmmo, weaponType)) {
+      return {
+        kind: "ammo-missing",
+        req,
+        message: `目前裝備「${req.weaponLabel}」，尚未選擇或裝備${req.label}（未裝${req.label}將無法普攻或施放武器技能）。`,
+      };
+    }
+  }
+
+  // 2. Check attack skill weapon / ammo restriction in skill mode
+  if ($("mode")?.value === "skill") {
+    const skill = skills.find(entry => entry.id === $("skill")?.value);
+    if (skill) {
+      if (skill.weapons?.length && !skill.weapons.includes(weaponType)) {
+        const want = skill.weapons.map(w => weaponTypeLabel[w] ?? w).join("／");
+        const cur = weaponType ? (weaponTypeLabel[weaponType] ?? weaponType) : "空手";
+        return {
+          kind: "skill-weapon",
+          message: `「${skill.name}」限定裝備「${want}」（目前裝備：${cur}），將無法施放。`,
+        };
+      }
+      if (skill.id.startsWith("GS_") && !["GS_GLITTERING", "GS_INCREASING"].includes(skill.id) && !ALL_GUN_TYPES.has(weaponType)) {
+        return {
+          kind: "skill-weapon",
+          message: `「${skill.name}」需要裝備槍械才能施放。`,
+        };
+      }
+      if (skill.ammoType && skill.ammoType !== "dagger") {
+        const needLbl = AMMO_TYPE_LABEL[skill.ammoType] ?? skill.ammoType;
+        if (!effAmmo || (effAmmo.ammoType || "arrow") !== skill.ammoType) {
+          return {
+            kind: "skill-ammo",
+            req: {kind: skill.ammoType, label: needLbl, defaultId: skill.ammoType === "bullet" ? 13200 : skill.ammoType === "grenade" ? 13203 : 1750},
+            message: `「${skill.name}」需要消耗「${needLbl}」，目前未裝備相容的${needLbl}。`,
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function updateAmmoCompatHint() {
+  const box = $("ammo-compat-hint");
+  if (!box) return;
+  const issue = diagnoseAmmoOrWeaponIssue();
+  if (!issue || (issue.kind !== "ammo-mismatch" && issue.kind !== "ammo-missing")) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  const msg = document.createElement("span");
+  msg.textContent = `⚠ ${issue.message}`;
+  box.replaceChildren(msg);
+  const compat = (scenario?.ammo ?? []).filter(a => (a.ammoType || "arrow") === issue.req.kind);
+  const pick = compat.find(a => a.id === issue.req.defaultId) ?? compat[0];
+  if (pick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-outline btn-sm ammo-quick-fix-btn";
+    btn.textContent = `一鍵選「${pick.name}」`;
+    btn.onclick = () => {
+      const ammoSel = $("ammo-choice");
+      if (!ammoSel) return;
+      ammoSel.value = String(pick.id);
+      ammoSel.dispatchEvent(new Event("change", {bubbles: true}));
+    };
+    box.append(btn);
+  }
+  box.hidden = false;
+}
+
 function renderScenario() {
-  const ammo = $("ammo-choice");
-  const selected = ammo.value;
-  ammo.replaceChildren(
-    new Option("依換裝／目前裝備／補箭", ""),
-    ...scenario.ammo.map(arrow => new Option(
-      `${arrow.name} · ${element[arrow.element] ?? arrow.element} · ${arrow.quantity ? `背包 ${format(arrow.quantity)}` : "模擬 1,000"}${arrow.configured ? " · 換裝規則" : ""}`,
-      arrow.id
-    ))
-  );
-  if (scenario.ammo.some(arrow => String(arrow.id) === selected)) ammo.value = selected;
-  ammo.disabled = !scenario.ammo.length;
+  syncAmmoChoiceForWeapon();
 
   $("active-buffs").replaceChildren(...scenario.active.map(({index, name, level, remainingMs}) => {
     const label = document.createElement("label");
@@ -7423,6 +7617,21 @@ function updateSkillPrereqHint() {
     if ((learned.TF_HIDING ?? 0) > 0) autoList.push(`隱匿 Lv.${learned.TF_HIDING}`);
     else warnList.push("尚未學習「隱匿」，無法施放此技能");
   }
+  const curWeaponType = getCurrentWeaponType();
+  if (skill?.weapons?.length && !skill.weapons.includes(curWeaponType)) {
+    const want = skill.weapons.map(w => weaponTypeLabel[w] ?? w).join("／");
+    const cur = curWeaponType ? (weaponTypeLabel[curWeaponType] ?? curWeaponType) : "空手";
+    warnList.push(`「${skill.name}」限定裝備「${want}」（目前：${cur}），無法施放`);
+  } else if (sid.startsWith("GS_") && !["GS_GLITTERING", "GS_INCREASING"].includes(sid) && !ALL_GUN_TYPES.has(curWeaponType)) {
+    warnList.push(`「${skill?.name ?? sid}」需要裝備槍械才能施放`);
+  }
+  if (skill?.ammoType && skill.ammoType !== "dagger") {
+    const effAmmo = getEffectiveAmmoDef();
+    const needLbl = AMMO_TYPE_LABEL[skill.ammoType] ?? skill.ammoType;
+    if (!effAmmo || (effAmmo.ammoType || "arrow") !== skill.ammoType) {
+      warnList.push(`需要搭配「${needLbl}」（目前${effAmmo ? `選取「${effAmmo.name}」為${AMMO_TYPE_LABEL[effAmmo.ammoType || "arrow"] ?? "其他彈藥"}` : "未裝備彈藥"}）`);
+    }
+  }
 
   if (!autoList.length && !warnList.length) {
     box.hidden = true;
@@ -7833,9 +8042,13 @@ async function runRailDpsPreview() {
 }
 
 function showEquipment({equipment, ammo, weaponType, attackElement, missingRuleAmmo}) {
+  const req = requiredAmmoInfoForWeapon(weaponType);
+  const ammoLabel = ammo ? (AMMO_TYPE_LABEL[ammo.ammoType || (req?.kind ?? "arrow")] ?? "彈藥") : (req?.label ?? "箭矢");
   const arrow = ammo
-    ? `${ammo.name} ×${format(ammo.quantity)} · 箭 ATK ${format(ammo.atk)} · ${element[ammo.element] ?? ammo.element}屬性${ammo.simulated ? "（模擬）" : ammo.manual ? "（手動）" : ammo.fromRule ? "（自動換裝）" : ammo.fromBag ? "（背包補）" : ""}`
-    : weaponType === "bow" ? "目前使用弓，尚未選擇或裝備箭矢。" : "箭矢欄為空。";
+    ? `${ammo.name} ×${format(ammo.quantity)} · ${ammoLabel} ATK ${format(ammo.atk)} · ${element[ammo.element] ?? ammo.element}屬性${ammo.simulated ? "（模擬）" : ammo.manual ? "（手動）" : ammo.fromRule ? "（自動換裝）" : ammo.fromBag ? "（背包補）" : ""}`
+    : req && !req.optional
+      ? `⚠ 目前使用${req.weaponLabel}，尚未選擇或裝備${req.label}。`
+      : "箭矢／彈藥欄為空。";
   $("ammo-summary").textContent = `${arrow} ｜ 普攻屬性：${element[attackElement] ?? attackElement}` +
     (missingRuleAmmo ? `。換裝規則指定的 ${missingRuleAmmo} 無庫存。` : "");
   $("equipment-list").replaceChildren(...(equipment.length ? equipment.map(({slot, name, refine, broken, cards}) => {
@@ -7844,6 +8057,8 @@ function showEquipment({equipment, ammo, weaponType, attackElement, missingRuleA
       (cards.length ? ` · ${cards.join("、")}` : "");
     return row;
   }) : [Object.assign(document.createElement("li"), {textContent: "目前尚未穿戴任何裝備"})]));
+  syncAmmoChoiceForWeapon();
+  updateSkillPrereqHint();
 }
 
 async function showStats() {
@@ -8358,10 +8573,13 @@ function show(result, {scroll = false} = {}) {
   const combatEl = $("combat-stats");
   combatEl.replaceChildren();
   if (diag.zeroReason) {
+    const specificIssue = diagnoseAmmoOrWeaponIssue();
     const alertDiv = document.createElement("div");
     alertDiv.className = "alert-error";
     alertDiv.style.marginBottom = "8px";
-    alertDiv.textContent = `⚠ ${diag.zeroReason}`;
+    alertDiv.textContent = specificIssue
+      ? `⚠ 有效傷害為 0：${specificIssue.message}`
+      : `⚠ ${diag.zeroReason}`;
     combatEl.append(alertDiv);
   }
   combatEl.append(`起始普攻：${diag.breakdown} · 攻擊間隔 ${seconds(panel.interval)}`);
@@ -10099,7 +10317,7 @@ $("calculator").addEventListener("change", event => {
     if (!event.target.closest(".single-hit-box")) scheduleAutoSim(180);
   }
 });
-$("ammo-choice").onchange = () => { renderGearSetsPanel(); renderDpsQuickGear(); scheduleStats(); scheduleSaveDpsSettings(); scheduleAutoSim(150); };
+$("ammo-choice").onchange = () => { updateAmmoCompatHint(); updateSkillPrereqHint(); renderGearSetsPanel(); renderDpsQuickGear(); scheduleStats(); scheduleSaveDpsSettings(); scheduleAutoSim(150); };
 $("search").oninput = fillMonsters;
 $("monster").onchange = () => { updateMonsterPreview(); scheduleStats(); scheduleSaveDpsSettings(); scheduleAutoSim(140); };
 $("skill").onchange = () => { fillLevels(); scheduleSaveDpsSettings(); scheduleAutoSim(160); };

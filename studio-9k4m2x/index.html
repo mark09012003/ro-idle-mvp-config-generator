@@ -14,8 +14,8 @@
   </script>
   <link rel="stylesheet" href="../shared/tokens.css?v=20261210-rec35">
   <link rel="stylesheet" href="../shared/base.css?v=20261210-rec35">
-  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile7">
-  <script type="module" src="popup.js?v=pq-664808f3e-mobile7"></script>
+  <link rel="stylesheet" href="popup.css?v=pq-664808f3e-mobile8">
+  <script type="module" src="popup.js?v=pq-664808f3e-mobile8"></script>
 </head>
 <body>
   <div class="shell">
@@ -874,12 +874,13 @@
                   </select>
                 </label>
                 <label class="field">
-                  <span>起始箭矢</span>
+                  <span id="ammo-choice-label">起始箭矢／彈藥</span>
                   <select id="ammo-choice">
-                    <option value="">依換裝／目前裝備／補箭</option>
+                    <option value="">依換裝／目前裝備／補彈</option>
                   </select>
                 </label>
               </div>
+              <div id="ammo-compat-hint" class="skill-prereq-hint is-warn" hidden></div>
 
               <div id="skill-fields" class="form-grid-2" hidden>
                 <label class="field"><span>攻擊技能</span><select id="skill"></select></label>
