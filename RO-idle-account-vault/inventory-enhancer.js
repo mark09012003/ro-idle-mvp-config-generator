@@ -337,6 +337,25 @@
     return out;
   }
 
+  function resolveSocketedCardDetails(item, catalogs) {
+    const ids = getSocketedCardIds(item);
+    if (!ids.length) return [];
+    const counts = new Map();
+    for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
+    const out = [];
+    for (const [id, qty] of counts) {
+      const m = getItemMetaFromCatalog(id, catalogs);
+      out.push({
+        id,
+        qty,
+        name: m.name,
+        label: qty > 1 ? `${m.name}×${qty}` : m.name,
+        desc: String(m.desc || "").trim(),
+      });
+    }
+    return out;
+  }
+
   function isAutoGuardRuleOn(guard, rule) {
     if (!guard || typeof guard !== "object") return DEFAULT_AUTO_GUARD_RULES.has(rule);
     if (Array.isArray(guard.off) && guard.off.includes(rule)) return false;
@@ -822,8 +841,14 @@
           || (b.refine - a.refine)
           || (a.key - b.key);
       }
-      // "default": equipped first, then native bag order
-      return (Number(b.isEquipped) - Number(a.isEquipped)) || (a.origIndex - b.origIndex);
+      if (sortBy === "native") {
+        return (Number(b.isEquipped) - Number(a.isEquipped)) || (a.origIndex - b.origIndex);
+      }
+      // "default" (and legacy "equipped"): equipped items pinned to top, then sorted by item ID
+      return (Number(b.isEquipped) - Number(a.isEquipped))
+        || (a.item.itemId - b.item.itemId)
+        || (b.refine - a.refine)
+        || (a.key - b.key);
     });
     return enriched;
   }
@@ -1015,6 +1040,7 @@
     isIndividuallyLockable,
     formatInventoryItemLabel,
     resolveCardNames,
+    resolveSocketedCardDetails,
     isAutoGuardRuleOn,
     evaluateItemGuard,
     collectSupplyItemIds,
@@ -3053,9 +3079,29 @@
     scroll.append(specs);
 
     if (entry.hasCards) {
+      const cardIds = getSocketedCardIds(item);
+      const cardDetails = resolveSocketedCardDetails(item, state.catalogs);
       const cBox = document.createElement("div");
-      cBox.className = "pq-inv-desc-box";
-      cBox.textContent = `已鑲嵌卡片：${entry.cardNames.join("、")}`;
+      cBox.className = "pq-inv-desc-box pq-inv-cards-box";
+      const cHead = document.createElement("div");
+      cHead.className = "pq-inv-cards-head";
+      cHead.textContent = `已鑲嵌卡片（${cardIds.length}${meta.cardSlots > 0 ? `/${meta.cardSlots}` : ""}）`;
+      cBox.append(cHead);
+      for (const cd of cardDetails) {
+        const row = document.createElement("div");
+        row.className = "pq-inv-card-row";
+        const nm = document.createElement("div");
+        nm.className = "pq-inv-card-name";
+        nm.textContent = cd.label;
+        row.append(nm);
+        if (cd.desc) {
+          const ds = document.createElement("div");
+          ds.className = "pq-inv-card-desc";
+          ds.textContent = cd.desc;
+          row.append(ds);
+        }
+        cBox.append(row);
+      }
       scroll.append(cBox);
     }
     if (!item.unidentified && meta.desc) {
@@ -3860,8 +3906,9 @@
     sortSel.className = "pq-inv-in pq-inv-sel";
     sortSel.setAttribute("aria-label", "背包排序方式");
     for (const [v, lbl] of [
-      ["default", "排序：預設"],
-      ["id", "排序：道具 ID"],
+      ["default", "排序：道具 ID（裝備置頂）"],
+      ["id", "排序：純道具 ID"],
+      ["native", "排序：背包原順序"],
       ["name", "排序：名稱"],
       ["qty", "排序：數量多→少"],
       ["weight", "排序：重量重→輕"],

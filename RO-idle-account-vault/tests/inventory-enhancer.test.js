@@ -106,9 +106,15 @@ test("filterAndSortInventoryItems handles search, unidentified names, rules, and
 
   const all = INV.filterAndSortInventoryItems(snapshot.inventory, { snapshot, catalogs: mockCatalogs });
   assert.equal(all.length, 6);
-  // Default sort puts equipped item first
+  // Default sort puts equipped items first, then sorts by ascending itemId
   assert.equal(all[0].key, 1);
   assert.equal(all[0].isEquipped, true);
+  assert.deepEqual(all.map((e) => e.key), [1, 3, 4, 2, 5, 6]);
+  // Native sort preserves original inventory order after equipped items
+  assert.deepEqual(
+    INV.filterAndSortInventoryItems(snapshot.inventory, { sortBy: "native", snapshot, catalogs: mockCatalogs }).map((e) => e.key),
+    [1, 2, 3, 4, 5, 6]
+  );
 
   // hideEquipped hides worn items cleanly
   const unequippedOnly = INV.filterAndSortInventoryItems(snapshot.inventory, { hideEquipped: true, snapshot, catalogs: mockCatalogs });
@@ -356,4 +362,29 @@ test("getCachedNumericIdSet and numericArraySig cache large autoStorage lists an
   assert.notStrictEqual(s3, s1, "mutated array must invalidate Set cache");
   assert.equal(s3.has(99999), true);
   assert.notEqual(INV.numericArraySig(big), sig1, "mutated array must invalidate signature cache");
+});
+
+test("resolveSocketedCardDetails includes card effect descriptions and counts", () => {
+  const catalogsWithCardDesc = {
+    ...mockCatalogs,
+    dropCatalog: {
+      items: {
+        ...mockCatalogs.dropCatalog.items,
+        "4007": ["小雞卡片", "card", 10, 1, 0],
+      },
+    },
+    itemDetails: {
+      ...mockCatalogs.itemDetails,
+      "4006": { ...(mockCatalogs.itemDetails["4006"] || {}), desc: "ATK +20、LUK -1" },
+      "4007": { ...(mockCatalogs.itemDetails["4007"] || {}), desc: "AGI +2、移動速度微幅提升" },
+    },
+  };
+  const details = INV.resolveSocketedCardDetails(
+    { uid: 1, itemId: 1201, qty: 1, cards: [4006, 4006, 4007] },
+    catalogsWithCardDesc
+  );
+  assert.deepEqual(details, [
+    { id: 4006, qty: 2, name: "瘋兔卡片", label: "瘋兔卡片×2", desc: "ATK +20、LUK -1" },
+    { id: 4007, qty: 1, name: "小雞卡片", label: "小雞卡片", desc: "AGI +2、移動速度微幅提升" },
+  ]);
 });
