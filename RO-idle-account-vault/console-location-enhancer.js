@@ -3542,8 +3542,19 @@
     const msg = event.data;
     if (!msg || msg.source !== "ro-vault-log-stream") return;
     if (msg.type === "snapshot" && msg.snapshot) {
-      if (msg.characterId) state.charId = String(msg.characterId);
-      state.snapshot = msg.snapshot;
+      const nextId = msg.characterId != null ? String(msg.characterId) : (msg.snapshot.character?.id != null ? String(msg.snapshot.character.id) : state.charId);
+      const sameChar = Boolean(state.snapshot && (!state.charId || !nextId || state.charId === nextId));
+      if (nextId) state.charId = nextId;
+      let nextSnap = msg.snapshot;
+      if (sameChar) {
+        for (const k of ["config", "profiles", "stats"]) {
+          if (nextSnap[k] === undefined && state.snapshot[k] !== undefined) {
+            if (nextSnap === msg.snapshot) nextSnap = { ...nextSnap };
+            nextSnap[k] = state.snapshot[k];
+          }
+        }
+      }
+      state.snapshot = nextSnap;
       scheduleSync();
     }
   });

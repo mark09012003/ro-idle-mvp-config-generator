@@ -336,3 +336,24 @@ test("native backpack mode floats out of Classic flex-row flow so it never squee
   assert.match(block[0], /position:\s*fixed/);
   assert.match(block[0], /width:\s*auto/);
 });
+
+test("getCachedNumericIdSet and numericArraySig cache large autoStorage lists and reflect mutations", () => {
+  const big = Array.from({ length: 3000 }, (_, i) => 501 + i);
+  const s1 = INV.getCachedNumericIdSet(big);
+  const s2 = INV.getCachedNumericIdSet(big);
+  assert.strictEqual(s1, s2, "same array should reuse cached Set");
+  assert.equal(s1.size, 3000);
+  assert.equal(s1.has(501), true);
+  assert.equal(s1.has(3500), true);
+  assert.equal(s1.has(99999), false);
+
+  const sig1 = INV.numericArraySig(big);
+  const sig2 = INV.numericArraySig(big);
+  assert.equal(sig1, sig2);
+
+  big.push(99999);
+  const s3 = INV.getCachedNumericIdSet(big);
+  assert.notStrictEqual(s3, s1, "mutated array must invalidate Set cache");
+  assert.equal(s3.has(99999), true);
+  assert.notEqual(INV.numericArraySig(big), sig1, "mutated array must invalidate signature cache");
+});

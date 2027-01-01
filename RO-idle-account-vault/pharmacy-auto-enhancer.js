@@ -3994,8 +3994,17 @@
       if (nextId && ch?.name) charIdByName.set(String(ch.name), nextId);
       const charChanged = liveCharId && nextId && String(liveCharId) !== String(nextId);
       if (msg.snapshot.character && typeof msg.snapshot.character === "object") {
-        liveSnapshot = msg.snapshot;
-      } else if (liveSnapshot) {
+        let nextSnap = msg.snapshot;
+        if (!charChanged && liveSnapshot) {
+          for (const k of ["config", "profiles", "stats"]) {
+            if (nextSnap[k] === undefined && liveSnapshot[k] !== undefined) {
+              if (nextSnap === msg.snapshot) nextSnap = { ...nextSnap };
+              nextSnap[k] = liveSnapshot[k];
+            }
+          }
+        }
+        liveSnapshot = nextSnap;
+      } else if (liveSnapshot && !charChanged) {
         liveSnapshot = { ...liveSnapshot, ...msg.snapshot };
       }
       if (nextId) liveCharId = nextId;

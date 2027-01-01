@@ -5715,7 +5715,16 @@
       const prevMap = state.snapshot?.mapId || "";
       if (incomingId != null) state.charId = String(incomingId);
       ingestHeldItems(msg, msg.snapshot);
-      state.snapshot = msg.snapshot;
+      let nextSnap = msg.snapshot;
+      if (!charChanged && state.snapshot) {
+        for (const k of ["config", "profiles", "stats"]) {
+          if (nextSnap[k] === undefined && state.snapshot[k] !== undefined) {
+            if (nextSnap === msg.snapshot) nextSnap = { ...nextSnap };
+            nextSnap[k] = state.snapshot[k];
+          }
+        }
+      }
+      state.snapshot = nextSnap;
       if (charChanged) {
         state.cartPutPicked = {};
         state.cartTakePicked = {};

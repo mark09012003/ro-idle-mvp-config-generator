@@ -836,8 +836,8 @@
                   const prevSnap = latestSnapshotMsg && String(latestSnapshotMsg.characterId) === String(cid)
                     ? latestSnapshotMsg.snapshot
                     : null;
+                  const keptKeys = Array.isArray(parsed?.kept) ? parsed.kept : [];
                   if (prevSnap && typeof prevSnap === "object") {
-                    const keptKeys = Array.isArray(parsed?.kept) ? parsed.kept : [];
                     const preserve = new Set([...keptKeys, "config", "profiles", "stats"]);
                     let patched = false;
                     for (const k of preserve) {
@@ -847,7 +847,28 @@
                       }
                     }
                   }
-                  forward({type: "snapshot", characterId: cid, snapshot: mergedSnap, ...(Array.isArray(parsed?.kept) ? {kept: parsed.kept} : {})});
+                  const fullMsg = {type: "snapshot", characterId: cid, snapshot: mergedSnap, ...(keptKeys.length ? {kept: keptKeys} : {})};
+                  latestSnapshotMsg = fullMsg;
+                  // Avoid structuredCloning unchanged multi-thousand-item config/profiles every SSE tick
+                  let wireSnap = snap;
+                  if (prevSnap && typeof prevSnap === "object") {
+                    const lightPreserve = new Set(keptKeys.filter(k => k !== "config" && k !== "profiles"));
+                    lightPreserve.add("stats");
+                    let lightPatched = false;
+                    for (const k of lightPreserve) {
+                      if (wireSnap[k] === undefined && prevSnap[k] !== undefined) {
+                        if (!lightPatched) { wireSnap = { ...wireSnap }; lightPatched = true; }
+                        wireSnap[k] = prevSnap[k];
+                      }
+                    }
+                  }
+                  window.postMessage({
+                    source: "ro-vault-log-stream",
+                    type: "snapshot",
+                    characterId: cid,
+                    snapshot: wireSnap,
+                    ...(keptKeys.length ? {kept: keptKeys} : {}),
+                  }, location.origin);
                 }
               }
             } catch (error) {}

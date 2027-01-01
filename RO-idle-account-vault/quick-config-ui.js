@@ -4214,6 +4214,78 @@
       // Card 3: Storage & Return Weight Settings
       const stoItems = d.autoStorage.items || [];
       const stoKeep = d.autoStorage.keep || {};
+      const STO_PAGE_SIZE = 50;
+      let stoFilter = "";
+      let stoLimit = STO_PAGE_SIZE;
+      const stoListHost = el("div", { class: "qc-sto-list-host" });
+      const renderStoListRows = () => {
+        stoListHost.replaceChildren();
+        if (!stoDet.open) return;
+        const rowsBox = el("div");
+        const renderStoRowsInto = (target) => {
+          target.replaceChildren();
+          const curKw = stoFilter.trim().toLowerCase();
+          const list = curKw
+            ? stoItems.filter((id) => String(id).includes(curKw) || itemName(id).toLowerCase().includes(curKw))
+            : stoItems;
+          const slice = list.slice(0, stoLimit);
+          for (const id of slice) {
+            target.append(el("div", { class: "qc-sk-bar" }, [
+              el("span", { class: "qc-sk-name", title: `${itemName(id)} (#${id})` }, [itemName(id)]),
+              el("span", { class: "qc-num-unit" }, ["留", makeNumInput(stoKeep[id] || 0, 0, 30000, (v) => updateDraft((cfg) => {
+                const nk = M.setStorageKeep(cfg.autoStorage.keep, id, v);
+                if (nk) cfg.autoStorage.keep = nk; else delete cfg.autoStorage.keep;
+              }))]),
+              el("button", { class: "qc-ico-btn", type: "button", onClick: () => updateDraft((cfg) => {
+                cfg.autoStorage.items = cfg.autoStorage.items.filter((x) => x !== id);
+                const nk = M.setStorageKeep(cfg.autoStorage.keep, id, 0);
+                if (nk) cfg.autoStorage.keep = nk; else delete cfg.autoStorage.keep;
+              }, true) }, ["×"]),
+            ]));
+          }
+          if (list.length > slice.length) {
+            target.append(el("div", { class: "qc-row" }, [
+              el("button", {
+                type: "button",
+                class: "qc-mc-batch-btn",
+                onClick: () => {
+                  stoLimit += STO_PAGE_SIZE;
+                  renderStoRowsInto(target);
+                },
+              }, [`顯示更多（已顯示 ${slice.length} / ${list.length} 項）`]),
+            ]));
+          }
+        };
+        if (stoItems.length > 20) {
+          const filterIn = el("input", {
+            type: "search",
+            class: "qc-search",
+            placeholder: `篩選已存倉道具（共 ${stoItems.length} 項，輸入名稱或 ID）…`,
+            value: stoFilter,
+          });
+          filterIn.addEventListener("input", () => {
+            stoFilter = filterIn.value;
+            stoLimit = STO_PAGE_SIZE;
+            renderStoRowsInto(rowsBox);
+          });
+          stoListHost.append(el("div", { class: "qc-row", style: "gap:6px" }, [
+            filterIn,
+            el("button", {
+              type: "button",
+              class: "qc-mc-batch-btn is-danger",
+              onClick: () => {
+                if (!window.confirm(`確定清空全部 ${stoItems.length} 項自動存倉清單？`)) return;
+                updateDraft((cfg) => {
+                  cfg.autoStorage.items = [];
+                  delete cfg.autoStorage.keep;
+                }, true);
+              },
+            }, [`清空 (${stoItems.length})`]),
+          ]));
+        }
+        renderStoRowsInto(rowsBox);
+        stoListHost.append(rowsBox);
+      };
       const stoDet = el("details", { class: "qc-details", open: Boolean(qstate.openDetails.autoStorageItems) }, [
         el("summary", { onClick: () => { qstate.openDetails.autoStorageItems = !stoDet.open; } }, ["📦 自動存倉・負重門檻與保留量", el("span", { class: "qc-pill-tag" }, [`存倉 ${stoItems.length}`])]),
         el("div", { class: "qc-details-body" }, [
@@ -4222,21 +4294,15 @@
           ]),
           el("div", { class: "qc-row" }, [makeCheckboxRow("負重自動存倉", d.autoStorage.enabled, (v) => updateDraft((cfg) => { cfg.autoStorage.enabled = v; })), el("span", { class: "qc-num-unit" }, ["≥", makeNumInput(d.autoStorage.abovePercent, 10, 89, (v) => updateDraft((cfg) => { cfg.autoStorage.abovePercent = v; })), "%"])]),
           el("div", { class: "qc-row" }, [makeCheckboxRow("回城順便存倉", d.autoStorage.onReturn, (v) => updateDraft((cfg) => { cfg.autoStorage.onReturn = v; })), el("span", { class: "qc-num-unit" }, ["回城賣／買≥", makeNumInput(d.supplyWeightPercent, 10, 89, (v) => updateDraft((cfg) => { cfg.supplyWeightPercent = v; })), "%"])]),
-          ...stoItems.map((id) => el("div", { class: "qc-sk-bar" }, [
-            el("span", { class: "qc-sk-name", title: itemName(id) }, [itemName(id)]),
-            el("span", { class: "qc-num-unit" }, ["留", makeNumInput(stoKeep[id] || 0, 0, 30000, (v) => updateDraft((cfg) => {
-              const nk = M.setStorageKeep(cfg.autoStorage.keep, id, v);
-              if (nk) cfg.autoStorage.keep = nk; else delete cfg.autoStorage.keep;
-            }))]),
-            el("button", { class: "qc-ico-btn", type: "button", onClick: () => updateDraft((cfg) => {
-              cfg.autoStorage.items = cfg.autoStorage.items.filter((x) => x !== id);
-              const nk = M.setStorageKeep(cfg.autoStorage.keep, id, 0);
-              if (nk) cfg.autoStorage.keep = nk; else delete cfg.autoStorage.keep;
-            }, true) }, ["×"]),
-          ])),
+          stoListHost,
           buildSmartItemSinglePicker(0, "store", (id) => updateDraft((cfg) => { cfg.autoStorage.items = M.toggleIdInList(cfg.autoStorage.items, id); }, true), { actionLabel: "+ 加", emptyLabel: "+ 搜尋新增存倉道具…", activeSet: new Set(stoItems.map(String)) }),
         ]),
       ]);
+      stoDet.addEventListener("toggle", () => {
+        qstate.openDetails.autoStorageItems = stoDet.open;
+        renderStoListRows();
+      });
+      if (stoDet.open) renderStoListRows();
 
       // Card 4: AutoDiscard List
       const discardItems = Array.isArray(d.autoDiscard) ? d.autoDiscard : [];

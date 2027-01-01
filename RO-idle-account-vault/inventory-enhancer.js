@@ -623,6 +623,47 @@
     };
   }
 
+  const EMPTY_NUM_SET = new Set();
+  const numericIdSetCache = new WeakMap();
+  const numericArraySigCache = new WeakMap();
+
+  function getCachedNumericIdSet(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return EMPTY_NUM_SET;
+    const len = arr.length;
+    const first = arr[0];
+    const last = arr[len - 1];
+    const cached = numericIdSetCache.get(arr);
+    if (cached && cached.len === len && cached.first === first && cached.last === last) {
+      return cached.set;
+    }
+    const set = new Set();
+    for (let i = 0; i < len; i += 1) {
+      const n = Number(arr[i]);
+      if (Number.isFinite(n)) set.add(n);
+    }
+    numericIdSetCache.set(arr, { len, first, last, set });
+    return set;
+  }
+
+  function numericArraySig(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return "0";
+    const len = arr.length;
+    const first = arr[0];
+    const last = arr[len - 1];
+    const cached = numericArraySigCache.get(arr);
+    if (cached && cached.len === len && cached.first === first && cached.last === last) {
+      return cached.sig;
+    }
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < len; i += 1) {
+      h ^= (Number(arr[i]) || 0);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const sig = `${len}:${h.toString(36)}`;
+    numericArraySigCache.set(arr, { len, first, last, sig });
+    return sig;
+  }
+
   function filterAndSortInventoryItems(items, {
     category = "all",
     query = "",
@@ -641,15 +682,15 @@
     const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
     const equippedMap = buildEquippedSlotMap(snapshot);
     const supplyIds = collectSupplyItemIds(snapshot?.config);
-    const autoSellSet = new Set((snapshot?.config?.autoSell || []).map(Number));
-    const autoStorageSet = new Set((snapshot?.config?.autoStorage?.items || []).map(Number));
+    const autoSellSet = getCachedNumericIdSet(snapshot?.config?.autoSell);
+    const autoStorageSet = getCachedNumericIdSet(snapshot?.config?.autoStorage?.items);
     const autoStorageKeepMap = snapshot?.config?.autoStorage?.keep && typeof snapshot.config.autoStorage.keep === "object"
       ? snapshot.config.autoStorage.keep
       : {};
     const autoStorageEnabled = Boolean(snapshot?.config?.autoStorage?.enabled);
-    const autoDiscardSet = new Set((snapshot?.config?.autoDiscard || []).map(Number));
-    const rarePickupSet = new Set((snapshot?.config?.rarePickup || []).map(Number));
-    const ignoreDropsSet = new Set((snapshot?.config?.ignoreDrops || []).map(Number));
+    const autoDiscardSet = getCachedNumericIdSet(snapshot?.config?.autoDiscard);
+    const rarePickupSet = getCachedNumericIdSet(snapshot?.config?.rarePickup);
+    const ignoreDropsSet = getCachedNumericIdSet(snapshot?.config?.ignoreDrops);
     const autoSellHeld = snapshot?.autoSellHeld || {};
     const enriched = [];
 
@@ -990,6 +1031,8 @@
     mergePartialSnapshot,
     findInventoryPageRoot,
     pickRangeSelection,
+    getCachedNumericIdSet,
+    numericArraySig,
   };
 
   root.PQInventoryEnhancer = exported;
@@ -1085,13 +1128,14 @@
   let pointerDownInShell = false;
   let pointerDownSafetyTimer = null;
   let pendingDeferredRender = false;
-  let lastRenderedSnapSig = "";
+  let lastRenderedBodySig = "";
+  let lastRenderedHeaderSig = "";
   let shellResizeObserver = null;
   let dragSession = null;
   let suppressClickUntil = 0;
   let currentEntriesForDrag = [];
 
-  function inventorySnapshotSig(snap) {
+  function inventoryBodySig(snap) {
     if (!snap || typeof snap !== "object") return "";
     const inv = Array.isArray(snap.inventory)
       ? snap.inventory.map((i) => `${i.uid}:${i.itemId}:${i.qty}:${i.locked ? 1 : 0}:${i.refine || 0}:${i.broken ? 1 : 0}:${i.unidentified ? 1 : 0}:${(i.cards || []).join(".")}`).join(",")
@@ -1099,10 +1143,33 @@
     const eq = snap.equipment && typeof snap.equipment === "object"
       ? Object.entries(snap.equipment).map(([k, v]) => `${k}=${v ?? ""}`).join(";")
       : "";
-    const cfg = snap.config
-      ? `${(snap.config.autoSell || []).join(".")}|${snap.config.autoStorage?.enabled ? 1 : 0}:${(snap.config.autoStorage?.items || []).join(".")}|${(snap.config.rarePickup || []).join(".")}|${(snap.config.ignoreDrops || []).join(".")}`
+    const cfgObj = snap.config;
+    const cfg = cfgObj
+      ? `${numericArraySig(cfgObj.autoSell)}|${cfgObj.autoStorage?.enabled ? 1 : 0}:${numericArraySig(cfgObj.autoStorage?.items)}:${cfgObj.autoStorage?.keep ? Object.keys(cfgObj.autoStorage.keep).length : 0}|${numericArraySig(cfgObj.autoDiscard)}|${numericArraySig(cfgObj.rarePickup)}|${numericArraySig(cfgObj.ignoreDrops)}`
       : "";
-    return `${snap.character?.id ?? ""}|${snap.mapId ?? ""}|${snap.activity ?? ""}|${snap.weight ?? ""}|${snap.derived?.weightMax ?? ""}|${snap.character?.zeny ?? ""}|${eq}|${cfg}|${inv}`;
+    return `${snap.character?.id ?? ""}|${snap.mapId ?? ""}|${snap.activity ?? ""}|${eq}|${cfg}|${inv}`;
+  }
+
+  function inventoryHeaderSig(snap) {
+    if (!snap || typeof snap !== "object") return "";
+    return `${snap.weight ?? ""}|${snap.derived?.weightMax ?? ""}|${snap.character?.zeny ?? ""}`;
+  }
+
+  function patchInventoryHeaderInPlace(shell, snap) {
+    if (!shell || !snap) return false;
+    const zEl = shell.querySelector("[data-pq-inv-zeny-val]");
+    const wLbl = shell.querySelector("[data-pq-inv-weight-lbl]");
+    const wFill = shell.querySelector("[data-pq-inv-weight-fill]");
+    if (!zEl || !wLbl || !wFill) return false;
+    const curW10 = toWeight10(snap.weight || 0);
+    const maxW10 = toWeight10(snap.derived?.weightMax || 0);
+    const wPct = maxW10 > 0 ? Math.min(100, Math.round((curW10 / maxW10) * 100)) : 0;
+    const zeny = Number(snap.character?.zeny ?? 0);
+    zEl.textContent = zeny.toLocaleString();
+    wLbl.textContent = `負重 ${formatWeight(curW10)} / ${formatWeight(maxW10)} (${wPct}%)`;
+    wFill.style.width = `${wPct}%`;
+    wFill.className = `pq-inv-bar-fill${wPct >= 90 ? " is-danger" : wPct >= 50 ? " is-warn" : ""}`;
+    return true;
   }
 
   function isEditingInShell() {
@@ -2284,21 +2351,20 @@
 
     // 1. Town Handling (留著 / 回城賣 / 自動存倉) & Pickup (預設 / 必撿 / 不撿)
     const cfg = snap.config;
-    const autoSell = Array.isArray(cfg.autoSell) ? cfg.autoSell.map(Number) : [];
-    const autoStorageItems = Array.isArray(cfg.autoStorage?.items) ? cfg.autoStorage.items.map(Number) : [];
-    const rarePickup = Array.isArray(cfg.rarePickup) ? cfg.rarePickup.map(Number) : [];
-    const ignoreDrops = Array.isArray(cfg.ignoreDrops) ? cfg.ignoreDrops.map(Number) : [];
+    const autoSellSet = getCachedNumericIdSet(cfg.autoSell);
+    const autoStorageSet = getCachedNumericIdSet(cfg.autoStorage?.items);
+    const rarePickupSet = getCachedNumericIdSet(cfg.rarePickup);
+    const ignoreDropsSet = getCachedNumericIdSet(cfg.ignoreDrops);
 
-    const townMode = autoSell.includes(itemId) ? "sell" : autoStorageItems.includes(itemId) ? "store" : "keep";
-    const pickMode = rarePickup.includes(itemId) ? "rare" : ignoreDrops.includes(itemId) ? "ignore" : "normal";
-    const autoDiscard = Array.isArray(cfg.autoDiscard) ? cfg.autoDiscard.map(Number) : [];
-    const inDiscardList = autoDiscard.includes(itemId);
+    const townMode = autoSellSet.has(itemId) ? "sell" : autoStorageSet.has(itemId) ? "store" : "keep";
+    const pickMode = rarePickupSet.has(itemId) ? "rare" : ignoreDropsSet.has(itemId) ? "ignore" : "normal";
+    const inDiscardList = getCachedNumericIdSet(cfg.autoDiscard).has(itemId);
     const keepMap = cfg.autoStorage?.keep && typeof cfg.autoStorage.keep === "object" ? cfg.autoStorage.keep : {};
     const curKeep = Math.max(0, Math.floor(Number(keepMap[String(itemId)] || 0)));
 
     const updateSimpleRule = async (patchFn, okLabel) => {
       if (!M) return;
-      const draft = M.clone(M.ensureDraftShape(snap.config));
+      const draft = M.ensureDraftShape(snap.config);
       patchFn(draft);
       await runAction(() => sendCommand({ type: "updateConfig", config: draft }), okLabel);
     };
@@ -3703,14 +3769,14 @@
     }
     const zPill = document.createElement("span");
     zPill.className = "pq-inv-zeny-badge";
-    zPill.innerHTML = `<span class="pq-inv-zeny-lbl">持有</span><b>${zeny.toLocaleString()}</b><span class="pq-inv-zeny-unit">z</span>`;
+    zPill.innerHTML = `<span class="pq-inv-zeny-lbl">持有</span><b data-pq-inv-zeny-val="1">${zeny.toLocaleString()}</b><span class="pq-inv-zeny-unit">z</span>`;
     headL.append(zPill);
 
     const meters = document.createElement("div");
     meters.className = "pq-inv-meters";
     const wMeter = document.createElement("div");
     wMeter.className = "pq-inv-meter";
-    wMeter.innerHTML = `<span class="pq-inv-meter-lbl">負重 ${formatWeight(curW10)} / ${formatWeight(maxW10)} (${wPct}%)</span><div class="pq-inv-bar"><div class="pq-inv-bar-fill${wPct >= 90 ? " is-danger" : wPct >= 50 ? " is-warn" : ""}" style="width:${wPct}%"></div></div>`;
+    wMeter.innerHTML = `<span class="pq-inv-meter-lbl" data-pq-inv-weight-lbl="1">負重 ${formatWeight(curW10)} / ${formatWeight(maxW10)} (${wPct}%)</span><div class="pq-inv-bar"><div class="pq-inv-bar-fill${wPct >= 90 ? " is-danger" : wPct >= 50 ? " is-warn" : ""}" data-pq-inv-weight-fill="1" style="width:${wPct}%"></div></div>`;
     const slotPill = document.createElement("span");
     slotPill.className = `pq-inv-pill-badge${invRaw.length >= 90 ? " is-danger" : invRaw.length >= 75 ? " is-warn" : ""}`;
     slotPill.textContent = `${invRaw.length} / ${MAX_INVENTORY_SLOTS} 格`;
@@ -4099,10 +4165,11 @@
       const setBatchRule = (ruleKind) => {
         const M = root.QuickConfigModel;
         if (!M || !snap?.config || !pickedEntries.length) return;
-        const ids = [...new Set(pickedEntries.map((e) => Number(e.item.itemId)))];
-        const draft = M.clone(M.ensureDraftShape(snap.config));
-        draft.autoSell = (draft.autoSell || []).filter((x) => !ids.includes(Number(x)));
-        const stItems = (draft.autoStorage?.items || []).filter((x) => !ids.includes(Number(x)));
+        const idSet = new Set(pickedEntries.map((e) => Number(e.item.itemId)));
+        const ids = [...idSet];
+        const draft = M.ensureDraftShape(snap.config);
+        draft.autoSell = (draft.autoSell || []).filter((x) => !idSet.has(Number(x)));
+        const stItems = (draft.autoStorage?.items || []).filter((x) => !idSet.has(Number(x)));
         if (ruleKind === "sell") {
           for (const id of ids) {
             const m = getItemMetaFromCatalog(id, state.catalogs);
@@ -4180,7 +4247,8 @@
 
     state.enhancing = true;
     try {
-      lastRenderedSnapSig = inventorySnapshotSig(state.snapshot);
+      lastRenderedBodySig = inventoryBodySig(state.snapshot);
+      lastRenderedHeaderSig = inventoryHeaderSig(state.snapshot);
       renderInventoryShell(state.mountedShell);
       if (focusKey) {
         const nextFocus = state.mountedShell.querySelector(`[data-pq-focus-key="${focusKey}"]`);
@@ -4261,8 +4329,17 @@
       }
       pruneSelection();
       if (state.mountedShell?.isConnected && !state.useNativeView) {
-        const nextSig = inventorySnapshotSig(state.snapshot);
-        if (!charChanged && nextSig === lastRenderedSnapSig) return;
+        const nextBodySig = inventoryBodySig(state.snapshot);
+        const nextHeaderSig = inventoryHeaderSig(state.snapshot);
+        if (!charChanged && nextBodySig === lastRenderedBodySig) {
+          if (nextHeaderSig === lastRenderedHeaderSig) return;
+          if (!state.batchMode && !state.confirmModal && !state.mountedShell.querySelector(".pq-inv-refine-box")) {
+            if (patchInventoryHeaderInPlace(state.mountedShell, state.snapshot)) {
+              lastRenderedHeaderSig = nextHeaderSig;
+              return;
+            }
+          }
+        }
         if (pointerDownInShell || isEditingInShell()) {
           pendingDeferredRender = true;
           return;
@@ -4303,6 +4380,18 @@
 
   state.observer = new MutationObserver((mutations) => {
     if (state.enhancing) return;
+    if (state.mountedShell?.isConnected && state.mountedContainer?.isConnected) {
+      let containerChanged = false;
+      for (const m of mutations) {
+        if (m.target === state.mountedContainer) {
+          containerChanged = true;
+          break;
+        }
+      }
+      if (!containerChanged) return;
+      syncNativeVisibility();
+      return;
+    }
     let relevant = false;
     for (const m of mutations) {
       const t = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;

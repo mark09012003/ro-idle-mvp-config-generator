@@ -117,6 +117,27 @@
     return null;
   }
 
+  const EMPTY_NUM_SET = new Set();
+  const numericIdSetCache = new WeakMap();
+
+  function getCachedNumericIdSet(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return EMPTY_NUM_SET;
+    const len = arr.length;
+    const first = arr[0];
+    const last = arr[len - 1];
+    const cached = numericIdSetCache.get(arr);
+    if (cached && cached.len === len && cached.first === first && cached.last === last) {
+      return cached.set;
+    }
+    const set = new Set();
+    for (let i = 0; i < len; i += 1) {
+      const n = Number(arr[i]);
+      if (Number.isFinite(n)) set.add(n);
+    }
+    numericIdSetCache.set(arr, { len, first, last, set });
+    return set;
+  }
+
   function readItemBagConfigState(snapshot, itemId, itemMeta) {
     const id = Number(itemId);
     const cfg = snapshot?.config && typeof snapshot.config === "object" ? snapshot.config : {};
@@ -166,9 +187,9 @@
       : null;
 
     const conflicts = [];
-    if (Array.isArray(cfg.autoSell) && cfg.autoSell.some((v) => Number(v) === id)) conflicts.push("回城賣出");
-    if (Array.isArray(cfg.autoDiscard) && cfg.autoDiscard.some((v) => Number(v) === id)) conflicts.push("丟棄清單");
-    if (Array.isArray(cfg.autoStorage?.items) && cfg.autoStorage.items.some((v) => Number(v) === id)) conflicts.push("自動存倉");
+    if (getCachedNumericIdSet(cfg.autoSell).has(id)) conflicts.push("回城賣出");
+    if (getCachedNumericIdSet(cfg.autoDiscard).has(id)) conflicts.push("丟棄清單");
+    if (getCachedNumericIdSet(cfg.autoStorage?.items).has(id)) conflicts.push("自動存倉");
 
     return {
       itemId: id,
@@ -844,7 +865,11 @@
       const nextId = incomingId != null ? String(incomingId) : liveCharId;
       if (nextId && ch?.name) charIdByName.set(String(ch.name), nextId);
       const charChanged = liveCharId && nextId && String(liveCharId) !== String(nextId);
-      if (msg.snapshot.config && typeof msg.snapshot.config === "object") {
+      if (charChanged) {
+        liveSnapshot = msg.snapshot;
+        formDraft = null;
+        statusNotice = null;
+      } else if (msg.snapshot.config && typeof msg.snapshot.config === "object") {
         liveSnapshot = msg.snapshot;
       } else if (liveSnapshot) {
         liveSnapshot = { ...liveSnapshot, ...msg.snapshot };
@@ -852,10 +877,6 @@
         liveSnapshot = msg.snapshot;
       }
       if (nextId) liveCharId = nextId;
-      if (charChanged) {
-        formDraft = null;
-        statusNotice = null;
-      }
       if (findBagItemInfoPanel()) scheduleEnhance();
     }
   });
@@ -867,8 +888,9 @@
   function findBagItemInfoPanel() {
     const closeBtn = document.querySelector('button[aria-label="關閉物品資訊"]');
     if (!closeBtn) return null;
+    if (closeBtn.closest(".pq-inv-native-hidden")) return null;
     const panelCard = closeBtn.closest(".xp-group") || closeBtn.parentElement?.parentElement;
-    if (!panelCard) return null;
+    if (!panelCard || panelCard.closest(".pq-inv-native-hidden")) return null;
     const contentGrid = panelCard.querySelector(":scope > .grid.gap-2") || panelCard.querySelector(":scope > .grid");
     const cfgSummary = panelCard.querySelector('div[aria-label$="的掛機設定"]');
     const itemName = cfgSummary
@@ -2193,6 +2215,7 @@
   observer = new MutationObserver((mutations) => {
     if (pendingConfigFocus) drivePendingConfigFocus();
     if (enhancing || saving) return;
+    if (document.querySelector('[data-pq-inv-shell]:not(.is-native-mode)')) return;
     const panelInfo = findBagItemInfoPanel();
     if (!panelInfo) return;
     const existing = panelInfo.panelCard.querySelector(':scope > .pq-bag-cfg-box[data-pq-bag-cfg="panel"]');

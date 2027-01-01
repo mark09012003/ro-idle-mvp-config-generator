@@ -976,6 +976,17 @@
     }
   });
 
+  const configJsonCache = new WeakMap();
+  function cachedConfigJson(cfg) {
+    if (!cfg || typeof cfg !== "object") return "";
+    let s = configJsonCache.get(cfg);
+    if (s === undefined) {
+      s = JSON.stringify(cfg);
+      configJsonCache.set(cfg, s);
+    }
+    return s;
+  }
+
   function recordLiveSnapshot(charId, snap, verified = false) {
     if (!snap || typeof snap !== "object") return;
     const cid = String(charId || snap.character?.id || "");
@@ -988,10 +999,15 @@
       pruneSnapCache();
     } else if (hasItemConfig(snap, cid)) {
       const prev = snapCacheById.get(cid);
-      if (prev && JSON.stringify(prev.snap.config) !== JSON.stringify(snap.config)) {
+      if (prev && prev.snap.config !== snap.config && cachedConfigJson(prev.snap.config) !== cachedConfigJson(snap.config)) {
         snapCacheById.delete(cid);
       } else if (prev && Array.isArray(snap.inventory) && snap.equipment) {
         prev.snap = { ...prev.snap, ...snap };
+      }
+    } else {
+      const prev = snapCacheById.get(cid);
+      if (prev && Array.isArray(snap.inventory) && snap.equipment) {
+        prev.snap = { ...prev.snap, ...snap, config: prev.snap.config, profiles: prev.snap.profiles };
       }
     }
     const nm = String(snap.character?.name || "").trim();
