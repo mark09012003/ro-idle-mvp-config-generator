@@ -18,6 +18,7 @@
   ];
   const MAKE_ARROW_SP = 10;
   const SHOP_MAX_QTY = 30000;
+  const MANUAL_CRAFT_MAX = 100;
   const CRAFT_BATCH_MAX = 1000;
   const CRAFT_LOOP_MAX = 10000;
   const MAX_INVENTORY_SLOTS = 100;
@@ -1140,6 +1141,107 @@
     return null;
   }
 
+  function computeManualProduceLimit(snapshot, recipe, craftCatalog, extra = {}) {
+    const c = snapshot?.character || {};
+    const skills = c.skills || {};
+    const skillLv = Number(skills[recipe?.skill] || 1);
+    const spCost = getRecipeSpCost(recipe, skillLv);
+    const curSp = Math.max(0, Math.floor(Number(c.sp) || 0));
+    const isWeapon = Number(recipe?.itemLv || 0) >= 1 && Number(recipe?.itemLv || 0) <= 3;
+    const elemStone = isWeapon && extra?.element ? ELEMENT_STONES.find((s) => s.key === extra.element) || null : null;
+    const extraElement = elemStone ? elemStone.key : null;
+    const extraStars = isWeapon ? Math.max(0, Math.min(3, Math.floor(Number(extra?.stars) || 0))) : 0;
+    const singleOnly = Boolean(isWeapon && (extraElement || extraStars > 0));
+
+    if (!recipe || !snapshot?.character) {
+      return { maxQty: 0, bagMatMax: 0, spMax: 0, singleOnly, spCost, curSp, reason: "缺少角色或配方資料" };
+    }
+    if (snapshot.activity === "dead") {
+      return { maxQty: 0, bagMatMax: 0, spMax: 0, singleOnly, spCost, curSp, reason: "角色處於死亡狀態" };
+    }
+
+    const itemMeta = craftCatalog?.items || {};
+    let bagMatMax = MANUAL_CRAFT_MAX;
+    let missingName = "";
+
+    for (const m of (Array.isArray(recipe.mats) ? recipe.mats : [])) {
+      const id = Number(m.item);
+      const perUnit = Number(m.qty) || 0;
+      const bag = countBagUsable(snapshot, id);
+      if (perUnit === 0) {
+        if (bag < 1) {
+          bagMatMax = 0;
+          if (!missingName) missingName = itemMeta[String(id)]?.n || `#${id}`;
+        }
+      } else {
+        const can = Math.floor(bag / perUnit);
+        if (can < bagMatMax) {
+          bagMatMax = can;
+          if (can === 0 && !missingName) missingName = itemMeta[String(id)]?.n || `#${id}`;
+        }
+      }
+    }
+
+    const toolSpec = getRequiredToolSpec(recipe, craftCatalog);
+    if (toolSpec) {
+      const toolBag = toolSpec.qualifyingIds.length > 1
+        ? countBagUsableAny(snapshot, toolSpec.qualifyingIds)
+        : countBagUsable(snapshot, toolSpec.buyItemId);
+      if (toolBag < bagMatMax) {
+        bagMatMax = toolBag;
+        if (toolBag === 0 && !missingName) missingName = toolSpec.label;
+      }
+    }
+
+    if (elemStone) {
+      const stoneBag = countBagUsable(snapshot, elemStone.id);
+      if (stoneBag < bagMatMax) {
+        bagMatMax = stoneBag;
+        if (stoneBag === 0 && !missingName) missingName = itemMeta[String(elemStone.id)]?.n || elemStone.fallback;
+      }
+    }
+    if (extraStars > 0) {
+      const starBag = countBagUsable(snapshot, STAR_CRUMB_ID);
+      const canStar = Math.floor(starBag / extraStars);
+      if (canStar < bagMatMax) {
+        bagMatMax = canStar;
+        if (canStar === 0 && !missingName) missingName = itemMeta[String(STAR_CRUMB_ID)]?.n || "星星的角";
+      }
+    }
+
+    const spMax = spCost > 0 ? Math.floor(curSp / spCost) : MANUAL_CRAFT_MAX;
+    const cap = singleOnly ? 1 : MANUAL_CRAFT_MAX;
+    const maxQty = Math.max(0, Math.min(cap, bagMatMax, spMax));
+
+    let reason = "";
+    if (maxQty === 0) {
+      if (bagMatMax <= 0) reason = missingName ? `背包缺少「${missingName}」` : "背包材料或工具不足";
+      else if (spMax <= 0) reason = `SP 不足（需 ${spCost}，現有 ${curSp}）`;
+    }
+    return { maxQty, bagMatMax, spMax, singleOnly, spCost, curSp, reason };
+  }
+
+  function computeManualArrowLimit(snapshot, arrowRecipe) {
+    const c = snapshot?.character || {};
+    const curSp = Math.max(0, Math.floor(Number(c.sp) || 0));
+    const spCost = MAKE_ARROW_SP;
+    if (!arrowRecipe || !snapshot?.character) {
+      return { maxQty: 0, bagMatMax: 0, spMax: 0, spCost, curSp, reason: "缺少角色或箭矢配方資料" };
+    }
+    if (snapshot.activity === "dead") {
+      return { maxQty: 0, bagMatMax: 0, spMax: 0, spCost, curSp, reason: "角色處於死亡狀態" };
+    }
+    const bagMatMax = countBagUsable(snapshot, arrowRecipe.source);
+    const spMax = Math.floor(curSp / spCost);
+    const maxQty = Math.max(0, Math.min(MANUAL_CRAFT_MAX, bagMatMax, spMax));
+    let reason = "";
+    if (maxQty === 0) {
+      if (bagMatMax <= 0) reason = `背包沒有「${arrowRecipe.sourceName || `#${arrowRecipe.source}`}」`;
+      else if (spMax <= 0) reason = `SP 不足（需 ${spCost}，現有 ${curSp}）`;
+    }
+    return { maxQty, bagMatMax, spMax, spCost, curSp, reason };
+  }
+
   const exported = {
     MEDICINE_BOWL_ID,
     STAR_CRUMB_ID,
@@ -1147,6 +1249,7 @@
     ANVIL_BONUS,
     MAKE_ARROW_SP,
     SHOP_MAX_QTY,
+    MANUAL_CRAFT_MAX,
     CRAFT_BATCH_MAX,
     CRAFT_LOOP_MAX,
     KAFRA_STORAGE_FEES,
@@ -1179,6 +1282,8 @@
     planPharmacyShoppingRoute,
     computeWeightSafeBuyChunk,
     computeBlacksmithCraftChunk,
+    computeManualProduceLimit,
+    computeManualArrowLimit,
   };
 
   root.PQPharmacyAutoEnhancer = exported;
@@ -2564,6 +2669,104 @@
     }
   }
 
+  async function runManualProduce(requestedQty) {
+    if (runningKind || !craftCatalogCache) return;
+    runningKind = "produce";
+    abortRequested = false;
+    prodRunLog = [];
+    prodStatusNotice = { tone: "busy", text: "手動製作中…" };
+    await enhanceCraftPanels(true);
+
+    try {
+      const charId = await resolveActiveCharId();
+      if (!charId) throw new Error("無法確認目前角色 ID，請稍後再試");
+      await fetchFreshSnapshot(charId);
+
+      const learned = getLearnedProduceRecipes();
+      const recipe = learned.find((r) => r.item === selectedProduceId) || learned[0];
+      if (!recipe) throw new Error("找不到可製作的配方");
+
+      const isWeapon = recipe.itemLv >= 1 && recipe.itemLv <= 3;
+      const extra = {
+        element: isWeapon ? prodExtraElement : null,
+        stars: isWeapon ? prodExtraStars : 0,
+      };
+      const limit = computeManualProduceLimit(liveSnapshot, recipe, craftCatalogCache, extra);
+      if (limit.maxQty < 1) throw new Error(limit.reason || "背包材料或 SP 不足，無法手動製作");
+
+      const qty = Math.max(1, Math.min(limit.maxQty, Math.floor(Number(requestedQty) || 1)));
+      const beforeCount = countBagUsable(liveSnapshot, recipe.item);
+      const cmd = {
+        type: "produce",
+        itemId: recipe.item,
+        qty,
+        ...(extra.element ? { element: extra.element } : {}),
+        ...(extra.stars > 0 ? { stars: extra.stars } : {}),
+      };
+      const res = await sendCharacterCommand(charId, cmd);
+      if (!res.ok) throw new Error(`手動製作失敗：${res.error}`);
+      if (!res.snapshot?.character) await fetchFreshSnapshot(charId);
+
+      const afterCount = countBagUsable(liveSnapshot, recipe.item);
+      const madeDelta = Math.max(0, afterCount - beforeCount);
+      prodStatusNotice = {
+        tone: "ok",
+        text: madeDelta > 0
+          ? `✓ 手動製作「${recipe.name}」×${qty} 完成（成功獲得 ×${madeDelta}）`
+          : `✓ 已送出手動製作「${recipe.name}」×${qty}（本次未成功或成品為不可堆疊裝備）`,
+      };
+    } catch (err) {
+      prodStatusNotice = { tone: "error", text: err?.message || String(err) };
+    } finally {
+      runningKind = null;
+      abortRequested = false;
+      await enhanceCraftPanels(true);
+    }
+  }
+
+  async function runManualArrow(requestedQty) {
+    if (runningKind || !craftCatalogCache) return;
+    runningKind = "arrow";
+    abortRequested = false;
+    arrowRunLog = [];
+    arrowStatusNotice = { tone: "busy", text: "手動製作箭矢中…" };
+    await enhanceCraftPanels(true);
+
+    try {
+      const charId = await resolveActiveCharId();
+      if (!charId) throw new Error("無法確認目前角色 ID，請稍後再試");
+      await fetchFreshSnapshot(charId);
+
+      const allArrows = craftCatalogCache.arrowRecipes || [];
+      const recipe = allArrows.find((r) => r.source === selectedArrowSource) || allArrows[0];
+      if (!recipe) throw new Error("找不到可製作的箭矢配方");
+
+      const limit = computeManualArrowLimit(liveSnapshot, recipe);
+      if (limit.maxQty < 1) throw new Error(limit.reason || "背包材料或 SP 不足，無法手動製作箭矢");
+
+      const qty = Math.max(1, Math.min(limit.maxQty, Math.floor(Number(requestedQty) || 1)));
+      const res = await sendCharacterCommand(charId, {
+        type: "makeArrow",
+        itemId: recipe.source,
+        qty,
+      });
+      if (!res.ok) throw new Error(`手動製作箭矢失敗：${res.error}`);
+      if (!res.snapshot?.character) await fetchFreshSnapshot(charId);
+
+      const outTxt = (recipe.make || []).map((o) => `${o.name} ×${(o.qty * qty).toLocaleString()}`).join("、");
+      arrowStatusNotice = {
+        tone: "ok",
+        text: `✓ 手動製作箭矢完成：消耗 ${recipe.sourceName} ×${qty} → ${outTxt}`,
+      };
+    } catch (err) {
+      arrowStatusNotice = { tone: "error", text: err?.message || String(err) };
+    } finally {
+      runningKind = null;
+      abortRequested = false;
+      await enhanceCraftPanels(true);
+    }
+  }
+
   async function runArrowAutomation(mode = "buy_and_brew") {
     if (runningKind || !craftCatalogCache) return;
     runningKind = "arrow";
@@ -3264,6 +3467,62 @@
       body.append(warn);
     }
 
+    // Manual instant craft bar (direct `produce` with bag materials & current SP, no warp/shop/storage)
+    const manualProd = computeManualProduceLimit(liveSnapshot, recipe, craftCatalogCache, {
+      element: isWeapon ? prodExtraElement : null,
+      stars: isWeapon ? prodExtraStars : 0,
+    });
+    const manualBar = document.createElement("div");
+    manualBar.className = "pq-pharm-manual-bar";
+    const mTitle = document.createElement("span");
+    mTitle.className = "pq-pharm-manual-lbl";
+    mTitle.textContent = "手動即時製作";
+    manualBar.append(mTitle);
+
+    const mBtns = document.createElement("div");
+    mBtns.className = "pq-pharm-manual-btns";
+    const mOneBtn = document.createElement("button");
+    mOneBtn.type = "button";
+    mOneBtn.className = "xp-btn small pq-pharm-manual-btn";
+    mOneBtn.disabled = Boolean(runningKind) || Boolean(activeBatch) || manualProd.maxQty < 1;
+    mOneBtn.textContent = "手動 ×1";
+    mOneBtn.title = manualProd.maxQty >= 1
+      ? `立即使用背包材料與目前 SP 製作 1 次「${recipe.name}」（不傳送、不採買）`
+      : (manualProd.reason || "目前無法手動製作");
+    mOneBtn.addEventListener("click", () => { void runManualProduce(1); });
+    mBtns.append(mOneBtn);
+
+    if (manualProd.maxQty > 1) {
+      const targetManual = Math.min(prodTargetQty, manualProd.maxQty);
+      if (targetManual > 1 && targetManual < manualProd.maxQty) {
+        const mQtyBtn = document.createElement("button");
+        mQtyBtn.type = "button";
+        mQtyBtn.className = "xp-btn small pq-pharm-manual-btn";
+        mQtyBtn.disabled = Boolean(runningKind) || Boolean(activeBatch);
+        mQtyBtn.textContent = `手動 ×${targetManual}`;
+        mQtyBtn.title = `立即使用背包材料與目前 SP 製作 ${targetManual} 次`;
+        mQtyBtn.addEventListener("click", () => { void runManualProduce(targetManual); });
+        mBtns.append(mQtyBtn);
+      }
+      const mMaxBtn = document.createElement("button");
+      mMaxBtn.type = "button";
+      mMaxBtn.className = "xp-btn small pq-pharm-manual-btn";
+      mMaxBtn.disabled = Boolean(runningKind) || Boolean(activeBatch);
+      mMaxBtn.textContent = `手動全做 ×${manualProd.maxQty}`;
+      mMaxBtn.title = `立即以目前背包材料與 SP 製作上限 ${manualProd.maxQty} 次（單次最高 100）`;
+      mMaxBtn.addEventListener("click", () => { void runManualProduce(manualProd.maxQty); });
+      mBtns.append(mMaxBtn);
+    }
+    manualBar.append(mBtns);
+
+    const mHint = document.createElement("span");
+    mHint.className = "pq-pharm-manual-hint";
+    mHint.textContent = manualProd.maxQty > 0
+      ? `不傳送・不採買，直接消耗背包與 SP（最多 ${manualProd.maxQty} 次${manualProd.singleOnly ? "，屬性／強悍單次做" : ""}）`
+      : `${manualProd.reason || "背包材料或 SP 不足"}`;
+    manualBar.append(mHint);
+    body.append(manualBar);
+
     if (prodMode === "cart_field" && hasCartFeature) {
       // Pushcart + Teammate Map section
       const cartBox = document.createElement("div");
@@ -3815,6 +4074,59 @@
       warn.textContent = `⚠ Zeny 不足：還差 ${analysis.zenyShortfall.toLocaleString()} Z`;
       body.append(warn);
     }
+
+    // Manual instant arrow craft bar (direct `makeArrow` with bag material & current SP)
+    const manualArrow = computeManualArrowLimit(liveSnapshot, recipe);
+    const arrowManualBar = document.createElement("div");
+    arrowManualBar.className = "pq-pharm-manual-bar";
+    const amTitle = document.createElement("span");
+    amTitle.className = "pq-pharm-manual-lbl";
+    amTitle.textContent = "手動即時製作";
+    arrowManualBar.append(amTitle);
+
+    const amBtns = document.createElement("div");
+    amBtns.className = "pq-pharm-manual-btns";
+    const amOneBtn = document.createElement("button");
+    amOneBtn.type = "button";
+    amOneBtn.className = "xp-btn small pq-pharm-manual-btn";
+    amOneBtn.disabled = Boolean(runningKind) || Boolean(activeBatch) || manualArrow.maxQty < 1;
+    amOneBtn.textContent = "手動 ×1";
+    amOneBtn.title = manualArrow.maxQty >= 1
+      ? `立即用背包「${recipe.sourceName}」×1 與 SP 10 製作箭矢（不傳送、不採買）`
+      : (manualArrow.reason || "目前無法手動製作");
+    amOneBtn.addEventListener("click", () => { void runManualArrow(1); });
+    amBtns.append(amOneBtn);
+
+    if (manualArrow.maxQty > 1) {
+      const targetManual = Math.min(arrowTargetQty, manualArrow.maxQty);
+      if (targetManual > 1 && targetManual < manualArrow.maxQty) {
+        const amQtyBtn = document.createElement("button");
+        amQtyBtn.type = "button";
+        amQtyBtn.className = "xp-btn small pq-pharm-manual-btn";
+        amQtyBtn.disabled = Boolean(runningKind) || Boolean(activeBatch);
+        amQtyBtn.textContent = `手動 ×${targetManual}`;
+        amQtyBtn.title = `立即製作 ${targetManual} 次（消耗 SP ${targetManual * MAKE_ARROW_SP}）`;
+        amQtyBtn.addEventListener("click", () => { void runManualArrow(targetManual); });
+        amBtns.append(amQtyBtn);
+      }
+      const amMaxBtn = document.createElement("button");
+      amMaxBtn.type = "button";
+      amMaxBtn.className = "xp-btn small pq-pharm-manual-btn";
+      amMaxBtn.disabled = Boolean(runningKind) || Boolean(activeBatch);
+      amMaxBtn.textContent = `手動全做 ×${manualArrow.maxQty}`;
+      amMaxBtn.title = `立即以目前背包材料與 SP 製作上限 ${manualArrow.maxQty} 次（單次最高 100）`;
+      amMaxBtn.addEventListener("click", () => { void runManualArrow(manualArrow.maxQty); });
+      amBtns.append(amMaxBtn);
+    }
+    arrowManualBar.append(amBtns);
+
+    const amHint = document.createElement("span");
+    amHint.className = "pq-pharm-manual-hint";
+    amHint.textContent = manualArrow.maxQty > 0
+      ? `任何地點可做，不傳送・不採買（最多 ${manualArrow.maxQty} 次，耗 SP ${manualArrow.maxQty * MAKE_ARROW_SP}）`
+      : `${manualArrow.reason || "背包材料或 SP 不足"}`;
+    arrowManualBar.append(amHint);
+    body.append(arrowManualBar);
 
     // Options
     const optGrid = document.createElement("div");

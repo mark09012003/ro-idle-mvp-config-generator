@@ -451,3 +451,87 @@ test("2-stage pre-craft (White Herb -> White Potion -> Slim White) avoids shop W
   assert.equal(route[1].town, "geffen");
   assert.equal(route[1].items.length, 2);
 });
+
+test("computeManualProduceLimit and computeManualArrowLimit respect bag mats, tools, SP, extras, and 100 cap", () => {
+  const craftCatalog = {
+    items: {
+      "504": { n: "白色藥水" },
+      "1061": { n: "魔女之星沙" },
+      "1092": { n: "空試管" },
+      "7133": { n: "纖細藥水製作說明書" },
+      "7134": { n: "藥缽" },
+      "994": { n: "火靈原石" },
+      "1000": { n: "星星的角" },
+      "999": { n: "鋼鐵" },
+      "613": { n: "鐵鎚" },
+    },
+    produceTools: [{ id: 613, n: "鐵鎚", lv: 1 }],
+  };
+  const slimRecipe = {
+    item: 547,
+    name: "白色纖細藥水",
+    skill: "AM_PHARMACY",
+    skillLv: 1,
+    itemLv: 0,
+    sp: [5],
+    mats: [
+      { item: 7133, qty: 0 },
+      { item: 504, qty: 1 },
+      { item: 1092, qty: 1 },
+      { item: 1061, qty: 1 },
+    ],
+  };
+  const snap = {
+    activity: "stopped",
+    character: { sp: 32, skills: { AM_PHARMACY: 10, BS_SWORD: 3 } },
+    inventory: [
+      { uid: 1, itemId: 7133, qty: 1 },
+      { uid: 2, itemId: 504, qty: 20 },
+      { uid: 3, itemId: 1092, qty: 15 },
+      { uid: 4, itemId: 1061, qty: 10 },
+      { uid: 5, itemId: 7134, qty: 8 },
+      { uid: 6, itemId: 999, qty: 20 },
+      { uid: 7, itemId: 613, qty: 5 },
+      { uid: 8, itemId: 994, qty: 2 },
+      { uid: 9, itemId: 1000, qty: 4 },
+      { uid: 10, itemId: 998, qty: 25 },
+    ],
+    equipment: {},
+  };
+
+  // SP=32 / 5 = 6, bagMatMax = 8 (limited by 藥缽) -> maxQty = 6
+  const pLim = Pharm.computeManualProduceLimit(snap, slimRecipe, craftCatalog);
+  assert.equal(pLim.bagMatMax, 8);
+  assert.equal(pLim.spMax, 6);
+  assert.equal(pLim.maxQty, 6);
+
+  // Weapon forging with fire stone + 2 stars -> singleOnly = true -> maxQty = 1
+  const swordRecipe = {
+    item: 1101,
+    name: "長劍",
+    skill: "BS_SWORD",
+    skillLv: 1,
+    itemLv: 1,
+    sp: [0],
+    mats: [{ item: 999, qty: 2 }],
+  };
+  const wLim = Pharm.computeManualProduceLimit(snap, swordRecipe, craftCatalog, { element: "fire", stars: 2 });
+  assert.equal(wLim.singleOnly, true);
+  assert.equal(wLim.maxQty, 1);
+
+  // Plain weapon forging (no element/stars) -> limited by hammer qty 5
+  const wPlain = Pharm.computeManualProduceLimit(snap, swordRecipe, craftCatalog);
+  assert.equal(wPlain.singleOnly, false);
+  assert.equal(wPlain.maxQty, 5);
+
+  // Arrow crafting: SP=32 / 10 = 3, bag source qty = 25 -> maxQty = 3
+  const arrowLim = Pharm.computeManualArrowLimit(snap, { source: 998, sourceName: "鐵" });
+  assert.equal(arrowLim.bagMatMax, 25);
+  assert.equal(arrowLim.spMax, 3);
+  assert.equal(arrowLim.maxQty, 3);
+
+  // Low SP blocks manual arrow with clear reason
+  const lowSp = Pharm.computeManualArrowLimit({ ...snap, character: { ...snap.character, sp: 5 } }, { source: 998, sourceName: "鐵" });
+  assert.equal(lowSp.maxQty, 0);
+  assert.match(lowSp.reason, /SP 不足/);
+});

@@ -366,6 +366,43 @@
   max-width: 100%;
 }
 
+.pq-pharm-manual-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 7px;
+  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));
+  border-radius: 3px;
+  background: var(--face-2, rgba(148, 163, 184, 0.06));
+}
+
+.pq-pharm-manual-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text, inherit);
+  white-space: nowrap;
+}
+
+.pq-pharm-manual-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pq-pharm-manual-btn {
+  font-weight: 600;
+}
+
+.pq-pharm-manual-hint {
+  font-size: 11px;
+  color: var(--text-dim, #94a3b8);
+  overflow-wrap: anywhere;
+}
+
 .pq-pharm-check {
   display: flex;
   align-items: flex-start;
