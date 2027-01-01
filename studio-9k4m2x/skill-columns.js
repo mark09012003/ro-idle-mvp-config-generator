@@ -10,6 +10,38 @@
 import { getSkillIconUrl, getSkillIconUrlSync } from "./resource-pack.js?v=pq-664808f3e-1";
 
 const SHOW_NOVICE_KEY = "ro-idle-studio-show-novice-v1";
+
+const SHORT_WEAPON_NAME = {
+  fist: "空手", dagger: "短劍", "1hSword": "單手劍", "2hSword": "雙手劍",
+  "1hSpear": "單手矛", "2hSpear": "雙手矛", "1hAxe": "單手斧", "2hAxe": "雙手斧",
+  mace: "鈍器", "2hMace": "雙手鈍器", staff: "杖", "2hStaff": "雙手杖",
+  bow: "弓", knuckle: "拳套", instrument: "樂器", whip: "鞭子",
+  book: "書", katar: "拳刃",
+  revolver: "左輪", rifle: "來福", gatling: "格林", shotgun: "霰彈", grenade: "榴彈槍",
+  huuma: "風魔飛鏢",
+};
+
+export function formatSkillWeaponBadge(node) {
+  if (!node) return "";
+  const id = String(node.id || "");
+  const weapons = Array.isArray(node.weapons) ? node.weapons : null;
+  if (weapons && weapons.length > 0 && weapons.length < 12) {
+    const s = new Set(weapons);
+    if (s.size === 2 && s.has("1hSpear") && s.has("2hSpear")) return "長矛";
+    if (s.size === 2 && s.has("1hAxe") && s.has("2hAxe")) return "斧頭";
+    if (s.size === 3 && s.has("1hAxe") && s.has("2hAxe") && s.has("mace")) return "斧／鈍器";
+    if (s.size === 5 && s.has("dagger") && s.has("1hSword") && s.has("1hAxe") && s.has("2hAxe") && s.has("mace")) return "短劍／單手劍／斧／鈍器";
+    if (s.size === 2 && s.has("instrument") && s.has("whip")) return "樂器／鞭子";
+    if (s.size === 2 && s.has("revolver") && s.has("rifle")) return "左輪／來福";
+    return weapons.map(w => SHORT_WEAPON_NAME[w] || w).join("／");
+  }
+  if (id === "GS_CHAINACTION") return "左輪";
+  if (id === "GS_CRACKER") return "槍械";
+  if (id.startsWith("GS_") && id !== "GS_GLITTERING" && id !== "GS_INCREASING") {
+    return node.ammoType === "bullet" ? "子彈槍械" : "槍械";
+  }
+  return "";
+}
 const TIER_PREFIXES = ["初學", "一轉", "二轉", "三轉"];
 
 function isNoviceJobId(id) {
@@ -243,6 +275,16 @@ export function createStudioSkillColumnsController({
 
   function buildDetailContent(container, node, curLv, levels, { isAutoCast = false, showAutoToggle = false, onToggleAuto = null } = {}) {
     container.replaceChildren();
+    const weaponBadge = formatSkillWeaponBadge(node);
+    if (weaponBadge) {
+      const rw = document.createElement("div");
+      rw.className = "st-sk-desc-row";
+      const tw = document.createElement("span");
+      tw.className = "st-sk-desc-tag is-weapon";
+      tw.textContent = "限定武器";
+      rw.append(tw, document.createTextNode(weaponBadge));
+      container.append(rw);
+    }
     const curDesc = curLv > 0 ? getDescriptionAt(node, curLv) : getDescriptionAt(node, 1);
     const r1 = document.createElement("div");
     r1.className = "st-sk-desc-row";
@@ -699,6 +741,15 @@ export function createStudioSkillColumnsController({
           nameTxt.className = "st-sk-name-txt";
           nameTxt.textContent = node.name;
           nameWrap.append(nameTxt);
+
+          const weaponBadge = formatSkillWeaponBadge(node);
+          if (weaponBadge) {
+            const wTag = document.createElement("span");
+            wTag.className = "st-sk-tag is-weapon";
+            wTag.textContent = weaponBadge;
+            wTag.title = `限定武器：${weaponBadge}`;
+            nameWrap.append(wTag);
+          }
 
           if (node.questJobLv != null) {
             const qTag = document.createElement("span");

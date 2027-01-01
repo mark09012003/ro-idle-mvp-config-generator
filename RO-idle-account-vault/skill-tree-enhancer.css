@@ -385,6 +385,20 @@
   line-height: 1.4;
 }
 
+.pq-sk-tag.is-weapon,
+.pq-sk-desc-tag.is-weapon {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.34);
+}
+
+html.night .pq-sk-tag.is-weapon,
+html.night .pq-sk-desc-tag.is-weapon {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
 .pq-sk-card-ctrl {
   display: flex;
   align-items: center;

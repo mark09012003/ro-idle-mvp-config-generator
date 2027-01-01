@@ -1601,8 +1601,84 @@
     if (tooltipEl) tooltipEl.hidden = true;
   }
 
+  const SKILL_WEAPON_LABELS = Object.freeze({
+    AC_DOUBLE: "弓",
+    AC_SHOWER: "弓",
+    AC_CHARGEARROW: "弓",
+    HT_PHANTASMIC: "弓",
+    SN_SHARPSHOOTING: "弓",
+    AS_SONICBLOW: "拳刃",
+    AS_GRIMTOOTH: "拳刃",
+    BA_MUSICALSTRIKE: "樂器",
+    BA_DISSONANCE: "樂器",
+    BA_WHISTLE: "樂器／鞭子",
+    BA_ASSASSINCROSS: "樂器／鞭子",
+    BA_POEMBRAGI: "樂器／鞭子",
+    BA_APPLEIDUN: "樂器／鞭子",
+    BD_ENCORE: "樂器／鞭子",
+    BD_LULLABY: "樂器／鞭子",
+    BD_RICHMANKIM: "樂器／鞭子",
+    BD_ETERNALCHAOS: "樂器／鞭子",
+    BD_DRUMBATTLEFIELD: "樂器／鞭子",
+    BD_RINGNIBELUNGEN: "樂器／鞭子",
+    BD_ROKISWEIL: "樂器／鞭子",
+    BD_INTOABYSS: "樂器／鞭子",
+    BD_SIEGFRIED: "樂器／鞭子",
+    CG_ARROWVULCAN: "樂器／鞭子",
+    CG_MOONLIT: "樂器／鞭子",
+    CG_HERMODE: "樂器／鞭子",
+    DC_THROWARROW: "鞭子",
+    DC_UGLYDANCE: "鞭子",
+    DC_HUMMING: "樂器／鞭子",
+    DC_DONTFORGETME: "樂器／鞭子",
+    DC_FORTUNEKISS: "樂器／鞭子",
+    DC_SERVICEFORYOU: "樂器／鞭子",
+    BS_HAMMERFALL: "短劍／單手劍／斧／鈍器",
+    BS_ADRENALINE: "斧／鈍器",
+    CR_SPEARQUICKEN: "雙手矛",
+    KN_PIERCE: "長矛",
+    KN_BRANDISHSPEAR: "長矛",
+    KN_SPEARSTAB: "長矛",
+    KN_SPEARBOOMERANG: "長矛",
+    KN_TWOHANDQUICKEN: "雙手劍",
+    LK_PARRYING: "雙手劍",
+    LK_SPIRALPIERCE: "長矛",
+    LK_JOINTBEAT: "長矛",
+    NJ_HUUMA: "風魔飛鏢",
+    GS_FLING: "槍械",
+    GS_TRIPLEACTION: "子彈槍械",
+    GS_BULLSEYE: "子彈槍械",
+    GS_MADNESSCANCEL: "槍械",
+    GS_ADJUSTMENT: "槍械",
+    GS_MAGICALBULLET: "槍械",
+    GS_CRACKER: "槍械",
+    GS_SINGLEACTION: "槍械",
+    GS_SNAKEEYE: "槍械",
+    GS_CHAINACTION: "左輪",
+    GS_TRACKING: "左輪／來福",
+    GS_DISARM: "左輪／來福",
+    GS_PIERCINGSHOT: "左輪／來福",
+    GS_RAPIDSHOWER: "左輪",
+    GS_DESPERADO: "左輪",
+    GS_GATLINGFEVER: "格林",
+    GS_DUST: "霰彈",
+    GS_FULLBUSTER: "霰彈",
+    GS_SPREADATTACK: "霰彈",
+    GS_GROUNDDRIFT: "榴彈槍",
+  });
+
   function renderDetailBody(container, node, curLv, state, levels, { compactHint = false } = {}) {
     container.replaceChildren();
+    const weaponLabel = SKILL_WEAPON_LABELS[node.id] || "";
+    if (weaponLabel) {
+      const pw = document.createElement("div");
+      pw.className = "pq-sk-desc-row";
+      const tw = document.createElement("span");
+      tw.className = "pq-sk-desc-tag is-weapon";
+      tw.textContent = "限定武器";
+      pw.append(tw, document.createTextNode(weaponLabel));
+      container.append(pw);
+    }
     const detail = skillDetailsCache?.[node.id] || null;
     const descs = Array.isArray(detail?.descs) ? detail.descs : [];
     const curDesc = curLv > 0 && descs[curLv - 1] ? descs[curLv - 1] : "";
@@ -1955,6 +2031,15 @@
         nameText.className = "pq-sk-name-txt";
         nameText.textContent = node.name;
         nameWrap.append(nameText);
+
+        const weaponLabel = SKILL_WEAPON_LABELS[node.id] || "";
+        if (weaponLabel) {
+          const wTag = document.createElement("span");
+          wTag.className = "pq-sk-tag is-weapon";
+          wTag.textContent = weaponLabel;
+          wTag.title = `限定武器：${weaponLabel}`;
+          nameWrap.append(wTag);
+        }
 
         const tagText = state.kind === "disabled"
           ? "停用"

@@ -4874,6 +4874,27 @@ select[aria-invalid="true"] {
   color: var(--ok, #16a34a);
 }
 
+.st-sk-tag.is-weapon,
+.st-sk-desc-tag.is-weapon {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.34);
+}
+[data-theme="dark"] .st-sk-tag.is-weapon,
+[data-theme="dark"] .st-sk-desc-tag.is-weapon {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .st-sk-tag.is-weapon,
+  :root:not([data-theme="light"]) .st-sk-desc-tag.is-weapon {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fcd34d;
+    border-color: rgba(251, 191, 36, 0.42);
+  }
+}
+
 .st-sk-card[data-st-req-badge] .st-sk-card-name::after {
   content: attr(data-st-req-badge);
   flex-shrink: 0;

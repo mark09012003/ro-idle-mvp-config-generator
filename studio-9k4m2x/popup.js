@@ -3,7 +3,7 @@ import {createTowerController} from "./tower-ui.js?v=pq-664808f3e-1";
 import {createEngineClient, buildDpsDiagnostics, readSupportOptions, applySupportOptions, syncSupportOptionVisibility, renderSupportResult, SITE_ASSET_VERSION} from "../shared/engine-client.js?v=pq-664808f3e-3";
 import {initResourcePack, importPackFiles, removePack, clearAllPacks, getPackSummary, subscribeResourcePack, getItemIconUrl, getItemIconUrlSync} from "./resource-pack.js?v=pq-664808f3e-1";
 import {createDpsStageController, createBuildAvatarController} from "./dps-stage.js?v=pq-664808f3e-1";
-import {createStudioSkillColumnsController} from "./skill-columns.js?v=pq-664808f3e-mobile1";
+import {createStudioSkillColumnsController, formatSkillWeaponBadge} from "./skill-columns.js?v=pq-664808f3e-mobile2";
 import {initStudioMobileShell} from "./mobile-shell.js?v=pq-664808f3e-mobile3";
 
 const $ = id => document.getElementById(id);
@@ -7721,7 +7721,11 @@ function renderSupportSkillSelector() {
 function renderAttackSkillSelector() {
   const prevSkill = $("skill").value;
   const prevLevel = $("skill-level").value;
-  $("skill").replaceChildren(...skills.map(({id, name}) => new Option(name, id)));
+  const fmtSkillOption = entry => {
+    const wBadge = formatSkillWeaponBadge(entry);
+    return wBadge ? `${entry.name}（限${wBadge}）` : entry.name;
+  };
+  $("skill").replaceChildren(...skills.map(entry => new Option(fmtSkillOption(entry), entry.id)));
   const keptSame = skills.some(s => s.id === prevSkill);
   if (keptSame) $("skill").value = prevSkill;
   $("mode").querySelector('option[value="skill"]').disabled = !skills.length;
@@ -7737,7 +7741,10 @@ function renderAttackSkillSelector() {
     const prevSh = shEl.value;
     shEl.replaceChildren(
       new Option("角色普攻", "__normal__"),
-      ...skills.map(({id, name, lv}) => new Option(`${name}（最高 Lv ${lv}）`, id))
+      ...skills.map(entry => {
+        const wBadge = formatSkillWeaponBadge(entry);
+        return new Option(`${entry.name}${wBadge ? ` · 限${wBadge}` : ""}（最高 Lv ${entry.lv}）`, entry.id);
+      })
     );
     if (prevSh && (prevSh === "__normal__" || skills.some(s => s.id === prevSh))) shEl.value = prevSh;
     fillSingleHitLevels();
