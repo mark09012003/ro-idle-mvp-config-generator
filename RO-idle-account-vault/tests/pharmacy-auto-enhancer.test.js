@@ -534,4 +534,63 @@ test("computeManualProduceLimit and computeManualArrowLimit respect bag mats, to
   const lowSp = Pharm.computeManualArrowLimit({ ...snap, character: { ...snap.character, sp: 5 } }, { source: 998, sourceName: "鐵" });
   assert.equal(lowSp.maxQty, 0);
   assert.match(lowSp.reason, /SP 不足/);
+
+  // Numeric element stone ID (994 = fire) also enforces singleOnly + bag check
+  const wNumElem = Pharm.computeManualProduceLimit(snap, swordRecipe, craftCatalog, { element: 994, stars: 0 });
+  assert.equal(wNumElem.singleOnly, true);
+  assert.equal(wNumElem.maxQty, 1);
+
+  // Sage SA_CREATECON: empty sp:[] falls back to 30 SP, respects bag mats (7433 + 904*3) and SP
+  const sageRecipe = {
+    item: 12114,
+    name: "火 肯貝特",
+    skill: "SA_CREATECON",
+    skillLv: 1,
+    itemLv: 23,
+    sp: [],
+    mats: [
+      { item: 7433, qty: 1 },
+      { item: 904, qty: 3 },
+    ],
+  };
+  const sageCatalog = {
+    items: { "7433": { n: "大卷軸" }, "904": { n: "蠍子尾巴" } },
+    produceTools: [],
+  };
+  const sageSnap = {
+    activity: "stopped",
+    character: { sp: 95, skills: { SA_CREATECON: 1 } },
+    inventory: [
+      { uid: 1, itemId: 7433, qty: 10 },
+      { uid: 2, itemId: 904, qty: 15 },
+    ],
+    equipment: {},
+  };
+  assert.equal(Pharm.getRecipeSpCost(sageRecipe, 1), 30);
+  const sageLim = Pharm.computeManualProduceLimit(sageSnap, sageRecipe, sageCatalog);
+  assert.equal(sageLim.spCost, 30);
+  assert.equal(sageLim.bagMatMax, 5);
+  assert.equal(sageLim.spMax, 3);
+  assert.equal(sageLim.maxQty, 3);
+});
+
+test("findCraftGroupsInDoc matches collapsible legends (▼ 製作) and skips lookup boxes without <ul>", () => {
+  const mkGroup = (legendText, { hasUl = true, inDialog = false } = {}) => ({
+    dataset: {},
+    closest: (sel) => (inDialog && sel === '[role="dialog"]' ? {} : null),
+    querySelector: (sel) => {
+      if (sel.includes("legend")) return { textContent: legendText };
+      if (sel.includes("ul")) return hasUl ? {} : null;
+      return null;
+    },
+  });
+  const lookupBox = mkGroup("製作", { hasUl: false });
+  const dialogBox = mkGroup("製作", { hasUl: true, inDialog: true });
+  const realProduce = mkGroup("▼ 製作", { hasUl: true });
+  const realArrow = mkGroup("▼ 製作箭矢", { hasUl: true });
+  const found = Pharm.findCraftGroupsInDoc({
+    querySelectorAll: () => [lookupBox, dialogBox, realProduce, realArrow],
+  });
+  assert.strictEqual(found.produce?.group, realProduce);
+  assert.strictEqual(found.arrow?.group, realArrow);
 });

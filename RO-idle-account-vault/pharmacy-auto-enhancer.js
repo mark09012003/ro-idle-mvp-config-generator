@@ -99,12 +99,11 @@
 
   function getRecipeSpCost(recipe, skillLv = 1) {
     const spArr = recipe?.sp;
-    if (Array.isArray(spArr)) {
-      if (!spArr.length) return 0;
+    if (Array.isArray(spArr) && spArr.length > 0) {
       const idx = Math.max(0, Math.min(spArr.length - 1, Math.floor(Number(skillLv) || 1) - 1));
       return Math.max(0, Math.floor(Number(spArr[idx]) || 0));
     }
-    if (typeof spArr === "number" && Number.isFinite(spArr)) return Math.max(0, Math.floor(spArr));
+    if (typeof spArr === "number" && Number.isFinite(spArr) && spArr > 0) return Math.max(0, Math.floor(spArr));
     if (recipe?.skill === "AM_PHARMACY") return 5;
     if (recipe?.skill === "AL_HOLYWATER") return 10;
     if (recipe?.skill === "ASC_CDP") return 50;
@@ -1148,8 +1147,10 @@
     const spCost = getRecipeSpCost(recipe, skillLv);
     const curSp = Math.max(0, Math.floor(Number(c.sp) || 0));
     const isWeapon = Number(recipe?.itemLv || 0) >= 1 && Number(recipe?.itemLv || 0) <= 3;
-    const elemStone = isWeapon && extra?.element ? ELEMENT_STONES.find((s) => s.key === extra.element) || null : null;
-    const extraElement = elemStone ? elemStone.key : null;
+    const elemStone = isWeapon && extra?.element
+      ? ELEMENT_STONES.find((s) => s.id === Number(extra.element) || s.key === extra.element) || null
+      : null;
+    const extraElement = elemStone ? elemStone.id : null;
     const extraStars = isWeapon ? Math.max(0, Math.min(3, Math.floor(Number(extra?.stars) || 0))) : 0;
     const singleOnly = Boolean(isWeapon && (extraElement || extraStars > 0));
 
@@ -1242,6 +1243,30 @@
     return { maxQty, bagMatMax, spMax, spCost, curSp, reason };
   }
 
+  function normalizeCraftLegendTitle(text) {
+    return String(text || "").replace(/^[▶▼▸▾]\s*/, "").trim();
+  }
+
+  function findCraftGroupsInDoc(doc) {
+    let produce = null;
+    let arrow = null;
+    if (!doc?.querySelectorAll) return { produce, arrow };
+    for (const g of doc.querySelectorAll(".xp-group")) {
+      if (g.dataset?.pqPharm) continue;
+      if (g.closest?.('[role="dialog"]')) continue;
+      const leg = g.querySelector(":scope > .legend, :scope > legend");
+      if (!leg) continue;
+      const t = normalizeCraftLegendTitle(leg.textContent);
+      if (t !== "製作" && t !== "製作箭矢") continue;
+      // Exclude item-lookup info boxes (which list craft recipes as <div> rows without a <ul>)
+      const hasCraftList = Boolean(g.querySelector(":scope > ul, :scope > .pq-pharm-box"));
+      if (!hasCraftList) continue;
+      if (t === "製作" && !produce) produce = { group: g, legend: leg };
+      else if (t === "製作箭矢" && !arrow) arrow = { group: g, legend: leg };
+    }
+    return { produce, arrow };
+  }
+
   const exported = {
     MEDICINE_BOWL_ID,
     STAR_CRUMB_ID,
@@ -1284,6 +1309,8 @@
     computeBlacksmithCraftChunk,
     computeManualProduceLimit,
     computeManualArrowLimit,
+    normalizeCraftLegendTitle,
+    findCraftGroupsInDoc,
   };
 
   root.PQPharmacyAutoEnhancer = exported;
@@ -1361,14 +1388,15 @@
   let runningKind = null; // null | "produce" | "arrow"
   let abortRequested = false;
 
-  async function ensureCatalog() {
-    if (craftCatalogCache?.produceRecipes && craftCatalogCache?.arrowRecipes) return true;
+  async function ensureCatalog(forceRefresh = false) {
+    if (!forceRefresh && craftCatalogCache?.produceRecipes && craftCatalogCache?.arrowRecipes) return true;
     if (catalogLoading) return catalogLoading;
     catalogLoading = (async () => {
       try {
         let res = await chrome.runtime.sendMessage({
           type: "ro-vault:get-catalogs",
           keys: ["craftCatalog", "pharmacyCatalog", "toolsCatalog", "dropCatalog", "itemSupplyMeta"],
+          ...(forceRefresh ? { forceRefresh: true } : {}),
         });
         let ccat = res?.ok && res.catalogs?.craftCatalog?.produceRecipes ? res.catalogs.craftCatalog : null;
         let weights = res?.ok && res.catalogs?.toolsCatalog?.weights ? res.catalogs.toolsCatalog.weights : null;
@@ -2920,17 +2948,7 @@
   }
 
   function findCraftGroups() {
-    let produce = null;
-    let arrow = null;
-    for (const g of document.querySelectorAll(".xp-group")) {
-      if (g.dataset.pqPharm) continue;
-      const leg = g.querySelector(":scope > .legend");
-      if (!leg) continue;
-      const t = leg.textContent.trim();
-      if (t === "製作" && !produce) produce = { group: g, legend: leg };
-      else if (t === "製作箭矢" && !arrow) arrow = { group: g, legend: leg };
-    }
-    return { produce, arrow };
+    return findCraftGroupsInDoc(document);
   }
 
   function ensureShellWithPersistentSearch(group, legend, panelKey, placeholder, getValue, onValueChange) {
@@ -2994,6 +3012,10 @@
       group.classList.remove("pq-pharm-replace-native");
       const old = group.querySelector(':scope > .pq-pharm-box[data-pq-pharm="produce"]');
       if (old) old.remove();
+      if (liveSnapshot?.character && learned.length === 0 && !catalogForceTried) {
+        catalogForceTried = true;
+        void ensureCatalog(true).then(() => scheduleEnhance());
+      }
       return;
     }
 
@@ -3001,11 +3023,14 @@
 
     const hasBs = learned.some((r) => r.skill.startsWith("BS_"));
     const hasPharm = learned.some((r) => r.skill === "AM_PHARMACY");
+    const hasSageCon = learned.some((r) => r.skill === "SA_CREATECON");
     const panelTitle = hasPharm && !hasBs
       ? "藥水製作自動化"
       : hasBs && !hasPharm
         ? "鍛造／冶煉自動化"
-        : "製作自動化";
+        : hasSageCon && !hasBs && !hasPharm
+          ? "元素肯貝特製作"
+          : "製作自動化";
 
     const { box, head, body } = ensureShellWithPersistentSearch(
       group,
@@ -3065,6 +3090,11 @@
       void fetchPartyMembers(true).then(() => scheduleEnhance());
     }
 
+    const manualProd = computeManualProduceLimit(liveSnapshot, recipe, craftCatalogCache, {
+      element: isWeapon ? prodExtraElement : null,
+      stars: isWeapon ? prodExtraStars : 0,
+    });
+
     const sig = JSON.stringify([
       liveCharId,
       prodMode,
@@ -3097,6 +3127,9 @@
       liveSnapshot.mapId,
       liveSnapshot.activity,
       liveSnapshot.character.zeny,
+      Math.floor(Number(liveSnapshot.character.sp) || 0),
+      manualProd.maxQty,
+      manualProd.reason,
       Math.round(weightInfo.weightPct),
       activeBatch ? [activeBatch.itemId, activeBatch.remaining, activeBatch.made, activeBatch.failed] : null,
       analysis.lines.map((l) => [l.itemId, l.bag, l.cart, l.stored, l.shortfall, l.willBuyQty, l.subtotal]),
@@ -3468,10 +3501,6 @@
     }
 
     // Manual instant craft bar (direct `produce` with bag materials & current SP, no warp/shop/storage)
-    const manualProd = computeManualProduceLimit(liveSnapshot, recipe, craftCatalogCache, {
-      element: isWeapon ? prodExtraElement : null,
-      stars: isWeapon ? prodExtraStars : 0,
-    });
     const manualBar = document.createElement("div");
     manualBar.className = "pq-pharm-manual-bar";
     const mTitle = document.createElement("span");
@@ -3699,7 +3728,15 @@
         return lbl;
       };
       optGrid.append(
-        mkOpt(prodAutoBuyShop, analysis.isInstant ? "自動採買商店工具與材料（熔礦爐／鐵鎚等）" : "自動採買商店材料與工具（藥缽／空瓶／空試管／藥水等）", (v) => { prodAutoBuyShop = v; })
+        mkOpt(
+          prodAutoBuyShop,
+          analysis.isInstant
+            ? "自動採買商店工具與材料（熔礦爐／鐵鎚等）"
+            : recipe.skill === "SA_CREATECON"
+              ? "自動採買商店材料（大卷軸等）"
+              : "自動採買商店材料與工具（藥缽／空瓶／空試管／藥水等）",
+          (v) => { prodAutoBuyShop = v; }
+        )
       );
       if (analysis.lines.some((l) => l.isManual)) {
         optGrid.append(mkOpt(prodAutoBuyManual, "缺製作說明書時自動購買（10萬–24萬 Z）", (v) => { prodAutoBuyManual = v; }));
@@ -3816,6 +3853,8 @@
     const activeBatch = liveSnapshot.craftBatch || null;
     const weightInfo = estimateBagWeight(liveSnapshot, allWeightsCache);
 
+    const manualArrow = computeManualArrowLimit(liveSnapshot, recipe);
+
     const sig = JSON.stringify([
       liveCharId,
       arrowSearch,
@@ -3835,6 +3874,9 @@
       liveSnapshot.mapId,
       liveSnapshot.activity,
       liveSnapshot.character.zeny,
+      Math.floor(Number(liveSnapshot.character.sp) || 0),
+      manualArrow.maxQty,
+      manualArrow.reason,
       Math.round(weightInfo.weightPct),
       activeBatch ? [activeBatch.itemId, activeBatch.remaining, activeBatch.made] : null,
       analysis.line.bag,
@@ -4076,7 +4118,6 @@
     }
 
     // Manual instant arrow craft bar (direct `makeArrow` with bag material & current SP)
-    const manualArrow = computeManualArrowLimit(liveSnapshot, recipe);
     const arrowManualBar = document.createElement("div");
     arrowManualBar.className = "pq-pharm-manual-bar";
     const amTitle = document.createElement("span");
